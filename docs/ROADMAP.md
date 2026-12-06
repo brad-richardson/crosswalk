@@ -166,4 +166,5 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - synthetic data tests-first (2.1);
   - interval assignment with sanctioned overlap, abstention utility and global capacity (3.2).
 - 2026-12-06: maintenance pass added (0.8).
+- 2026-12-06: panel voters isolated from repo agent docs (#490). opencode seats had been loading the repo `CLAUDE.md` as rules in every earlier wave. Brad approved the provenance era bump to `2026-12-06.1`, so old and new ballots are separate invocation populations.
 - 2026-12-06: agent PR workflow adopted. Open the PR, run a subagent review, fix should-fix-and-above findings, merge when CI is green, ask when ambiguous (codified in `AGENTS.md`).
