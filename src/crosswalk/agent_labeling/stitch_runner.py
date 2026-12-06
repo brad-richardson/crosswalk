@@ -850,13 +850,20 @@ class GroupScopedProviderError(RuntimeError):
         self.invocation_route = invocation_route
 
 
-def _find_opencode_config(start: Path) -> Path | None:
-    """The nearest ``opencode.json`` at or above ``start``, as opencode discovers it."""
-    for directory in (start, *start.parents):
-        candidate = directory / "opencode.json"
-        if candidate.is_file():
-            return candidate
-    return None
+def _repo_opencode_config_path() -> Path:
+    """The repo-root ``opencode.json`` that panel voters run under (may not exist).
+
+    The single source for both what ``invoke_opencode`` passes via
+    ``OPENCODE_CONFIG`` and what ``_repo_opencode_config_sha256`` binds into
+    provenance, so the hashed file is the file the voter actually used.
+    """
+    return Path(__file__).resolve().parents[3] / "opencode.json"
+
+
+# How panel voters are isolated from repo agent instructions (AGENTS.md /
+# CLAUDE.md / CONTEXT.md). Bound per seat into the invocation signature; change
+# it whenever what a voter can see from its working directory changes.
+VOTER_INSTRUCTION_ISOLATION = "neutral-cwd+opencode-project-config-disabled/v1"
 
 
 def _check_exit(provider: str, result: subprocess.CompletedProcess) -> None:
@@ -1146,20 +1153,37 @@ def invoke_opencode(
     # history is disposable. Auth is untouched (it stays in ~/.opencode/auth.json).
     # Copy os.environ and ADD the override — the subprocess still needs the rest of
     # the environment (META_API_KEY, OpenRouter creds, PATH, ...).
-    db_dir = tempfile.mkdtemp(prefix="opencode_db_")
-    env = {**os.environ, "OPENCODE_DB": str(Path(db_dir) / "opencode.db")}
+    env = dict(os.environ)
     if cwd is None:
-        project_config = _find_opencode_config(Path.cwd())
-        if project_config is not None and "OPENCODE_CONFIG" not in env:
-            env["OPENCODE_CONFIG"] = str(project_config)
-        neutral_cwd = tempfile.mkdtemp(prefix="opencode_cwd_")
+        # Neutral cwd: opencode loads the first AGENTS.md/CLAUDE.md/CONTEXT.md it
+        # finds walking up from its cwd as rules, which would put the repo's dev
+        # guide in the voter's system prompt. Disable project discovery outright
+        # (a non-git tmp cwd would otherwise walk up through /tmp) and pin the
+        # repo config explicitly: the same file provenance hashes.
+        env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+        repo_config = _repo_opencode_config_path()
+        ambient = os.environ.get("OPENCODE_CONFIG")
+        if repo_config.is_file():
+            if ambient and Path(ambient).resolve() != repo_config:
+                logger.warning(
+                    f"Ignoring OPENCODE_CONFIG={ambient} for panel voters; "
+                    f"using the provenance-bound {repo_config}"
+                )
+            env["OPENCODE_CONFIG"] = str(repo_config)
     if config_content is not None:
         # OPENCODE_CONFIG_CONTENT is merged at highest precedence. The
         # route-aware Gemini caller supplies every ballot-changing key so a
         # stale project/user config cannot silently reroute a ballot while
         # provenance still claims AI Studio flex. Unrelated config may remain.
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config_content)
-    try:
+    # TemporaryDirectory cleanup (opencode.db plus its -shm/-wal siblings, and the
+    # neutral cwd) runs even when subprocess.run raises, e.g. the TimeoutExpired
+    # that _attempt_provider turns into a CLI-timeout abstain.
+    with (
+        tempfile.TemporaryDirectory(prefix="opencode_db_") as db_dir,
+        tempfile.TemporaryDirectory(prefix="opencode_cwd_") as neutral_cwd,
+    ):
+        env["OPENCODE_DB"] = str(Path(db_dir) / "opencode.db")
         result = subprocess.run(
             cmd,
             input=prompt,
@@ -1169,13 +1193,6 @@ def invoke_opencode(
             env=env,
             cwd=cwd if cwd is not None else neutral_cwd,
         )
-    finally:
-        # rmtree clears opencode.db plus its -shm/-wal siblings in one shot; the
-        # finally guarantees cleanup even when subprocess.run raises (e.g. the
-        # TimeoutExpired that _attempt_provider turns into a CLI-timeout abstain).
-        shutil.rmtree(db_dir, ignore_errors=True)
-        if cwd is None:
-            shutil.rmtree(neutral_cwd, ignore_errors=True)
     _check_exit("opencode", result)
     return result.stdout
 
@@ -2365,7 +2382,7 @@ def _repo_opencode_config_sha256() -> str:
     lives at the repository root (``<pkg>/../../..``), which is opencode's project
     config location for the wave-running cwd.
     """
-    path = Path(__file__).resolve().parents[3] / "opencode.json"
+    path = _repo_opencode_config_path()
     return sha256_file(path) if path.is_file() else ""
 
 
@@ -2416,6 +2433,7 @@ def _provider_invocation_binding(spec: ProviderSpec) -> dict[str, str]:
     return {
         "effort_cli_translation": effort_translation,
         "injected_opencode_config_sha256": injected,
+        "instruction_isolation": VOTER_INSTRUCTION_ISOLATION,
     }
 
 
