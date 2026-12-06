@@ -2488,6 +2488,11 @@ class ModelHoldout(NamedTuple):
     # some test rows may be training rows. None: the artifact records no split
     # fingerprint (pre-provenance model), so membership cannot be checked.
     verified: bool | None
+    # The artifact's recorded human label count, for diagnosing a mismatch.
+    expected_n_labels: int | None = None
+    # Requested datasets that train() excluded entirely; all their rows are
+    # out-of-sample and are included in test_df.
+    excluded_datasets: tuple[str, ...] = ()
 
 
 def model_holdout(
@@ -2505,29 +2510,49 @@ def model_holdout(
     (the previous behaviour) yields a different partition, and most of its
     "test" rows were training rows of the model.
 
-    The seed and test size come from the artifact's ``training_metadata.split``
-    when recorded, and from the defaults otherwise. When the artifact records a
-    ``split_sha256`` fingerprint, the reconstructed partition is checked against
-    it; see ``ModelHoldout.verified``.
+    The seed, test size, excluded datasets and Hausdorff cut come from the
+    artifact's ``training_metadata`` when recorded, and from the defaults
+    otherwise. When the artifact records a ``split_sha256`` fingerprint, the
+    reconstructed partition is checked against it; see ``ModelHoldout.verified``.
+    Requested datasets that training excluded are scored on all their rows.
     """
     from ..labeling.label_store import LabelStore
 
-    labels = LabelStore.load_all(Path(labels_dir), skip_errors=False)
-    labels = labels[labels["label"].isin({"match", "no_match"})].copy()
-    matcher._check_feature_versions(
-        labels,
-        allow_stale_features=False,
-        expected_version=matcher.feature_version,
+    metadata = matcher.training_metadata or {}
+    options = metadata.get("training_options") or {}
+    max_hausdorff_m = float(options.get("max_hausdorff_m", 1000.0))
+    excluded = sorted(options.get("exclude_datasets") or [])
+
+    def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
+        frame = frame[frame["label"].isin({"match", "no_match"})].copy()
+        matcher._check_feature_versions(
+            frame,
+            allow_stale_features=False,
+            expected_version=matcher.feature_version,
+        )
+        frame = matcher._validate_training_pairs(frame, max_hausdorff_m=max_hausdorff_m)
+        return _canonicalize_training_frame(frame, source="Evaluation")
+
+    labels = _prepare(
+        LabelStore.load_all(Path(labels_dir), skip_errors=False, exclude_datasets=excluded or None)
     )
-    labels = matcher._validate_training_pairs(labels, max_hausdorff_m=1000.0)
-    labels = _canonicalize_training_frame(labels, source="Evaluation")
+    requested_excluded = sorted(set(datasets or []) & set(excluded))
+    excluded_labels = (
+        _prepare(
+            LabelStore.load_all(
+                Path(labels_dir), skip_errors=False, required_datasets=requested_excluded
+            )
+        )
+        if requested_excluded
+        else labels.iloc[0:0]
+    )
 
     if datasets:
-        missing = sorted(set(datasets) - set(labels["dataset"].unique()))
+        available = set(labels["dataset"].unique()) | set(excluded_labels["dataset"].unique())
+        missing = sorted(set(datasets) - available)
         if missing:
             raise ValueError(f"No valid labels for requested datasets: {missing}")
 
-    metadata = matcher.training_metadata or {}
     split = metadata.get("split") or {}
     seed = int(split.get("random_state", default_seed))
     test_size = float(split.get("test_size", default_test_size))
@@ -2555,11 +2580,20 @@ def model_holdout(
 
     test_df = labels.iloc[test_idx].copy()
     if datasets:
-        test_df = test_df[test_df["dataset"].isin(datasets)].copy()
+        test_df = test_df[test_df["dataset"].isin(datasets)]
+        if requested_excluded:
+            test_df = pd.concat(
+                [test_df, excluded_labels[excluded_labels["dataset"].isin(datasets)]]
+            )
+        test_df = test_df.copy()
+    counts = metadata.get("counts") or {}
+    expected_n = counts.get("human_labeled")
     return ModelHoldout(
         test_df=test_df,
         n_labels=len(labels),
         seed=seed,
         test_size=test_size,
         verified=verified,
+        expected_n_labels=int(expected_n) if expected_n is not None else None,
+        excluded_datasets=tuple(requested_excluded),
     )

@@ -188,3 +188,67 @@ def test_cli_eval_model_dataset_uses_model_holdout(trained):
     n_expected = sum(1 for k in captured["test"] if k[0] == "ds_b")
     assert f"filtered to ['ds_b']: {n_expected} samples" in result.output
     assert "Holdout verified" in result.output
+
+
+def _train_capturing_split(labels_dir, monkeypatch, **train_kwargs):
+    captured = {}
+    real_split = ml_module.segment_aware_split
+
+    def _spy(df, *args, **kwargs):
+        result = real_split(df, *args, **kwargs)
+        if "train" not in captured:
+            captured["train"] = _keys(df.iloc[result[0]])
+            captured["test"] = _keys(df.iloc[result[1]])
+        return result
+
+    monkeypatch.setattr(ml_module, "segment_aware_split", _spy)
+    matcher = MLMatcher()
+    matcher.train(labels_dir=str(labels_dir), test_size=0.3, seed=7, **FAST_XGB, **train_kwargs)
+    monkeypatch.setattr(ml_module, "segment_aware_split", real_split)
+    return matcher, captured
+
+
+def test_excluded_dataset_model_reproduces_split(tmp_path, monkeypatch):
+    labels_dir = _make_labels_dir(tmp_path)
+    matcher, captured = _train_capturing_split(labels_dir, monkeypatch, exclude_datasets=["ds_c"])
+
+    holdout = model_holdout(matcher, labels_dir, datasets=["ds_b"])
+    assert holdout.verified is True
+    assert _keys(holdout.test_df) == {k for k in captured["test"] if k[0] == "ds_b"}
+
+    # A dataset training never saw is scored on all of its rows.
+    excluded = model_holdout(matcher, labels_dir, datasets=["ds_c"])
+    assert excluded.excluded_datasets == ("ds_c",)
+    assert len(excluded.test_df) == 30
+    assert not _keys(excluded.test_df) & captured["train"]
+
+
+def test_hausdorff_cut_from_artifact(tmp_path, monkeypatch):
+    labels_dir = _make_labels_dir(tmp_path)
+    # Push some rows between the 500 m and default 1000 m cuts.
+    path = labels_dir / "features" / "dataset=ds_a" / "data.parquet"
+    feats = pd.read_parquet(path)
+    feats.loc[:9, "hausdorff_distance_m"] = 700.0
+    feats.to_parquet(path, index=False)
+    matcher, captured = _train_capturing_split(labels_dir, monkeypatch, max_hausdorff_m=500.0)
+
+    holdout = model_holdout(matcher, labels_dir)
+
+    assert holdout.verified is True
+    assert _keys(holdout.test_df) == captured["test"]
+
+
+def test_cli_reports_unverified_holdout_and_unknown_dataset(trained):
+    _, labels_dir, _, model_path = trained
+    _write_dataset(labels_dir, "ds_new", 5, seed=99)
+    runner = CliRunner()
+    base = ["eval", "--model", str(model_path), "--labels", str(labels_dir), "--skip-save"]
+
+    changed = runner.invoke(app, base)
+    assert changed.exit_code == 0, changed.output
+    assert "Holdout NOT verified" in changed.output
+    assert "at training 90" in changed.output
+
+    unknown = runner.invoke(app, [*base, "--dataset", "nope"])
+    assert unknown.exit_code == 1
+    assert "nope" in unknown.output

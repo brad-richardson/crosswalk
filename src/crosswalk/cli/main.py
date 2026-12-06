@@ -94,6 +94,11 @@ def _eval_existing_model(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
+    if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
+        console.print(
+            f"  [yellow]--seed {seed} ignored: using the artifact's recorded split seed "
+            f"{holdout.seed}.[/yellow]"
+        )
     seed = holdout.seed
     console.print(f"  Valid labels (match/no_match): {holdout.n_labels}")
     console.print(
@@ -104,17 +109,34 @@ def _eval_existing_model(
     if holdout.verified is True:
         console.print("  [green]Holdout verified against the model's split fingerprint.[/green]")
     elif holdout.verified is False:
+        hint = ""
+        if holdout.expected_n_labels is not None:
+            hint = f" (labels now {holdout.n_labels}, at training {holdout.expected_n_labels})"
         console.print(
-            "  [yellow]Holdout NOT verified: labels changed since this model was trained, "
-            "so some test rows may be training rows and metrics are optimistic.[/yellow]"
+            "  [yellow]Holdout NOT verified: labels, features or split code differ from "
+            f"training{hint}, so some test rows may be training rows and metrics may be "
+            "optimistic.[/yellow]"
         )
     else:
         console.print(
             "  [yellow]Holdout unverifiable: the model records no split fingerprint.[/yellow]"
         )
+    if holdout.excluded_datasets:
+        console.print(
+            f"  Datasets excluded from training, scored on all rows: "
+            f"{list(holdout.excluded_datasets)}"
+        )
+    for ds in dataset:
+        if not (test_df["dataset"] == ds).any():
+            console.print(f"  [yellow]{ds}: no rows in the holdout.[/yellow]")
     if len(test_df) == 0:
-        console.print("[red]No holdout rows for the requested datasets.[/red]")
+        console.print(
+            "[red]No holdout rows" + (" for the requested datasets." if dataset else ".") + "[/red]"
+        )
         raise typer.Exit(1)
+    verification_note = {True: "holdout verified", False: "holdout UNVERIFIED"}.get(
+        holdout.verified, "holdout unverifiable"
+    )
 
     # Evaluate
     X_test, y_test = matcher._extract_features_and_labels(test_df, binary=True)
@@ -140,7 +162,9 @@ def _eval_existing_model(
     )
 
     console.print(f"\n{'=' * 60}")
-    console.print(f"[bold]EVALUATION ON 20% HOLDOUT ({len(test_df)} samples)[/bold]")
+    console.print(
+        f"[bold]EVALUATION ON {holdout.test_size:.0%} HOLDOUT ({len(test_df)} samples)[/bold]"
+    )
     console.print("=" * 60)
     console.print(
         f"\nProduction path (threshold={settings.scoring_match_threshold:.3f}, "
@@ -307,7 +331,7 @@ def _eval_existing_model(
                     "run_date": run_date.isoformat(),
                     "data_pull_date": run_date.isoformat(),
                     "dataset": dataset_name,
-                    "n_train": "N/A (existing model)",
+                    "n_train": f"N/A (existing model; {verification_note})",
                     "n_test": len(test_df),
                     "train_size": 1.0 - holdout.test_size,
                     "n_samples": metrics.get("n_samples", 0),
