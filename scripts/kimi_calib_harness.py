@@ -138,6 +138,20 @@ def build_opencode_config(provider_policy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _isolated_env(cfg: dict[str, Any]) -> dict[str, str]:
+    """Env for an opencode voter that sees no repo instructions (AGENTS.md/CLAUDE.md).
+
+    Mirrors ``stitch_runner.invoke_opencode``: run from a neutral cwd (see the
+    callers) and disable project config/instruction discovery outright. The
+    vote agent and provider policy come from the injected config.
+    """
+    return {
+        **os.environ,
+        "OPENCODE_CONFIG_CONTENT": json.dumps(cfg),
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+    }
+
+
 def verify_isolation(provider_policy: dict[str, Any]) -> None:
     """Verify OPENCODE_CONFIG_CONTENT wins without writing live config.
 
@@ -145,14 +159,16 @@ def verify_isolation(provider_policy: dict[str, Any]) -> None:
     openrouter provider shows our policy.
     """
     cfg = build_opencode_config(provider_policy)
-    env = {**os.environ, "OPENCODE_CONFIG_CONTENT": json.dumps(cfg)}
-    result = subprocess.run(
-        ["opencode", "debug", "config"],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=15,
-    )
+    env = _isolated_env(cfg)
+    with tempfile.TemporaryDirectory(prefix="opencode_calib_cwd_") as neutral_cwd:
+        result = subprocess.run(
+            ["opencode", "debug", "config"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+            cwd=neutral_cwd,
+        )
     if result.returncode != 0:
         raise RuntimeError(f"debug config failed: {result.stderr[:500]}")
     try:
@@ -177,6 +193,7 @@ def run_one_prompt(
     cfg = build_opencode_config(provider_policy)
     prompt = (group_dir / "prompt.txt").read_text()
 
+    group_dir = group_dir.resolve()  # the voter runs from a neutral cwd
     imgs = []
     ov = group_dir / "overview.png"
     if ov.exists():
@@ -190,14 +207,16 @@ def run_one_prompt(
     for img in imgs:
         cmd += ["-f", img]
 
-    env = {**os.environ, "OPENCODE_CONFIG_CONTENT": json.dumps(cfg)}
-    # Each invocation its own DB to avoid sqlite locking when parallel waves,
-    # same logic as stitch_runner.py
-    db_dir = tempfile.mkdtemp(prefix="opencode_calib_db_")
-    env["OPENCODE_DB"] = str(Path(db_dir) / "opencode.db")
-
+    env = _isolated_env(cfg)
+    neutral_cwd = db_dir = None
     start = time.monotonic()
     try:
+        neutral_cwd = tempfile.mkdtemp(prefix="opencode_calib_cwd_")
+        # Each invocation its own DB to avoid sqlite locking when parallel waves,
+        # same logic as stitch_runner.py
+        db_dir = tempfile.mkdtemp(prefix="opencode_calib_db_")
+        env["OPENCODE_DB"] = str(Path(db_dir) / "opencode.db")
+        start = time.monotonic()
         result = subprocess.run(
             cmd,
             input=prompt,
@@ -205,6 +224,7 @@ def run_one_prompt(
             text=True,
             timeout=timeout_s,
             env=env,
+            cwd=neutral_cwd,
         )
         latency = time.monotonic() - start
         stdout = result.stdout or ""
@@ -254,7 +274,9 @@ def run_one_prompt(
     finally:
         import shutil
 
-        shutil.rmtree(db_dir, ignore_errors=True)
+        for d in (db_dir, neutral_cwd):
+            if d is not None:
+                shutil.rmtree(d, ignore_errors=True)
 
 
 def main():

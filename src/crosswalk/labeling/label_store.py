@@ -20,6 +20,7 @@ from loguru import logger
 from shapely.geometry import LineString
 
 from ..config import ALIGNMENT_FULL_TOLERANCE, FEATURE_COLUMNS, FEATURE_VERSION
+from ..utils.frames import set_cell
 
 
 class LabelLoadError(Exception):
@@ -487,9 +488,9 @@ class LabelStore:
             return False
 
         idx = df[mask].index[-1]  # Latest entry for this pair
-        self._df.at[idx, "label"] = new_label
-        self._df.at[idx, "labeler"] = labeler
-        self._df.at[idx, "labeled_at"] = datetime.now(UTC).isoformat()
+        set_cell(self._df, idx, "label", new_label)
+        set_cell(self._df, idx, "labeler", labeler)
+        set_cell(self._df, idx, "labeled_at", datetime.now(UTC).isoformat())
         self.save()
         return True
 

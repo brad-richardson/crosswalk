@@ -15,6 +15,7 @@ They are intended for CI to catch schema drift or missing features.
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from crosswalk.config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
@@ -57,8 +58,9 @@ class TestFeatureStoreSchema:
 
     def test_key_column_types(self, features_df):
         """Key columns have correct types."""
-        assert features_df["gers_id"].dtype == "object"  # string
-        assert features_df["target_id"].dtype == "object"  # string
+        # object under pandas 2; the str dtype under pandas 3
+        assert pd.api.types.is_string_dtype(features_df["gers_id"])
+        assert pd.api.types.is_string_dtype(features_df["target_id"])
 
     def test_feature_column_types(self, features_df):
         """Feature columns are numeric (float64 or int64)."""
@@ -133,7 +135,8 @@ class TestDataStoreSchema:
             if col not in data_gdf.columns:
                 continue
             for idx, val in data_gdf[col].items():
-                if val is None:
+                # Missing is None under pandas 2 and NaN in pandas 3's str dtype
+                if val is None or (isinstance(val, float) and pd.isna(val)):
                     continue
                 # Deserialize if stored as JSON string
                 if isinstance(val, str):

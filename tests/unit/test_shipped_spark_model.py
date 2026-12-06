@@ -13,9 +13,8 @@ runtime guard (the Spark scorer just broadcasts ``manifest["features"]``).
 
 This test fails whenever the shipped manifest diverges from the current config —
 forcing a re-export + reship in the *same* PR. To reship:
-``uv run crosswalk export-spark-model -o data/models/export`` then copy
-``model.json``/``manifest.json`` to
-``src/crosswalk/_model/spark_model.json``/``spark_manifest.json`` (see
+``uv run crosswalk export-spark-model --ship``, which writes
+``src/crosswalk/_model/spark_model.json``/``spark_manifest.json`` directly (see
 docs/RELEASING.md).
 """
 
@@ -33,10 +32,7 @@ from crosswalk.config import (
 )
 
 _RESHIP = (
-    "Re-export and reship the Spark model in this PR: "
-    "uv run crosswalk export-spark-model -o data/models/export && "
-    "cp data/models/export/model.json src/crosswalk/_model/spark_model.json && "
-    "cp data/models/export/manifest.json src/crosswalk/_model/spark_manifest.json"
+    "Re-export and reship the Spark model in this PR: uv run crosswalk export-spark-model --ship"
 )
 
 

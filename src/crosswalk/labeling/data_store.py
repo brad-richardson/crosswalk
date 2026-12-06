@@ -14,6 +14,15 @@ import pandas as pd
 from loguru import logger
 from shapely.geometry import LineString
 
+from ..utils.frames import na_to_none, set_cell
+
+
+def _opt_str(value) -> str | None:
+    """str(value), or None when value is missing (None or NaN; see na_to_none)."""
+    value = na_to_none(value)
+    return None if value is None else str(value)
+
+
 # Default directory for pair data
 DEFAULT_DATA_DIR = Path("labels/data")
 
@@ -378,10 +387,10 @@ class DataStore:
             "target_geometry": target_geometry,
             "ref_names": _serialize_lr_data(ref_names),
             "target_names": _serialize_lr_data(target_names),
-            "ref_class": str(ref_class) if ref_class is not None else None,
-            "target_class": str(target_class) if target_class is not None else None,
-            "ref_subclass": str(ref_subclass) if ref_subclass is not None else None,
-            "target_subclass": str(target_subclass) if target_subclass is not None else None,
+            "ref_class": _opt_str(ref_class),
+            "target_class": _opt_str(target_class),
+            "ref_subclass": _opt_str(ref_subclass),
+            "target_subclass": _opt_str(target_subclass),
             "ref_names_lr": _serialize_lr_data(ref_names_lr),
             "target_names_lr": _serialize_lr_data(target_names_lr),
             "ref_subclass_lr": _serialize_lr_data(ref_subclass_lr),
@@ -539,30 +548,37 @@ class DataStore:
 
         # Update LR columns if provided
         if ref_names_lr is not None:
-            self._gdf.at[idx, "ref_names_lr"] = _serialize_lr_data(ref_names_lr)
+            set_cell(self._gdf, idx, "ref_names_lr", _serialize_lr_data(ref_names_lr))
         if target_names_lr is not None:
-            self._gdf.at[idx, "target_names_lr"] = _serialize_lr_data(target_names_lr)
+            set_cell(self._gdf, idx, "target_names_lr", _serialize_lr_data(target_names_lr))
         if ref_subclass_lr is not None:
-            self._gdf.at[idx, "ref_subclass_lr"] = _serialize_lr_data(ref_subclass_lr)
+            set_cell(self._gdf, idx, "ref_subclass_lr", _serialize_lr_data(ref_subclass_lr))
         if target_subclass_lr is not None:
-            self._gdf.at[idx, "target_subclass_lr"] = _serialize_lr_data(target_subclass_lr)
+            set_cell(self._gdf, idx, "target_subclass_lr", _serialize_lr_data(target_subclass_lr))
         if ref_level_lr is not None:
-            self._gdf.at[idx, "ref_level_lr"] = _serialize_lr_data(ref_level_lr)
+            set_cell(self._gdf, idx, "ref_level_lr", _serialize_lr_data(ref_level_lr))
         if target_level_lr is not None:
-            self._gdf.at[idx, "target_level_lr"] = _serialize_lr_data(target_level_lr)
+            set_cell(self._gdf, idx, "target_level_lr", _serialize_lr_data(target_level_lr))
         if ref_road_flags_lr is not None:
-            self._gdf.at[idx, "ref_road_flags_lr"] = _serialize_lr_data(ref_road_flags_lr)
+            set_cell(self._gdf, idx, "ref_road_flags_lr", _serialize_lr_data(ref_road_flags_lr))
         if target_road_flags_lr is not None:
-            self._gdf.at[idx, "target_road_flags_lr"] = _serialize_lr_data(target_road_flags_lr)
+            set_cell(
+                self._gdf, idx, "target_road_flags_lr", _serialize_lr_data(target_road_flags_lr)
+            )
         if ref_oneway_lr is not None:
-            self._gdf.at[idx, "ref_oneway_lr"] = _serialize_lr_data(ref_oneway_lr)
+            set_cell(self._gdf, idx, "ref_oneway_lr", _serialize_lr_data(ref_oneway_lr))
         if target_oneway_lr is not None:
-            self._gdf.at[idx, "target_oneway_lr"] = _serialize_lr_data(target_oneway_lr)
+            set_cell(self._gdf, idx, "target_oneway_lr", _serialize_lr_data(target_oneway_lr))
         if ref_speed_limit_kph_lr is not None:
-            self._gdf.at[idx, "ref_speed_limit_kph_lr"] = _serialize_lr_data(ref_speed_limit_kph_lr)
+            set_cell(
+                self._gdf, idx, "ref_speed_limit_kph_lr", _serialize_lr_data(ref_speed_limit_kph_lr)
+            )
         if target_speed_limit_kph_lr is not None:
-            self._gdf.at[idx, "target_speed_limit_kph_lr"] = _serialize_lr_data(
-                target_speed_limit_kph_lr
+            set_cell(
+                self._gdf,
+                idx,
+                "target_speed_limit_kph_lr",
+                _serialize_lr_data(target_speed_limit_kph_lr),
             )
 
         return True
@@ -593,12 +609,12 @@ class DataStore:
         if ref_topology is not None:
             flat = _flatten_topology("ref", ref_topology)
             for col, val in flat.items():
-                self._gdf.at[idx, col] = val
+                set_cell(self._gdf, idx, col, val)
 
         if target_topology is not None:
             flat = _flatten_topology("target", target_topology)
             for col, val in flat.items():
-                self._gdf.at[idx, col] = val
+                set_cell(self._gdf, idx, col, val)
 
         return True
 
@@ -626,9 +642,9 @@ class DataStore:
         idx = gdf[mask].index[-1]
 
         if ref_names is not None:
-            self._gdf.at[idx, "ref_names"] = _serialize_lr_data(ref_names)
+            set_cell(self._gdf, idx, "ref_names", _serialize_lr_data(ref_names))
         if target_names is not None:
-            self._gdf.at[idx, "target_names"] = _serialize_lr_data(target_names)
+            set_cell(self._gdf, idx, "target_names", _serialize_lr_data(target_names))
 
         return True
 
@@ -655,7 +671,9 @@ class DataStore:
         idx = gdf[mask].index[-1]
 
         if target_topo_sampled is not None:
-            self._gdf.at[idx, "target_topo_sampled"] = _serialize_topo_sampled(target_topo_sampled)
+            set_cell(
+                self._gdf, idx, "target_topo_sampled", _serialize_topo_sampled(target_topo_sampled)
+            )
 
         return True
 
@@ -683,9 +701,9 @@ class DataStore:
         idx = gdf[mask].index[-1]
 
         if target_class is not None:
-            self._gdf.at[idx, "target_class"] = target_class
+            set_cell(self._gdf, idx, "target_class", target_class)
         if ref_class is not None:
-            self._gdf.at[idx, "ref_class"] = ref_class
+            set_cell(self._gdf, idx, "ref_class", ref_class)
 
         return True
 

@@ -42,6 +42,181 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
+def _explicit_options(ctx: typer.Context, names: list[str]) -> str:
+    """Comma-separated --flags among ``names`` that were set on the command line."""
+    given = [
+        n
+        for n in names
+        if getattr(ctx.get_parameter_source(n), "name", None) not in ("DEFAULT", None)
+    ]
+    return ", ".join("--" + n.replace("_", "-") for n in given)
+
+
+def _harness_eval(
+    *,
+    labels_dir: Path,
+    scheme: str,
+    feature_set: str,
+    seeds: int,
+    k: int,
+    freeze: bool,
+    output_dir: Path,
+    skip_save: bool,
+) -> None:
+    """``crosswalk eval --scheme``: grouped out-of-fold evaluation (roadmap 0.3)."""
+    from rich.table import Table
+
+    from ..evaluation import SCHEMES, ManifestConflictError
+    from ..evaluation.report import freeze_manifest, run_scheme_eval, write_result
+
+    if scheme not in SCHEMES:
+        console.print(f"[red]Unknown scheme {scheme!r}; choose from {', '.join(SCHEMES)}[/red]")
+        raise typer.Exit(1)
+    if seeds < 1:
+        console.print("[red]--seeds must be at least 1[/red]")
+        raise typer.Exit(1)
+    if freeze:
+        try:
+            path, manifest = freeze_manifest(labels_dir, scheme, k=k)
+        except (ValueError, KeyError) as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        console.print(
+            f"[green]Froze {path}: version {manifest['version']}, "
+            f"{manifest['n_pairs']} pairs[/green]"
+        )
+    try:
+        result = run_scheme_eval(labels_dir, scheme, feature_set=feature_set, n_seeds=seeds, k=k)
+    except (ValueError, KeyError) as exc:
+        if isinstance(exc, ManifestConflictError):
+            console.print("[red]The frozen manifest no longer fits the labels.[/red]")
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    s = result.summary
+    if result.k is not None:
+        cov = result.manifest_coverage
+        if cov is None:
+            console.print(
+                f"[yellow]No frozen manifest at eval/manifests/{scheme}-k{k}.json (relative to "
+                "the current directory): folds come from the component hash.[/yellow]"
+            )
+        else:
+            note = (
+                f"Manifest {result.manifest_file}: {cov['pairs_in_manifest']:.1%} of pairs "
+                f"frozen, {cov['manifest_pairs_present']:.1%} of frozen pairs still labelled"
+            )
+            low = min(cov["pairs_in_manifest"], cov["manifest_pairs_present"]) < 0.9
+            console.print(f"[yellow]{note}: consider re-freezing[/yellow]" if low else note)
+    title = (
+        f"{scheme} / {feature_set}: {result.n_folds} folds, {seeds} seed(s)"
+        + (f", manifest v{result.manifest_version}" if result.manifest_version else "")
+        + f" | labels {result.labels_sha256[:12]}"
+    )
+    table = Table(title=title)
+    table.add_column("metric")
+    for col in (
+        "pooled",
+        f"90% CI ({s['n_regions']} regions)",
+        f"90% CI ({s['n_datasets']} datasets)",
+        "macro by dataset",
+        "macro by region",
+    ):
+        table.add_column(col, justify="right")
+    ci_r, ci_d = s["pooled_ci90_region_bootstrap"], s["pooled_ci90_dataset_bootstrap"]
+
+    def band(ci: dict, m: str) -> str:
+        return f"[{ci[m][0]:.3f}, {ci[m][1]:.3f}]" if m in ci else ""
+
+    for m in ("f1", "f1_no_match", "mcc", "auc", "pr_auc", "logloss", "brier", "ece"):
+        table.add_row(
+            m,
+            f"{s['pooled'][m]:.4f}",
+            band(ci_r, m),
+            band(ci_d, m),
+            f"{s['macro_by_dataset'][m]:.4f}",
+            f"{s['macro_by_region'][m]:.4f}",
+        )
+    console.print(table)
+    short = {m: n for m, n in s["macro_groups_by_dataset"].items() if n < s["n_datasets"]}
+    if short:
+        console.print(f"[yellow]Macro-by-dataset skips single-class datasets: {short}[/yellow]")
+    worst = s["by_dataset"].sort_values("f1").head(5)
+    console.print("Lowest per-dataset F1 (vs trivial all-match floor):")
+    for _, row in worst.iterrows():
+        console.print(
+            f"  {row['dataset']}: F1 {row['f1']:.3f} (floor {row['trivial_f1']:.3f}, "
+            f"n={int(row['n'])})"
+        )
+    if s["n_unscored"]:
+        console.print(
+            f"[yellow]{s['n_unscored']} rows unscored (single-class training fold)[/yellow]"
+        )
+    if not skip_save:
+        out = write_result(result, output_dir)
+        console.print(f"[green]Wrote {out}[/green]")
+
+
+def _model_training_sha256(metadata: dict | None) -> str | None:
+    """Fingerprint of the rows the artifact's booster was fit on (the refit's, if refit)."""
+    metadata = metadata or {}
+    refit = metadata.get("refit") or {}
+    return refit.get("training_data_sha256") or (metadata.get("fingerprints") or {}).get(
+        "training_data_sha256"
+    )
+
+
+def _reject_options_with_ship(ctx: typer.Context, names: list[str]) -> None:
+    """--ship builds the bundled model: refuse options that would change what it is."""
+    flags = _explicit_options(ctx, names)
+    if flags:
+        raise typer.BadParameter(f"--ship cannot be combined with {flags}")
+
+
+def _require_clean_tree_for_ship(labels_dir: Path) -> None:
+    """Refuse to ship unless the checkout (and the labels it trains on) is reproducible.
+
+    The artifact's source_commit must identify both the code and the labels:
+    no tracked changes anywhere, labels inside the checkout, and no untracked
+    files under them (a new uncommitted dataset partition would train in).
+    """
+    import subprocess
+
+    from ..provenance import source_commit_provenance
+
+    def refuse(reason: str) -> None:
+        console.print(
+            f"[red]Refusing to ship: {reason}. Commit or stash first, so the "
+            "artifact's source_commit identifies the code and labels that built it.[/red]"
+        )
+        raise typer.Exit(1)
+
+    prov = source_commit_provenance()
+    if prov.get("tracked_dirty") is None:
+        refuse(
+            "the tree can't be verified "
+            f"({prov.get('error') or prov.get('reason') or 'git state unavailable'})"
+        )
+    if prov.get("tracked_dirty"):
+        refuse(f"{prov.get('tracked_change_count')} tracked change(s)")
+    root = Path(__file__).resolve().parents[3]
+    labels = labels_dir.resolve()
+    if not labels.is_relative_to(root):
+        refuse(f"--labels {labels_dir} is outside the checkout {root}")
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", str(labels)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if untracked.returncode != 0:
+        refuse(f"git ls-files failed: {untracked.stderr.strip()}")
+    files = [line for line in untracked.stdout.splitlines() if line]
+    if files:
+        refuse(f"{len(files)} untracked file(s) under {labels_dir}, e.g. {files[0]}")
+
+
 def _eval_existing_model(
     model: Path,
     labels_dir: Path,
@@ -80,9 +255,7 @@ def _eval_existing_model(
     matcher = MLMatcher()
     matcher.load_model(str(model), allow_version_mismatch=True)
     model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
-    model_training_sha256 = (
-        (matcher.training_metadata or {}).get("fingerprints", {}).get("training_data_sha256")
-    )
+    model_training_sha256 = _model_training_sha256(matcher.training_metadata)
 
     # Reconstruct the model's own holdout on the full label set, THEN filter to
     # --dataset. Splitting an already-filtered frame gives a different partition
@@ -92,6 +265,11 @@ def _eval_existing_model(
         holdout = model_holdout(matcher, labels_dir, datasets=dataset or None, default_seed=seed)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
+        recorded = (matcher.training_metadata or {}).get("holdout_metrics")
+        if recorded and (matcher.training_metadata or {}).get("refit"):
+            console.print("[yellow]Recorded holdout metrics (reporting model):[/yellow]")
+            for key, value in recorded.items():
+                console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
@@ -1149,6 +1327,7 @@ def register_commands(app: typer.Typer) -> None:
 
     @app.command()
     def train(
+        ctx: typer.Context,
         labels_dir: Path = typer.Option(
             Path("labels"),
             "--labels",
@@ -1192,6 +1371,19 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
+        ),
+        refit_full: bool = typer.Option(
+            False,
+            "--refit-full",
+            help="After measuring the holdout, refit on ALL labels (holdout metrics are "
+            "recorded in the artifact's training_metadata).",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled model: implies --refit-full, writes "
+            "src/crosswalk/_model/matcher_model_combined.joblib, and refuses a tree "
+            "with tracked changes.",
         ),
     ):
         """Train an ML model on labeled data.
@@ -1253,11 +1445,30 @@ def register_commands(app: typer.Typer) -> None:
         # Train model
         model_type = "geometry-only" if exclude_semantic else "full"
         console.print(f"[blue]Training {model_type} model...[/blue]")
+        if ship:
+            _reject_options_with_ship(
+                ctx,
+                [
+                    "output",
+                    "exclude_semantic",
+                    "exclude_dataset",
+                    "exclude_features",
+                    "agent_weight",
+                    "min_agent_confidence",
+                ],
+            )
+            _require_clean_tree_for_ship(labels_dir)
+            from ..config import bundled_model_path
+
+            output = bundled_model_path()
+            refit_full = True
+            console.print(f"[blue]Shipping: refit on all labels, writing {output}[/blue]")
         matcher = MLMatcher()
         metrics = matcher.train(
             labels_dir=labels_dir,
             test_size=0.2,
             binary=True,
+            refit_full=refit_full,
             exclude_semantic=exclude_semantic,
             exclude_datasets=list(exclude_dataset) if exclude_dataset else None,
             exclude_features=list(exclude_features) if exclude_features else None,
@@ -1272,13 +1483,16 @@ def register_commands(app: typer.Typer) -> None:
 
         console.print(f"\n[green]Model saved to {output}[/green]")
         console.print(f"[green]Holdout accuracy: {metrics['test_accuracy']:.1%}[/green]")
-        fingerprints = metrics["training_metadata"]["fingerprints"]
         console.print(
-            f"[green]Training fingerprint: {fingerprints['training_data_sha256']}[/green]"
+            "[green]Training fingerprint: "
+            f"{_model_training_sha256(metrics['training_metadata'])}"
+            + (" (refit on all labels)" if metrics["training_metadata"].get("refit") else "")
+            + "[/green]"
         )
 
     @app.command("export-spark-model")
     def export_spark_model(
+        ctx: typer.Context,
         labels_dir: Path = typer.Option(
             Path("labels"),
             "--labels",
@@ -1295,6 +1509,14 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled Spark model: refit on ALL labels, write "
+            "src/crosswalk/_model/spark_model.json + spark_manifest.json, regenerate "
+            "the metrics block of docs/SPARK_MODEL_CARD.md, and refuse a tree with "
+            "tracked changes.",
         ),
     ):
         """Train and export a Spark-portable XGBoost model for Overture matching.
@@ -1342,6 +1564,14 @@ def register_commands(app: typer.Typer) -> None:
             f"[dim]Excluding {len(exclude_features)} features requiring topology/graph/spatial-index[/dim]"
         )
 
+        card = Path(__file__).resolve().parents[3] / "docs" / "SPARK_MODEL_CARD.md"
+        if ship:
+            _reject_options_with_ship(ctx, ["output_dir"])
+            _require_clean_tree_for_ship(labels_dir)
+            if not card.is_file():
+                console.print(f"[red]--ship needs the model card at {card}[/red]")
+                raise typer.Exit(1)
+
         # Train with Spark-portable hyperparams (tuned for the 34-feature subset)
         matcher = MLMatcher()
         metrics = matcher.train(
@@ -1350,22 +1580,43 @@ def register_commands(app: typer.Typer) -> None:
             binary=True,
             exclude_features=exclude_features,
             seed=seed,
+            refit_full=ship,
             **SPARK_PORTABLE_XGB_PARAMS,
         )
 
         # Export
-        output_dir.mkdir(parents=True, exist_ok=True)
+        if ship:
+            from ..config import bundled_spark_manifest_path, bundled_spark_model_path
 
-        model_out = output_dir / "model.json"
-        matcher.model.get_booster().save_model(str(model_out))
-        model_size_kb = os.path.getsize(model_out) / 1024
-
+            model_out = bundled_spark_model_path()
+            manifest_out = bundled_spark_manifest_path()
+        else:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            model_out = output_dir / "model.json"
+            manifest_out = output_dir / "manifest.json"
         # Isotonic calibration knots make the artifact calibration-ready. The
         # consumer still owns applying them and fitting calibrated thresholds.
         manifest = build_spark_model_manifest(matcher)
-        manifest_out = output_dir / "manifest.json"
+        card_text = None
+        if ship:
+            # Render the card before writing any artifact, so a broken card can't
+            # leave _model/ half-updated.
+            from ..model_export import render_model_card
+
+            try:
+                card_text = render_model_card(card.read_text(encoding="utf-8"), manifest)
+            except ValueError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(1) from exc
+
+        matcher.model.get_booster().save_model(str(model_out))
+        model_size_kb = os.path.getsize(model_out) / 1024
         with open(manifest_out, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if card_text is not None:
+            card.write_text(card_text, encoding="utf-8")
+            console.print(f"  regenerated the metrics block of {card}")
 
         # Verify the exported model loads and predicts
         console.print("[blue]Verifying exported model...[/blue]")
@@ -1382,14 +1633,18 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
-        console.print(f"\n[green]Exported to {output_dir}/[/green]")
-        console.print(f"  model.json: {model_size_kb:.0f} KB")
-        console.print(f"  manifest.json: {len(matcher.feature_names)} features")
-        console.print(f"  CV F1: {metrics['cv_f1_mean']:.4f} ± {metrics.get('cv_f1_std', 0):.4f}")
-        console.print(f"  Holdout accuracy: {metrics['test_accuracy']:.1%}")
+        console.print(f"\n[green]Exported to {model_out.parent}/[/green]")
+        console.print(f"  {model_out.name}: {model_size_kb:.0f} KB")
+        console.print(f"  {manifest_out.name}: {len(matcher.feature_names)} features")
+        suffix = " (reporting model)" if ship else ""
+        console.print(
+            f"  CV F1{suffix}: {metrics['cv_f1_mean']:.4f} ± {metrics.get('cv_f1_std', 0):.4f}"
+        )
+        console.print(f"  Holdout accuracy{suffix}: {metrics['test_accuracy']:.1%}")
 
     @app.command("eval")
     def eval_model(
+        ctx: typer.Context,
         model: Path = typer.Option(
             None,
             "--model",
@@ -1446,6 +1701,25 @@ def register_commands(app: typer.Typer) -> None:
             "--quality-threshold",
             help="Quality threshold for road_good/road_poor split (only used with --loo)",
         ),
+        scheme: str | None = typer.Option(
+            None,
+            "--scheme",
+            help="Grouped evaluation harness: seg, spatial, lodo, locity, locountry or loro "
+            "(leave-one-region-out, the headline). Out-of-fold scores with pooled, "
+            "per-dataset and per-region metrics and region-bootstrap CIs.",
+        ),
+        feature_set: str = typer.Option(
+            "full", "--feature-set", help="With --scheme: full (83) or spark (34)."
+        ),
+        seeds: int = typer.Option(
+            1, "--seeds", help="With --scheme: average out-of-fold scores over this many seeds."
+        ),
+        freeze_manifest: bool = typer.Option(
+            False,
+            "--freeze-manifest",
+            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k5.json from the "
+            "current labels (version bumps when assignments change).",
+        ),
     ):
         """Evaluate ML model performance using cross-validation.
 
@@ -1468,7 +1742,39 @@ def register_commands(app: typer.Typer) -> None:
             # Leave-one-out by type cross-validation
             crosswalk eval --loo --cv-folds 5 --seed 42
             crosswalk eval --loo --quality-threshold 0.3
+
+            # Grouped evaluation harness (roadmap 0.3)
+            crosswalk eval --scheme loro
+            crosswalk eval --scheme lodo --feature-set spark --seeds 3
+            crosswalk eval --scheme seg --freeze-manifest
         """
+        if scheme is not None:
+            if model is not None or loo or dataset:
+                console.print(
+                    "[red]--scheme can't be combined with --model, --loo or --dataset[/red]"
+                )
+                raise typer.Exit(1)
+            ignored = _explicit_options(ctx, ["seed", "by_dataset", "quality_threshold"])
+            if ignored:
+                console.print(
+                    f"[red]--scheme doesn't use {ignored} (use --seeds for seed averaging)[/red]"
+                )
+                raise typer.Exit(1)
+            _harness_eval(
+                labels_dir=labels_dir,
+                scheme=scheme,
+                feature_set=feature_set,
+                seeds=seeds,
+                k=cv_folds,
+                freeze=freeze_manifest,
+                output_dir=output_dir,
+                skip_save=skip_save,
+            )
+            return
+        harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest"])
+        if harness_only:
+            console.print(f"[red]{harness_only} need --scheme[/red]")
+            raise typer.Exit(1)
         if loo and model is not None:
             console.print("[red]--loo and --model are mutually exclusive[/red]")
             raise typer.Exit(1)
@@ -1557,8 +1863,28 @@ def register_commands(app: typer.Typer) -> None:
             None,
             "--dataset",
             "-D",
-            help="Only backfill these datasets (repeatable). Useful when some "
-            "datasets need a slow/unavailable Overture auto-fetch.",
+            help="Only backfill these datasets (repeatable).",
+        ),
+        snapshot: Path | None = typer.Option(
+            None,
+            "--snapshot",
+            help="Compute features only from this pinned snapshot directory "
+            "(see `crosswalk snapshot build`). Verifies the manifest hashes, never "
+            "fetches, ignores stored topology unless --stored-topology, and does not "
+            "write back to labels/data.",
+        ),
+        auto_fetch: bool = typer.Option(
+            False,
+            "--auto-fetch/--no-auto-fetch",
+            help="Fetch the current Overture release when a dataset's file is missing "
+            "from --data-dir. Off by default: features would silently come from "
+            "a different release than the rest of the store.",
+        ),
+        stored_topology: bool | None = typer.Option(
+            None,
+            "--stored-topology/--no-stored-topology",
+            help="Override computed topology with values stored in labels/data. "
+            "Default: on without --snapshot, off with it.",
         ),
     ):
         """Recompute features for human labels using current feature computation code.
@@ -1580,7 +1906,49 @@ def register_commands(app: typer.Typer) -> None:
             crosswalk backfill --include-agent # Also include agent labels
             crosswalk backfill --missing-only  # Only compute for labels without features
             crosswalk backfill -D us_boston_streets -D us_seattle_sidewalks
+            crosswalk backfill --snapshot data/snapshots/S1 --include-agent
         """
+        from ..labeling.snapshot import SnapshotError, load_snapshot
+
+        snapshot_manifest = None
+        if snapshot is not None:
+            if auto_fetch:
+                raise typer.BadParameter("--auto-fetch cannot be used with --snapshot")
+            if missing_only:
+                raise typer.BadParameter(
+                    "--missing-only cannot be used with --snapshot: a partition must come "
+                    "from one snapshot"
+                )
+            if Path(data_dir) != Path("data/raw"):
+                raise typer.BadParameter("--data-dir cannot be used with --snapshot")
+            try:
+                snapshot_manifest = load_snapshot(snapshot)
+            except SnapshotError as e:
+                console.print(f"[red]Error: {e}[/red]")
+                raise typer.Exit(1) from e
+            if snapshot_manifest.params.get("radius_m") is not None:
+                from ..labeling.snapshot import labels_data_sha256
+
+                stale = [
+                    ds
+                    for ds, digest in snapshot_manifest.labels_data_sha256.items()
+                    if labels_data_sha256(Path(labels_dir) / "data", ds) != digest
+                ]
+                if stale:
+                    console.print(
+                        "[red]Error: labels/data changed since this clipped snapshot was "
+                        f"built ({', '.join(stale[:5])}); new pairs may fall outside the "
+                        "clip. Rebuild the snapshot.[/red]"
+                    )
+                    raise typer.Exit(1)
+            data_dir = Path(snapshot)
+            console.print(
+                f"[blue]Snapshot {snapshot_manifest.snapshot_id}: "
+                f"{len(snapshot_manifest.datasets)} datasets, files verified[/blue]"
+            )
+        if stored_topology is None:
+            stored_topology = snapshot is None
+        write_back = snapshot is None
 
         from ..labeling.feature_store import FeatureStore
         from ..labeling.label_store import LabelStore
@@ -1731,19 +2099,43 @@ def register_commands(app: typer.Typer) -> None:
         total_skipped = 0
         total_errored = 0
 
+        if snapshot_manifest is not None:
+            outside = [ds for ds in datasets if ds not in snapshot_manifest.datasets]
+            if outside:
+                console.print(
+                    f"[red]Error: snapshot {snapshot_manifest.snapshot_id} does not cover: "
+                    f"{', '.join(outside)}. Rebuild it, or pass -D for covered datasets.[/red]"
+                )
+                raise typer.Exit(1)
+
         for ds in datasets:
-            dataset_keys = [(g, t) for g, t, d in keys_to_process if d == ds]
+            # Sorted: keys_to_process is a set, and with stored topology, pairs that
+            # share a target segment overwrite one slot in order, so set (hash)
+            # order made native target degree vary between runs.
+            dataset_keys = sorted((g, t) for g, t, d in keys_to_process if d == ds)
             if not dataset_keys:
                 continue
 
             console.print(f"\n[blue]Processing {ds} ({len(dataset_keys)} pairs)...[/blue]")
 
-            # Load source data
-            overture_path = find_overture_segments(data_dir, ds)
-            target_path = find_target_file(data_dir, ds)
+            # Load source data. A snapshot names its files in the manifest (and has
+            # verified their hashes); never resolve by globbing the directory.
+            if snapshot_manifest is not None:
+                entry = snapshot_manifest.datasets[ds]
+                overture_path = data_dir / entry["overture"]
+                target_path = data_dir / entry["target"] if entry.get("target") else None
+            else:
+                overture_path = find_overture_segments(data_dir, ds)
+                target_path = find_target_file(data_dir, ds)
 
             if overture_path is None:
-                # Auto-fetch Overture data using dataset config bbox
+                if not auto_fetch:
+                    console.print(
+                        f"  [red]Error: no Overture segments for {ds} in {data_dir}. "
+                        "Fetch them explicitly (`crosswalk fetch reference`) or pass "
+                        "--auto-fetch.[/red]"
+                    )
+                    raise typer.Exit(1)
                 overture_path = _auto_fetch_overture(ds, data_dir)
                 if overture_path is None:
                     console.print(
@@ -1763,8 +2155,19 @@ def register_commands(app: typer.Typer) -> None:
             ref_gdf["id"] = ref_gdf["id"].astype(str)
             ref_lookup = ref_gdf.set_index("id")
 
-            # Project reference to UTM
-            if ref_gdf.crs is not None and ref_gdf.crs.is_geographic:
+            # Project reference to UTM. A snapshot pins the zone its full source
+            # selects, so a clipped snapshot projects exactly like the original.
+            pinned_epsg = (
+                snapshot_manifest.utm_epsg.get(overture_path.name)
+                if snapshot_manifest is not None
+                else None
+            )
+            if pinned_epsg is not None:
+                from pyproj import CRS
+
+                utm_crs = CRS.from_epsg(pinned_epsg)
+                ref_gdf_proj = ref_gdf.to_crs(utm_crs)
+            elif ref_gdf.crs is not None and ref_gdf.crs.is_geographic:
                 utm_crs = ref_gdf.estimate_utm_crs()
                 ref_gdf_proj = ref_gdf.to_crs(utm_crs)
             else:
@@ -1789,8 +2192,11 @@ def register_commands(app: typer.Typer) -> None:
                 target_gdf_proj = None
                 target_lookup = None
 
-            # Initialize feature store and data store for this dataset
+            # Initialize feature store and data store for this dataset. A snapshot
+            # backfill rebuilds the partition so every row comes from the snapshot.
             feature_store = FeatureStore(ds, features_dir=features_dir)
+            if snapshot_manifest is not None:
+                feature_store.clear()
 
             # Load stored pair data (geometries captured at labeling time)
             # This is critical because target IDs are not stable across data refreshes
@@ -2057,7 +2463,7 @@ def register_commands(app: typer.Typer) -> None:
             from crosswalk.labeling.data_store import reconstruct_topo_connectors_from_sampled
 
             for cand, (_gid, _tid, pair_data) in zip(candidates, candidate_metadata):
-                if pair_data is not None:
+                if stored_topology and pair_data is not None:
                     stored_ref_topo = pair_data.get("ref_topology")
                     stored_target_topo = pair_data.get("target_topology")
                     if stored_ref_topo:
@@ -2096,7 +2502,8 @@ def register_commands(app: typer.Typer) -> None:
 
                 # Backfill topology into data store if not already stored
                 if (
-                    has_stored_data
+                    write_back
+                    and has_stored_data
                     and pair_data is not None
                     and pair_data.get("ref_topology") is None
                 ):
@@ -2112,7 +2519,8 @@ def register_commands(app: typer.Typer) -> None:
 
                 # Backfill sampled target topology connectors into data store
                 if (
-                    has_stored_data
+                    write_back
+                    and has_stored_data
                     and pair_data is not None
                     and pair_data.get("target_topo_sampled") is None
                 ):
@@ -2132,7 +2540,7 @@ def register_commands(app: typer.Typer) -> None:
                         )
 
                 # Backfill raw names structs into data store
-                if has_stored_data and pair_data is not None:
+                if write_back and has_stored_data and pair_data is not None:
                     ref_names_struct = (
                         worker_data["ref_names"][candidates[i].ref_idx]
                         if "ref_names" in worker_data
@@ -2162,8 +2570,21 @@ def register_commands(app: typer.Typer) -> None:
 
             # Save feature store and data store (topology backfill)
             if computed > 0:
-                feature_store.save()
-                if has_stored_data:
+                marker = None
+                if snapshot_manifest is not None:
+                    from ..labeling.snapshot import feature_marker
+
+                    marker = feature_marker(
+                        snapshot,
+                        snapshot_manifest,
+                        ds,
+                        labels_dir / "data",
+                        n_rows=computed,
+                        n_skipped=skipped,
+                        stored_topology=stored_topology,
+                    )
+                feature_store.save(snapshot_marker=marker)
+                if write_back and has_stored_data:
                     data_store.save()
                 parts = [f"Computed {computed} features"]
                 if used_stored > 0 or used_lookup > 0:
@@ -2176,6 +2597,11 @@ def register_commands(app: typer.Typer) -> None:
                 parts.append(f"skipped={skipped}")
                 console.print("  " + ", ".join(parts))
             else:
+                if snapshot_manifest is not None:
+                    console.print(
+                        f"  [yellow]{ds}: nothing computed from the snapshot; the existing "
+                        "partition was left unchanged[/yellow]"
+                    )
                 reason = "IDs not in data"
                 if no_stored_rejected > 0:
                     reason += f", {no_stored_rejected} rejected (no stored data)"

@@ -1920,7 +1920,10 @@ def optimize_matches_with_grouping(
         target_id_column: Column name for target IDs
         glue_min_confidence: Grouping-only confidence prune (see
             :func:`find_match_components`). Defaults to
-            ``settings.optimizer_glue_min_confidence``.
+            ``settings.optimizer_glue_min_confidence``, or the raw-0.5 point when
+            that is unset. The pipeline passes the active model's calibrated
+            image (``runner._effective_glue_min_confidence``); direct callers
+            scoring with a calibrated model should do the same.
         corridor_aware: Gate optimizer contiguity on collinear continuation / same
             name. Defaults to ``settings.optimizer_corridor_aware``.
         corridor_max_turn_deg: Collinearity deflection threshold (degrees).
@@ -1934,7 +1937,11 @@ def optimize_matches_with_grouping(
     import time
 
     if glue_min_confidence is None:
-        glue_min_confidence = settings.optimizer_glue_min_confidence
+        glue_min_confidence = (
+            settings.optimizer_glue_min_confidence
+            if settings.optimizer_glue_min_confidence is not None
+            else settings.optimizer_glue_min_confidence_raw
+        )
     if corridor_aware is None:
         corridor_aware = settings.optimizer_corridor_aware
     if corridor_max_turn_deg is None:
