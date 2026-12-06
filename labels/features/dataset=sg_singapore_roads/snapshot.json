@@ -1,0 +1,11 @@
+{
+  "feature_version": "2026-12-06.1",
+  "labels_data_sha256": "06c3ff74c6207fc2edab5e763b1b2f57c1485c5e1c8f85c2cca0d564ae70da8f",
+  "manifest_sha256": "e4fe82ddffa1cbede050de17f125e2887e7640ba2544481d7248cde9f30bb0b2",
+  "migration_sha256": "9e081c950923b065c844853bc4946b19c4fba2aa29643e6bb28c505901670234",
+  "n_parked": 29,
+  "n_rows": 170,
+  "n_skipped": 29,
+  "snapshot_id": "S1",
+  "stored_topology": false
+}
