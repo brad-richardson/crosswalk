@@ -42,6 +42,121 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
+def _explicit_options(ctx: typer.Context, names: list[str]) -> str:
+    """Comma-separated --flags among ``names`` that were set on the command line."""
+    given = [
+        n
+        for n in names
+        if getattr(ctx.get_parameter_source(n), "name", None) not in ("DEFAULT", None)
+    ]
+    return ", ".join("--" + n.replace("_", "-") for n in given)
+
+
+def _harness_eval(
+    *,
+    labels_dir: Path,
+    scheme: str,
+    feature_set: str,
+    seeds: int,
+    k: int,
+    freeze: bool,
+    output_dir: Path,
+    skip_save: bool,
+) -> None:
+    """``crosswalk eval --scheme``: grouped out-of-fold evaluation (roadmap 0.3)."""
+    from rich.table import Table
+
+    from ..evaluation import SCHEMES, ManifestConflictError
+    from ..evaluation.report import freeze_manifest, run_scheme_eval, write_result
+
+    if scheme not in SCHEMES:
+        console.print(f"[red]Unknown scheme {scheme!r}; choose from {', '.join(SCHEMES)}[/red]")
+        raise typer.Exit(1)
+    if seeds < 1:
+        console.print("[red]--seeds must be at least 1[/red]")
+        raise typer.Exit(1)
+    if freeze:
+        try:
+            path, manifest = freeze_manifest(labels_dir, scheme, k=k)
+        except (ValueError, KeyError) as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        console.print(
+            f"[green]Froze {path}: version {manifest['version']}, "
+            f"{manifest['n_pairs']} pairs[/green]"
+        )
+    try:
+        result = run_scheme_eval(labels_dir, scheme, feature_set=feature_set, n_seeds=seeds, k=k)
+    except (ValueError, KeyError) as exc:
+        if isinstance(exc, ManifestConflictError):
+            console.print("[red]The frozen manifest no longer fits the labels.[/red]")
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    s = result.summary
+    if result.k is not None:
+        cov = result.manifest_coverage
+        if cov is None:
+            console.print(
+                f"[yellow]No frozen manifest at eval/manifests/{scheme}-k{k}.json (relative to "
+                "the current directory): folds come from the component hash.[/yellow]"
+            )
+        else:
+            note = (
+                f"Manifest {result.manifest_file}: {cov['pairs_in_manifest']:.1%} of pairs "
+                f"frozen, {cov['manifest_pairs_present']:.1%} of frozen pairs still labelled"
+            )
+            low = min(cov["pairs_in_manifest"], cov["manifest_pairs_present"]) < 0.9
+            console.print(f"[yellow]{note}: consider re-freezing[/yellow]" if low else note)
+    title = (
+        f"{scheme} / {feature_set}: {result.n_folds} folds, {seeds} seed(s)"
+        + (f", manifest v{result.manifest_version}" if result.manifest_version else "")
+        + f" | labels {result.labels_sha256[:12]}"
+    )
+    table = Table(title=title)
+    table.add_column("metric")
+    for col in (
+        "pooled",
+        f"90% CI ({s['n_regions']} regions)",
+        f"90% CI ({s['n_datasets']} datasets)",
+        "macro by dataset",
+        "macro by region",
+    ):
+        table.add_column(col, justify="right")
+    ci_r, ci_d = s["pooled_ci90_region_bootstrap"], s["pooled_ci90_dataset_bootstrap"]
+
+    def band(ci: dict, m: str) -> str:
+        return f"[{ci[m][0]:.3f}, {ci[m][1]:.3f}]" if m in ci else ""
+
+    for m in ("f1", "f1_no_match", "mcc", "auc", "pr_auc", "logloss", "brier", "ece"):
+        table.add_row(
+            m,
+            f"{s['pooled'][m]:.4f}",
+            band(ci_r, m),
+            band(ci_d, m),
+            f"{s['macro_by_dataset'][m]:.4f}",
+            f"{s['macro_by_region'][m]:.4f}",
+        )
+    console.print(table)
+    short = {m: n for m, n in s["macro_groups_by_dataset"].items() if n < s["n_datasets"]}
+    if short:
+        console.print(f"[yellow]Macro-by-dataset skips single-class datasets: {short}[/yellow]")
+    worst = s["by_dataset"].sort_values("f1").head(5)
+    console.print("Lowest per-dataset F1 (vs trivial all-match floor):")
+    for _, row in worst.iterrows():
+        console.print(
+            f"  {row['dataset']}: F1 {row['f1']:.3f} (floor {row['trivial_f1']:.3f}, "
+            f"n={int(row['n'])})"
+        )
+    if s["n_unscored"]:
+        console.print(
+            f"[yellow]{s['n_unscored']} rows unscored (single-class training fold)[/yellow]"
+        )
+    if not skip_save:
+        out = write_result(result, output_dir)
+        console.print(f"[green]Wrote {out}[/green]")
+
+
 def _model_training_sha256(metadata: dict | None) -> str | None:
     """Fingerprint of the rows the artifact's booster was fit on (the refit's, if refit)."""
     metadata = metadata or {}
@@ -53,14 +168,8 @@ def _model_training_sha256(metadata: dict | None) -> str | None:
 
 def _reject_options_with_ship(ctx: typer.Context, names: list[str]) -> None:
     """--ship builds the bundled model: refuse options that would change what it is."""
-    # Compare by name: typer may expose its own ParameterSource enum, not click's.
-    given = [
-        n
-        for n in names
-        if getattr(ctx.get_parameter_source(n), "name", None) not in ("DEFAULT", None)
-    ]
-    if given:
-        flags = ", ".join("--" + n.replace("_", "-") for n in given)
+    flags = _explicit_options(ctx, names)
+    if flags:
         raise typer.BadParameter(f"--ship cannot be combined with {flags}")
 
 
@@ -1535,6 +1644,7 @@ def register_commands(app: typer.Typer) -> None:
 
     @app.command("eval")
     def eval_model(
+        ctx: typer.Context,
         model: Path = typer.Option(
             None,
             "--model",
@@ -1591,6 +1701,25 @@ def register_commands(app: typer.Typer) -> None:
             "--quality-threshold",
             help="Quality threshold for road_good/road_poor split (only used with --loo)",
         ),
+        scheme: str | None = typer.Option(
+            None,
+            "--scheme",
+            help="Grouped evaluation harness: seg, spatial, lodo, locity, locountry or loro "
+            "(leave-one-region-out, the headline). Out-of-fold scores with pooled, "
+            "per-dataset and per-region metrics and region-bootstrap CIs.",
+        ),
+        feature_set: str = typer.Option(
+            "full", "--feature-set", help="With --scheme: full (83) or spark (34)."
+        ),
+        seeds: int = typer.Option(
+            1, "--seeds", help="With --scheme: average out-of-fold scores over this many seeds."
+        ),
+        freeze_manifest: bool = typer.Option(
+            False,
+            "--freeze-manifest",
+            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k5.json from the "
+            "current labels (version bumps when assignments change).",
+        ),
     ):
         """Evaluate ML model performance using cross-validation.
 
@@ -1613,7 +1742,39 @@ def register_commands(app: typer.Typer) -> None:
             # Leave-one-out by type cross-validation
             crosswalk eval --loo --cv-folds 5 --seed 42
             crosswalk eval --loo --quality-threshold 0.3
+
+            # Grouped evaluation harness (roadmap 0.3)
+            crosswalk eval --scheme loro
+            crosswalk eval --scheme lodo --feature-set spark --seeds 3
+            crosswalk eval --scheme seg --freeze-manifest
         """
+        if scheme is not None:
+            if model is not None or loo or dataset:
+                console.print(
+                    "[red]--scheme can't be combined with --model, --loo or --dataset[/red]"
+                )
+                raise typer.Exit(1)
+            ignored = _explicit_options(ctx, ["seed", "by_dataset", "quality_threshold"])
+            if ignored:
+                console.print(
+                    f"[red]--scheme doesn't use {ignored} (use --seeds for seed averaging)[/red]"
+                )
+                raise typer.Exit(1)
+            _harness_eval(
+                labels_dir=labels_dir,
+                scheme=scheme,
+                feature_set=feature_set,
+                seeds=seeds,
+                k=cv_folds,
+                freeze=freeze_manifest,
+                output_dir=output_dir,
+                skip_save=skip_save,
+            )
+            return
+        harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest"])
+        if harness_only:
+            console.print(f"[red]{harness_only} need --scheme[/red]")
+            raise typer.Exit(1)
         if loo and model is not None:
             console.print("[red]--loo and --model are mutually exclusive[/red]")
             raise typer.Exit(1)

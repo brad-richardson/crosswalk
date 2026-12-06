@@ -1,0 +1,238 @@
+# Geography of each dataset, for grouped evaluation (roadmap 0.3b).
+#
+# city:    datasets in the same city are held out together (leave-one-city-out),
+#          because same-city datasets share Overture segments and labelling style:
+#          leave-one-dataset-out leaks between them.
+# country: ISO 3166-1 alpha-2, lower case.
+# region:  the leave-one-region-out unit, the headline generalisation metric. It
+#          tests new geography only, not new sources or new time periods.
+#
+# Every dataset with labels must appear here (tests/unit/test_eval_harness.py).
+# Add new datasets when their labels land; keep region names from this list:
+# africa, east_asia, europe, middle_east, north_america, oceania, south_america,
+# south_asia, southeast_asia.
+
+[datasets.ae_abudhabi_roads]
+city = "ae_abudhabi"
+country = "ae"
+region = "middle_east"
+
+[datasets.au_melbourne_roads]
+city = "au_melbourne"
+country = "au"
+region = "oceania"
+
+[datasets.au_sydney_roads]
+city = "au_sydney"
+country = "au"
+region = "oceania"
+
+[datasets.br_sao_paulo_roads]
+city = "br_sao_paulo"
+country = "br"
+region = "south_america"
+
+[datasets.ca_toronto_roads]
+city = "ca_toronto"
+country = "ca"
+region = "north_america"
+
+[datasets.ch_geneva_hiking_routes]
+city = "ch_geneva"
+country = "ch"
+region = "europe"
+
+[datasets.ch_geneva_pedestrian_network]
+city = "ch_geneva"
+country = "ch"
+region = "europe"
+
+[datasets.ch_grand_geneva_cycle_schema]
+city = "ch_geneva"
+country = "ch"
+region = "europe"
+
+[datasets.co_bogota_bike_network]
+city = "co_bogota"
+country = "co"
+region = "south_america"
+
+[datasets.co_bogota_roads]
+city = "co_bogota"
+country = "co"
+region = "south_america"
+
+[datasets.co_bogota_sidewalks]
+city = "co_bogota"
+country = "co"
+region = "south_america"
+
+[datasets.de_berlin_roads]
+city = "de_berlin"
+country = "de"
+region = "europe"
+
+[datasets.fi_helsinki_roads]
+city = "fi_helsinki"
+country = "fi"
+region = "europe"
+
+[datasets.fr_france_winter_hiking_traces]
+city = "fr_france"
+country = "fr"
+region = "europe"
+
+[datasets.gb_london_roads]
+city = "gb_london"
+country = "gb"
+region = "europe"
+
+[datasets.hk_hongkong_roads]
+city = "hk_hong_kong"
+country = "hk"
+region = "east_asia"
+
+[datasets.in_mumbai_streets]
+city = "in_mumbai"
+country = "in"
+region = "south_asia"
+
+[datasets.jp_tokyo_emergency_roads]
+city = "jp_tokyo"
+country = "jp"
+region = "east_asia"
+
+[datasets.ke_kisumu_roads]
+city = "ke_kisumu"
+country = "ke"
+region = "africa"
+
+[datasets.ke_mombasa_roads]
+city = "ke_mombasa"
+country = "ke"
+region = "africa"
+
+[datasets.ke_nairobi_roads]
+city = "ke_nairobi"
+country = "ke"
+region = "africa"
+
+[datasets.kr_seoul_roads]
+city = "kr_seoul"
+country = "kr"
+region = "east_asia"
+
+[datasets.nl_amsterdam_roads]
+city = "nl_amsterdam"
+country = "nl"
+region = "europe"
+
+[datasets.sg_singapore_footpaths]
+city = "sg_singapore"
+country = "sg"
+region = "southeast_asia"
+
+[datasets.sg_singapore_roads]
+city = "sg_singapore"
+country = "sg"
+region = "southeast_asia"
+
+[datasets.tn_tunis_ml_roads]
+city = "tn_tunis"
+country = "tn"
+region = "africa"
+
+[datasets.us_ada_county_roads]
+city = "us_boise"
+country = "us"
+region = "north_america"
+
+[datasets.us_austin_sidewalks]
+city = "us_austin"
+country = "us"
+region = "north_america"
+
+[datasets.us_boston_bike_network]
+city = "us_boston"
+country = "us"
+region = "north_america"
+
+[datasets.us_boston_sidewalks]
+city = "us_boston"
+country = "us"
+region = "north_america"
+
+[datasets.us_boston_streets]
+city = "us_boston"
+country = "us"
+region = "north_america"
+
+[datasets.us_fort_collins_sidewalks]
+city = "us_fort_collins"
+country = "us"
+region = "north_america"
+
+[datasets.us_fort_collins_streets]
+city = "us_fort_collins"
+country = "us"
+region = "north_america"
+
+[datasets.us_fresno_roads]
+city = "us_fresno"
+country = "us"
+region = "north_america"
+
+[datasets.us_frisco_roads]
+city = "us_frisco"
+country = "us"
+region = "north_america"
+
+[datasets.us_frisco_trails]
+city = "us_frisco"
+country = "us"
+region = "north_america"
+
+[datasets.us_gwinnett_roads]
+city = "us_gwinnett"
+country = "us"
+region = "north_america"
+
+[datasets.us_montana_bozeman]
+city = "us_bozeman"
+country = "us"
+region = "north_america"
+
+[datasets.us_montana_helena]
+city = "us_helena"
+country = "us"
+region = "north_america"
+
+[datasets.us_montana_missoula]
+city = "us_missoula"
+country = "us"
+region = "north_america"
+
+[datasets.us_philadelphia_sidewalks]
+city = "us_philadelphia"
+country = "us"
+region = "north_america"
+
+[datasets.us_seattle_sidewalks]
+city = "us_seattle"
+country = "us"
+region = "north_america"
+
+[datasets.us_usfs_flathead]
+city = "us_usfs_montana"
+country = "us"
+region = "north_america"
+
+[datasets.us_usfs_lolo]
+city = "us_usfs_montana"
+country = "us"
+region = "north_america"
+
+[datasets.us_utah_slc_roads]
+city = "us_salt_lake_city"
+country = "us"
+region = "north_america"
