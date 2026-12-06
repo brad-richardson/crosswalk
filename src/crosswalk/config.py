@@ -829,14 +829,18 @@ class MatcherSettings(BaseSettings):
     # to the calibrated image of raw 0.5 keeps the EFFECTIVE prune population
     # equal to what #267 validated (measured regrouping vs raw baseline drops:
     # Boston 7.0%->4.4%, Seattle 15.3%->11.5% edge-membership churn; monster
-    # counts identical). The pipeline selects between these two based on whether
-    # calibration is actually active on the loaded model (see
-    # runner.py::_effective_glue_min_confidence), so an UNcalibrated model still
+    # counts identical). The calibrated image is a property of each model's
+    # calibrator, not a constant: the hard-coded 0.575 drifted to 0.586 on the
+    # 2026-08 shipped model and is 0.547 on an all-labels refit. So by default
+    # (None) the pipeline derives it at load time as calibrator(raw point) from
+    # the exact model that scored the candidates
+    # (runner.py::_effective_glue_min_confidence). An UNcalibrated model still
     # prunes at the raw-0.5 point and does not silently over-prune.
-    optimizer_glue_min_confidence: float = Field(
-        default=0.575,
-        description="Grouping-only glue prune applied to CALIBRATED P(match). "
-        "0.575 is the calibrated image of the raw-0.5 point #267 validated.",
+    optimizer_glue_min_confidence: float | None = Field(
+        default=None,
+        description="Grouping-only glue prune applied to CALIBRATED P(match). None "
+        "(default) derives it from the active model as calibrator("
+        "optimizer_glue_min_confidence_raw); set a value to override.",
     )
     optimizer_glue_min_confidence_raw: float = Field(
         default=0.5,

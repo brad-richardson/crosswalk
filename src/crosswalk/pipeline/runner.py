@@ -116,6 +116,24 @@ def _calibration_active(model_path: str | Path | None = None) -> bool:
         return False
 
 
+def _calibrated_image(model_path: str | Path | None, raw: float) -> float | None:
+    """The active model's calibrated P(match) for raw score ``raw`` (None if unavailable)."""
+    import numpy as np
+
+    from ..matching.ml import MLMatcher
+
+    try:
+        matcher = MLMatcher(
+            model_path=str(_resolve_model_path(model_path)), allow_version_mismatch=True
+        )
+    except Exception as exc:  # pragma: no cover - defensive; scorer surfaces load errors
+        logger.warning(f"Could not load the model to derive the glue threshold: {exc}")
+        return None
+    if not matcher.calibration_active or matcher.calibrator is None:
+        return None
+    return float(matcher.calibrator.transform(np.array([raw], dtype=np.float64))[0])
+
+
 def _effective_glue_min_confidence(model_path: str | Path | None = None) -> float:
     """Select the grouping-only glue prune for the pipeline's active model.
 
@@ -123,14 +141,23 @@ def _effective_glue_min_confidence(model_path: str | Path | None = None) -> floa
     RAW XGBoost scores at 0.5. When the loaded model applies isotonic calibration
     (``MLMatcher.calibration_active``), ``MatchResult.confidence`` is a calibrated
     P(match), so the equivalent operating point is the calibrated image of raw
-    0.5 (``settings.optimizer_glue_min_confidence``, ~0.575). An uncalibrated
+    0.5 under THAT model's calibrator, derived here at load time (an explicit
+    ``settings.optimizer_glue_min_confidence`` overrides it). An uncalibrated
     model keeps the raw-0.5 point (``settings.optimizer_glue_min_confidence_raw``)
     so it never silently over-prunes. ``model_path`` is the same resolved
     artifact that scored the candidates.
     """
-    if _calibration_active(model_path):
+    raw = settings.optimizer_glue_min_confidence_raw
+    if not _calibration_active(model_path):
+        return raw
+    if settings.optimizer_glue_min_confidence is not None:
         return settings.optimizer_glue_min_confidence
-    return settings.optimizer_glue_min_confidence_raw
+    derived = _calibrated_image(model_path, raw)
+    if derived is None:
+        logger.warning("Calibration is active but its image of the raw glue point is unavailable")
+        return raw
+    logger.info(f"Glue prune: calibrated image of raw {raw} under the active model = {derived:.4f}")
+    return derived
 
 
 def _effective_prune_threshold(
