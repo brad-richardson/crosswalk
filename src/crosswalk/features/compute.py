@@ -1063,6 +1063,13 @@ def _compute_intersection_overlap_features(
     ref_end = float(alignment.overture_end_frac)
     target_start = float(alignment.dataset_start_frac)
     target_end = float(alignment.dataset_end_frac)
+    # Reference boundary physically adjacent to each target boundary. Target
+    # fractions are in the target's own digitisation order, so when the target
+    # runs opposite to the reference (alignment.is_reversed, ~half of real
+    # matches) its start boundary sits at the reference's END boundary.
+    reversed_ = bool(alignment.is_reversed)
+    ref_at_target_start = ref_end if reversed_ else ref_start
+    ref_at_target_end = ref_start if reversed_ else ref_end
 
     # Pre-compute coordinate arrays and per-segment lengths
     ref_coords = np.array(ref_geom_full.coords)
@@ -1095,9 +1102,9 @@ def _compute_intersection_overlap_features(
         post_node_continuation_m = nan
     else:
         if has_start_remainder:
-            # Ref heading at the start boundary
+            # Ref heading at the boundary adjacent to the target's start
             ref_heading_start = compute_heading_at_fraction_numba(
-                ref_coords, ref_seg_lens, ref_length_full, ref_start, 10.0
+                ref_coords, ref_seg_lens, ref_length_full, ref_at_target_start, 10.0
             )
             rad = np.radians(ref_heading_start)
             # float(): np.cos/np.sin return np.float64, which misses numba's
@@ -1114,9 +1121,9 @@ def _compute_intersection_overlap_features(
                 continuation_values.append(cont)
 
         if has_end_remainder:
-            # Ref heading at the end boundary
+            # Ref heading at the boundary adjacent to the target's end
             ref_heading_end = compute_heading_at_fraction_numba(
-                ref_coords, ref_seg_lens, ref_length_full, ref_end, 10.0
+                ref_coords, ref_seg_lens, ref_length_full, ref_at_target_end, 10.0
             )
             rad = np.radians(ref_heading_end)
             hdx, hdy = float(np.cos(rad)), float(np.sin(rad))
@@ -1134,11 +1141,12 @@ def _compute_intersection_overlap_features(
             post_node_continuation_m = nan
 
     # ── 2. Endpoint heading divergence ─────────────────────────────
-    # Max heading difference between ref and target at alignment boundaries
+    # Max heading difference between ref and target at alignment boundaries,
+    # comparing each target boundary with the physically adjacent ref boundary.
     divergence_values = []
 
     ref_heading_at_start = compute_heading_at_fraction_numba(
-        ref_coords, ref_seg_lens, ref_length_full, ref_start, 10.0
+        ref_coords, ref_seg_lens, ref_length_full, ref_at_target_start, 10.0
     )
     target_heading_at_start = compute_heading_at_fraction_numba(
         target_coords, target_seg_lens, target_length_full, target_start, 10.0
@@ -1146,7 +1154,7 @@ def _compute_intersection_overlap_features(
     divergence_values.append(angle_diff_numba(ref_heading_at_start, target_heading_at_start))
 
     ref_heading_at_end = compute_heading_at_fraction_numba(
-        ref_coords, ref_seg_lens, ref_length_full, ref_end, 10.0
+        ref_coords, ref_seg_lens, ref_length_full, ref_at_target_end, 10.0
     )
     target_heading_at_end = compute_heading_at_fraction_numba(
         target_coords, target_seg_lens, target_length_full, target_end, 10.0
