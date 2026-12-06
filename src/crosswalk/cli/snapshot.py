@@ -26,11 +26,16 @@ def snapshot_build(
     out_dir: Path | None = typer.Option(
         None, "--out", help="Output directory (default data/snapshots/<id>)"
     ),
-    radius_m: float = typer.Option(500.0, "--radius-m", help="Buffer around labelled pairs"),
+    radius_m: float | None = typer.Option(
+        None,
+        "--radius-m",
+        help="Clip to this buffer around labelled pairs (default: copy files whole, "
+        "which is the only mode guaranteed to match inference)",
+    ),
     hops: int = typer.Option(3, "--hops", help="Connector / endpoint closure rounds"),
     datasets: list[str] = typer.Option(None, "--dataset", "-D", help="Only these datasets"),
 ):
-    """Clip, hash and freeze the data the labelled pairs' features need."""
+    """Copy (or clip), hash and freeze the data the labelled pairs' features need."""
     from ..labeling.snapshot import SnapshotError, build_snapshot
 
     out = out_dir or Path("data/snapshots") / snapshot_id

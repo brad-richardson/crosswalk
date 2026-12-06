@@ -1,15 +1,19 @@
 """Pinned data snapshots for snapshot-pure feature backfill (docs/FEATURE_STUDY.md D1-D5).
 
 A snapshot is a directory holding, per dataset, the Overture segments and connectors
-and the target file that label features are computed from, clipped to the
-neighbourhood of the labelled pairs, plus a ``manifest.json`` with the sha256 of
-every source and output file. ``crosswalk backfill --snapshot DIR`` reads only
+and the target file that label features are computed from, plus a ``manifest.json``
+with the sha256 of every source and output file and the UTM zone the full source
+projects to. ``crosswalk backfill --snapshot DIR`` reads only
 these files, so features no longer depend on which release happens to be on disk.
 
 File names inside the snapshot match the normal data-dir conventions
 (``filenames.py``), so the usual finders resolve them.
 
-Clipping keeps whole features (never cut geometries):
+By default files are copied whole, so features see exactly the extent inference
+sees. Some context features are not extent-invariant: the parallel-sibling distance
+breaks ties in spatial-index order, and graph features depend on node order. A
+snapshot that must be identical to inference therefore must not clip. With
+``radius_m`` set, clipping keeps whole features (never cut geometries):
 
 - Overture segments that intersect a ``radius_m`` buffer around every stored ref
   and target geometry of the labelled pairs, plus ``hops`` rounds of segments that
@@ -20,8 +24,8 @@ Clipping keeps whole features (never cut geometries):
   whose endpoints lie within ``endpoint_snap_m`` of a kept feature's endpoints
   (targets have no connector ids; native topology clusters endpoints).
 
-Clipping is a contract that features computed on the clip equal those computed on
-the unclipped files; check it with the stability comparison described in the plan.
+Clipping is for portability (hosting snapshots off this machine). Check features
+computed on a clip against the unclipped files before relying on it.
 """
 
 from __future__ import annotations
@@ -62,6 +66,9 @@ class SnapshotManifest:
     overture_releases: dict[str, str | None]  # overture file name -> release from its meta
     datasets: dict[str, dict[str, str | None]]  # dataset -> {"overture": name, "target": name}
     files: dict[str, SnapshotFile] = field(default_factory=dict)
+    # overture segments file name -> EPSG of the UTM zone its *full* extent selects,
+    # so a clipped snapshot projects exactly like the source.
+    utm_epsg: dict[str, int] = field(default_factory=dict)
     code_commit: str | None = None
     schema_version: int = SNAPSHOT_SCHEMA_VERSION
 
@@ -210,13 +217,16 @@ def build_snapshot(
     labels_dir: Path,
     out_dir: Path,
     *,
-    radius_m: float = 500.0,
+    radius_m: float | None = None,
     hops: int = 3,
     endpoint_snap_m: float = 1.0,
     datasets: Iterable[str] | None = None,
     log=print,
 ) -> SnapshotManifest:
-    """Build a clipped, hashed snapshot of the data the labelled pairs need.
+    """Build a hashed snapshot of the data the labelled pairs need.
+
+    ``radius_m=None`` (default) copies every file whole; a radius clips as described
+    in the module docstring.
 
     ``overture_dir`` holds ``<region>_overture_segments/connectors`` files (with
     ``.meta.yaml``); ``target_dir`` holds the target files. They may be the same
@@ -273,10 +283,41 @@ def build_snapshot(
             source_sha256=sha256_file(source) if source else None,
         )
 
+    def copy_whole(src: Path) -> None:
+        import pyarrow.parquet as pq
+
+        dst = out_dir / src.name
+        shutil.copyfile(src, dst)
+        record(dst.name, dst, pq.ParquetFile(dst).metadata.num_rows, src)
+        meta = src.with_name(src.name + ".meta.yaml")
+        if meta.exists():
+            shutil.copyfile(meta, out_dir / meta.name)
+
     for ov_path, ds_list in sorted(by_overture.items()):
         log(f"[snapshot] {ov_path.name}: {', '.join(ds_list)}")
         segs = gpd.read_parquet(ov_path)
         crs = segs.estimate_utm_crs()
+        manifest.utm_epsg[ov_path.name] = int(crs.to_epsg())
+        manifest.overture_releases[ov_path.name] = _read_release(
+            ov_path.with_name(ov_path.name + ".meta.yaml")
+        )
+        con_path = ov_path.with_name(ov_path.name.replace("_segments_", "_connectors_"))
+
+        if radius_m is None:
+            copy_whole(ov_path)
+            if con_path.exists():
+                copy_whole(con_path)
+            for ds in ds_list:
+                tpath = find_target_file(target_dir, ds)
+                if tpath is not None and tpath.name not in manifest.files:
+                    copy_whole(tpath)
+                manifest.datasets[ds] = {
+                    "overture": ov_path.name,
+                    "target": tpath.name if tpath is not None else None,
+                }
+            log(f"  copied whole ({len(segs)} segments)")
+            continue
+
         segs_proj = segs.geometry.to_crs(crs)
         stored = pd.concat([stored_by_ds[d] for d in ds_list], ignore_index=True)
         area = _seed_area(stored, crs, radius_m)
@@ -292,9 +333,7 @@ def build_snapshot(
         meta = ov_path.with_name(ov_path.name + ".meta.yaml")
         if meta.exists():
             shutil.copyfile(meta, out_dir / meta.name)
-        manifest.overture_releases[ov_path.name] = _read_release(meta)
 
-        con_path = ov_path.with_name(ov_path.name.replace("_segments_", "_connectors_"))
         if con_path.exists() and conn_col is not None:
             used = {cid for v in clipped["connectors"].to_numpy() for cid in _connector_ids(v)}
             cons = gpd.read_parquet(con_path)

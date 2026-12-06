@@ -2146,8 +2146,19 @@ def register_commands(app: typer.Typer) -> None:
             ref_gdf["id"] = ref_gdf["id"].astype(str)
             ref_lookup = ref_gdf.set_index("id")
 
-            # Project reference to UTM
-            if ref_gdf.crs is not None and ref_gdf.crs.is_geographic:
+            # Project reference to UTM. A snapshot pins the zone its full source
+            # selects, so a clipped snapshot projects exactly like the original.
+            pinned_epsg = (
+                snapshot_manifest.utm_epsg.get(overture_path.name)
+                if snapshot_manifest is not None
+                else None
+            )
+            if pinned_epsg is not None:
+                from pyproj import CRS
+
+                utm_crs = CRS.from_epsg(pinned_epsg)
+                ref_gdf_proj = ref_gdf.to_crs(utm_crs)
+            elif ref_gdf.crs is not None and ref_gdf.crs.is_geographic:
                 utm_crs = ref_gdf.estimate_utm_crs()
                 ref_gdf_proj = ref_gdf.to_crs(utm_crs)
             else:

@@ -183,6 +183,22 @@ class TestBuildSnapshot:
         assert all(f.source_sha256 for f in m.files.values())
         assert load_snapshot(out).snapshot_id == "S9"
 
+    def test_default_copies_whole_files_and_pins_utm(self, tmp_path):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        out = tmp_path / "snap"
+        m = build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        for name in (
+            f"{DATASET}_overture_segments_v1.0.parquet",
+            f"{DATASET}_overture_connectors_v1.0.parquet",
+            f"{DATASET}_v1.0.parquet",
+        ):
+            assert (out / name).read_bytes() == (data_dir / name).read_bytes()
+            assert m.files[name].sha256 == m.files[name].source_sha256
+        assert m.files[f"{DATASET}_overture_segments_v1.0.parquet"].rows == 5
+        assert m.params["radius_m"] is None
+        assert m.utm_epsg == {f"{DATASET}_overture_segments_v1.0.parquet": 32619}
+        assert load_snapshot(out).utm_epsg == m.utm_epsg
+
     def test_refuses_non_empty_output(self, tmp_path):
         data_dir, labels_dir = _write_fixture(tmp_path)
         out = tmp_path / "snap"

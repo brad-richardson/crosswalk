@@ -172,7 +172,8 @@ crosswalk snapshot build S1 --overture-dir data --target-dir data/raw   # writes
 crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 ```
 
-- `snapshot build` keeps, for each dataset, every Overture segment within `--radius-m` of a labelled pair, plus `--hops` rounds of connector neighbours, the connectors they reference, and the nearby target features. It writes them with a `manifest.json` holding the sha256 of every source and output file.
+- `snapshot build` copies each dataset's Overture segments, connectors and target file whole, with a `manifest.json` holding the sha256 of every source and output file and the UTM zone each source selects.
+- `--radius-m` clips instead: segments near labelled pairs, plus connector-hop closure. That's for portability only. Some context features aren't extent-invariant (the parallel-sibling distance breaks ties in spatial-index order; graph features depend on node order), so only whole copies are guaranteed to match inference.
 - `backfill --snapshot` verifies the hashes and reads only the snapshot:
   - it never fetches;
   - it ignores stored topology unless `--stored-topology` is given;
