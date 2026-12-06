@@ -269,7 +269,7 @@ class TestSnapshotBackfill:
             app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-D", DATASET]
         )
         assert result.exit_code == 0, result.output
-        assert "Computed 1 features" in result.output, result.output
+        assert "Computed 1 features" in unstyle(result.output), result.output
 
         part = labels_dir / f"features/dataset={DATASET}"
         marker = json.loads((part / "snapshot.json").read_text())
