@@ -84,7 +84,7 @@ Safety
     same store is refused and reported.
   * Run ``crosswalk backfill`` afterwards — re-keyed rows still carry features
     computed against the OLD geometry. This is a separate step on purpose:
-    backfill is a thin wrapper around the shared feature pipeline (CLAUDE.md),
+    backfill is a thin wrapper around the shared feature pipeline (docs/DEVELOPMENT.md),
     and mutating label keys is a destructive operation that wants its own
     dry-run and its own review.
 

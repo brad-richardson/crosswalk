@@ -294,6 +294,27 @@ damped iteration in logit space. Gated behind `enable_score_propagation` (defaul
 
 ---
 
+## LLM Decision Model (jev) for Pairs and Stitch Groups (Rejected 2026-09-21)
+
+**Write-up:** [`research/jev_decision_model_trial_2026-09-21.md`](../research/jev_decision_model_trial_2026-09-21.md)
+
+#### What It Was
+TypeSafe's `jev-1.13` "System One" decision model (via OpenRouter's alpha decisions endpoint), tried as (a) a zero-shot pair matcher, (b) extra features or pseudo-labels for XGBoost, and (c) a joint resolver for M:N stitch groups. 5,457 pair calls and 638 stitch-group calls cost $0.47.
+
+#### Results
+| Surface | jev | Baseline |
+|---|---|---|
+| Pair AUC (zero-shot) | 0.80 | XGBoost OOF 0.97 |
+| XGBoost + 4 jev features, F1 | 0.9255 | 0.9270 without |
+| Stitch edge-F1 / exact-group (informed) | 0.904 / 0.52 | optimizer 0.943 / 0.78 |
+
+#### Why Rejected
+- Far below the existing models on both surfaces. As a feature it adds nothing, since its signal comes from the same evidence XGBoost already has.
+- Pseudo-labels hurt XGBoost under simulated label scarcity.
+
+#### Lessons Learned
+- The trial's stitch baseline exposed a real resolver defect, an inverted `scale_pos_weight` (see `research/resolver_gap_diagnosis_2026-09-21.md`, carried into roadmap 3.3).
+
 ## Template for Future Entries
 
 ### Feature Name (Removed/Parked YYYY-MM-DD)

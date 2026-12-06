@@ -1,5 +1,7 @@
 # Scaling Roadmap
 
+> **Superseded 2026-12-06 by [`ROADMAP.md`](ROADMAP.md).** Kept as history; open items worth keeping are carried there.
+
 Written 2026-07-05, synthesizing the seven-workstream scaling wave (PRs #271–#277)
 plus the product-scope decisions made the same day. This is the planning document
 for scaling the matching + stitching pipeline; `docs/EVAL_ROADMAP.md` remains the
