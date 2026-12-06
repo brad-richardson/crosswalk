@@ -8,6 +8,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
+from click import unstyle
 from shapely.geometry import LineString
 from typer.testing import CliRunner
 
@@ -304,7 +305,7 @@ class TestSnapshotBackfill:
             app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-D", DATASET]
         )
         assert result.exit_code == 1
-        assert "does not cover" in result.output
+        assert "does not cover" in unstyle(result.output)
 
     @pytest.mark.parametrize("flag", ["--auto-fetch", "--missing-only"])
     def test_snapshot_rejects_impure_flags(self, tmp_path, flag):
@@ -315,7 +316,7 @@ class TestSnapshotBackfill:
             app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), flag]
         )
         assert result.exit_code != 0
-        assert "--snapshot" in result.output
+        assert "--snapshot" in unstyle(result.output)
 
 
 def test_backfill_no_longer_auto_fetches_by_default(tmp_path, monkeypatch):
@@ -330,7 +331,7 @@ def test_backfill_no_longer_auto_fetches_by_default(tmp_path, monkeypatch):
         app, ["backfill", "-l", str(labels_dir), "-d", str(data_dir), "-D", DATASET]
     )
     assert result.exit_code == 1
-    assert "--auto-fetch" in result.output
+    assert "--auto-fetch" in unstyle(result.output)
 
 
 class TestSnapshotHardening:
@@ -447,7 +448,7 @@ class TestSnapshotHardening:
             app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-d", str(data_dir)]
         )
         assert result.exit_code != 0
-        assert "--data-dir" in result.output
+        assert "--data-dir" in unstyle(result.output)
 
     def test_clipped_snapshot_refuses_changed_labels(self, tmp_path):
         data_dir, labels_dir = _write_fixture(tmp_path)
@@ -467,4 +468,4 @@ class TestSnapshotHardening:
             app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-D", DATASET]
         )
         assert result.exit_code == 1
-        assert "changed since" in result.output
+        assert "changed since" in unstyle(result.output)
