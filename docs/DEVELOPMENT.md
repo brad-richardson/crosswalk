@@ -165,6 +165,22 @@ the backfill command — it defeats the purpose and causes train/test skew.
 
 See `tests/unit/test_backfill_parity.py` for the test that enforces this invariant.
 
+**Snapshot-pure backfill** (`docs/FEATURE_STUDY.md` D1–D5). Without `--snapshot`, backfill reads whatever is in `--data-dir`. For any ref whose id still exists there, it uses the *current* release's geometry and attributes, and network context always comes from that data dir. So a label's features depend on which release is on disk. To pin them:
+
+```bash
+crosswalk snapshot build S1 --overture-dir data --target-dir data/raw   # writes data/snapshots/S1/
+crosswalk backfill --snapshot data/snapshots/S1 --include-agent
+```
+
+- `snapshot build` copies each dataset's Overture segments, connectors and target file whole, with a `manifest.json` holding the sha256 of every source and output file and the UTM zone each source selects.
+- `--radius-m` clips instead: segments near labelled pairs, plus connector-hop closure. That's for portability only. Some context features aren't extent-invariant (the parallel-sibling distance breaks ties in spatial-index order; graph features depend on node order), so only whole copies are guaranteed to match inference.
+- `backfill --snapshot` verifies the hashes and reads only the snapshot:
+  - it never fetches;
+  - it ignores stored topology unless `--stored-topology` is given;
+  - it never writes back to `labels/data`;
+  - it records the snapshot in each feature partition's `snapshot.json`. A later backfill from live data removes that marker.
+- Backfill no longer fetches a missing Overture release silently; pass `--auto-fetch` to allow it.
+
 ## Change Tracking
 
 ### Before/After Comparison for PRs
