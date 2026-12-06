@@ -56,6 +56,9 @@ class SideRules:
     # the check only flags the pair for audit (a sidewalk 4 m from its street is
     # a distinct feature, not a switch). None disables the check.
     unique_margin_m: float | None
+    # Carry also needs Hausdorff <= this share of the stored length: on a 5 m
+    # junction stub a 2 m end shift turns it onto the cross street.
+    carry_max_hausdorff_share: float | None = None
     unique_max_share: float = 0.5
     unique_max_heading_deg: float = 20.0
 
@@ -71,6 +74,7 @@ class MigrationRules:
         re_id_max_hausdorff_m=2.0,
         re_id_max_length_change=0.05,
         unique_margin_m=3.0,
+        carry_max_hausdorff_share=0.25,
     )
     target: SideRules = SideRules(
         carry_max_hausdorff_m=1.0,
@@ -82,6 +86,44 @@ class MigrationRules:
     # The target's projected interval on the reference, as fractions of the
     # reference length, may move at most this much between stored and snapshot.
     max_interval_shift: float = 0.10
+
+
+def pairs_digest(labels_data_dir: Path, dataset: str) -> str | None:
+    """sha256 over a dataset's stored pair keys and labeling-time geometry.
+
+    Binds a migration to the stored pairs it was computed from. Only keys and
+    geometry are hashed: live backfill legitimately rewrites names and topology.
+    """
+    import hashlib
+
+    import shapely
+
+    path = Path(labels_data_dir) / f"dataset={dataset}" / "data.parquet"
+    if not path.exists():
+        return None
+    df = pd.read_parquet(path, columns=["gers_id", "target_id", "ref_geometry", "target_geometry"])
+    h = hashlib.sha256()
+    rows = sorted(
+        zip(
+            df["gers_id"].astype(str),
+            df["target_id"].astype(str),
+            df["ref_geometry"],
+            df["target_geometry"],
+            strict=True,
+        ),
+        key=lambda r: (r[0], r[1]),
+    )
+    for gid, tid, rg, tg in rows:
+        h.update(f"{gid}\x00{tid}\x00".encode())
+        for g in (rg, tg):
+            b = (
+                g
+                if isinstance(g, bytes | bytearray)
+                else (shapely.to_wkb(g) if g is not None else b"")
+            )
+            h.update(len(b).to_bytes(8, "little"))
+            h.update(bytes(b))
+    return h.hexdigest()
 
 
 def migration_path(labels_dir: Path, snapshot_id: str) -> Path:
@@ -178,7 +220,10 @@ def _resolve_side(stored_geom, stored_id: str, live, tree, rules: SideRules) -> 
             reversed=_orientation_reversed(stored_geom, g),
             geom=g,
         )
-        if not _within(hd, ratio, rules.carry_max_hausdorff_m, rules.carry_max_length_change):
+        max_hd = rules.carry_max_hausdorff_m
+        if rules.carry_max_hausdorff_share is not None:
+            max_hd = min(max_hd, rules.carry_max_hausdorff_share * stored_geom.length)
+        if not _within(hd, ratio, max_hd, rules.carry_max_length_change):
             out["reason"] = "geometry_changed"
         else:
             out.update(
@@ -205,6 +250,8 @@ def _resolve_side(stored_geom, stored_id: str, live, tree, rules: SideRules) -> 
     if _within(hd, ratio, rules.re_id_max_hausdorff_m, rules.re_id_max_length_change):
         if second_hd <= 2 * hd or second_hd <= rules.re_id_max_hausdorff_m:
             out["reason"] = "ambiguous"
+        elif int((live.index == cid).sum()) > 1:
+            out["reason"] = "duplicate_id"
         elif _not_unique(stored_geom, cid, hd, live, tree, rules):
             out["reason"] = "not_unique"
         else:
@@ -263,7 +310,7 @@ def migrate_dataset(
     import geopandas as gpd
     import shapely
 
-    from ..utils.geometry import filter_to_linestrings
+    from ..utils.geometry import filter_to_linestrings, flatten_to_linestring
 
     def load(path: Path):
         gdf = gpd.read_parquet(path, columns=["id", "geometry"])
@@ -273,8 +320,11 @@ def migrate_dataset(
         return gdf
 
     def project(wkb_or_geom):
+        # Flatten like backfill does for stored geometry, so a multi-part stored
+        # line is compared as the line features would actually use.
         geoms = [
-            shapely.from_wkb(g) if isinstance(g, bytes | bytearray) else g for g in wkb_or_geom
+            flatten_to_linestring(shapely.from_wkb(g) if isinstance(g, bytes | bytearray) else g)
+            for g in wkb_or_geom
         ]
         return gpd.GeoSeries(geoms, crs="EPSG:4326").to_crs(epsg).to_numpy()
 
@@ -397,6 +447,7 @@ def migrate_labels(
         "n_pairs": int(len(table)),
         "by_status": table["status"].value_counts().to_dict() if len(table) else {},
         "by_reason": table["reason"].value_counts().to_dict() if len(table) else {},
+        "pairs_sha256": {ds: pairs_digest(data_root, ds) for ds in wanted},
     }
     return table, summary
 
@@ -423,10 +474,14 @@ def load_migration(labels_dir: Path, snapshot_id: str, manifest_sha256: str) -> 
             f"{path} was built for a different {snapshot_id} manifest; re-run "
             "`crosswalk snapshot migrate`"
         )
-    return pd.read_parquet(path)
+    table = pd.read_parquet(path)
+    table.attrs["summary"] = summary
+    return table
 
 
-def parked_label_keys(labels_dir: Path, strict: bool = True) -> tuple[str | None, pd.DataFrame]:
+def parked_label_keys(
+    labels_dir: Path, strict: bool = True, datasets: set[str] | None = None
+) -> tuple[str | None, pd.DataFrame]:
     """The snapshot the feature store was computed from, and the pairs parked there.
 
     Reads every ``labels/features/dataset=*/snapshot.json``. Returns ``(None, empty)``
@@ -446,6 +501,8 @@ def parked_label_keys(labels_dir: Path, strict: bool = True) -> tuple[str | None
         if not (part / "data.parquet").exists():
             continue
         ds = part.name.split("=", 1)[1]
+        if datasets is not None and ds not in datasets:
+            continue
         mp = part / SNAPSHOT_MARKER
         if mp.exists():
             markers[ds] = json.loads(mp.read_text())
@@ -467,7 +524,7 @@ def parked_label_keys(labels_dir: Path, strict: bool = True) -> tuple[str | None
         if strict and used - {None}:
             raise ValueError(f"features used a migration for {snapshot_id}, but {path} is gone")
         return snapshot_id, empty
-    if strict and used != {sha256_file(path)}:
+    if strict and used - {None} and used != {sha256_file(path)}:
         raise ValueError(
             f"features were computed under a different {snapshot_id} migration than {path}; "
             "re-run the snapshot backfill"
@@ -475,3 +532,29 @@ def parked_label_keys(labels_dir: Path, strict: bool = True) -> tuple[str | None
     table = pd.read_parquet(path)
     parked = table.loc[table["status"] == PARK, ["dataset", "gers_id", "target_id"]]
     return snapshot_id, parked.astype(str)
+
+
+def drop_parked_labels(labels: pd.DataFrame, labels_dir: Path, *, strict: bool) -> pd.DataFrame:
+    """Leave out labels parked by the feature store's snapshot migration.
+
+    Training joins labels to features; parked pairs deliberately have none.
+    Scoped to the datasets present in ``labels``. A no-op for live stores.
+    """
+    from loguru import logger
+
+    if len(labels) == 0 or "dataset" not in labels.columns:
+        return labels
+    snapshot_id, parked = parked_label_keys(
+        labels_dir, strict=strict, datasets=set(labels["dataset"].dropna().astype(str))
+    )
+    if not len(parked):
+        return labels
+    keys = labels[["dataset", "gers_id", "target_id"]].astype(str)
+    is_parked = (
+        keys.merge(parked.drop_duplicates(), how="left", indicator=True)["_merge"] == "both"
+    ).to_numpy()
+    if is_parked.any():
+        logger.info(
+            f"Leaving out {int(is_parked.sum())} labels parked by the {snapshot_id} migration"
+        )
+    return labels[~is_parked].reset_index(drop=True)

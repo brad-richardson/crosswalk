@@ -112,8 +112,8 @@ def test_moved_ref_parks_and_gets_no_features(tmp_path):
     row = _migrate(snap, labels_dir).loc[(REF_ID, TARGET_ID)]
     assert row["status"] == "park" and row["reason"] == "ref_geometry_changed"
     df, out = _features(labels_dir, snap)
-    assert df is None
-    assert "nothing computed" in out
+    assert df is not None and len(df) == 0
+    assert "wrote an empty snapshot partition" in " ".join(out.split())
 
 
 def test_split_ref_parks_with_full_successor_coverage(tmp_path):
@@ -330,5 +330,151 @@ def test_training_load_refuses_mixed_snapshot_and_live_partitions(tmp_path):
     live = FeatureStore("us_other_streets", features_dir=labels_dir / "features")
     live.add("x", "y", {})
     live.save()
+    from crosswalk.labeling.migration import parked_label_keys
+
     with pytest.raises(ValueError, match="mix snapshots"):
-        LabelStore.load_all(labels_dir, skip_errors=False)
+        parked_label_keys(labels_dir, strict=True)
+    # Scoped to the labelled datasets, the unlabelled live partition is irrelevant.
+    assert len(LabelStore.load_all(labels_dir, skip_errors=False)) == 1
+
+
+def test_short_stub_that_turns_parks(tmp_path):
+    """A 3 m end shift is within 5 m but turns a ~9 m stub by ~18 degrees (cap 2.25 m)."""
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    (x0, y0), _ = LINE_A.coords
+    stub = LineString([(x0, y0), (x0 + 0.00011, y0)])  # ~9 m
+    turned = LineString([(x0, y0), (x0 + 0.00011, y0 + 0.000027)])  # end ~3 m north
+
+    store = DataStore(DATASET, data_dir=labels_dir / "data")
+    store.add(
+        gers_id="stub",
+        target_id=TARGET_ID,
+        ref_geometry=stub,
+        target_geometry=LINE_A_OFF,
+        ref_class="residential",
+        target_class="residential",
+    )
+    store.save()
+
+    def add_turned(g):
+        row = g[g["id"] == REF_ID].assign(id="stub")
+        row["geometry"] = [turned]
+        return pd.concat([g, row], ignore_index=True)
+
+    _edit_parquet(_ref_path(data_dir), add_turned)
+    row = _migrate(_snapshot(tmp_path, data_dir, labels_dir), labels_dir).loc[("stub", TARGET_ID)]
+    assert row["ref_hausdorff_m"] < 5.0
+    assert row["status"] == "park" and row["reason"] == "ref_geometry_changed"
+
+
+def _move_ref(data_dir):
+    def move(g):
+        g = g.copy()
+        g.loc[g["id"] == REF_ID, "geometry"] = affinity.translate(LINE_A, yoff=0.0005)
+        return g
+
+    _edit_parquet(_ref_path(data_dir), move)
+
+
+def test_fully_parked_dataset_replaces_a_stale_live_partition(tmp_path):
+    from crosswalk.labeling.label_store import LabelStore
+
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    live = runner.invoke(
+        app, ["backfill", "-l", str(labels_dir), "-D", DATASET, "-d", str(data_dir)]
+    )
+    assert live.exit_code == 0, live.output
+    _move_ref(data_dir)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    df, out = _features(labels_dir, snap)
+    assert df is not None and len(df) == 0
+    marker = json.loads((labels_dir / f"features/dataset={DATASET}/snapshot.json").read_text())
+    assert marker["n_rows"] == 0 and marker["n_parked"] == 1
+    assert len(LabelStore.load_all(labels_dir, skip_errors=False)) == 0
+
+
+def test_strict_load_scope_ignores_excluded_live_partitions(tmp_path):
+    from crosswalk.labeling.feature_store import FeatureStore
+    from crosswalk.labeling.label_store import LabelStore
+
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    _features(labels_dir, snap)
+    other = FeatureStore("us_other_streets", features_dir=labels_dir / "features")
+    other.add("x", "y", {})
+    other.save()
+    loaded = LabelStore.load_all(
+        labels_dir, skip_errors=False, exclude_datasets=["us_other_streets"]
+    )
+    assert list(loaded["gers_id"]) == [REF_ID]
+
+
+def test_drop_parked_labels_applies_to_any_label_frame(tmp_path):
+    from crosswalk.labeling.migration import drop_parked_labels
+
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    _move_ref(data_dir)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    _features(labels_dir, snap)
+    agent = pd.DataFrame({"dataset": [DATASET], "gers_id": [REF_ID], "target_id": [TARGET_ID]})
+    assert len(drop_parked_labels(agent, labels_dir, strict=True)) == 0
+
+
+def test_changed_stored_pairs_after_migrate_are_refused(tmp_path):
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    store = DataStore(DATASET, data_dir=labels_dir / "data")
+    store.add(
+        gers_id="seg-far",
+        target_id="t-far",
+        ref_geometry=LINE_FAR,
+        target_geometry=LINE_FAR,
+        ref_class="residential",
+        target_class="residential",
+    )
+    store.save()
+    result = runner.invoke(
+        app, ["backfill", "-l", str(labels_dir), "-D", DATASET, "--snapshot", str(snap)]
+    )
+    assert result.exit_code == 1
+    assert "changed since" in " ".join(unstyle(result.output).split())
+
+
+def test_both_sides_reversed_keeps_the_pair(tmp_path):
+    data_dir, labels_dir = _write_fixture(tmp_path)
+
+    def flip(gdf, fid):
+        gdf = gdf.copy()
+        m = gdf["id"] == fid
+        gdf.loc[m, "geometry"] = [LineString(list(gdf.loc[m, "geometry"].iloc[0].coords)[::-1])]
+        return gdf
+
+    _edit_parquet(_ref_path(data_dir), lambda g: flip(g, REF_ID))
+    _edit_parquet(_target_path(data_dir), lambda g: flip(g, TARGET_ID))
+    row = _migrate(_snapshot(tmp_path, data_dir, labels_dir), labels_dir).loc[(REF_ID, TARGET_ID)]
+    assert row["status"] == "carry" and row["ref_reversed"] and row["target_reversed"]
+
+
+def test_stored_topology_is_refused_with_a_migration(tmp_path):
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    result = runner.invoke(
+        app,
+        [
+            "backfill",
+            "-l",
+            str(labels_dir),
+            "-D",
+            DATASET,
+            "--snapshot",
+            str(snap),
+            "--stored-topology",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "--stored-topology" in unstyle(result.output)

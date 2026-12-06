@@ -31,8 +31,19 @@
 
 - **S1 targets:** four target files in `data/raw` had been re-fetched without `crosswalk data reclassify`: Kisumu 100% `unknown`, Bogotá 10%, Amsterdam 12%, Berlin 5%. That's the likely source of the July class inconsistency below. S1 is built from a reclassified copy; S0 keeps the raw files, so it still reproduces July.
 - **Migration to S1** (`crosswalk snapshot migrate`, mapping table `labels/migrations/S1.parquet`):
-  - 5,578 stored pairs: **5,119 carry, 3 re-id, 456 park (8.2%)**. 268 carries are flagged near-parallel for the audit.
-  - Parked by cause: ref missing 296 (mostly splits and merges, median successor coverage 1.0), ref geometry changed 120, target missing or changed 28, interval or orientation changed 8.
+  - 5,578 stored pairs: **5,116 carry, 3 re-id, 459 park (8.2%)**. 268 carries are flagged near-parallel for the audit.
+  - Parked by cause: ref missing 296 (mostly splits and merges, median successor coverage 1.0), ref geometry changed 125, target missing or changed 32, interval or orientation changed 6.
+  - **Audit:** 628 labelled pairs, with strata hidden from the reviewers.
+
+    | Stratum | Result |
+    |---|---|
+    | flagged near-parallel carries | 255 of 256 same feature and extent |
+    | random carries | 309 of 309 (error ≤ about 1%, 95% one-sided) |
+    | re-ids | 3 of 3 |
+    | parked | 2 of 60 show an obvious single successor |
+
+    - The one miss was a 5 m junction stub that turned onto the cross street. It added the rule that a carry needs Hausdorff ≤ 25% of the stored length; that rule parks 3 stubs.
+    - Label-quality notes (no verdicts changed) feed the label-noise sensitivity analysis: 21 questionable labels, mostly `match` on short connectors, and inconsistent Boston sidewalk-vs-road verdicts.
   - Human match labels park more often than no-match (9.0% vs 6.5%).
   - Mumbai is the hot spot (about a third parked).
 
@@ -76,7 +87,7 @@
 - **A cross-release stability signal:** on pairs carried unchanged in both snapshots, how much a feature moves between S0 and S1. This feeds stage 0 integrity.
 
 **D3. Migration rules, ref side (per pair, with an explicit old→new mapping table kept):**
-- **carry:** the same id, Hausdorff ≤ 5 m and length within 10%.
+- **carry:** the same id, Hausdorff ≤ 5 m (and ≤ 25% of the stored length) and length within 10%.
   - *Changed 2026-12-06:* the unique-correspondence check (no other S1 segment within offset + 3 m over ≥ 50% of the length) only **flags** carries for the audit.
   - As first written, it parked 454 carries. The competitors were crosswalks crossing roads and sidewalks 3–4 m beside streets: distinct features, not switches. A carried id is its own identity evidence.
 - **Interval and orientation:** the aligned interval and `is_reversed` must still agree, else re-verify.
