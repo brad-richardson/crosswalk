@@ -168,3 +168,4 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
 - 2026-12-06: maintenance pass added (0.8).
 - 2026-12-06: panel voters isolated from repo agent docs (#490). opencode seats had been loading the repo `CLAUDE.md` as rules in every earlier wave. Brad approved the provenance era bump to `2026-12-06.1`, so old and new ballots are separate invocation populations.
 - 2026-12-06: agent PR workflow adopted. Open the PR, run a subagent review, fix should-fix-and-above findings, merge when CI is green, ask when ambiguous (codified in `AGENTS.md`).
+- 2026-12-06: evaluation harness v1 (0.3a–c) landed as `crosswalk eval --scheme`. The ablation scripts were not committed under `research/` as planned, because they read platform-side artifacts; the harness supersedes them. Re-freezing a manifest keeps existing assignments and bumps the version only when a pair moves or disappears, or when new labels link frozen folds.

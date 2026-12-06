@@ -25,19 +25,24 @@ def pair_metrics(y: np.ndarray, p: np.ndarray, threshold: float = 0.5) -> dict[s
 
     ``trivial_f1`` is the match-class F1 of predicting "match" for every pair
     (2r / (1 + r) at match rate r): the floor a model must clear on that slice.
-    Rank metrics (AUC, PR-AUC) and log loss are NaN when only one class is present.
+    Rank metrics (AUC, PR-AUC) and MCC are NaN when only one class is present, and
+    each class's F1 is NaN when that class is absent, so macro means skip the slice
+    for every such metric alike (the summary reports how many groups each covers).
+    ``logloss`` and ``ece`` are on the probabilities given (raw scores include the
+    ``scale_pos_weight`` bias), and per-slice ECE on small slices is biased upward.
     """
     y = np.asarray(y, dtype=int)
     p = np.asarray(p, dtype=float)
     pred = (p >= threshold).astype(int)
     n = len(y)
     rate = float(y.mean()) if n else float("nan")
-    both = n > 0 and 0 < y.sum() < n
+    n_pos = int(y.sum())
+    both = n > 0 and 0 < n_pos < n
     out = {
         "n": float(n),
         "match_rate": rate,
-        "f1": f1_score(y, pred, zero_division=0) if n else float("nan"),
-        "f1_no_match": f1_score(1 - y, 1 - pred, zero_division=0) if n else float("nan"),
+        "f1": f1_score(y, pred, zero_division=0) if n_pos else float("nan"),
+        "f1_no_match": f1_score(1 - y, 1 - pred, zero_division=0) if n - n_pos else float("nan"),
         "mcc": matthews_corrcoef(y, pred) if both else float("nan"),
         "accuracy": float((pred == y).mean()) if n else float("nan"),
         "auc": roc_auc_score(y, p) if both else float("nan"),
@@ -128,22 +133,37 @@ def summarize(
     n_boot: int = 1000,
     seed: int = 0,
 ) -> dict:
-    """Pooled metrics (with region-level bootstrap CIs) plus macro means by dataset and region."""
+    """Pooled metrics with bootstrap CIs, plus macro means by dataset and region.
+
+    CIs resample whole regions (few, unequal clusters: coarse, conservative) and
+    whole datasets (more clusters, but same-city datasets aren't independent).
+    """
     pooled = pair_metrics(y, p, threshold)
-    regions = meta["region"].to_numpy()
-    ci = {
-        m: cluster_bootstrap_ci(y, p, regions, m, n_boot=n_boot, seed=seed, threshold=threshold)[1:]
-        for m in ("f1", "mcc", "auc", "logloss")
-    }
+
+    def cis(clusters: np.ndarray) -> dict[str, list[float]]:
+        return {
+            m: list(
+                cluster_bootstrap_ci(
+                    y, p, clusters, m, n_boot=n_boot, seed=seed, threshold=threshold
+                )[1:]
+            )
+            for m in ("f1", "mcc", "auc", "logloss")
+        }
+
     by_dataset = grouped_metrics(meta, y, p, "dataset", threshold)
     by_region = grouped_metrics(meta, y, p, "region", threshold)
     by_type = grouped_metrics(meta, y, p, "type_group", threshold)
     cols = ["f1", "f1_no_match", "mcc", "auc", "pr_auc", "logloss", "brier", "ece"]
     return {
         "pooled": pooled,
-        "pooled_ci90_region_bootstrap": {m: list(v) for m, v in ci.items()},
+        "pooled_ci90_region_bootstrap": cis(meta["region"].to_numpy()),
+        "pooled_ci90_dataset_bootstrap": cis(meta["dataset"].to_numpy()),
+        "n_regions": int(meta["region"].nunique()),
+        "n_datasets": int(meta["dataset"].nunique()),
         "macro_by_dataset": by_dataset[cols].mean(numeric_only=True).to_dict(),
         "macro_by_region": by_region[cols].mean(numeric_only=True).to_dict(),
+        "macro_groups_by_dataset": by_dataset[cols].notna().sum().astype(int).to_dict(),
+        "macro_groups_by_region": by_region[cols].notna().sum().astype(int).to_dict(),
         "by_dataset": by_dataset,
         "by_region": by_region,
         "by_type_group": by_type,

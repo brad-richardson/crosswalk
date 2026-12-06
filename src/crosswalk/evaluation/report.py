@@ -12,7 +12,14 @@ import numpy as np
 import pandas as pd
 
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION, SPARK_PORTABLE_FEATURES
-from .folds import KFOLD_SCHEMES, build_manifest, cluster_labels, make_folds, pair_keys
+from .folds import (
+    KFOLD_SCHEMES,
+    build_manifest,
+    cluster_labels,
+    make_folds,
+    manifest_coverage,
+    pair_keys,
+)
 from .harness import load_eval_frame, run_oof
 from .metrics import summarize
 
@@ -52,6 +59,19 @@ class SchemeResult:
     n_folds: int
     manifest_version: int | None
     oof: pd.DataFrame
+    n_seeds: int = 1
+    k: int | None = None
+    manifest_file: str | None = None
+    manifest_coverage: dict[str, float] | None = None
+    labels_sha256: str = ""
+
+
+def labels_fingerprint(meta: pd.DataFrame) -> str:
+    """sha256 over the sorted (pair key, label) rows: ties a number to a label set."""
+    import hashlib
+
+    rows = sorted(zip(pair_keys(meta).tolist(), meta["label"].astype(str), strict=True))
+    return hashlib.sha256("\n".join(f"{k}\t{v}" for k, v in rows).encode()).hexdigest()
 
 
 def run_scheme_eval(
@@ -67,10 +87,12 @@ def run_scheme_eval(
     """Out-of-fold scoring of one feature set under one scheme, with summary metrics."""
     if feature_set not in FEATURE_SETS:
         raise ValueError(f"Unknown feature set {feature_set!r}; choose from {list(FEATURE_SETS)}")
+    if n_seeds < 1:
+        raise ValueError("--seeds must be at least 1")
     frame = load_eval_frame(labels_dir)
-    manifest = (
-        load_manifest(manifest_path(scheme, k, manifest_dir)) if scheme in KFOLD_SCHEMES else None
-    )
+    kfold = scheme in KFOLD_SCHEMES
+    mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
+    manifest = load_manifest(mpath) if kfold else None
     seeds = tuple(range(n_seeds))
     probs = run_oof(
         frame, scheme, features=FEATURE_SETS[feature_set], seeds=seeds, k=k, manifest=manifest
@@ -91,6 +113,11 @@ def run_scheme_eval(
         n_folds=len(make_folds(frame, scheme, k=k, manifest=manifest)),
         manifest_version=(manifest or {}).get("version"),
         oof=oof,
+        n_seeds=n_seeds,
+        k=k if kfold else None,
+        manifest_file=str(mpath) if manifest is not None else None,
+        manifest_coverage=manifest_coverage(frame.meta, manifest),
+        labels_sha256=labels_fingerprint(frame.meta),
     )
 
 
@@ -102,18 +129,37 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
     s = result.summary
     for name in ("by_dataset", "by_region", "by_type_group"):
         s[name].to_csv(out / f"{name}.csv", index=False)
+    from ..provenance import source_commit_provenance
+
+    prov = source_commit_provenance()
     payload = {
         "scheme": result.scheme,
         "feature_set": result.feature_set,
         "feature_version": FEATURE_VERSION,
+        "n_seeds": result.n_seeds,
+        "k": result.k,
+        "threshold": 0.5,
+        "probabilities": "raw (uncalibrated) out-of-fold",
+        "labels_sha256": result.labels_sha256,
+        "source_commit": prov.get("sha"),
+        "tracked_dirty": prov.get("tracked_dirty"),
         "n_folds": result.n_folds,
+        "manifest_file": result.manifest_file,
         "manifest_version": result.manifest_version,
+        "manifest_coverage": result.manifest_coverage,
         "n_unscored": s["n_unscored"],
+        "n_regions": s["n_regions"],
+        "n_datasets": s["n_datasets"],
         "pooled": s["pooled"],
         "pooled_ci90_region_bootstrap": s["pooled_ci90_region_bootstrap"],
+        "pooled_ci90_dataset_bootstrap": s["pooled_ci90_dataset_bootstrap"],
         "macro_by_dataset": s["macro_by_dataset"],
         "macro_by_region": s["macro_by_region"],
+        "macro_groups_by_dataset": s["macro_groups_by_dataset"],
+        "macro_groups_by_region": s["macro_groups_by_region"],
     }
-    (out / "summary.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    (out / "summary.json").write_text(
+        json.dumps(payload, indent=2, allow_nan=True) + "\n", encoding="utf-8"
+    )
     result.oof.to_parquet(out / "oof.parquet", index=False)
     return out

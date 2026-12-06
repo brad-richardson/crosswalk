@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
-from ..config import FEATURE_COLUMNS
+from ..config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
 from .folds import Fold, make_folds
 from .regions import dataset_geography
 
@@ -90,11 +90,21 @@ def load_eval_frame(
     names = list(feature_names or FEATURE_COLUMNS)
     matcher = MLMatcher()
     df = LabelStore.load_all(labels_dir, skip_errors=False)
+    if df.empty or "label" not in df.columns:
+        raise ValueError(f"No labels found under {labels_dir}")
     df = df[df["label"].isin({"match", "no_match"})].copy()
+    if df.empty:
+        raise ValueError(f"No match/no_match labels under {labels_dir}")
     matcher._check_feature_versions(df, allow_stale_features=allow_stale_features)
     df = matcher._validate_training_pairs(df, max_hausdorff_m=max_hausdorff_m)
     df = _canonicalize_training_frame(df, source="Evaluation").reset_index(drop=True)
 
+    # Like train(): a missing feature column is an error unless it is pending backfill.
+    missing = sorted(set(names) - set(df.columns) - PENDING_BACKFILL_FEATURES)
+    if missing:
+        raise ValueError(
+            f"Labels are missing {len(missing)} features: {missing}. Run crosswalk backfill."
+        )
     X = matcher._cap_infinities(df.reindex(columns=names).to_numpy(dtype=np.float32))
     y = (df["label"] == "match").astype(int).to_numpy()
 
@@ -171,6 +181,8 @@ def run_oof(
 
     from joblib import Parallel, delayed
 
+    if not seeds:
+        raise ValueError("run_oof needs at least one seed")
     cols = frame.columns(list(features or frame.feature_names))
     folds = make_folds(frame, scheme, k=k, manifest=manifest)
     workers = n_workers or min(8, os.cpu_count() or 1)

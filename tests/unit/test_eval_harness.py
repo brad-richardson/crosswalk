@@ -145,12 +145,61 @@ def test_label_linking_frozen_folds_conflicts():
         assign_kfold(merged, "seg", manifest=manifest)
 
 
-def test_manifest_version_bumps_only_on_change():
+def test_refreeze_after_added_labels_keeps_assignments_and_version():
     frame = _frame()
     v1 = build_manifest(frame, "seg")
-    assert build_manifest(frame, "seg", previous=v1)["version"] == 1
-    bigger = _frame(n_per=42)
-    assert build_manifest(bigger, "seg", previous=v1)["version"] == 2
+    assert build_manifest(frame, "seg", previous=v1) == v1  # same labels: identical
+    # New pairs that join existing components with a *smaller* pair key: a fresh
+    # hash would move those components; re-freezing must not.
+    extra = frame.meta.iloc[::2].assign(target_id=lambda d: "0_" + d["target_id"])
+    meta2 = pd.concat([frame.meta, extra], ignore_index=True)
+    grown = EvalFrame(
+        meta=meta2,
+        X=np.zeros((len(meta2), 2)),
+        y=np.zeros(len(meta2), int),
+        feature_names=frame.feature_names,
+    )
+    v1b = build_manifest(grown, "seg", previous=v1)
+    assert v1b["version"] == 1
+    assert all(v1b["assignments"][key] == fold for key, fold in v1["assignments"].items())
+    moved = assign_kfold(meta2, "seg")  # what a fresh hash would do
+    assert any(
+        f != v1["assignments"].get(key, f) for key, f in zip(pair_keys(meta2), moved, strict=True)
+    ), "fixture should exercise a component whose min key changed"
+
+
+def test_refreeze_bumps_on_removal_and_on_conflict():
+    frame = _frame()
+    v1 = build_manifest(frame, "seg")
+    fewer = EvalFrame(
+        meta=frame.meta.iloc[1:].reset_index(drop=True),
+        X=frame.X[1:],
+        y=frame.y[1:],
+        feature_names=frame.feature_names,
+    )
+    assert build_manifest(fewer, "seg", previous=v1)["version"] == 2
+    folds = assign_kfold(frame.meta, "seg")
+    j = int(np.flatnonzero(folds != folds[0])[0])
+    linked = frame.meta.copy()
+    linked.loc[j, "seg_group"] = linked.loc[0, "seg_group"]
+    relinked = EvalFrame(meta=linked, X=frame.X, y=frame.y, feature_names=frame.feature_names)
+    v2 = build_manifest(relinked, "seg", previous=v1)
+    assert v2["version"] == 2
+    assert v2["assignments"][pair_keys(linked)[0]] == v2["assignments"][pair_keys(linked)[j]]
+
+
+def test_manifest_coverage():
+    from crosswalk.evaluation.folds import manifest_coverage
+
+    frame = _frame()
+    manifest = build_manifest(frame, "seg")
+    assert manifest_coverage(frame.meta, manifest) == {
+        "pairs_in_manifest": 1.0,
+        "manifest_pairs_present": 1.0,
+    }
+    rekeyed = frame.meta.assign(gers_id=lambda d: "new_" + d["gers_id"])
+    assert manifest_coverage(rekeyed, manifest)["pairs_in_manifest"] == 0.0
+    assert manifest_coverage(frame.meta, None) is None
 
 
 def test_manifest_for_another_scheme_is_rejected():
@@ -168,7 +217,21 @@ def test_pair_metrics_trivial_floor_and_single_class():
     assert m["trivial_f1"] == pytest.approx(2 * 0.75 / 1.75)
     assert m["f1"] == pytest.approx(0.8)
     single = pair_metrics(np.ones(3, dtype=int), np.array([0.9, 0.8, 0.7]))
-    assert np.isnan(single["auc"]) and single["f1"] == 1.0
+    assert np.isnan(single["auc"]) and single["f1"] == 1.0 and np.isnan(single["f1_no_match"])
+    none = pair_metrics(np.zeros(3, dtype=int), np.array([0.1, 0.2, 0.3]))
+    assert np.isnan(none["f1"]) and none["f1_no_match"] == 1.0
+
+
+def test_macro_means_skip_single_class_groups_alike_and_count_them():
+    from crosswalk.evaluation.metrics import summarize
+
+    frame = _frame()
+    y = frame.y.copy()
+    y[frame.meta["dataset"] == "c_w"] = 0  # one all-no_match dataset
+    s = summarize(frame.meta, y, y.astype(float), n_boot=20)
+    assert s["macro_by_dataset"]["f1"] == s["macro_by_dataset"]["auc"] == 1.0
+    assert s["macro_groups_by_dataset"]["f1"] == 3 and s["n_datasets"] == 4
+    assert s["n_regions"] == 3 and "f1" in s["pooled_ci90_dataset_bootstrap"]
 
 
 def test_paired_bootstrap_identical_models_is_zero():
@@ -221,6 +284,14 @@ def test_cli_rejects_unknown_scheme_and_conflicts(tmp_path):
     assert bad.exit_code == 1 and "Unknown scheme" in bad.output
     both = runner.invoke(app, ["eval", "--scheme", "loro", "--loo", "--labels", str(tmp_path)])
     assert both.exit_code == 1 and "can't be combined" in both.output
+    seed = runner.invoke(app, ["eval", "--scheme", "loro", "--seed", "3"])
+    assert seed.exit_code == 1 and "--seeds" in seed.output
+    orphan = runner.invoke(app, ["eval", "--seeds", "3", "--labels", str(tmp_path)])
+    assert orphan.exit_code == 1 and "need --scheme" in orphan.output
+    zero = runner.invoke(app, ["eval", "--scheme", "loro", "--seeds", "0"])
+    assert zero.exit_code == 1 and "at least 1" in zero.output
+    empty = runner.invoke(app, ["eval", "--scheme", "loro", "--labels", str(tmp_path)])
+    assert empty.exit_code == 1 and "No labels" in empty.output
 
 
 def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
@@ -230,6 +301,16 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     frame = _frame()
     monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir: frame)
     monkeypatch.setattr(report, "FEATURE_SETS", {"full": ["signal", "noise"]})
+    # Keep it fast: small boosters, few bootstrap draws.
+    real_oof, real_summarize = report.run_oof, report.summarize
+    monkeypatch.setattr(
+        report,
+        "run_oof",
+        lambda *a, **kw: real_oof(*a, params={"n_estimators": 10, "max_depth": 2}, **kw),
+    )
+    monkeypatch.setattr(
+        report, "summarize", lambda *a, **kw: real_summarize(*a, **{**kw, "n_boot": 20})
+    )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(
         app, ["eval", "--scheme", "seg", "--freeze-manifest", "-o", str(tmp_path / "out")]
@@ -239,3 +320,68 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     assert "manifest v1" in result.output
     runs = list((tmp_path / "out" / "harness").glob("*_seg_full"))
     assert runs and (runs[0] / "summary.json").is_file() and (runs[0] / "oof.parquet").is_file()
+    import json
+
+    summary = json.loads((runs[0] / "summary.json").read_text())
+    assert summary["manifest_version"] == 1 and summary["k"] == 5 and summary["n_seeds"] == 1
+    assert summary["manifest_coverage"]["pairs_in_manifest"] == 1.0
+    assert len(summary["labels_sha256"]) == 64
+    ten = CliRunner().invoke(app, ["eval", "--scheme", "seg", "-k", "3", "--skip-save"])
+    assert ten.exit_code == 0, ten.output
+    assert "3 folds" in ten.output and "No frozen manifest" in ten.output
+
+
+# --- real labels -----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def real_frame():
+    if not (REPO / "labels" / "human").is_dir():
+        pytest.skip("no labels in this checkout")
+    from crosswalk.evaluation import load_eval_frame
+
+    return load_eval_frame(REPO / "labels")
+
+
+def test_real_labels_have_no_segment_leakage(real_frame):
+    meta = real_frame.meta
+    tgt = meta["dataset"] + "\t" + meta["target_id"]
+    for scheme in ("seg", "spatial", "locity", "loro"):
+        for fold in make_folds(real_frame, scheme):
+            for ids in (meta["gers_id"], tgt):
+                train, test = set(ids.iloc[fold.train_idx]), set(ids.iloc[fold.test_idx])
+                assert not train & test, (scheme, fold.name, sorted(train & test)[:3])
+
+
+def test_real_frame_rows_match_the_label_store(real_frame):
+    from crosswalk.labeling.label_store import LabelStore
+
+    raw = LabelStore.load_all(REPO / "labels")
+    raw = raw[raw["label"].isin({"match", "no_match"})].astype({"gers_id": str, "target_id": str})
+    key = ["dataset", "gers_id", "target_id"]
+    joined = real_frame.meta[key].merge(raw, on=key, how="left", validate="1:1")
+    expected = joined.reindex(columns=real_frame.feature_names).to_numpy(np.float32)
+    got = real_frame.X
+    finite = np.isfinite(expected)
+    np.testing.assert_array_equal(got[finite], expected[finite])
+    assert (real_frame.y == (joined["label"] == "match")).all()
+    assert real_frame.meta["region"].notna().all() and real_frame.meta["lat"].notna().mean() > 0.95
+
+
+def test_missing_feature_column_raises(tmp_path, monkeypatch):
+    import crosswalk.labeling.label_store as store
+    from crosswalk.evaluation import load_eval_frame
+
+    def fake_load_all(labels_dir, skip_errors=False):
+        return pd.DataFrame(
+            {"dataset": ["a"], "gers_id": ["g"], "target_id": ["t"], "label": ["match"]}
+        )
+
+    monkeypatch.setattr(store.LabelStore, "load_all", staticmethod(fake_load_all))
+    import crosswalk.matching.ml as ml
+
+    monkeypatch.setattr(ml.MLMatcher, "_check_feature_versions", lambda self, df, **kw: None)
+    monkeypatch.setattr(ml.MLMatcher, "_validate_training_pairs", lambda self, df, **kw: df)
+    monkeypatch.setattr(ml, "_canonicalize_training_frame", lambda df, source: df)
+    with pytest.raises(ValueError, match="missing"):
+        load_eval_frame(tmp_path, feature_names=["hausdorff_distance"])

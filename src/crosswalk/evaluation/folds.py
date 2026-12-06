@@ -124,24 +124,50 @@ def assign_kfold(
 def build_manifest(frame: EvalFrame, scheme: str, k: int = 5, previous: dict | None = None) -> dict:
     """Freeze the current pair -> fold assignment as a manifest dict (JSON-serialisable).
 
-    ``previous`` carries the version forward: same assignments keep the version,
-    any change bumps it.
+    With ``previous``, existing pairs keep their frozen folds and new pairs
+    inherit their component's fold (or hash to one), so adding labels keeps the
+    version. The version bumps when an existing pair changes fold or disappears,
+    or when new labels link components frozen in different folds; then every
+    fold is re-hashed from scratch.
     """
-    folds = assign_kfold(frame.meta, scheme, k, manifest=None)
+    today = datetime.now(UTC).date().isoformat()
+    try:
+        folds = assign_kfold(frame.meta, scheme, k, manifest=previous)
+        conflict = False
+    except ManifestConflictError:
+        folds = assign_kfold(frame.meta, scheme, k, manifest=None)
+        conflict = True
     assignments = dict(zip(pair_keys(frame.meta).tolist(), folds.tolist(), strict=True))
-    version = 1
+    version, created = 1, today
     if previous is not None:
+        old = previous.get("assignments", {})
         version = int(previous.get("version", 0))
-        if previous.get("assignments") != assignments:
+        moved = any(old.get(key, fold) != fold for key, fold in assignments.items())
+        removed = not set(old) <= set(assignments)
+        if conflict or moved or removed:
             version += 1
+        elif old == assignments:
+            created = previous.get("created", today)
     return {
         "schema": MANIFEST_SCHEMA,
         "scheme": scheme,
         "k": k,
         "version": version,
-        "created": datetime.now(UTC).date().isoformat(),
+        "created": created,
         "n_pairs": len(assignments),
         "assignments": dict(sorted(assignments.items())),
+    }
+
+
+def manifest_coverage(meta: pd.DataFrame, manifest: dict | None) -> dict[str, float] | None:
+    """Share of current pairs found in the manifest, and of manifest pairs still labelled."""
+    if manifest is None:
+        return None
+    keys = set(pair_keys(meta).tolist())
+    frozen = set(manifest.get("assignments", {}))
+    return {
+        "pairs_in_manifest": len(keys & frozen) / len(keys) if keys else float("nan"),
+        "manifest_pairs_present": len(keys & frozen) / len(frozen) if frozen else float("nan"),
     }
 
 
