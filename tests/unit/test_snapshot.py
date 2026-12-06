@@ -141,6 +141,21 @@ class TestClosures:
         assert endpoint_closure(geoms, seed, 3, 1.0).tolist() == [True, True, True, False]
         assert endpoint_closure(geoms, seed, 3, 0.1).tolist() == [True, False, False, False]
 
+    def test_endpoint_closure_handles_multilines_and_empties(self):
+        from shapely.geometry import MultiLineString
+
+        geoms = np.array(
+            [
+                MultiLineString([[(0, 0), (5, 0)], [(5, 0), (10, 0)]]),
+                LineString(),
+                None,
+                LineString([(10, 0), (20, 0)]),
+            ],
+            dtype=object,
+        )
+        seed = np.array([True, False, False, False])
+        assert endpoint_closure(geoms, seed, 2, 0.5).tolist() == [True, False, False, True]
+
 
 class TestBuildSnapshot:
     def test_clips_hashes_and_records_release(self, tmp_path):

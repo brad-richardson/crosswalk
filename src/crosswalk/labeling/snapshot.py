@@ -161,15 +161,29 @@ def endpoint_closure(geoms, seed: np.ndarray, hops: int, snap_m: float) -> np.nd
     keep = np.asarray(seed, dtype=bool).copy()
     if hops <= 0 or not keep.any():
         return keep
-    arr = np.asarray(geoms)
-    starts = shapely.get_coordinates(shapely.get_point(arr, 0))
-    ends = shapely.get_coordinates(shapely.get_point(arr, -1))
+    arr = np.asarray(geoms, dtype=object)
+    n = len(arr)
+    # First and last coordinate of each geometry, whatever its type (a
+    # MultiLineString's overall first/last); geometries without coordinates get NaN.
+    coords, owner_of = shapely.get_coordinates(arr, return_index=True)
+    starts = np.full((n, 2), np.nan)
+    ends = np.full((n, 2), np.nan)
+    if len(coords):
+        first = np.r_[True, owner_of[1:] != owner_of[:-1]]
+        last = np.r_[owner_of[1:] != owner_of[:-1], True]
+        starts[owner_of[first]] = coords[first]
+        ends[owner_of[last]] = coords[last]
     pts = np.vstack([starts, ends])
-    owner = np.concatenate([np.arange(len(arr)), np.arange(len(arr))])
-    tree = cKDTree(pts)
+    owner = np.concatenate([np.arange(n), np.arange(n)])
+    valid = ~np.isnan(pts).any(axis=1)
+    tree = cKDTree(pts[valid])
+    owner = owner[valid]
     frontier = np.flatnonzero(keep)
     for _ in range(hops):
-        q = np.vstack([pts[frontier], pts[frontier + len(arr)]])
+        q = np.vstack([pts[frontier], pts[frontier + n]])
+        q = q[~np.isnan(q).any(axis=1)]
+        if len(q) == 0:
+            break
         hits = tree.query_ball_point(q, r=snap_m)
         nxt = {owner[j] for lst in hits for j in lst}
         idx = np.array(sorted(i for i in nxt if not keep[i]), dtype=np.int64)
