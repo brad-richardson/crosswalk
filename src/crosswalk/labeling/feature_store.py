@@ -5,6 +5,7 @@ keyed by (gers_id, target_id). Features are versioned to track which
 feature computation logic was used.
 """
 
+import json
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,10 @@ from ..config import FEATURE_COLUMNS, FEATURE_VERSION
 
 # Default directory for feature storage
 DEFAULT_FEATURES_DIR = Path("labels/features")
+
+# Per-partition marker naming the pinned snapshot the rows were computed from
+# (`crosswalk backfill --snapshot`). Any other write removes it.
+SNAPSHOT_MARKER = "snapshot.json"
 
 # Key columns (not features, but needed for joins)
 FEATURE_KEY_COLUMNS = [
@@ -201,10 +206,17 @@ class FeatureStore:
         self.save()
         return True
 
-    def save(self) -> None:
+    def clear(self) -> None:
+        """Drop every row (a snapshot backfill rebuilds its partition from scratch)."""
+        self._df = self._empty_dataframe()
+
+    def save(self, snapshot_marker: dict[str, Any] | None = None) -> None:
         """Save features to Parquet atomically with backup.
 
-        Uses write-to-temp-then-rename pattern for atomic writes.
+        Uses write-to-temp-then-rename pattern for atomic writes. With
+        ``snapshot_marker`` the partition is recorded as computed from that
+        snapshot; any other save removes an existing marker, since the rows no
+        longer all come from it.
         """
         self.partition_path.mkdir(parents=True, exist_ok=True)
 
@@ -220,6 +232,12 @@ class FeatureStore:
 
         # Atomic replace temp to final
         temp_path.replace(self.parquet_path)
+
+        marker = self.partition_path / SNAPSHOT_MARKER
+        if snapshot_marker is not None:
+            marker.write_text(json.dumps(snapshot_marker, indent=2, sort_keys=True) + "\n")
+        elif marker.exists():
+            marker.unlink()
 
     @staticmethod
     def load_all(

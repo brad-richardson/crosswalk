@@ -42,23 +42,6 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
-def _write_feature_snapshot_marker(partition_path: Path, snapshot_dir: Path) -> None:
-    """Record which snapshot a feature partition was computed from."""
-    import json
-
-    from ..config import FEATURE_VERSION
-    from ..labeling.snapshot import MANIFEST_NAME, sha256_file
-
-    manifest_path = Path(snapshot_dir) / MANIFEST_NAME
-    snapshot_id = json.loads(manifest_path.read_text())["snapshot_id"]
-    marker = {
-        "snapshot_id": snapshot_id,
-        "manifest_sha256": sha256_file(manifest_path),
-        "feature_version": FEATURE_VERSION,
-    }
-    (partition_path / "snapshot.json").write_text(json.dumps(marker, indent=2) + "\n")
-
-
 def _explicit_options(ctx: typer.Context, names: list[str]) -> str:
     """Comma-separated --flags among ``names`` that were set on the command line."""
     given = [
@@ -1931,20 +1914,37 @@ def register_commands(app: typer.Typer) -> None:
         if snapshot is not None:
             if auto_fetch:
                 raise typer.BadParameter("--auto-fetch cannot be used with --snapshot")
+            if missing_only:
+                raise typer.BadParameter(
+                    "--missing-only cannot be used with --snapshot: a partition must come "
+                    "from one snapshot"
+                )
+            if Path(data_dir) != Path("data/raw"):
+                raise typer.BadParameter("--data-dir cannot be used with --snapshot")
             try:
                 snapshot_manifest = load_snapshot(snapshot)
             except SnapshotError as e:
                 console.print(f"[red]Error: {e}[/red]")
                 raise typer.Exit(1) from e
+            if snapshot_manifest.params.get("radius_m") is not None:
+                from ..labeling.snapshot import labels_data_sha256
+
+                stale = [
+                    ds
+                    for ds, digest in snapshot_manifest.labels_data_sha256.items()
+                    if labels_data_sha256(Path(labels_dir) / "data", ds) != digest
+                ]
+                if stale:
+                    console.print(
+                        "[red]Error: labels/data changed since this clipped snapshot was "
+                        f"built ({', '.join(stale[:5])}); new pairs may fall outside the "
+                        "clip. Rebuild the snapshot.[/red]"
+                    )
+                    raise typer.Exit(1)
             data_dir = Path(snapshot)
             console.print(
                 f"[blue]Snapshot {snapshot_manifest.snapshot_id}: "
                 f"{len(snapshot_manifest.datasets)} datasets, files verified[/blue]"
-            )
-        if snapshot is not None and missing_only:
-            raise typer.BadParameter(
-                "--missing-only cannot be used with --snapshot: a partition must come "
-                "from one snapshot"
             )
         if stored_topology is None:
             stored_topology = snapshot is None
@@ -2115,9 +2115,15 @@ def register_commands(app: typer.Typer) -> None:
 
             console.print(f"\n[blue]Processing {ds} ({len(dataset_keys)} pairs)...[/blue]")
 
-            # Load source data
-            overture_path = find_overture_segments(data_dir, ds)
-            target_path = find_target_file(data_dir, ds)
+            # Load source data. A snapshot names its files in the manifest (and has
+            # verified their hashes); never resolve by globbing the directory.
+            if snapshot_manifest is not None:
+                entry = snapshot_manifest.datasets[ds]
+                overture_path = data_dir / entry["overture"]
+                target_path = data_dir / entry["target"] if entry.get("target") else None
+            else:
+                overture_path = find_overture_segments(data_dir, ds)
+                target_path = find_target_file(data_dir, ds)
 
             if overture_path is None:
                 if not auto_fetch:
@@ -2183,8 +2189,11 @@ def register_commands(app: typer.Typer) -> None:
                 target_gdf_proj = None
                 target_lookup = None
 
-            # Initialize feature store and data store for this dataset
+            # Initialize feature store and data store for this dataset. A snapshot
+            # backfill rebuilds the partition so every row comes from the snapshot.
             feature_store = FeatureStore(ds, features_dir=features_dir)
+            if snapshot_manifest is not None:
+                feature_store.clear()
 
             # Load stored pair data (geometries captured at labeling time)
             # This is critical because target IDs are not stable across data refreshes
@@ -2558,12 +2567,20 @@ def register_commands(app: typer.Typer) -> None:
 
             # Save feature store and data store (topology backfill)
             if computed > 0:
-                feature_store.save()
+                marker = None
                 if snapshot_manifest is not None:
-                    _write_feature_snapshot_marker(feature_store.partition_path, snapshot)
-                elif (feature_store.partition_path / "snapshot.json").exists():
-                    # Recomputed from live data: the partition no longer matches a snapshot.
-                    (feature_store.partition_path / "snapshot.json").unlink()
+                    from ..labeling.snapshot import feature_marker
+
+                    marker = feature_marker(
+                        snapshot,
+                        snapshot_manifest,
+                        ds,
+                        labels_dir / "data",
+                        n_rows=computed,
+                        n_skipped=skipped,
+                        stored_topology=stored_topology,
+                    )
+                feature_store.save(snapshot_marker=marker)
                 if write_back and has_stored_data:
                     data_store.save()
                 parts = [f"Computed {computed} features"]
@@ -2577,6 +2594,11 @@ def register_commands(app: typer.Typer) -> None:
                 parts.append(f"skipped={skipped}")
                 console.print("  " + ", ".join(parts))
             else:
+                if snapshot_manifest is not None:
+                    console.print(
+                        f"  [yellow]{ds}: nothing computed from the snapshot; the existing "
+                        "partition was left unchanged[/yellow]"
+                    )
                 reason = "IDs not in data"
                 if no_stored_rejected > 0:
                     reason += f", {no_stored_rejected} rejected (no stored data)"

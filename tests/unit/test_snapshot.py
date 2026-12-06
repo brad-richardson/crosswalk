@@ -41,7 +41,7 @@ def _conn(*ids):
     return [{"connector_id": c, "at": float(i)} for i, c in enumerate(ids)]
 
 
-def _write_fixture(tmp_path):
+def _write_fixture(tmp_path, target_topology=None):
     data_dir = tmp_path / "raw"
     labels_dir = tmp_path / "labels"
     data_dir.mkdir()
@@ -100,9 +100,16 @@ def _write_fixture(tmp_path):
         target_class="residential",
         ref_names={"primary": "Main Street"},
         target_names={"primary": "Main St"},
+        target_topology=target_topology,
     )
     store.save()
     return data_dir, labels_dir
+
+
+def _backfill(labels_dir, *args):
+    result = runner.invoke(app, ["backfill", "-l", str(labels_dir), "-D", DATASET, *args])
+    assert result.exit_code == 0, result.output
+    return pd.read_parquet(labels_dir / f"features/dataset={DATASET}/data.parquet")
 
 
 def _tree_digest(path):
@@ -177,9 +184,11 @@ class TestBuildSnapshot:
         assert m.datasets[DATASET]["target"] == f"{DATASET}_v1.0.parquet"
         assert set(m.files) == {
             f"{DATASET}_overture_segments_v1.0.parquet",
+            f"{DATASET}_overture_segments_v1.0.parquet.meta.yaml",
             f"{DATASET}_overture_connectors_v1.0.parquet",
             f"{DATASET}_v1.0.parquet",
         }
+        assert m.labels_data_sha256[DATASET] is not None
         assert all(f.source_sha256 for f in m.files.values())
         assert load_snapshot(out).snapshot_id == "S9"
 
@@ -322,3 +331,140 @@ def test_backfill_no_longer_auto_fetches_by_default(tmp_path, monkeypatch):
     )
     assert result.exit_code == 1
     assert "--auto-fetch" in result.output
+
+
+class TestSnapshotHardening:
+    def test_unlisted_files_fail_verification(self, tmp_path):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        (out / "extra_v1.0.parquet").write_bytes(b"x")
+        with pytest.raises(SnapshotError, match="not in the manifest"):
+            load_snapshot(out)
+
+    def test_failed_build_leaves_nothing(self, tmp_path, monkeypatch):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        out = tmp_path / "snap"
+
+        def boom(*_a, **_k):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr("crosswalk.labeling.snapshot.sha256_file", boom)
+        with pytest.raises(RuntimeError):
+            build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        assert not out.exists()
+        assert not (tmp_path / "snap.partial").exists()
+
+    def test_datasets_sharing_a_region_file(self, tmp_path):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        region_file = data_dir / "us_snapville_overture_segments_v1.0.parquet"
+        (data_dir / f"{DATASET}_overture_segments_v1.0.parquet").rename(region_file)
+        other = "us_snapville_sidewalks"
+        store = DataStore(other, data_dir=labels_dir / "data")
+        store.add(
+            gers_id=REF_ID,
+            target_id="t2",
+            ref_geometry=LINE_A,
+            target_geometry=LINE_A_OFF,
+            ref_class="residential",
+            target_class="footway",
+        )
+        store.save()
+        m = build_snapshot(
+            "S9", data_dir, data_dir, labels_dir, tmp_path / "s", log=lambda *_: None
+        )
+        assert m.datasets[DATASET]["overture"] == region_file.name
+        assert m.datasets[other]["overture"] == region_file.name
+        assert m.datasets[other]["target"] is None
+        assert list(m.utm_epsg) == [region_file.name]
+
+    def test_snapshot_backfill_rebuilds_partition(self, tmp_path):
+        from crosswalk.labeling.feature_store import FeatureStore
+
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        fs = FeatureStore(DATASET, features_dir=labels_dir / "features")
+        fs.add("stale-ref", "stale-target", {"hausdorff_distance_m": 1.0})
+        fs.save()
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        df = _backfill(labels_dir, "--snapshot", str(out))
+        assert list(df["gers_id"]) == [REF_ID]
+        marker = json.loads((labels_dir / f"features/dataset={DATASET}/snapshot.json").read_text())
+        assert marker["n_rows"] == 1 and marker["stored_topology"] is False
+
+    def test_any_other_save_clears_the_marker(self, tmp_path):
+        from crosswalk.labeling.feature_store import SNAPSHOT_MARKER, FeatureStore
+
+        fs = FeatureStore("ds", features_dir=tmp_path)
+        fs.add("r", "t", {})
+        fs.save(snapshot_marker={"snapshot_id": "S9"})
+        assert (tmp_path / "dataset=ds" / SNAPSHOT_MARKER).exists()
+        fs.add("r2", "t2", {})
+        fs.save()
+        assert not (tmp_path / "dataset=ds" / SNAPSHOT_MARKER).exists()
+
+    def test_whole_snapshot_matches_live_backfill(self, tmp_path):
+        import shutil
+
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        live_labels = tmp_path / "labels_live"
+        shutil.copytree(labels_dir, live_labels)
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        snap = _backfill(labels_dir, "--snapshot", str(out))
+        live = _backfill(live_labels, "-d", str(data_dir), "--no-stored-topology")
+        pd.testing.assert_frame_equal(snap, live)
+
+    def test_stored_topology_default_flips_with_snapshot(self, tmp_path):
+        import shutil
+
+        topo = {
+            "from_degree": 9,
+            "to_degree": 9,
+            "is_dead_end": False,
+            "is_intersection": True,
+            "degree_signature": (9, 9),
+        }
+        data_dir, labels_dir = _write_fixture(tmp_path, target_topology=topo)
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        copies = {}
+        for name in ("live", "snap", "snap_stored"):
+            copies[name] = tmp_path / f"labels_{name}"
+            shutil.copytree(labels_dir, copies[name])
+        live = _backfill(copies["live"], "-d", str(data_dir))
+        snap = _backfill(copies["snap"], "--snapshot", str(out))
+        snap_stored = _backfill(copies["snap_stored"], "--snapshot", str(out), "--stored-topology")
+        assert live["to_degree_target_native"].iloc[0] == 9
+        assert snap_stored["to_degree_target_native"].iloc[0] == 9
+        assert snap["to_degree_target_native"].iloc[0] != 9
+
+    def test_snapshot_rejects_data_dir(self, tmp_path):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, log=lambda *_: None)
+        result = runner.invoke(
+            app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-d", str(data_dir)]
+        )
+        assert result.exit_code != 0
+        assert "--data-dir" in result.output
+
+    def test_clipped_snapshot_refuses_changed_labels(self, tmp_path):
+        data_dir, labels_dir = _write_fixture(tmp_path)
+        out = tmp_path / "snap"
+        build_snapshot("S9", data_dir, data_dir, labels_dir, out, radius_m=200, log=lambda *_: None)
+        store = DataStore(DATASET, data_dir=labels_dir / "data")
+        store.add(
+            gers_id="seg-far",
+            target_id="t-far",
+            ref_geometry=LINE_FAR,
+            target_geometry=LINE_FAR,
+            ref_class="residential",
+            target_class="residential",
+        )
+        store.save()
+        result = runner.invoke(
+            app, ["backfill", "-l", str(labels_dir), "--snapshot", str(out), "-D", DATASET]
+        )
+        assert result.exit_code == 1
+        assert "changed since" in result.output

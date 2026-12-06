@@ -69,6 +69,9 @@ class SnapshotManifest:
     # overture segments file name -> EPSG of the UTM zone its *full* extent selects,
     # so a clipped snapshot projects exactly like the source.
     utm_epsg: dict[str, int] = field(default_factory=dict)
+    # dataset -> sha256 of labels/data/dataset=<ds>/data.parquet at build time. The
+    # stored pair geometries are an input too (and define the clip area).
+    labels_data_sha256: dict[str, str | None] = field(default_factory=dict)
     code_commit: str | None = None
     schema_version: int = SNAPSHOT_SCHEMA_VERSION
 
@@ -106,13 +109,42 @@ def _git_commit() -> str | None:
 
 
 def _read_release(meta_path: Path) -> str | None:
+    import yaml
+
     if not meta_path.exists():
         return None
-    for line in meta_path.read_text().splitlines():
-        if line.startswith("release:"):
-            value = line.split(":", 1)[1].strip().strip("'\"")
-            return value or None
-    return None
+    meta = yaml.safe_load(meta_path.read_text()) or {}
+    release = meta.get("release") if isinstance(meta, dict) else None
+    return str(release) if release else None
+
+
+def labels_data_sha256(labels_data_dir: Path, dataset: str) -> str | None:
+    path = Path(labels_data_dir) / f"dataset={dataset}" / "data.parquet"
+    return sha256_file(path) if path.exists() else None
+
+
+def feature_marker(
+    snapshot_dir: Path,
+    manifest: SnapshotManifest,
+    dataset: str,
+    labels_data_dir: Path,
+    *,
+    n_rows: int,
+    n_skipped: int,
+    stored_topology: bool,
+) -> dict:
+    """The ``snapshot.json`` a snapshot backfill writes into a feature partition."""
+    from ..config import FEATURE_VERSION
+
+    return {
+        "snapshot_id": manifest.snapshot_id,
+        "manifest_sha256": sha256_file(Path(snapshot_dir) / MANIFEST_NAME),
+        "feature_version": FEATURE_VERSION,
+        "labels_data_sha256": labels_data_sha256(labels_data_dir, dataset),
+        "n_rows": n_rows,
+        "n_skipped": n_skipped,
+        "stored_topology": stored_topology,
+    }
 
 
 def _connector_ids(value) -> list[str]:
@@ -230,18 +262,58 @@ def build_snapshot(
 
     ``overture_dir`` holds ``<region>_overture_segments/connectors`` files (with
     ``.meta.yaml``); ``target_dir`` holds the target files. They may be the same
-    directory. Source files are only read.
+    directory. Source files are only read. The snapshot is built in
+    ``<out_dir>.partial`` and renamed into place only when complete.
     """
-    import geopandas as gpd
-
-    from ..filenames import find_overture_segments, find_target_file
-
     overture_dir, target_dir, labels_dir, out_dir = map(
         Path, (overture_dir, target_dir, labels_dir, out_dir)
     )
     if out_dir.exists() and any(out_dir.iterdir()):
         raise SnapshotError(f"{out_dir} exists and is not empty; snapshots are immutable")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    final_dir = out_dir
+    out_dir = final_dir.with_name(final_dir.name + ".partial")
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
+    try:
+        manifest = _build_into(
+            snapshot_id,
+            overture_dir,
+            target_dir,
+            labels_dir,
+            out_dir,
+            radius_m=radius_m,
+            hops=hops,
+            endpoint_snap_m=endpoint_snap_m,
+            datasets=datasets,
+            log=log,
+        )
+    except BaseException:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+    if final_dir.exists():
+        final_dir.rmdir()  # empty (checked above)
+    out_dir.rename(final_dir)
+    return manifest
+
+
+def _build_into(
+    snapshot_id: str,
+    overture_dir: Path,
+    target_dir: Path,
+    labels_dir: Path,
+    out_dir: Path,
+    *,
+    radius_m: float | None,
+    hops: int,
+    endpoint_snap_m: float,
+    datasets: Iterable[str] | None,
+    log,
+) -> SnapshotManifest:
+    import geopandas as gpd
+
+    from ..filenames import find_overture_segments, find_target_file
+    from ..utils.geometry import filter_to_linestrings
 
     data_root = labels_dir / "data"
     all_ds = sorted(p.name.split("=", 1)[1] for p in data_root.glob("dataset=*"))
@@ -267,6 +339,7 @@ def build_snapshot(
             raise SnapshotError(f"{ds}: no Overture segments file in {overture_dir}")
         by_overture.setdefault(ov, []).append(ds)
 
+    manifest.labels_data_sha256 = {ds: labels_data_sha256(data_root, ds) for ds in wanted}
     stored_by_ds = {
         ds: pd.read_parquet(
             data_root / f"dataset={ds}" / "data.parquet",
@@ -289,14 +362,21 @@ def build_snapshot(
         dst = out_dir / src.name
         shutil.copyfile(src, dst)
         record(dst.name, dst, pq.ParquetFile(dst).metadata.num_rows, src)
+        copy_meta(src)
+
+    def copy_meta(src: Path) -> None:
         meta = src.with_name(src.name + ".meta.yaml")
         if meta.exists():
-            shutil.copyfile(meta, out_dir / meta.name)
+            dst = out_dir / meta.name
+            shutil.copyfile(meta, dst)
+            record(dst.name, dst, 0, meta)
 
     for ov_path, ds_list in sorted(by_overture.items()):
         log(f"[snapshot] {ov_path.name}: {', '.join(ds_list)}")
         segs = gpd.read_parquet(ov_path)
-        crs = segs.estimate_utm_crs()
+        # Same zone the live backfill would pick: estimated after the
+        # LineString-only filter it applies at load.
+        crs = filter_to_linestrings(segs, source_name="reference").estimate_utm_crs()
         manifest.utm_epsg[ov_path.name] = int(crs.to_epsg())
         manifest.overture_releases[ov_path.name] = _read_release(
             ov_path.with_name(ov_path.name + ".meta.yaml")
@@ -330,9 +410,7 @@ def build_snapshot(
         clipped.to_parquet(out, compression="zstd")
         record(out.name, out, len(clipped), ov_path)
         log(f"  segments {len(segs)} -> {len(clipped)} (seed {int(seed.sum())})")
-        meta = ov_path.with_name(ov_path.name + ".meta.yaml")
-        if meta.exists():
-            shutil.copyfile(meta, out_dir / meta.name)
+        copy_meta(ov_path)
 
         if con_path.exists() and conn_col is not None:
             used = {cid for v in clipped["connectors"].to_numpy() for cid in _connector_ids(v)}
@@ -341,9 +419,9 @@ def build_snapshot(
             out_c = out_dir / con_path.name
             cons.to_parquet(out_c, compression="zstd")
             record(out_c.name, out_c, len(cons), con_path)
-            cmeta = con_path.with_name(con_path.name + ".meta.yaml")
-            if cmeta.exists():
-                shutil.copyfile(cmeta, out_dir / cmeta.name)
+            copy_meta(con_path)
+        elif con_path.exists():
+            log("  segments have no connectors column; connectors file not included")
 
         for ds in ds_list:
             entry: dict[str, str | None] = {"overture": ov_path.name, "target": None}
@@ -359,9 +437,7 @@ def build_snapshot(
                 out_t = out_dir / tpath.name
                 tclip.to_parquet(out_t, compression="zstd")
                 record(out_t.name, out_t, len(tclip), tpath)
-                tmeta = tpath.with_name(tpath.name + ".meta.yaml")
-                if tmeta.exists():
-                    shutil.copyfile(tmeta, out_dir / tmeta.name)
+                copy_meta(tpath)
                 entry["target"] = tpath.name
                 log(f"  {ds}: target {len(tgt)} -> {len(tclip)}")
             else:
@@ -383,7 +459,17 @@ def load_snapshot(snapshot_dir: Path, *, verify: bool = True) -> SnapshotManifes
         raise SnapshotError(
             f"snapshot schema {manifest.schema_version} != supported {SNAPSHOT_SCHEMA_VERSION}"
         )
+    for ds, entry in manifest.datasets.items():
+        for name in (entry.get("overture"), entry.get("target")):
+            if name is not None and name not in manifest.files:
+                raise SnapshotError(f"{ds}: {name} is not a hashed snapshot file")
     if verify:
+        unlisted = sorted(
+            p.name for p in snapshot_dir.iterdir() if p.is_file() and p.name != MANIFEST_NAME
+        )
+        unlisted = [n for n in unlisted if n not in manifest.files]
+        if unlisted:
+            raise SnapshotError(f"files not in the manifest: {', '.join(unlisted[:5])}")
         for name, f in manifest.files.items():
             p = snapshot_dir / name
             if not p.exists():
