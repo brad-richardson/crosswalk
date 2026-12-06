@@ -42,6 +42,24 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
+def _require_clean_tree_for_ship() -> None:
+    """Refuse to ship a model built from a checkout with tracked changes."""
+    from ..provenance import source_commit_provenance
+
+    prov = source_commit_provenance()
+    if prov.get("tracked_dirty") is not False:
+        reason = (
+            f"{prov.get('tracked_change_count')} tracked change(s)"
+            if prov.get("tracked_dirty")
+            else f"git state unknown ({prov.get('error') or prov.get('reason') or 'unavailable'})"
+        )
+        console.print(
+            f"[red]Refusing to ship from a dirty tree: {reason}. Commit or stash first, "
+            "so the artifact's source_commit identifies the code that built it.[/red]"
+        )
+        raise typer.Exit(1)
+
+
 def _eval_existing_model(
     model: Path,
     labels_dir: Path,
@@ -92,6 +110,11 @@ def _eval_existing_model(
         holdout = model_holdout(matcher, labels_dir, datasets=dataset or None, default_seed=seed)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
+        recorded = (matcher.training_metadata or {}).get("holdout_metrics")
+        if recorded:
+            console.print("[yellow]Recorded holdout metrics (reporting model):[/yellow]")
+            for key, value in recorded.items():
+                console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
@@ -1193,6 +1216,19 @@ def register_commands(app: typer.Typer) -> None:
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
         ),
+        refit_full: bool = typer.Option(
+            False,
+            "--refit-full",
+            help="After measuring the holdout, refit on ALL labels (holdout metrics are "
+            "recorded in the artifact's training_metadata).",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled model: implies --refit-full, writes "
+            "src/crosswalk/_model/matcher_model_combined.joblib, and refuses a tree "
+            "with tracked changes.",
+        ),
     ):
         """Train an ML model on labeled data.
 
@@ -1253,11 +1289,19 @@ def register_commands(app: typer.Typer) -> None:
         # Train model
         model_type = "geometry-only" if exclude_semantic else "full"
         console.print(f"[blue]Training {model_type} model...[/blue]")
+        if ship:
+            _require_clean_tree_for_ship()
+            from ..config import bundled_model_path
+
+            output = bundled_model_path()
+            refit_full = True
+            console.print(f"[blue]Shipping: refit on all labels, writing {output}[/blue]")
         matcher = MLMatcher()
         metrics = matcher.train(
             labels_dir=labels_dir,
             test_size=0.2,
             binary=True,
+            refit_full=refit_full,
             exclude_semantic=exclude_semantic,
             exclude_datasets=list(exclude_dataset) if exclude_dataset else None,
             exclude_features=list(exclude_features) if exclude_features else None,
@@ -1295,6 +1339,14 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled Spark model: refit on ALL labels, write "
+            "src/crosswalk/_model/spark_model.json + spark_manifest.json, regenerate "
+            "the metrics block of docs/SPARK_MODEL_CARD.md, and refuse a tree with "
+            "tracked changes.",
         ),
     ):
         """Train and export a Spark-portable XGBoost model for Overture matching.
@@ -1342,6 +1394,9 @@ def register_commands(app: typer.Typer) -> None:
             f"[dim]Excluding {len(exclude_features)} features requiring topology/graph/spatial-index[/dim]"
         )
 
+        if ship:
+            _require_clean_tree_for_ship()
+
         # Train with Spark-portable hyperparams (tuned for the 34-feature subset)
         matcher = MLMatcher()
         metrics = matcher.train(
@@ -1350,22 +1405,36 @@ def register_commands(app: typer.Typer) -> None:
             binary=True,
             exclude_features=exclude_features,
             seed=seed,
+            refit_full=ship,
             **SPARK_PORTABLE_XGB_PARAMS,
         )
 
         # Export
-        output_dir.mkdir(parents=True, exist_ok=True)
+        if ship:
+            from ..config import bundled_spark_manifest_path, bundled_spark_model_path
 
-        model_out = output_dir / "model.json"
+            model_out = bundled_spark_model_path()
+            manifest_out = bundled_spark_manifest_path()
+        else:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            model_out = output_dir / "model.json"
+            manifest_out = output_dir / "manifest.json"
         matcher.model.get_booster().save_model(str(model_out))
         model_size_kb = os.path.getsize(model_out) / 1024
 
         # Isotonic calibration knots make the artifact calibration-ready. The
         # consumer still owns applying them and fitting calibrated thresholds.
         manifest = build_spark_model_manifest(matcher)
-        manifest_out = output_dir / "manifest.json"
         with open(manifest_out, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if ship:
+            from ..model_export import update_model_card_metrics
+
+            card = Path(__file__).resolve().parents[3] / "docs" / "SPARK_MODEL_CARD.md"
+            if card.is_file():
+                update_model_card_metrics(card, manifest)
+                console.print(f"  regenerated the metrics block of {card}")
 
         # Verify the exported model loads and predicts
         console.print("[blue]Verifying exported model...[/blue]")
@@ -1382,7 +1451,7 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
-        console.print(f"\n[green]Exported to {output_dir}/[/green]")
+        console.print(f"\n[green]Exported to {model_out.parent}/[/green]")
         console.print(f"  model.json: {model_size_kb:.0f} KB")
         console.print(f"  manifest.json: {len(matcher.feature_names)} features")
         console.print(f"  CV F1: {metrics['cv_f1_mean']:.4f} ± {metrics.get('cv_f1_std', 0):.4f}")
