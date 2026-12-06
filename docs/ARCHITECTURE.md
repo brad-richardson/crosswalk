@@ -48,8 +48,8 @@ retrain/reship.
 The Spark-portable model is a first-class shipped artifact: `matcher
 export-spark-model` trains the 34-feature pair-local subset (geometry + names;
 no topology, graph, or spatial-index features) and writes `model.json` + `manifest.json`;
-those are copied into the package as `spark_model.json` / `spark_manifest.json`
-and included in the wheel by `pyproject.toml`'s `[tool.hatch.build.targets.wheel]
+`export-spark-model --ship` refits on all labels and writes them into the package
+as `spark_model.json` / `spark_manifest.json`, which are included in the wheel by `pyproject.toml`'s `[tool.hatch.build.targets.wheel]
 artifacts` rule.
 
 A Spark job consumes them with **no heavy imports** — `crosswalk.spark` touches

@@ -1088,9 +1088,10 @@ class MLMatcher:
                 logger.warning(msg)
             else:
                 raise ValueError(msg)
-        fingerprint = (
-            (self.training_metadata or {}).get("fingerprints", {}).get("training_data_sha256")
-        )
+        metadata = self.training_metadata or {}
+        fingerprint = (metadata.get("refit") or {}).get("training_data_sha256") or (
+            metadata.get("fingerprints") or {}
+        ).get("training_data_sha256")
         provenance = f" (training_data_sha256={fingerprint})" if fingerprint else ""
         logger.info(f"Loaded model from {path}{provenance}")
 
@@ -1859,6 +1860,7 @@ class MLMatcher:
         "test_f1_production",
         "test_accuracy_production",
         "production_scoring_match_threshold",
+        "production_calibrated",
         "cv_f1_mean",
         "cv_f1_std",
         "ece_raw",
@@ -1916,10 +1918,13 @@ class MLMatcher:
 
         full_params = dict(params)
         if binary and recompute_scale_pos_weight:
+            # Mirror train(): set only when both classes give a positive ratio.
             n_pos = int((y_fit == 1).sum())
-            full_params["scale_pos_weight"] = (
-                float((y_fit == 0).sum()) / n_pos if n_pos > 0 else 1.0
-            )
+            spw = float((y_fit == 0).sum()) / n_pos if n_pos > 0 else 1.0
+            if spw:
+                full_params["scale_pos_weight"] = spw
+            else:
+                full_params.pop("scale_pos_weight", None)
 
         # Calibrator: isotonic on segment-grouped OOF predictions over every
         # human row (agent rows stay out of calibration, as in train()).
@@ -1945,6 +1950,18 @@ class MLMatcher:
                 "human": len(X_human),
                 "agent": n_agent,
                 "training_total": len(X_fit),
+                "training_datasets": (
+                    {
+                        str(k): int(v)
+                        for k, v in rows_df["dataset"]
+                        .astype(str)
+                        .value_counts()
+                        .sort_index()
+                        .items()
+                    }
+                    if "dataset" in rows_df.columns
+                    else {}
+                ),
             },
             "training_data_sha256": _matrix_rows_sha256(
                 rows_df,

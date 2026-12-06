@@ -9,7 +9,7 @@ bundled model would silently score against a stale feature contract.
 
 This test fails whenever the shipped model's ``feature_version`` diverges from the
 current ``FEATURE_VERSION`` — forcing a retrain + reship in the *same* PR that bumps
-features. To reship: ``uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib``.
+features. To reship: ``uv run crosswalk train --ship``.
 """
 
 import joblib
@@ -24,7 +24,7 @@ def shipped_model():
     assert path.exists(), (
         f"Shipped model missing at {path}. It must be committed so a fresh clone / "
         "pip install can stitch without training. Reship with: "
-        "uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib"
+        "uv run crosswalk train --ship"
     )
     return joblib.load(path)
 
@@ -39,7 +39,7 @@ def test_shipped_model_feature_version_in_lockstep(shipped_model):
     assert shipped_version == FEATURE_VERSION, (
         f"Shipped model feature_version={shipped_version!r} != current "
         f"FEATURE_VERSION={FEATURE_VERSION!r}. Retrain and reship the bundled model "
-        "in this PR: uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib"
+        "in this PR: uv run crosswalk train --ship"
     )
 
 

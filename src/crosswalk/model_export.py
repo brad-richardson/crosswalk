@@ -100,7 +100,7 @@ def render_model_card_metrics(manifest: dict[str, Any]) -> str:
         f"(seed-{split.get('random_state')} segment-grouped holdout, "
         f"test_size {split.get('test_size')})",
         f"- **CV F1 (match class):** {_fmt(metrics.get('cv_f1_mean'))} ± "
-        f"{_fmt(metrics.get('cv_f1_std'))} (5-fold segment-grouped CV, training rows only)",
+        f"{_fmt(metrics.get('cv_f1_std'))} (segment-grouped CV, training rows only)",
         f"- **Calibration (holdout ECE):** {_fmt(metrics.get('ece_raw'), '.4f')} raw -> "
         f"{_fmt(metrics.get('ece_calibrated'), '.4f')} isotonic",
     ]
@@ -117,7 +117,11 @@ def render_model_card_metrics(manifest: dict[str, Any]) -> str:
             f"- **Training data:** {counts.get('training_total')} rows "
             f"({counts.get('human_train')} of {counts.get('human_labeled')} human labels)"
         )
-    datasets = counts.get("training_datasets") or {}
+    datasets = (
+        (refit.get("counts") or {}).get("training_datasets")
+        or counts.get("training_datasets")
+        or {}
+    )
     lines += [
         f"- **Datasets:** {len(datasets)}",
         f"- **Feature version:** {manifest.get('feature_version')}",
@@ -127,17 +131,19 @@ def render_model_card_metrics(manifest: dict[str, Any]) -> str:
     return "\n".join([MODEL_CARD_BEGIN, *lines, MODEL_CARD_END])
 
 
+def render_model_card(text: str, manifest: dict[str, Any]) -> str:
+    """Return ``text`` with its generated metrics block replaced (ValueError without markers)."""
+    start = text.find(MODEL_CARD_BEGIN)
+    end = text.find(MODEL_CARD_END)
+    if start < 0 or end < start or text.count(MODEL_CARD_BEGIN) != 1:
+        raise ValueError("The model card needs exactly one pair of generated-metrics markers")
+    end += len(MODEL_CARD_END)
+    return text[:start] + render_model_card_metrics(manifest) + text[end:]
+
+
 def update_model_card_metrics(card_path: Any, manifest: dict[str, Any]) -> None:
-    """Replace the generated metrics block in the model card (between the markers)."""
+    """Replace the generated metrics block in the model card file."""
     from pathlib import Path
 
     path = Path(card_path)
-    text = path.read_text(encoding="utf-8")
-    start = text.find(MODEL_CARD_BEGIN)
-    end = text.find(MODEL_CARD_END)
-    if start < 0 or end < start:
-        raise ValueError(f"{path} has no generated-metrics markers")
-    end += len(MODEL_CARD_END)
-    path.write_text(
-        text[:start] + render_model_card_metrics(manifest) + text[end:], encoding="utf-8"
-    )
+    path.write_text(render_model_card(path.read_text(encoding="utf-8"), manifest), encoding="utf-8")

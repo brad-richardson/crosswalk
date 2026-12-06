@@ -63,6 +63,12 @@ class TestModelEvaluation:
             "bundled": MLMatcher(model_path=str(bundled_model_path())),
         }
         matcher = matchers["ci-trained"]
+        # A shipped model (`crosswalk train --ship`) is refit on ALL labels, so the
+        # holdout below is in-sample for it. Then the quality gates apply to CI's
+        # 80% artifact, the bundled model's recorded holdout metrics must match
+        # CI's, and its decisions are compared with a refit trained here.
+        bundled_metadata = matchers["bundled"].training_metadata or {}
+        bundled_refit = bundled_metadata.get("refit")
 
         # Load all labels
         all_labels = LabelStore.load_all(labels_dir, skip_errors=False)
@@ -93,6 +99,8 @@ class TestModelEvaluation:
         production_f1_scores = {}
         for artifact_name, artifact_matcher in matchers.items():
             assert artifact_matcher.feature_names == matcher.feature_names
+            if artifact_name == "bundled" and bundled_refit:
+                continue  # in-sample on this holdout; gated through holdout_metrics below
 
             # Raw diagnostic: XGBoost's built-in class prediction.
             y_pred_raw = artifact_matcher.model.predict(X_test)
@@ -123,23 +131,65 @@ class TestModelEvaluation:
             )
 
         ci_metadata = matchers["ci-trained"].training_metadata or {}
-        bundled_metadata = matchers["bundled"].training_metadata or {}
         assert ci_metadata.get("fingerprints") == bundled_metadata.get("fingerprints"), (
             "The bundled model was not trained from the same labeled data and split "
             "as CI's fresh artifact. Retrain and reship the bundled model."
         )
+        reference_name = "ci-trained"
+        if bundled_refit:
+            recorded = bundled_metadata.get("holdout_metrics") or {}
+            recorded_f1 = recorded.get("test_f1_production")
+            assert recorded_f1 is not None, "Refit bundled model has no recorded holdout F1"
+            assert recorded_f1 >= MIN_PRODUCTION_F1_SCORE, (
+                f"Bundled model's recorded holdout production F1 {recorded_f1:.3f} is below "
+                f"{MIN_PRODUCTION_F1_SCORE}."
+            )
+            assert abs(recorded_f1 - production_f1_scores["ci-trained"]) <= (
+                MAX_CROSS_PLATFORM_F1_DELTA
+            ), (
+                f"Bundled model's recorded holdout F1 {recorded_f1:.3f} differs from CI's "
+                f"{production_f1_scores['ci-trained']:.3f} for the same split."
+            )
+            split = bundled_metadata.get("split") or {}
+            reference = MLMatcher()
+            reference.train(
+                labels_dir=str(labels_dir),
+                refit_full=True,
+                seed=int(split.get("random_state", 42)),
+                test_size=float(split.get("test_size", 0.2)),
+            )
+            assert (reference.training_metadata["refit"]["training_data_sha256"]) == (
+                bundled_refit.get("training_data_sha256")
+            ), "The bundled refit was not trained on the current labels. Reship it."
+            matchers["ci-refit"] = reference
+            reference_name = "ci-refit"
+            production_probs = reference.predict(feature_records)
+            production_decisions[reference_name] = (
+                production_probs >= settings.scoring_match_threshold
+            ).astype(int)
+            production_f1_scores[reference_name] = f1_score(
+                y_test, production_decisions[reference_name], average=METRIC_AVERAGE
+            )
+            bundled_probs = matchers["bundled"].predict(feature_records)
+            production_decisions["bundled"] = (
+                bundled_probs >= settings.scoring_match_threshold
+            ).astype(int)
+            production_f1_scores["bundled"] = f1_score(
+                y_test, production_decisions["bundled"], average=METRIC_AVERAGE
+            )
         # XGBoost histogram construction and OOF isotonic knots are not
         # bit-identical across Linux/macOS or Python runtimes even with the same
         # data, split, params, and package versions. Gate the deployment
         # semantics instead of every floating-point probability.
         decision_agreement = np.mean(
-            production_decisions["ci-trained"] == production_decisions["bundled"]
+            production_decisions[reference_name] == production_decisions["bundled"]
         )
-        f1_delta = abs(production_f1_scores["ci-trained"] - production_f1_scores["bundled"])
+        f1_delta = abs(production_f1_scores[reference_name] - production_f1_scores["bundled"])
         agreement_line = (
             "cross_platform_model_agreement "
+            f"reference={reference_name} "
             f"holdout_rows={len(test_df)} "
-            f"ci_production_f1={production_f1_scores['ci-trained']:.6f} "
+            f"ci_production_f1={production_f1_scores[reference_name]:.6f} "
             f"bundled_production_f1={production_f1_scores['bundled']:.6f} "
             f"decision_agreement={decision_agreement:.6f} "
             f"absolute_f1_delta={f1_delta:.6f}"
