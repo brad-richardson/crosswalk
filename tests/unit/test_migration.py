@@ -4,6 +4,7 @@ import json
 
 import geopandas as gpd
 import pandas as pd
+import pytest
 from click import unstyle
 from shapely import affinity
 from shapely.geometry import LineString
@@ -478,3 +479,59 @@ def test_stored_topology_is_refused_with_a_migration(tmp_path):
     )
     assert result.exit_code != 0
     assert "--stored-topology" in unstyle(result.output)
+
+
+def _snapshot_store(tmp_path):
+    data_dir, labels_dir = _write_fixture(tmp_path)
+    snap = _snapshot(tmp_path, data_dir, labels_dir)
+    _migrate(snap, labels_dir)
+    _features(labels_dir, snap)
+    return data_dir, labels_dir, labels_dir / f"features/dataset={DATASET}/snapshot.json"
+
+
+def test_feature_store_refuses_live_write_into_snapshot_partition(tmp_path):
+    from crosswalk.labeling.feature_store import FeatureStore, SnapshotPartitionError
+
+    _data_dir, labels_dir, marker = _snapshot_store(tmp_path)
+    fs = FeatureStore(DATASET, features_dir=labels_dir / "features")
+    fs.add("x", "y", {})
+    with pytest.raises(SnapshotPartitionError, match="snapshot migrate"):
+        fs.save()
+    assert marker.exists()
+    # Removing a row keeps the partition a snapshot subset.
+    assert FeatureStore(DATASET, features_dir=labels_dir / "features").delete_pair(
+        REF_ID, TARGET_ID
+    )
+    assert marker.exists()
+
+
+def test_new_label_in_snapshot_store_writes_no_live_features(tmp_path):
+    from crosswalk.labeling.label_store import LabelStore
+
+    _data_dir, labels_dir, marker = _snapshot_store(tmp_path)
+    store = LabelStore(DATASET, labels_dir=labels_dir)
+    store.add(
+        gers_id="new-ref",
+        target_id="new-tgt",
+        label="match",
+        labeler="t",
+        session_id="s",
+        original_decision="match",
+        original_confidence=0.9,
+        features={"buffer_iou_5m": 1.0},
+    )
+    assert ("new-ref", "new-tgt") in store.get_labeled_pairs()
+    feats = pd.read_parquet(labels_dir / f"features/dataset={DATASET}/data.parquet")
+    assert "new-ref" not in set(feats["gers_id"]) and marker.exists()
+
+
+def test_live_backfill_refuses_snapshot_partitions_unless_unmarked(tmp_path):
+    data_dir, labels_dir, marker = _snapshot_store(tmp_path)
+    args = ["backfill", "-l", str(labels_dir), "-D", DATASET, "-d", str(data_dir)]
+    refused = runner.invoke(app, args)
+    assert refused.exit_code == 1
+    assert "snapshot migrate" in " ".join(unstyle(refused.output).split())
+    assert marker.exists()
+    live = runner.invoke(app, [*args, "--unmark-snapshot"])
+    assert live.exit_code == 0, live.output
+    assert not marker.exists()

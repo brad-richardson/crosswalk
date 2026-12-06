@@ -23,6 +23,17 @@ DEFAULT_FEATURES_DIR = Path("labels/features")
 # (`crosswalk backfill --snapshot`). Any other write removes it.
 SNAPSHOT_MARKER = "snapshot.json"
 
+SNAPSHOT_WORKFLOW = (
+    "To add labels to a snapshot feature store: `crosswalk snapshot migrate "
+    "<snapshot_dir>`, then `crosswalk backfill --snapshot <snapshot_dir>`. To go back "
+    "to live features, run `crosswalk backfill --unmark-snapshot`."
+)
+
+
+class SnapshotPartitionError(RuntimeError):
+    """A live write would replace snapshot features in a marked partition."""
+
+
 # Key columns (not features, but needed for joins)
 FEATURE_KEY_COLUMNS = [
     "gers_id",
@@ -203,21 +214,42 @@ class FeatureStore:
         if not mask.any():
             return False
         self._df = df[~mask].reset_index(drop=True)
-        self.save()
+        # The remaining rows are still the snapshot's.
+        self.save(keep_marker=True)
         return True
+
+    @property
+    def is_snapshot(self) -> bool:
+        """True when this partition holds features computed from a pinned snapshot."""
+        return (self.partition_path / SNAPSHOT_MARKER).exists()
 
     def clear(self) -> None:
         """Drop every row (a snapshot backfill rebuilds its partition from scratch)."""
         self._df = self._empty_dataframe()
 
-    def save(self, snapshot_marker: dict[str, Any] | None = None) -> None:
+    def save(
+        self,
+        snapshot_marker: dict[str, Any] | None = None,
+        *,
+        keep_marker: bool = False,
+        allow_unmark: bool = False,
+    ) -> None:
         """Save features to Parquet atomically with backup.
 
         Uses write-to-temp-then-rename pattern for atomic writes. With
         ``snapshot_marker`` the partition is recorded as computed from that
         snapshot; any other save removes an existing marker, since the rows no
-        longer all come from it.
+        longer all come from it. That is refused unless ``allow_unmark``: a live
+        write into a snapshot partition would silently mix live features (and
+        re-feature parked labels). ``keep_marker`` is for writes that only
+        remove snapshot rows.
         """
+        marker = self.partition_path / SNAPSHOT_MARKER
+        if snapshot_marker is None and not keep_marker and not allow_unmark and marker.exists():
+            raise SnapshotPartitionError(
+                f"{self.dataset_id}: features are from a pinned snapshot; refusing a live "
+                f"write. {SNAPSHOT_WORKFLOW}"
+            )
         self.partition_path.mkdir(parents=True, exist_ok=True)
 
         temp_path = self.parquet_path.with_suffix(".parquet.tmp")
@@ -233,10 +265,9 @@ class FeatureStore:
         # Atomic replace temp to final
         temp_path.replace(self.parquet_path)
 
-        marker = self.partition_path / SNAPSHOT_MARKER
         if snapshot_marker is not None:
             marker.write_text(json.dumps(snapshot_marker, indent=2, sort_keys=True) + "\n")
-        elif marker.exists():
+        elif marker.exists() and not keep_marker:
             marker.unlink()
 
     @staticmethod

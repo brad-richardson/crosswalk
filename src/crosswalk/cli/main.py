@@ -1854,6 +1854,12 @@ def register_commands(app: typer.Typer) -> None:
             "--missing-only",
             help="Only compute features for labels without any features (skip existing)",
         ),
+        unmark_snapshot: bool = typer.Option(
+            False,
+            "--unmark-snapshot",
+            help="Allow a live backfill to replace snapshot features (removes their "
+            "snapshot.json markers). Without it, a live backfill refuses snapshot partitions.",
+        ),
         require_stored_data: bool = typer.Option(
             False,
             "--require-stored-data",
@@ -1919,6 +1925,8 @@ def register_commands(app: typer.Typer) -> None:
                     "--missing-only cannot be used with --snapshot: a partition must come "
                     "from one snapshot"
                 )
+            if unmark_snapshot:
+                raise typer.BadParameter("--unmark-snapshot cannot be used with --snapshot")
             if Path(data_dir) != Path("data/raw"):
                 raise typer.BadParameter("--data-dir cannot be used with --snapshot")
             try:
@@ -2095,6 +2103,24 @@ def register_commands(app: typer.Typer) -> None:
             # Recompute all features (default)
             keys_to_process = all_label_keys
             action_verb = "total"
+
+        if snapshot_manifest is None and not unmark_snapshot:
+            from ..labeling.feature_store import SNAPSHOT_MARKER, SNAPSHOT_WORKFLOW
+
+            marked = sorted(
+                {d for _g, _t, d in keys_to_process}
+                & {
+                    p.parent.name.split("=", 1)[1]
+                    for p in Path(features_dir).glob(f"dataset=*/{SNAPSHOT_MARKER}")
+                }
+            )
+            if marked:
+                console.print(
+                    f"[red]Error: {len(marked)} feature partitions hold snapshot features "
+                    f"(e.g. {marked[:3]}); a live backfill would replace them and give "
+                    f"parked labels live features. {SNAPSHOT_WORKFLOW}[/red]"
+                )
+                raise typer.Exit(1)
 
         # Count by source
         human_count = sum(1 for k in keys_to_process if label_sources.get(k) == "human")
@@ -2713,7 +2739,7 @@ def register_commands(app: typer.Typer) -> None:
                         migration_sha256=migration_sha256,
                         n_parked=n_parked,
                     )
-                feature_store.save(snapshot_marker=marker)
+                feature_store.save(snapshot_marker=marker, allow_unmark=unmark_snapshot)
                 if write_back and has_stored_data:
                     data_store.save()
                 parts = [f"Computed {computed} features"]
