@@ -181,6 +181,25 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
   - it records the snapshot in each feature partition's `snapshot.json`. A later backfill from live data removes that marker.
 - Backfill no longer fetches a missing Overture release silently; pass `--auto-fetch` to allow it.
 
+**Label migration onto a snapshot** (`docs/FEATURE_STUDY.md` D3). Before training on a new snapshot, map the labels onto it:
+
+```bash
+crosswalk snapshot migrate data/snapshots/S1            # writes labels/migrations/S1.parquet + S1.json
+crosswalk backfill --snapshot data/snapshots/S1 --include-agent
+```
+
+- **Ref side:** each stored pair's ref is carried, re-id'd or parked.
+  - **carry:** same id, Hausdorff ≤ 5 m, length within 10%.
+  - **re-id:** the id is gone and exactly one snapshot segment is within 2 m and 5% length, with no runner-up within twice its distance and no near-parallel twin within (offset + 3 m) over half its length.
+  - **park:** anything else, such as moved, split, merged or ambiguous.
+- **Target side:** the same, with 1 m and 2%.
+- **Pair checks:** a pair whose relative orientation flips, or whose target interval on the ref moves more than 0.1, is parked for re-verification.
+- **Collisions:** two pairs landing on one snapshot pair keep the carried one.
+- **Audit flag:** `ref_near_parallel` marks carries with a near-parallel neighbour, for audit.
+- **Backfill:** when `labels/migrations/<snapshot_id>.parquet` exists, `backfill --snapshot` applies it. Parked pairs get no features, and the rest are computed only from the snapshot's own features, under the label's original key. The table records the manifest hash, and a mismatch is refused.
+- **Never changed:** verdicts, ids and stored geometry. Parked pairs stay in the labels and are reported separately.
+- **Target reclassification:** if a target file has a `crosswalk data reclassify` handler, reclassify a *copy* of the target files before building the snapshot, and point `--labels` at a scratch copy. Reclassify also rewrites `labels/data`, which must stay as it was at labeling time.
+
 ## Change Tracking
 
 ### Before/After Comparison for PRs

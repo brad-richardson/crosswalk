@@ -618,6 +618,24 @@ class LabelStore:
         if len(human_labels) == 0:
             return pd.DataFrame(columns=HUMAN_LABEL_COLUMNS + FEATURE_COLUMNS + ["dataset"])
 
+        # Features computed from a pinned snapshot leave the pairs its label
+        # migration parked without features (docs/FEATURE_STUDY.md D3): leave
+        # those labels out rather than failing the join.
+        from .migration import parked_label_keys
+
+        snapshot_id, parked = parked_label_keys(labels_dir, strict=not skip_errors)
+        if len(parked):
+            keys = human_labels[["dataset", "gers_id", "target_id"]].astype(str)
+            is_parked = (
+                keys.merge(parked.drop_duplicates(), how="left", indicator=True)["_merge"] == "both"
+            ).to_numpy()
+            if is_parked.any():
+                logger.info(
+                    f"Leaving out {int(is_parked.sum())} labels parked by the "
+                    f"{snapshot_id} migration"
+                )
+                human_labels = human_labels[~is_parked].reset_index(drop=True)
+
         # Load features
         join_columns = ["gers_id", "target_id", "dataset"]
         if not skip_errors:

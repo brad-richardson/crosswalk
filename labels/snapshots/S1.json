@@ -1,0 +1,1417 @@
+{
+  "code_commit": "fbcc5bfa9059527dd49dec549ee8ae2cdf4c8a99",
+  "created": "2026-12-06T15:46:11+00:00",
+  "datasets": {
+    "au_melbourne_roads": {
+      "overture": "au_melbourne_roads_overture_segments_v1.0.parquet",
+      "target": "au_melbourne_roads_v1.0.parquet"
+    },
+    "au_sydney_roads": {
+      "overture": "au_sydney_roads_overture_segments_v1.0.parquet",
+      "target": "au_sydney_roads_v1.0.parquet"
+    },
+    "br_sao_paulo_roads": {
+      "overture": "br_sao_paulo_roads_overture_segments_v1.0.parquet",
+      "target": "br_sao_paulo_roads_v1.0.parquet"
+    },
+    "ca_toronto_roads": {
+      "overture": "ca_toronto_roads_overture_segments_v1.0.parquet",
+      "target": "ca_toronto_roads_v1.0.parquet"
+    },
+    "ch_geneva_hiking_routes": {
+      "overture": "ch_geneva_hiking_routes_overture_segments_v1.0.parquet",
+      "target": "ch_geneva_hiking_routes_v1.0.parquet"
+    },
+    "ch_geneva_pedestrian_network": {
+      "overture": "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet",
+      "target": "ch_geneva_pedestrian_network_v1.0.parquet"
+    },
+    "co_bogota_bike_network": {
+      "overture": "co_bogota_bike_network_overture_segments_v1.0.parquet",
+      "target": "co_bogota_bike_network_v1.0.parquet"
+    },
+    "co_bogota_roads": {
+      "overture": "co_bogota_roads_overture_segments_v1.0.parquet",
+      "target": "co_bogota_roads_v1.0.parquet"
+    },
+    "de_berlin_roads": {
+      "overture": "de_berlin_roads_overture_segments_v1.0.parquet",
+      "target": "de_berlin_roads_v1.0.parquet"
+    },
+    "fi_helsinki_roads": {
+      "overture": "fi_helsinki_roads_overture_segments_v1.0.parquet",
+      "target": "fi_helsinki_roads_v1.0.parquet"
+    },
+    "gb_london_roads": {
+      "overture": "gb_london_roads_overture_segments_v1.0.parquet",
+      "target": "gb_london_roads_v1.0.parquet"
+    },
+    "hk_hongkong_roads": {
+      "overture": "hk_hongkong_roads_overture_segments_v1.0.parquet",
+      "target": "hk_hongkong_roads_v1.0.parquet"
+    },
+    "in_mumbai_streets": {
+      "overture": "in_mumbai_streets_overture_segments_v1.0.parquet",
+      "target": "in_mumbai_streets_v1.0.parquet"
+    },
+    "jp_tokyo_emergency_roads": {
+      "overture": "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet",
+      "target": "jp_tokyo_emergency_roads_v1.0.parquet"
+    },
+    "ke_kisumu_roads": {
+      "overture": "ke_kisumu_roads_overture_segments_v1.0.parquet",
+      "target": "ke_kisumu_roads_v1.0.parquet"
+    },
+    "ke_nairobi_roads": {
+      "overture": "ke_nairobi_roads_overture_segments_v1.0.parquet",
+      "target": "ke_nairobi_roads_v1.0.parquet"
+    },
+    "nl_amsterdam_roads": {
+      "overture": "nl_amsterdam_roads_overture_segments_v1.0.parquet",
+      "target": "nl_amsterdam_roads_v1.0.parquet"
+    },
+    "sg_singapore_footpaths": {
+      "overture": "sg_singapore_footpaths_overture_segments_v1.0.parquet",
+      "target": "sg_singapore_footpaths_v1.0.parquet"
+    },
+    "sg_singapore_roads": {
+      "overture": "sg_singapore_roads_overture_segments_v1.0.parquet",
+      "target": "sg_singapore_roads_v1.0.parquet"
+    },
+    "tn_tunis_ml_roads": {
+      "overture": "tn_tunis_ml_roads_overture_segments_v1.0.parquet",
+      "target": "tn_tunis_ml_roads_v1.0.parquet"
+    },
+    "us_austin_sidewalks": {
+      "overture": "us_austin_sidewalks_overture_segments_v1.0.parquet",
+      "target": "us_austin_sidewalks_v1.0.parquet"
+    },
+    "us_boston_bike_network": {
+      "overture": "us_boston_bike_network_overture_segments_v1.0.parquet",
+      "target": "us_boston_bike_network_v1.0.parquet"
+    },
+    "us_boston_sidewalks": {
+      "overture": "us_boston_sidewalks_overture_segments_v1.0.parquet",
+      "target": "us_boston_sidewalks_v1.0.parquet"
+    },
+    "us_boston_streets": {
+      "overture": "us_boston_streets_overture_segments_v1.0.parquet",
+      "target": "us_boston_streets_v1.0.parquet"
+    },
+    "us_fort_collins_sidewalks": {
+      "overture": "us_fort_collins_sidewalks_overture_segments_v1.0.parquet",
+      "target": "us_fort_collins_sidewalks_v1.0.parquet"
+    },
+    "us_fort_collins_streets": {
+      "overture": "us_fort_collins_streets_overture_segments_v1.0.parquet",
+      "target": "us_fort_collins_streets_v1.0.parquet"
+    },
+    "us_frisco_trails": {
+      "overture": "us_frisco_trails_overture_segments_v1.0.parquet",
+      "target": "us_frisco_trails_v1.0.parquet"
+    },
+    "us_montana_helena": {
+      "overture": "us_montana_helena_overture_segments_v1.0.parquet",
+      "target": "us_montana_helena_v1.0.parquet"
+    },
+    "us_montana_missoula": {
+      "overture": "us_montana_missoula_overture_segments_v1.0.parquet",
+      "target": "us_montana_missoula_v1.0.parquet"
+    },
+    "us_philadelphia_sidewalks": {
+      "overture": "us_philadelphia_sidewalks_overture_segments_v1.0.parquet",
+      "target": "us_philadelphia_sidewalks_v1.0.parquet"
+    },
+    "us_seattle_sidewalks": {
+      "overture": "us_seattle_sidewalks_overture_segments_v1.0.parquet",
+      "target": "us_seattle_sidewalks_v1.0.parquet"
+    },
+    "us_usfs_flathead": {
+      "overture": "us_usfs_flathead_overture_segments_v1.0.parquet",
+      "target": "us_usfs_flathead_v1.0.parquet"
+    },
+    "us_usfs_lolo": {
+      "overture": "us_usfs_lolo_overture_segments_v1.0.parquet",
+      "target": "us_usfs_lolo_v1.0.parquet"
+    },
+    "us_utah_slc_roads": {
+      "overture": "us_utah_slc_roads_overture_segments_v1.0.parquet",
+      "target": "us_utah_slc_roads_v1.0.parquet"
+    }
+  },
+  "files": {
+    "au_melbourne_roads_overture_connectors_v1.0.parquet": {
+      "rows": 907620,
+      "sha256": "165a53cf89171ecbb3ddf32ead76fdd360fbcdd792e65c07b466487527f86cc1",
+      "source": "au_melbourne_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "165a53cf89171ecbb3ddf32ead76fdd360fbcdd792e65c07b466487527f86cc1"
+    },
+    "au_melbourne_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a0417c30ce845aa55831ceea794168cd358cd97a280b18c9a17a6eb4193f56f6",
+      "source": "au_melbourne_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "a0417c30ce845aa55831ceea794168cd358cd97a280b18c9a17a6eb4193f56f6"
+    },
+    "au_melbourne_roads_overture_segments_v1.0.parquet": {
+      "rows": 587246,
+      "sha256": "a0b7f8e34b8fdc4a83e47ff0b21c9a01cdd940a5f098cc72f513a75d7585f3ca",
+      "source": "au_melbourne_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "a0b7f8e34b8fdc4a83e47ff0b21c9a01cdd940a5f098cc72f513a75d7585f3ca"
+    },
+    "au_melbourne_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8c86e87a04dcfe6dfbd540db15ba635b5af89e0ee2db89808462490c513f8a68",
+      "source": "au_melbourne_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "8c86e87a04dcfe6dfbd540db15ba635b5af89e0ee2db89808462490c513f8a68"
+    },
+    "au_melbourne_roads_v1.0.parquet": {
+      "rows": 2927,
+      "sha256": "9c8990262e4ecc670951768f8085587f465d056cb2d699082591b393aaa98133",
+      "source": "au_melbourne_roads_v1.0.parquet",
+      "source_sha256": "9c8990262e4ecc670951768f8085587f465d056cb2d699082591b393aaa98133"
+    },
+    "au_melbourne_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "caa28dea8f050d147323a93b98aecead774b5b17ae0d0ef544f640cc606eb27d",
+      "source": "au_melbourne_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "caa28dea8f050d147323a93b98aecead774b5b17ae0d0ef544f640cc606eb27d"
+    },
+    "au_sydney_roads_overture_connectors_v1.0.parquet": {
+      "rows": 440364,
+      "sha256": "962c2d071b6e908185c0e055c6a51d56ee0f3b8bb831b525834c220c6717ea71",
+      "source": "au_sydney_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "962c2d071b6e908185c0e055c6a51d56ee0f3b8bb831b525834c220c6717ea71"
+    },
+    "au_sydney_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "e77922624c2f5dc70aa9bf46b01a1aa3e776c042d99ff8f107edaccd5cc2d31b",
+      "source": "au_sydney_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "e77922624c2f5dc70aa9bf46b01a1aa3e776c042d99ff8f107edaccd5cc2d31b"
+    },
+    "au_sydney_roads_overture_segments_v1.0.parquet": {
+      "rows": 306264,
+      "sha256": "f506d7c430abda1c17f004c6d38d8338a696703497bff908781fd509d1f58b46",
+      "source": "au_sydney_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "f506d7c430abda1c17f004c6d38d8338a696703497bff908781fd509d1f58b46"
+    },
+    "au_sydney_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4ab96f0b3f7be749a27c45bd31ce1d81626eea8ee538980280872ccbe434fcdf",
+      "source": "au_sydney_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "4ab96f0b3f7be749a27c45bd31ce1d81626eea8ee538980280872ccbe434fcdf"
+    },
+    "au_sydney_roads_v1.0.parquet": {
+      "rows": 178227,
+      "sha256": "750a29ae84e45b3454554eba8c217b2bf09d4e89d1cf1dba24d3e133c3a69211",
+      "source": "au_sydney_roads_v1.0.parquet",
+      "source_sha256": "750a29ae84e45b3454554eba8c217b2bf09d4e89d1cf1dba24d3e133c3a69211"
+    },
+    "au_sydney_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "47bacf5b27153e4ed5b611939acc8aa763dc2c7c72c7d86df29d97a1f1b334cf",
+      "source": "au_sydney_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "47bacf5b27153e4ed5b611939acc8aa763dc2c7c72c7d86df29d97a1f1b334cf"
+    },
+    "br_sao_paulo_roads_overture_connectors_v1.0.parquet": {
+      "rows": 447452,
+      "sha256": "bf142c56c600fef8a121a7ac8e01fbd0407af965699b17289e52063f65407b52",
+      "source": "br_sao_paulo_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "bf142c56c600fef8a121a7ac8e01fbd0407af965699b17289e52063f65407b52"
+    },
+    "br_sao_paulo_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "eb247cb6e343642b1c5782cf593a2b9d407ce05a12184102d3120030c6ee8028",
+      "source": "br_sao_paulo_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "eb247cb6e343642b1c5782cf593a2b9d407ce05a12184102d3120030c6ee8028"
+    },
+    "br_sao_paulo_roads_overture_segments_v1.0.parquet": {
+      "rows": 415176,
+      "sha256": "59ea334ec777a81bbc81fc25e21e9fec6cf2e3f1173daeb1f0de0d6e900918d6",
+      "source": "br_sao_paulo_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "59ea334ec777a81bbc81fc25e21e9fec6cf2e3f1173daeb1f0de0d6e900918d6"
+    },
+    "br_sao_paulo_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "729a9b96245c5b14eb14a11902270f5456f408e1688760d063096c8d926cd494",
+      "source": "br_sao_paulo_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "729a9b96245c5b14eb14a11902270f5456f408e1688760d063096c8d926cd494"
+    },
+    "br_sao_paulo_roads_v1.0.parquet": {
+      "rows": 212264,
+      "sha256": "b2868d3e236843cb1c3013d6926263a26602cdf1c9263b6570691dd907100410",
+      "source": "br_sao_paulo_roads_v1.0.parquet",
+      "source_sha256": "b2868d3e236843cb1c3013d6926263a26602cdf1c9263b6570691dd907100410"
+    },
+    "ca_toronto_roads_overture_connectors_v1.0.parquet": {
+      "rows": 438325,
+      "sha256": "3472b40b884952d8495849898d5d064c855df5640b0bbbf540d07d1041c1e72c",
+      "source": "ca_toronto_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "3472b40b884952d8495849898d5d064c855df5640b0bbbf540d07d1041c1e72c"
+    },
+    "ca_toronto_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a071205732f8a423334f01168186f8fe2d67ba0cb947423ec2c404448073b5f5",
+      "source": "ca_toronto_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "a071205732f8a423334f01168186f8fe2d67ba0cb947423ec2c404448073b5f5"
+    },
+    "ca_toronto_roads_overture_segments_v1.0.parquet": {
+      "rows": 265889,
+      "sha256": "2e5f8d9e5681d7f358f0134863085bb1a96145ea2df49645d4abfd19873eb941",
+      "source": "ca_toronto_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "2e5f8d9e5681d7f358f0134863085bb1a96145ea2df49645d4abfd19873eb941"
+    },
+    "ca_toronto_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "e16354cdd98cf0de09092b4b63e180952980475be049cb356a8400361da44db3",
+      "source": "ca_toronto_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "e16354cdd98cf0de09092b4b63e180952980475be049cb356a8400361da44db3"
+    },
+    "ca_toronto_roads_v1.0.parquet": {
+      "rows": 62411,
+      "sha256": "224117a8eb5f150c2bd058eee67420e441c1d5311ccf175f9445cdd857701617",
+      "source": "ca_toronto_roads_v1.0.parquet",
+      "source_sha256": "224117a8eb5f150c2bd058eee67420e441c1d5311ccf175f9445cdd857701617"
+    },
+    "ca_toronto_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "115d4a37db06b7c4d27d7846dc1bf80fbbde2bfd08f3d471d4833dad30d809e2",
+      "source": "ca_toronto_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "115d4a37db06b7c4d27d7846dc1bf80fbbde2bfd08f3d471d4833dad30d809e2"
+    },
+    "ch_geneva_hiking_routes_overture_connectors_v1.0.parquet": {
+      "rows": 321438,
+      "sha256": "8b5ee773adc3f3711852fb68c6c68d83e56e00e22d4ae4c19480bb06478ced8b",
+      "source": "ch_geneva_hiking_routes_overture_connectors_v1.0.parquet",
+      "source_sha256": "8b5ee773adc3f3711852fb68c6c68d83e56e00e22d4ae4c19480bb06478ced8b"
+    },
+    "ch_geneva_hiking_routes_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "116cf47bcc8d046349ad7a7ee24b24ede4e35894205be15bb08df5de59792a1d",
+      "source": "ch_geneva_hiking_routes_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "116cf47bcc8d046349ad7a7ee24b24ede4e35894205be15bb08df5de59792a1d"
+    },
+    "ch_geneva_hiking_routes_overture_segments_v1.0.parquet": {
+      "rows": 197310,
+      "sha256": "c3fb5e80277a375a0e44b462d066f5e8b0a0f04b010d5b9489d471d21466e502",
+      "source": "ch_geneva_hiking_routes_overture_segments_v1.0.parquet",
+      "source_sha256": "c3fb5e80277a375a0e44b462d066f5e8b0a0f04b010d5b9489d471d21466e502"
+    },
+    "ch_geneva_hiking_routes_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "c98c571b4bca55ec78ac7bada43d97a72dd8c24e9a3fc4531249c40cef00f0f8",
+      "source": "ch_geneva_hiking_routes_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "c98c571b4bca55ec78ac7bada43d97a72dd8c24e9a3fc4531249c40cef00f0f8"
+    },
+    "ch_geneva_hiking_routes_v1.0.parquet": {
+      "rows": 48,
+      "sha256": "06e3396df823f889ccf3af81f3c2200feb14ec35d921528fe2f8a26a3a868260",
+      "source": "ch_geneva_hiking_routes_v1.0.parquet",
+      "source_sha256": "06e3396df823f889ccf3af81f3c2200feb14ec35d921528fe2f8a26a3a868260"
+    },
+    "ch_geneva_hiking_routes_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "cf3199812d6b05c54e5666dde3fbdcf51c02f5ffd09a5e537ebd76c6f3aba80a",
+      "source": "ch_geneva_hiking_routes_v1.0.parquet.meta.yaml",
+      "source_sha256": "cf3199812d6b05c54e5666dde3fbdcf51c02f5ffd09a5e537ebd76c6f3aba80a"
+    },
+    "ch_geneva_pedestrian_network_overture_connectors_v1.0.parquet": {
+      "rows": 188380,
+      "sha256": "0b085c510a1e024fb61caee8ab26321b89b6f6fbe7d7fca2b067995cdfd4eef6",
+      "source": "ch_geneva_pedestrian_network_overture_connectors_v1.0.parquet",
+      "source_sha256": "0b085c510a1e024fb61caee8ab26321b89b6f6fbe7d7fca2b067995cdfd4eef6"
+    },
+    "ch_geneva_pedestrian_network_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "0dfb278e2b6551a960354efe4342bda635c7786e1b0e5f33eb7b78848474780e",
+      "source": "ch_geneva_pedestrian_network_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "0dfb278e2b6551a960354efe4342bda635c7786e1b0e5f33eb7b78848474780e"
+    },
+    "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet": {
+      "rows": 111971,
+      "sha256": "6e539ae397ec5f9d6d4f895e55593a0e52aed24052325a324ff0f78ec5f0bcd1",
+      "source": "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet",
+      "source_sha256": "6e539ae397ec5f9d6d4f895e55593a0e52aed24052325a324ff0f78ec5f0bcd1"
+    },
+    "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "3864675584d3ee1dad852297c6cc634265be982cbbbf0f5309f3c15799c383ad",
+      "source": "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "3864675584d3ee1dad852297c6cc634265be982cbbbf0f5309f3c15799c383ad"
+    },
+    "ch_geneva_pedestrian_network_v1.0.parquet": {
+      "rows": 1656,
+      "sha256": "e7e982176d7ba62f22aa78f28a3f872801d25c8b212f72ba09cd7ea52c065292",
+      "source": "ch_geneva_pedestrian_network_v1.0.parquet",
+      "source_sha256": "e7e982176d7ba62f22aa78f28a3f872801d25c8b212f72ba09cd7ea52c065292"
+    },
+    "ch_geneva_pedestrian_network_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "f1bb7d60a9266ce4a65e5a2463ccb9c7e1b8682e88892c20d12f466647fe81d4",
+      "source": "ch_geneva_pedestrian_network_v1.0.parquet.meta.yaml",
+      "source_sha256": "f1bb7d60a9266ce4a65e5a2463ccb9c7e1b8682e88892c20d12f466647fe81d4"
+    },
+    "co_bogota_bike_network_overture_connectors_v1.0.parquet": {
+      "rows": 219466,
+      "sha256": "68e2693cd78c72cbd69fbafad7ca1f6b0689d8bdf6a47a930b13d4add5956f4c",
+      "source": "co_bogota_bike_network_overture_connectors_v1.0.parquet",
+      "source_sha256": "68e2693cd78c72cbd69fbafad7ca1f6b0689d8bdf6a47a930b13d4add5956f4c"
+    },
+    "co_bogota_bike_network_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "aacc43f89cd10ae96bb34c5b9e693099751f37cae8ae6306dcc60164c1d2629a",
+      "source": "co_bogota_bike_network_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "aacc43f89cd10ae96bb34c5b9e693099751f37cae8ae6306dcc60164c1d2629a"
+    },
+    "co_bogota_bike_network_overture_segments_v1.0.parquet": {
+      "rows": 179387,
+      "sha256": "91b8cd753d581bb1edc4bea5ad78381460ce516f5537606d03b6649b8bc79b36",
+      "source": "co_bogota_bike_network_overture_segments_v1.0.parquet",
+      "source_sha256": "91b8cd753d581bb1edc4bea5ad78381460ce516f5537606d03b6649b8bc79b36"
+    },
+    "co_bogota_bike_network_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "04700b184a55ea481c8f1a2c9b4323afbc5f78e9f7eb856e6b5874976c4909e9",
+      "source": "co_bogota_bike_network_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "04700b184a55ea481c8f1a2c9b4323afbc5f78e9f7eb856e6b5874976c4909e9"
+    },
+    "co_bogota_bike_network_v1.0.parquet": {
+      "rows": 6191,
+      "sha256": "b0d6e67d6ec98e6693d9de176fb4bd28604146382b3b7cbbcba21cc56ee66a98",
+      "source": "co_bogota_bike_network_v1.0.parquet",
+      "source_sha256": "b0d6e67d6ec98e6693d9de176fb4bd28604146382b3b7cbbcba21cc56ee66a98"
+    },
+    "co_bogota_bike_network_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "0344fadcb61bc3edd554bc78254d603eaec9107e8edef7a8fbc5c0bc3db9ab84",
+      "source": "co_bogota_bike_network_v1.0.parquet.meta.yaml",
+      "source_sha256": "0344fadcb61bc3edd554bc78254d603eaec9107e8edef7a8fbc5c0bc3db9ab84"
+    },
+    "co_bogota_roads_overture_connectors_v1.0.parquet": {
+      "rows": 219466,
+      "sha256": "68e2693cd78c72cbd69fbafad7ca1f6b0689d8bdf6a47a930b13d4add5956f4c",
+      "source": "co_bogota_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "68e2693cd78c72cbd69fbafad7ca1f6b0689d8bdf6a47a930b13d4add5956f4c"
+    },
+    "co_bogota_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "c4a23b456d9840ca25ca0e2c28c97e9cc8d9e0e7512db9952af297b63ed80876",
+      "source": "co_bogota_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "c4a23b456d9840ca25ca0e2c28c97e9cc8d9e0e7512db9952af297b63ed80876"
+    },
+    "co_bogota_roads_overture_segments_v1.0.parquet": {
+      "rows": 179387,
+      "sha256": "91b8cd753d581bb1edc4bea5ad78381460ce516f5537606d03b6649b8bc79b36",
+      "source": "co_bogota_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "91b8cd753d581bb1edc4bea5ad78381460ce516f5537606d03b6649b8bc79b36"
+    },
+    "co_bogota_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "9199911f8b867d0fe202c140bf1e8ff25a7ae3197df2e56bc98e5c4846415f92",
+      "source": "co_bogota_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "9199911f8b867d0fe202c140bf1e8ff25a7ae3197df2e56bc98e5c4846415f92"
+    },
+    "co_bogota_roads_v1.0.parquet": {
+      "rows": 138516,
+      "sha256": "ebef7d6a7cd2ffd749794dfabbf31cafa4ffe72e29049a0a1673492e4e1fdb3f",
+      "source": "co_bogota_roads_v1.0.parquet",
+      "source_sha256": "ebef7d6a7cd2ffd749794dfabbf31cafa4ffe72e29049a0a1673492e4e1fdb3f"
+    },
+    "co_bogota_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "be0de2a684c4448ffe9bba15ba8ee55ed472a09f7e268a684fb9178bfac9e880",
+      "source": "co_bogota_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "be0de2a684c4448ffe9bba15ba8ee55ed472a09f7e268a684fb9178bfac9e880"
+    },
+    "de_berlin_roads_overture_connectors_v1.0.parquet": {
+      "rows": 749491,
+      "sha256": "ba6040fa94b2195962688a755d4b1bae4dbc2d15a821c9245afd3ef06aa8e07e",
+      "source": "de_berlin_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "ba6040fa94b2195962688a755d4b1bae4dbc2d15a821c9245afd3ef06aa8e07e"
+    },
+    "de_berlin_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "193c024a22e77aefc3a5f97ebc2ee62ef28da399a13c3dfd6eb5cf0ee374c2b2",
+      "source": "de_berlin_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "193c024a22e77aefc3a5f97ebc2ee62ef28da399a13c3dfd6eb5cf0ee374c2b2"
+    },
+    "de_berlin_roads_overture_segments_v1.0.parquet": {
+      "rows": 403324,
+      "sha256": "00a9416a263c4e697b7bcb380c795710f998448847e7367211bc2731fee50828",
+      "source": "de_berlin_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "00a9416a263c4e697b7bcb380c795710f998448847e7367211bc2731fee50828"
+    },
+    "de_berlin_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "fbf8cf5e40c3ef69373689ec9d0c79ba1886f73aececf257ecc5315fadb92ab0",
+      "source": "de_berlin_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "fbf8cf5e40c3ef69373689ec9d0c79ba1886f73aececf257ecc5315fadb92ab0"
+    },
+    "de_berlin_roads_v1.0.parquet": {
+      "rows": 43369,
+      "sha256": "aca91c061ee66a0e029f50b4f6be41515f955fcfcf1accd10a0c6d2b991d1052",
+      "source": "de_berlin_roads_v1.0.parquet",
+      "source_sha256": "aca91c061ee66a0e029f50b4f6be41515f955fcfcf1accd10a0c6d2b991d1052"
+    },
+    "de_berlin_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "22e00ca26aa9a11087ec6603aa69d1f80e3b4ab5f3e30a1ddb92621c29955f1d",
+      "source": "de_berlin_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "22e00ca26aa9a11087ec6603aa69d1f80e3b4ab5f3e30a1ddb92621c29955f1d"
+    },
+    "fi_helsinki_roads_overture_connectors_v1.0.parquet": {
+      "rows": 651164,
+      "sha256": "7262ae31591645006561d1f6abfc34aa300d56ea6b2d74fe659c3b917753d0c8",
+      "source": "fi_helsinki_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "7262ae31591645006561d1f6abfc34aa300d56ea6b2d74fe659c3b917753d0c8"
+    },
+    "fi_helsinki_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "c66d3c21ae8c9b59ba8234d38cb002dc2e61dac74155cbe2f79edbb43a59a209",
+      "source": "fi_helsinki_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "c66d3c21ae8c9b59ba8234d38cb002dc2e61dac74155cbe2f79edbb43a59a209"
+    },
+    "fi_helsinki_roads_overture_segments_v1.0.parquet": {
+      "rows": 389844,
+      "sha256": "1f3c20fdab8dbb39936f9e1c1edb41e72908b84c59c79f47034412a65658275f",
+      "source": "fi_helsinki_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "1f3c20fdab8dbb39936f9e1c1edb41e72908b84c59c79f47034412a65658275f"
+    },
+    "fi_helsinki_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "2c1f3a7e48569bcfd80eff4e39656faae114153ccde4ca80751a576ebeca8443",
+      "source": "fi_helsinki_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "2c1f3a7e48569bcfd80eff4e39656faae114153ccde4ca80751a576ebeca8443"
+    },
+    "fi_helsinki_roads_v1.0.parquet": {
+      "rows": 219129,
+      "sha256": "4e43d456754e067a3d276340de2cab158417222e281b7783d9cd2a3e09846793",
+      "source": "fi_helsinki_roads_v1.0.parquet",
+      "source_sha256": "4e43d456754e067a3d276340de2cab158417222e281b7783d9cd2a3e09846793"
+    },
+    "gb_london_roads_overture_connectors_v1.0.parquet": {
+      "rows": 928869,
+      "sha256": "e9f152910449812d67c1ce7577278702fea3a08187b502b9f2f3e2ec9e7fe53a",
+      "source": "gb_london_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "e9f152910449812d67c1ce7577278702fea3a08187b502b9f2f3e2ec9e7fe53a"
+    },
+    "gb_london_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "baa67946d43f348150cf23e499bb17168e1fecd5e067a7ce07faa59838009f62",
+      "source": "gb_london_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "baa67946d43f348150cf23e499bb17168e1fecd5e067a7ce07faa59838009f62"
+    },
+    "gb_london_roads_overture_segments_v1.0.parquet": {
+      "rows": 630711,
+      "sha256": "ae7dc98a6147d434a35320132d04e283ce82992aaf19a1877dbee593b1ac9260",
+      "source": "gb_london_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "ae7dc98a6147d434a35320132d04e283ce82992aaf19a1877dbee593b1ac9260"
+    },
+    "gb_london_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "b6c4121425b58c9ad4ad1dbe9e74bc2ef7b24512fea9efc6b3eb0236f6d1af69",
+      "source": "gb_london_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "b6c4121425b58c9ad4ad1dbe9e74bc2ef7b24512fea9efc6b3eb0236f6d1af69"
+    },
+    "gb_london_roads_v1.0.parquet": {
+      "rows": 264756,
+      "sha256": "ca0f0bc6d11560761fd1a300fc26c65cc15ecf2309241aee9f879bf235b153e3",
+      "source": "gb_london_roads_v1.0.parquet",
+      "source_sha256": "ca0f0bc6d11560761fd1a300fc26c65cc15ecf2309241aee9f879bf235b153e3"
+    },
+    "hk_hongkong_roads_overture_connectors_v1.0.parquet": {
+      "rows": 283204,
+      "sha256": "90fba4f4bbb33a36e903a645511a34e31db867d191aa6d7b221585d97c52dc31",
+      "source": "hk_hongkong_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "90fba4f4bbb33a36e903a645511a34e31db867d191aa6d7b221585d97c52dc31"
+    },
+    "hk_hongkong_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "17628193c2fb85ca190e5f0d9be40207e6a324cab8cdf077146870cc758b1ce3",
+      "source": "hk_hongkong_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "17628193c2fb85ca190e5f0d9be40207e6a324cab8cdf077146870cc758b1ce3"
+    },
+    "hk_hongkong_roads_overture_segments_v1.0.parquet": {
+      "rows": 192920,
+      "sha256": "a78b13c849e37d7f65d984f1b431a964185cefec9cbe8ee4ed427f822c6d4bfd",
+      "source": "hk_hongkong_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "a78b13c849e37d7f65d984f1b431a964185cefec9cbe8ee4ed427f822c6d4bfd"
+    },
+    "hk_hongkong_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "42dcbbfb9fc478f3e848323be380242010ef63da492f4dd63ac12e04b9f92571",
+      "source": "hk_hongkong_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "42dcbbfb9fc478f3e848323be380242010ef63da492f4dd63ac12e04b9f92571"
+    },
+    "hk_hongkong_roads_v1.0.parquet": {
+      "rows": 36398,
+      "sha256": "7db18f1517ecf822541ad65f9c2e5f70c6eafec2f6231cc749af9bad59244371",
+      "source": "hk_hongkong_roads_v1.0.parquet",
+      "source_sha256": "7db18f1517ecf822541ad65f9c2e5f70c6eafec2f6231cc749af9bad59244371"
+    },
+    "in_mumbai_streets_overture_connectors_v1.0.parquet": {
+      "rows": 172099,
+      "sha256": "e4fa7a9443cf910dd40897dc3581d01e671c4240bc45b73d830e39766b44ed82",
+      "source": "in_mumbai_streets_overture_connectors_v1.0.parquet",
+      "source_sha256": "e4fa7a9443cf910dd40897dc3581d01e671c4240bc45b73d830e39766b44ed82"
+    },
+    "in_mumbai_streets_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "b16173381987ffd8dae1ccf45b46aef17c172a44bce6bb5ad4ebc6366336ffd6",
+      "source": "in_mumbai_streets_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "b16173381987ffd8dae1ccf45b46aef17c172a44bce6bb5ad4ebc6366336ffd6"
+    },
+    "in_mumbai_streets_overture_segments_v1.0.parquet": {
+      "rows": 168760,
+      "sha256": "e27870b3b6fa5f887e4c747c0391c29742bec438c75532dd1c2d17e9584b9198",
+      "source": "in_mumbai_streets_overture_segments_v1.0.parquet",
+      "source_sha256": "e27870b3b6fa5f887e4c747c0391c29742bec438c75532dd1c2d17e9584b9198"
+    },
+    "in_mumbai_streets_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "ad8487ace4ee0a8e519c27311297794dd23ca9e4091eb2674ce75fc500330c54",
+      "source": "in_mumbai_streets_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "ad8487ace4ee0a8e519c27311297794dd23ca9e4091eb2674ce75fc500330c54"
+    },
+    "in_mumbai_streets_v1.0.parquet": {
+      "rows": 56797,
+      "sha256": "e442dd48a2437c6993050bd04fbf31a0cb52396ed5ba4c955274d1bab27127fc",
+      "source": "in_mumbai_streets_v1.0.parquet",
+      "source_sha256": "e442dd48a2437c6993050bd04fbf31a0cb52396ed5ba4c955274d1bab27127fc"
+    },
+    "in_mumbai_streets_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "964a1393c6f643a26da7626a11fd2688e526d2f00b63a67d91fd66fda6c3475d",
+      "source": "in_mumbai_streets_v1.0.parquet.meta.yaml",
+      "source_sha256": "964a1393c6f643a26da7626a11fd2688e526d2f00b63a67d91fd66fda6c3475d"
+    },
+    "jp_tokyo_emergency_roads_overture_connectors_v1.0.parquet": {
+      "rows": 1334831,
+      "sha256": "082388afd16d84d6d6b0650523211ada54dfdbb99d95da39e3bd423e1c022db9",
+      "source": "jp_tokyo_emergency_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "082388afd16d84d6d6b0650523211ada54dfdbb99d95da39e3bd423e1c022db9"
+    },
+    "jp_tokyo_emergency_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4afd05f04de3fc37f90c64e0c265d7ff3c18604981c077fe59389314ea555831",
+      "source": "jp_tokyo_emergency_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "4afd05f04de3fc37f90c64e0c265d7ff3c18604981c077fe59389314ea555831"
+    },
+    "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet": {
+      "rows": 1058521,
+      "sha256": "ee384ec751077bafe0fe1ff1c0a0d7a2cc22af5e4834ae8793a93b9b7095628c",
+      "source": "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "ee384ec751077bafe0fe1ff1c0a0d7a2cc22af5e4834ae8793a93b9b7095628c"
+    },
+    "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8a85a9c93cfe163e0960d049df0b65372fe89a0f99d437e01c524ce54ce9f7e2",
+      "source": "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "8a85a9c93cfe163e0960d049df0b65372fe89a0f99d437e01c524ce54ce9f7e2"
+    },
+    "jp_tokyo_emergency_roads_v1.0.parquet": {
+      "rows": 977,
+      "sha256": "650dbbd3d7aa5cb263f5124e3cc71f346caa592ef5467168afee0e7b2c73f183",
+      "source": "jp_tokyo_emergency_roads_v1.0.parquet",
+      "source_sha256": "650dbbd3d7aa5cb263f5124e3cc71f346caa592ef5467168afee0e7b2c73f183"
+    },
+    "ke_kisumu_roads_overture_connectors_v1.0.parquet": {
+      "rows": 16312,
+      "sha256": "9d8bd6d8af8c4eb9e264b9ed237f667935e1afe449c603cc6f38374609dfd692",
+      "source": "ke_kisumu_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "9d8bd6d8af8c4eb9e264b9ed237f667935e1afe449c603cc6f38374609dfd692"
+    },
+    "ke_kisumu_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "e24232bfb8f58fd29c2b62e72407b5352bffcfa85f7b392aa8ba46cd14a51262",
+      "source": "ke_kisumu_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "e24232bfb8f58fd29c2b62e72407b5352bffcfa85f7b392aa8ba46cd14a51262"
+    },
+    "ke_kisumu_roads_overture_segments_v1.0.parquet": {
+      "rows": 17151,
+      "sha256": "3ff6eb6787966ccc74768fb3c7c322d05603369bd00c4fc852937c914d3ab112",
+      "source": "ke_kisumu_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "3ff6eb6787966ccc74768fb3c7c322d05603369bd00c4fc852937c914d3ab112"
+    },
+    "ke_kisumu_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4af03b9d4fa95e970d9818913104d8b8ba69fa952deba68e09b489d915b9baf3",
+      "source": "ke_kisumu_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "4af03b9d4fa95e970d9818913104d8b8ba69fa952deba68e09b489d915b9baf3"
+    },
+    "ke_kisumu_roads_v1.0.parquet": {
+      "rows": 722,
+      "sha256": "a79be595c745a1aa049d9e6d6efdf8659148ba81eae5fa2d2db84597eac79d34",
+      "source": "ke_kisumu_roads_v1.0.parquet",
+      "source_sha256": "a79be595c745a1aa049d9e6d6efdf8659148ba81eae5fa2d2db84597eac79d34"
+    },
+    "ke_nairobi_roads_overture_connectors_v1.0.parquet": {
+      "rows": 152723,
+      "sha256": "2b4b0c95bfacf002ebe4b37f3c36187a5baacf8d3db2814bd247767abca95f51",
+      "source": "ke_nairobi_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "2b4b0c95bfacf002ebe4b37f3c36187a5baacf8d3db2814bd247767abca95f51"
+    },
+    "ke_nairobi_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "29364cbf030222f0fd9704ad5578284e87822a78ba0efa2bd73eba99eb438138",
+      "source": "ke_nairobi_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "29364cbf030222f0fd9704ad5578284e87822a78ba0efa2bd73eba99eb438138"
+    },
+    "ke_nairobi_roads_overture_segments_v1.0.parquet": {
+      "rows": 139849,
+      "sha256": "6d10df6eb44c5ac0d06fc41072bd3bec37f3cb027e7cc447f4083e51203453c7",
+      "source": "ke_nairobi_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "6d10df6eb44c5ac0d06fc41072bd3bec37f3cb027e7cc447f4083e51203453c7"
+    },
+    "ke_nairobi_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4fcd9f5bf6aa7b2be2f39bea6bc73a2c4821b24483cd3cf29ca6c16b60f4a462",
+      "source": "ke_nairobi_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "4fcd9f5bf6aa7b2be2f39bea6bc73a2c4821b24483cd3cf29ca6c16b60f4a462"
+    },
+    "ke_nairobi_roads_v1.0.parquet": {
+      "rows": 7405,
+      "sha256": "baafabb9881ebccad90d136f59cdad3df0c110b6c1af59ee1a893a7a8d2fb203",
+      "source": "ke_nairobi_roads_v1.0.parquet",
+      "source_sha256": "baafabb9881ebccad90d136f59cdad3df0c110b6c1af59ee1a893a7a8d2fb203"
+    },
+    "nl_amsterdam_roads_overture_connectors_v1.0.parquet": {
+      "rows": 149307,
+      "sha256": "90b8bf57e61741b01c6ed5236dc67ef9ce45a1899384ec21b8ef7a855e11d7c5",
+      "source": "nl_amsterdam_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "90b8bf57e61741b01c6ed5236dc67ef9ce45a1899384ec21b8ef7a855e11d7c5"
+    },
+    "nl_amsterdam_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "6dd8cbac40e49ee24d738f3c59759edce15fbd0ac6592b55503c3f74a9565f6e",
+      "source": "nl_amsterdam_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "6dd8cbac40e49ee24d738f3c59759edce15fbd0ac6592b55503c3f74a9565f6e"
+    },
+    "nl_amsterdam_roads_overture_segments_v1.0.parquet": {
+      "rows": 97384,
+      "sha256": "b71995366563f2b5d6eb304afdb6bd90f795d0ffa9e0997a6e7f91620a66e32a",
+      "source": "nl_amsterdam_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "b71995366563f2b5d6eb304afdb6bd90f795d0ffa9e0997a6e7f91620a66e32a"
+    },
+    "nl_amsterdam_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "36fd0cf558a0abfb8429edc645634473d30e3b0de08a1a9e0f88b558c332f088",
+      "source": "nl_amsterdam_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "36fd0cf558a0abfb8429edc645634473d30e3b0de08a1a9e0f88b558c332f088"
+    },
+    "nl_amsterdam_roads_v1.0.parquet": {
+      "rows": 55710,
+      "sha256": "d92da50f086d8f496f0fb201b09aedad8cf3de3fd3e83cbc137d2667024aa09d",
+      "source": "nl_amsterdam_roads_v1.0.parquet",
+      "source_sha256": "d92da50f086d8f496f0fb201b09aedad8cf3de3fd3e83cbc137d2667024aa09d"
+    },
+    "sg_singapore_footpaths_overture_connectors_v1.0.parquet": {
+      "rows": 315224,
+      "sha256": "6a6374a5d647df4cbc27f6a06e8d9d25a2ec6300c2c1db88df17d993ceda90c3",
+      "source": "sg_singapore_footpaths_overture_connectors_v1.0.parquet",
+      "source_sha256": "6a6374a5d647df4cbc27f6a06e8d9d25a2ec6300c2c1db88df17d993ceda90c3"
+    },
+    "sg_singapore_footpaths_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "ba1cf826a12d9a8cc3230b5df558424e3f748b48f1e294a5e56e9b5f6ca5be93",
+      "source": "sg_singapore_footpaths_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "ba1cf826a12d9a8cc3230b5df558424e3f748b48f1e294a5e56e9b5f6ca5be93"
+    },
+    "sg_singapore_footpaths_overture_segments_v1.0.parquet": {
+      "rows": 232726,
+      "sha256": "12211d52f4451b8625c9dd45a38ac1da5f78eb9c0c8e5bc35ba61766487d4b36",
+      "source": "sg_singapore_footpaths_overture_segments_v1.0.parquet",
+      "source_sha256": "12211d52f4451b8625c9dd45a38ac1da5f78eb9c0c8e5bc35ba61766487d4b36"
+    },
+    "sg_singapore_footpaths_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4b913bcb64e9eb46343fe677aa5bb39fdcfec8b0942064f2d81eff3a54812729",
+      "source": "sg_singapore_footpaths_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "4b913bcb64e9eb46343fe677aa5bb39fdcfec8b0942064f2d81eff3a54812729"
+    },
+    "sg_singapore_footpaths_v1.0.parquet": {
+      "rows": 110811,
+      "sha256": "835e20d596a295e4b8f91757a88c35ca58862db888764502fe2660eed224d94a",
+      "source": "sg_singapore_footpaths_v1.0.parquet",
+      "source_sha256": "835e20d596a295e4b8f91757a88c35ca58862db888764502fe2660eed224d94a"
+    },
+    "sg_singapore_roads_overture_connectors_v1.0.parquet": {
+      "rows": 315224,
+      "sha256": "6a6374a5d647df4cbc27f6a06e8d9d25a2ec6300c2c1db88df17d993ceda90c3",
+      "source": "sg_singapore_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "6a6374a5d647df4cbc27f6a06e8d9d25a2ec6300c2c1db88df17d993ceda90c3"
+    },
+    "sg_singapore_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "0ffb01dd85d71d6921aab9de55a7b98c1bbc70083346ac608586dce79a328d01",
+      "source": "sg_singapore_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "0ffb01dd85d71d6921aab9de55a7b98c1bbc70083346ac608586dce79a328d01"
+    },
+    "sg_singapore_roads_overture_segments_v1.0.parquet": {
+      "rows": 232726,
+      "sha256": "12211d52f4451b8625c9dd45a38ac1da5f78eb9c0c8e5bc35ba61766487d4b36",
+      "source": "sg_singapore_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "12211d52f4451b8625c9dd45a38ac1da5f78eb9c0c8e5bc35ba61766487d4b36"
+    },
+    "sg_singapore_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a1815beb4b3e9e2fb6a00d25dfdc3f54bb335fa89036400c48c5e6db2173272d",
+      "source": "sg_singapore_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "a1815beb4b3e9e2fb6a00d25dfdc3f54bb335fa89036400c48c5e6db2173272d"
+    },
+    "sg_singapore_roads_v1.0.parquet": {
+      "rows": 15319,
+      "sha256": "0a3aa836fd9c6f6661981cb7f4ccaff6d217ddf87a85ef94cc9f3c57be0d381a",
+      "source": "sg_singapore_roads_v1.0.parquet",
+      "source_sha256": "0a3aa836fd9c6f6661981cb7f4ccaff6d217ddf87a85ef94cc9f3c57be0d381a"
+    },
+    "tn_tunis_ml_roads_overture_connectors_v1.0.parquet": {
+      "rows": 125959,
+      "sha256": "ce533362244d3f255721bdef625a58c11a8318a477aa3f7935f8a5b35118056e",
+      "source": "tn_tunis_ml_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "ce533362244d3f255721bdef625a58c11a8318a477aa3f7935f8a5b35118056e"
+    },
+    "tn_tunis_ml_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "38e84bafc9a7b1f3b432167ee1be802daf231251b0e242eadbd8af17c00c60cf",
+      "source": "tn_tunis_ml_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "38e84bafc9a7b1f3b432167ee1be802daf231251b0e242eadbd8af17c00c60cf"
+    },
+    "tn_tunis_ml_roads_overture_segments_v1.0.parquet": {
+      "rows": 148106,
+      "sha256": "8356416ea4cc2853c4888fc249e4d8e528b1a6def84654e7778d7bcc17f2b2b6",
+      "source": "tn_tunis_ml_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "8356416ea4cc2853c4888fc249e4d8e528b1a6def84654e7778d7bcc17f2b2b6"
+    },
+    "tn_tunis_ml_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a7bdbc6df457ebd24ec1aa33bb700976594fda4cce980d347e832ebe6fa3a80a",
+      "source": "tn_tunis_ml_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "a7bdbc6df457ebd24ec1aa33bb700976594fda4cce980d347e832ebe6fa3a80a"
+    },
+    "tn_tunis_ml_roads_v1.0.parquet": {
+      "rows": 113566,
+      "sha256": "0fee3086638761c9a6874f744693ae37c101ae8728dfaaec93c03e4e47bb7fac",
+      "source": "tn_tunis_ml_roads_v1.0.parquet",
+      "source_sha256": "0fee3086638761c9a6874f744693ae37c101ae8728dfaaec93c03e4e47bb7fac"
+    },
+    "us_austin_sidewalks_overture_connectors_v1.0.parquet": {
+      "rows": 345578,
+      "sha256": "f625c04e1b56c96f430d3a63a2ff9fdda5526c0a98900dd2e691c596c90ab43d",
+      "source": "us_austin_sidewalks_overture_connectors_v1.0.parquet",
+      "source_sha256": "f625c04e1b56c96f430d3a63a2ff9fdda5526c0a98900dd2e691c596c90ab43d"
+    },
+    "us_austin_sidewalks_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "dbc37ed4970a26aca9a54d4e8362d34b570e3b95b7027f1ba16b18e68e1b3635",
+      "source": "us_austin_sidewalks_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "dbc37ed4970a26aca9a54d4e8362d34b570e3b95b7027f1ba16b18e68e1b3635"
+    },
+    "us_austin_sidewalks_overture_segments_v1.0.parquet": {
+      "rows": 215755,
+      "sha256": "2ab59bedc843f2ebb863f0a6fee76cb7d80ea2751a51c4a4663ba22347623f24",
+      "source": "us_austin_sidewalks_overture_segments_v1.0.parquet",
+      "source_sha256": "2ab59bedc843f2ebb863f0a6fee76cb7d80ea2751a51c4a4663ba22347623f24"
+    },
+    "us_austin_sidewalks_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "39f7e1a7ca7fab9deb2635f56e8dab7311f8e9977d3450c3108380b164237446",
+      "source": "us_austin_sidewalks_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "39f7e1a7ca7fab9deb2635f56e8dab7311f8e9977d3450c3108380b164237446"
+    },
+    "us_austin_sidewalks_v1.0.parquet": {
+      "rows": 11945,
+      "sha256": "706c016611760dbcca33593a25d63351349a4b967fa87f30f0856499abd5f399",
+      "source": "us_austin_sidewalks_v1.0.parquet",
+      "source_sha256": "706c016611760dbcca33593a25d63351349a4b967fa87f30f0856499abd5f399"
+    },
+    "us_austin_sidewalks_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "dba6c8ae34983e0ab329363047fde95c18580ea03478f5a0f5527ce3e059118f",
+      "source": "us_austin_sidewalks_v1.0.parquet.meta.yaml",
+      "source_sha256": "dba6c8ae34983e0ab329363047fde95c18580ea03478f5a0f5527ce3e059118f"
+    },
+    "us_boston_bike_network_overture_connectors_v1.0.parquet": {
+      "rows": 194804,
+      "sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d",
+      "source": "us_boston_bike_network_overture_connectors_v1.0.parquet",
+      "source_sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d"
+    },
+    "us_boston_bike_network_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "3ba9486196986cee29acfae6247256c29e01b0861593a2e5829c4f9528f8b78e",
+      "source": "us_boston_bike_network_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "3ba9486196986cee29acfae6247256c29e01b0861593a2e5829c4f9528f8b78e"
+    },
+    "us_boston_bike_network_overture_segments_v1.0.parquet": {
+      "rows": 130873,
+      "sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9",
+      "source": "us_boston_bike_network_overture_segments_v1.0.parquet",
+      "source_sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9"
+    },
+    "us_boston_bike_network_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "faefebd0545aad00892fc90a7981812691593e2099e1488afa12430fbd69b2f2",
+      "source": "us_boston_bike_network_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "faefebd0545aad00892fc90a7981812691593e2099e1488afa12430fbd69b2f2"
+    },
+    "us_boston_bike_network_v1.0.parquet": {
+      "rows": 3477,
+      "sha256": "69f41c1eb79c938f79e16953f30827a7e036ca12ad845a6e3d04286a78ff89bb",
+      "source": "us_boston_bike_network_v1.0.parquet",
+      "source_sha256": "69f41c1eb79c938f79e16953f30827a7e036ca12ad845a6e3d04286a78ff89bb"
+    },
+    "us_boston_bike_network_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "064eaea12a3098a31cfbb9fe30a51488a95c625114669db2671f7c78772d3fdb",
+      "source": "us_boston_bike_network_v1.0.parquet.meta.yaml",
+      "source_sha256": "064eaea12a3098a31cfbb9fe30a51488a95c625114669db2671f7c78772d3fdb"
+    },
+    "us_boston_sidewalks_overture_connectors_v1.0.parquet": {
+      "rows": 194804,
+      "sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d",
+      "source": "us_boston_sidewalks_overture_connectors_v1.0.parquet",
+      "source_sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d"
+    },
+    "us_boston_sidewalks_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "62856031691e0b208865c600001490c88a492a16975ce34688ac193b0f071a1e",
+      "source": "us_boston_sidewalks_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "62856031691e0b208865c600001490c88a492a16975ce34688ac193b0f071a1e"
+    },
+    "us_boston_sidewalks_overture_segments_v1.0.parquet": {
+      "rows": 130873,
+      "sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9",
+      "source": "us_boston_sidewalks_overture_segments_v1.0.parquet",
+      "source_sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9"
+    },
+    "us_boston_sidewalks_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "d8fb35f4ce9967e82f554abfc2723d05a31974dd4d6557dc8b6a9431a36f57ee",
+      "source": "us_boston_sidewalks_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "d8fb35f4ce9967e82f554abfc2723d05a31974dd4d6557dc8b6a9431a36f57ee"
+    },
+    "us_boston_sidewalks_v1.0.parquet": {
+      "rows": 110031,
+      "sha256": "7c6007aad57d7c66d7dcad742c7ed80abfc98cda276b0dfd70a1f6eb26a7e4d7",
+      "source": "us_boston_sidewalks_v1.0.parquet",
+      "source_sha256": "7c6007aad57d7c66d7dcad742c7ed80abfc98cda276b0dfd70a1f6eb26a7e4d7"
+    },
+    "us_boston_sidewalks_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "c23260f50c01c57a61a2b0047f91e06fac89cf9eb8d035716a631237af61fd0b",
+      "source": "us_boston_sidewalks_v1.0.parquet.meta.yaml",
+      "source_sha256": "c23260f50c01c57a61a2b0047f91e06fac89cf9eb8d035716a631237af61fd0b"
+    },
+    "us_boston_streets_overture_connectors_v1.0.parquet": {
+      "rows": 194804,
+      "sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d",
+      "source": "us_boston_streets_overture_connectors_v1.0.parquet",
+      "source_sha256": "8241af95bdea5569ed6da018fbf5ac3dbc6eff9fb2fa52f2b33e00735034ff9d"
+    },
+    "us_boston_streets_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "47324eb78e1cb1786fbaaad97c3ebcc9dfa11c1f249aa1c84b85819e01e312b1",
+      "source": "us_boston_streets_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "47324eb78e1cb1786fbaaad97c3ebcc9dfa11c1f249aa1c84b85819e01e312b1"
+    },
+    "us_boston_streets_overture_segments_v1.0.parquet": {
+      "rows": 130873,
+      "sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9",
+      "source": "us_boston_streets_overture_segments_v1.0.parquet",
+      "source_sha256": "fec799382dd1cadc37df2f9e57b6dfa5543fba069065b2e8220778cfbb9610a9"
+    },
+    "us_boston_streets_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "180e93b32daf460379133c7fb331805c48d58aba4cbdf3e0f6a113605e7bbaca",
+      "source": "us_boston_streets_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "180e93b32daf460379133c7fb331805c48d58aba4cbdf3e0f6a113605e7bbaca"
+    },
+    "us_boston_streets_v1.0.parquet": {
+      "rows": 10844,
+      "sha256": "7968f6205acb0aa83616b1e99ae86932356506a97dc5b2c4b320a9e7b521c8be",
+      "source": "us_boston_streets_v1.0.parquet",
+      "source_sha256": "7968f6205acb0aa83616b1e99ae86932356506a97dc5b2c4b320a9e7b521c8be"
+    },
+    "us_boston_streets_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "328f7d8d4a90d2d9c4c4b21f6a3f0ff9c088444553e13ce4ff8c3b0d475d8b5b",
+      "source": "us_boston_streets_v1.0.parquet.meta.yaml",
+      "source_sha256": "328f7d8d4a90d2d9c4c4b21f6a3f0ff9c088444553e13ce4ff8c3b0d475d8b5b"
+    },
+    "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet": {
+      "rows": 72585,
+      "sha256": "821996ec3a52e009a9c873f8ba795e57736c42453f811375a19fcfb2899e5002",
+      "source": "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet",
+      "source_sha256": "821996ec3a52e009a9c873f8ba795e57736c42453f811375a19fcfb2899e5002"
+    },
+    "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "48f00f5c0bd451ed264810abddbf81c61c1e6b5c658a9416acb87b7c04a47962",
+      "source": "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "48f00f5c0bd451ed264810abddbf81c61c1e6b5c658a9416acb87b7c04a47962"
+    },
+    "us_fort_collins_sidewalks_overture_segments_v1.0.parquet": {
+      "rows": 44802,
+      "sha256": "12283a46445cdd1ac8aba219b0eb793be8ecf496382103dc51bcbcf46f9b4ebf",
+      "source": "us_fort_collins_sidewalks_overture_segments_v1.0.parquet",
+      "source_sha256": "12283a46445cdd1ac8aba219b0eb793be8ecf496382103dc51bcbcf46f9b4ebf"
+    },
+    "us_fort_collins_sidewalks_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "4370cf5275161a1e58030e2daf3965b1dab3ae1a07c6547ac33fd5c68d863f93",
+      "source": "us_fort_collins_sidewalks_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "4370cf5275161a1e58030e2daf3965b1dab3ae1a07c6547ac33fd5c68d863f93"
+    },
+    "us_fort_collins_sidewalks_v1.0.parquet": {
+      "rows": 38714,
+      "sha256": "7b448621bc9ca9ee4bcddc6cd196adc5baea87f4ca8b2caa7e5e0aebfb5c9872",
+      "source": "us_fort_collins_sidewalks_v1.0.parquet",
+      "source_sha256": "7b448621bc9ca9ee4bcddc6cd196adc5baea87f4ca8b2caa7e5e0aebfb5c9872"
+    },
+    "us_fort_collins_sidewalks_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8ef6cd31c18779856eed28cd8b9ffc17d485e8cc906c336f95973848480383c1",
+      "source": "us_fort_collins_sidewalks_v1.0.parquet.meta.yaml",
+      "source_sha256": "8ef6cd31c18779856eed28cd8b9ffc17d485e8cc906c336f95973848480383c1"
+    },
+    "us_fort_collins_streets_overture_connectors_v1.0.parquet": {
+      "rows": 72585,
+      "sha256": "821996ec3a52e009a9c873f8ba795e57736c42453f811375a19fcfb2899e5002",
+      "source": "us_fort_collins_streets_overture_connectors_v1.0.parquet",
+      "source_sha256": "821996ec3a52e009a9c873f8ba795e57736c42453f811375a19fcfb2899e5002"
+    },
+    "us_fort_collins_streets_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "98ec922568e776e124947a0c74e5b06b57355c8ad28f152583a053fade8a08f4",
+      "source": "us_fort_collins_streets_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "98ec922568e776e124947a0c74e5b06b57355c8ad28f152583a053fade8a08f4"
+    },
+    "us_fort_collins_streets_overture_segments_v1.0.parquet": {
+      "rows": 44802,
+      "sha256": "12283a46445cdd1ac8aba219b0eb793be8ecf496382103dc51bcbcf46f9b4ebf",
+      "source": "us_fort_collins_streets_overture_segments_v1.0.parquet",
+      "source_sha256": "12283a46445cdd1ac8aba219b0eb793be8ecf496382103dc51bcbcf46f9b4ebf"
+    },
+    "us_fort_collins_streets_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "53cac6444d6cb5c159e7807e64c4a9d9f06c207eb05369feef914c626c3380fb",
+      "source": "us_fort_collins_streets_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "53cac6444d6cb5c159e7807e64c4a9d9f06c207eb05369feef914c626c3380fb"
+    },
+    "us_fort_collins_streets_v1.0.parquet": {
+      "rows": 10994,
+      "sha256": "7eb93181d1255e5f82d13d321554d71c3f1ebd085f14e2e2586766a140f236ca",
+      "source": "us_fort_collins_streets_v1.0.parquet",
+      "source_sha256": "7eb93181d1255e5f82d13d321554d71c3f1ebd085f14e2e2586766a140f236ca"
+    },
+    "us_fort_collins_streets_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "d9ba99919cb995d7b989f325db6063f135a7389eb6d765dcdfeb4a6d4d6c150f",
+      "source": "us_fort_collins_streets_v1.0.parquet.meta.yaml",
+      "source_sha256": "d9ba99919cb995d7b989f325db6063f135a7389eb6d765dcdfeb4a6d4d6c150f"
+    },
+    "us_frisco_trails_overture_connectors_v1.0.parquet": {
+      "rows": 42291,
+      "sha256": "864aa188e901f6cf8ca61d74abaf9cfdb082df67503b5ce5b6c61c74a695a381",
+      "source": "us_frisco_trails_overture_connectors_v1.0.parquet",
+      "source_sha256": "864aa188e901f6cf8ca61d74abaf9cfdb082df67503b5ce5b6c61c74a695a381"
+    },
+    "us_frisco_trails_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8104cba6a4d4fc6fe0cc5b29ed11ab65a12ecff7c7b4c5e4046a443399ee5f80",
+      "source": "us_frisco_trails_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "8104cba6a4d4fc6fe0cc5b29ed11ab65a12ecff7c7b4c5e4046a443399ee5f80"
+    },
+    "us_frisco_trails_overture_segments_v1.0.parquet": {
+      "rows": 32617,
+      "sha256": "67ff3782fc0679745828bc0bad6952f8ba6c708b03957618a5436d87bfb6383d",
+      "source": "us_frisco_trails_overture_segments_v1.0.parquet",
+      "source_sha256": "67ff3782fc0679745828bc0bad6952f8ba6c708b03957618a5436d87bfb6383d"
+    },
+    "us_frisco_trails_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "9b757f2847008ed7b5b6ebb2b68ee8f900ca18fa97a3d76eadcc806bddef24c1",
+      "source": "us_frisco_trails_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "9b757f2847008ed7b5b6ebb2b68ee8f900ca18fa97a3d76eadcc806bddef24c1"
+    },
+    "us_frisco_trails_v1.0.parquet": {
+      "rows": 529,
+      "sha256": "91960ae8cea449f2e6ba0a3394f72416fb541beb7ab1fb7624a29876fff8cbd4",
+      "source": "us_frisco_trails_v1.0.parquet",
+      "source_sha256": "91960ae8cea449f2e6ba0a3394f72416fb541beb7ab1fb7624a29876fff8cbd4"
+    },
+    "us_frisco_trails_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "297e0319db58e882af9c1950fd5d1052077b54eaa1268582036aabc5959b4ca8",
+      "source": "us_frisco_trails_v1.0.parquet.meta.yaml",
+      "source_sha256": "297e0319db58e882af9c1950fd5d1052077b54eaa1268582036aabc5959b4ca8"
+    },
+    "us_montana_helena_overture_connectors_v1.0.parquet": {
+      "rows": 35436,
+      "sha256": "058fd24a5d398f349d0f5ccd85ad9c72ad5e30e969ece75ebfe897b057a9bfc0",
+      "source": "us_montana_helena_overture_connectors_v1.0.parquet",
+      "source_sha256": "058fd24a5d398f349d0f5ccd85ad9c72ad5e30e969ece75ebfe897b057a9bfc0"
+    },
+    "us_montana_helena_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "e9b5c1a2c9fd36453ec99593b66b538e210919d7e66d8bfa5c7183d605b1b8e0",
+      "source": "us_montana_helena_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "e9b5c1a2c9fd36453ec99593b66b538e210919d7e66d8bfa5c7183d605b1b8e0"
+    },
+    "us_montana_helena_overture_segments_v1.0.parquet": {
+      "rows": 22489,
+      "sha256": "8f4520d493af262ad772bf9a88acf03a49ce43890c7653fd0194a65871e1500d",
+      "source": "us_montana_helena_overture_segments_v1.0.parquet",
+      "source_sha256": "8f4520d493af262ad772bf9a88acf03a49ce43890c7653fd0194a65871e1500d"
+    },
+    "us_montana_helena_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "3e849834b9f35ab6f2dd5b12dd4a420c97012b35931b1cebf1fbba61471499fd",
+      "source": "us_montana_helena_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "3e849834b9f35ab6f2dd5b12dd4a420c97012b35931b1cebf1fbba61471499fd"
+    },
+    "us_montana_helena_v1.0.parquet": {
+      "rows": 8174,
+      "sha256": "360ea4d5156096a3f1608aa6a12e8cea834ec215889679b766170dcaf3dc1b96",
+      "source": "us_montana_helena_v1.0.parquet",
+      "source_sha256": "360ea4d5156096a3f1608aa6a12e8cea834ec215889679b766170dcaf3dc1b96"
+    },
+    "us_montana_helena_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "48fd2d9a8eee5da85fdf0375429aca051a1d362916b2ed4e74080ae43e248e01",
+      "source": "us_montana_helena_v1.0.parquet.meta.yaml",
+      "source_sha256": "48fd2d9a8eee5da85fdf0375429aca051a1d362916b2ed4e74080ae43e248e01"
+    },
+    "us_montana_missoula_overture_connectors_v1.0.parquet": {
+      "rows": 47539,
+      "sha256": "6c14a909628cd5b37003ff1d87cec734ec47edd69be42945787642cc85ede7bd",
+      "source": "us_montana_missoula_overture_connectors_v1.0.parquet",
+      "source_sha256": "6c14a909628cd5b37003ff1d87cec734ec47edd69be42945787642cc85ede7bd"
+    },
+    "us_montana_missoula_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "7487b336c007bd40a5a33fc2559062a694208bc01adb4c3745fbcf873358bd38",
+      "source": "us_montana_missoula_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "7487b336c007bd40a5a33fc2559062a694208bc01adb4c3745fbcf873358bd38"
+    },
+    "us_montana_missoula_overture_segments_v1.0.parquet": {
+      "rows": 27454,
+      "sha256": "83de6067b6a20b2929de0c53b9008465436b8cd7486e7c31361bdf4a906ae774",
+      "source": "us_montana_missoula_overture_segments_v1.0.parquet",
+      "source_sha256": "83de6067b6a20b2929de0c53b9008465436b8cd7486e7c31361bdf4a906ae774"
+    },
+    "us_montana_missoula_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "99dec7858634fbcea4368e7605794b42ed622d387ea59e4c1fee265bf261b0a8",
+      "source": "us_montana_missoula_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "99dec7858634fbcea4368e7605794b42ed622d387ea59e4c1fee265bf261b0a8"
+    },
+    "us_montana_missoula_v1.0.parquet": {
+      "rows": 9421,
+      "sha256": "d2e41262d7777ab914bea6f8b206629075fff65148bef804b2fc981668f9e6c8",
+      "source": "us_montana_missoula_v1.0.parquet",
+      "source_sha256": "d2e41262d7777ab914bea6f8b206629075fff65148bef804b2fc981668f9e6c8"
+    },
+    "us_montana_missoula_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "14dc7fc2987785c901842716ed70e31ae518c5039fdf39d9452e9a4b35cdff46",
+      "source": "us_montana_missoula_v1.0.parquet.meta.yaml",
+      "source_sha256": "14dc7fc2987785c901842716ed70e31ae518c5039fdf39d9452e9a4b35cdff46"
+    },
+    "us_philadelphia_sidewalks_overture_connectors_v1.0.parquet": {
+      "rows": 316858,
+      "sha256": "df028527cba02113671dac0bd4cbd47629f8069cf89f17344e701e68a7466f78",
+      "source": "us_philadelphia_sidewalks_overture_connectors_v1.0.parquet",
+      "source_sha256": "df028527cba02113671dac0bd4cbd47629f8069cf89f17344e701e68a7466f78"
+    },
+    "us_philadelphia_sidewalks_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "9d3356c06c7d53050678ff65c36afb054b292827ff88e2817460478253afb552",
+      "source": "us_philadelphia_sidewalks_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "9d3356c06c7d53050678ff65c36afb054b292827ff88e2817460478253afb552"
+    },
+    "us_philadelphia_sidewalks_overture_segments_v1.0.parquet": {
+      "rows": 204549,
+      "sha256": "6f1c9f4fbcad334d29b5353ad7604b3b669e31b1763dda0b9424fe3b76cb0b07",
+      "source": "us_philadelphia_sidewalks_overture_segments_v1.0.parquet",
+      "source_sha256": "6f1c9f4fbcad334d29b5353ad7604b3b669e31b1763dda0b9424fe3b76cb0b07"
+    },
+    "us_philadelphia_sidewalks_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "66350066039177edc1757c7084f6dd8763fe853246f91d40f5bb91269897e961",
+      "source": "us_philadelphia_sidewalks_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "66350066039177edc1757c7084f6dd8763fe853246f91d40f5bb91269897e961"
+    },
+    "us_philadelphia_sidewalks_v1.0.parquet": {
+      "rows": 204760,
+      "sha256": "a6f90b52322b07b9e21d4ca91ff2c88455864f1fa608d116d0831d80d8eee2aa",
+      "source": "us_philadelphia_sidewalks_v1.0.parquet",
+      "source_sha256": "a6f90b52322b07b9e21d4ca91ff2c88455864f1fa608d116d0831d80d8eee2aa"
+    },
+    "us_philadelphia_sidewalks_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "28340725a6b0feca07b4d67b216fa2593772c4203c0705d1c90fe6f719655620",
+      "source": "us_philadelphia_sidewalks_v1.0.parquet.meta.yaml",
+      "source_sha256": "28340725a6b0feca07b4d67b216fa2593772c4203c0705d1c90fe6f719655620"
+    },
+    "us_seattle_sidewalks_overture_connectors_v1.0.parquet": {
+      "rows": 273463,
+      "sha256": "6adc399ed81425547d7778c9678e25a543222487b5d3304508af62b47e1a37a3",
+      "source": "us_seattle_sidewalks_overture_connectors_v1.0.parquet",
+      "source_sha256": "6adc399ed81425547d7778c9678e25a543222487b5d3304508af62b47e1a37a3"
+    },
+    "us_seattle_sidewalks_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a0e68c8116cf08961a6c3813fd41f7ec2121cccfd24811d5b13b66c04bb68fc1",
+      "source": "us_seattle_sidewalks_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "a0e68c8116cf08961a6c3813fd41f7ec2121cccfd24811d5b13b66c04bb68fc1"
+    },
+    "us_seattle_sidewalks_overture_segments_v1.0.parquet": {
+      "rows": 173339,
+      "sha256": "b42417ee6c3c502093e50f8be9db9c100a6d30cd0bafa02772d2bc2efe2693d2",
+      "source": "us_seattle_sidewalks_overture_segments_v1.0.parquet",
+      "source_sha256": "b42417ee6c3c502093e50f8be9db9c100a6d30cd0bafa02772d2bc2efe2693d2"
+    },
+    "us_seattle_sidewalks_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "420dc49b4832e1da9efdafdc775b5ad45ccfd52c31c37a9822d19a9c0661fa1b",
+      "source": "us_seattle_sidewalks_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "420dc49b4832e1da9efdafdc775b5ad45ccfd52c31c37a9822d19a9c0661fa1b"
+    },
+    "us_seattle_sidewalks_v1.0.parquet": {
+      "rows": 46145,
+      "sha256": "74b1f2ed602951c8155162313f1b3cb4ded327e4c7135648c21860855c8c5940",
+      "source": "us_seattle_sidewalks_v1.0.parquet",
+      "source_sha256": "74b1f2ed602951c8155162313f1b3cb4ded327e4c7135648c21860855c8c5940"
+    },
+    "us_seattle_sidewalks_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "c3b857e0006464de546705938469ce7317359442c6a08dd581b9b1fbe8edaad9",
+      "source": "us_seattle_sidewalks_v1.0.parquet.meta.yaml",
+      "source_sha256": "c3b857e0006464de546705938469ce7317359442c6a08dd581b9b1fbe8edaad9"
+    },
+    "us_usfs_flathead_overture_connectors_v1.0.parquet": {
+      "rows": 38939,
+      "sha256": "5065dc345b0463ca83c3351260973c559c1a5afb1d25062e4a4bcdbb3a973ab0",
+      "source": "us_usfs_flathead_overture_connectors_v1.0.parquet",
+      "source_sha256": "5065dc345b0463ca83c3351260973c559c1a5afb1d25062e4a4bcdbb3a973ab0"
+    },
+    "us_usfs_flathead_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "34dc770cda89183de5e345f390420f0628da8c974b533c519f9fb1ec9474acdf",
+      "source": "us_usfs_flathead_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "34dc770cda89183de5e345f390420f0628da8c974b533c519f9fb1ec9474acdf"
+    },
+    "us_usfs_flathead_overture_segments_v1.0.parquet": {
+      "rows": 27238,
+      "sha256": "8247fb62f593eb4f6b8c05c121c300c546a0573b1809da0d970af4bfbfef9bb6",
+      "source": "us_usfs_flathead_overture_segments_v1.0.parquet",
+      "source_sha256": "8247fb62f593eb4f6b8c05c121c300c546a0573b1809da0d970af4bfbfef9bb6"
+    },
+    "us_usfs_flathead_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "ae6f41c0885d1152e116d3d895b71c3de134182097b41ea772e016e7c4e594fc",
+      "source": "us_usfs_flathead_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "ae6f41c0885d1152e116d3d895b71c3de134182097b41ea772e016e7c4e594fc"
+    },
+    "us_usfs_flathead_v1.0.parquet": {
+      "rows": 414,
+      "sha256": "1e923b43c0681f2df07b3788197dd10a11a93048d48462292de4bbd82c5a0f60",
+      "source": "us_usfs_flathead_v1.0.parquet",
+      "source_sha256": "1e923b43c0681f2df07b3788197dd10a11a93048d48462292de4bbd82c5a0f60"
+    },
+    "us_usfs_flathead_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "a2edbb2afc6a259d809894d816e1f083de5b512cb486592506ffdcd11cd791a7",
+      "source": "us_usfs_flathead_v1.0.parquet.meta.yaml",
+      "source_sha256": "a2edbb2afc6a259d809894d816e1f083de5b512cb486592506ffdcd11cd791a7"
+    },
+    "us_usfs_lolo_overture_connectors_v1.0.parquet": {
+      "rows": 60074,
+      "sha256": "ad1f5e63f466ffbf4e01f9d3e15fc580b90014813999665dac991cc15a14cc40",
+      "source": "us_usfs_lolo_overture_connectors_v1.0.parquet",
+      "source_sha256": "ad1f5e63f466ffbf4e01f9d3e15fc580b90014813999665dac991cc15a14cc40"
+    },
+    "us_usfs_lolo_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "eb7bd41469bae5fe4ff8f00ba64c509b8c76185a4a060b1c234464159e7723ef",
+      "source": "us_usfs_lolo_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "eb7bd41469bae5fe4ff8f00ba64c509b8c76185a4a060b1c234464159e7723ef"
+    },
+    "us_usfs_lolo_overture_segments_v1.0.parquet": {
+      "rows": 36490,
+      "sha256": "1532bb1933def4ce5658144f83d233f87596939743b692696de91fcab9304e37",
+      "source": "us_usfs_lolo_overture_segments_v1.0.parquet",
+      "source_sha256": "1532bb1933def4ce5658144f83d233f87596939743b692696de91fcab9304e37"
+    },
+    "us_usfs_lolo_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "18c47e0cefcfd9d5e519e56fc66d63f55082e4cee6b6a0f624d82b03fd16dc72",
+      "source": "us_usfs_lolo_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "18c47e0cefcfd9d5e519e56fc66d63f55082e4cee6b6a0f624d82b03fd16dc72"
+    },
+    "us_usfs_lolo_v1.0.parquet": {
+      "rows": 783,
+      "sha256": "85ad24d445e13275035c999bc3d40628bf0caae3f524bd690f3f27109efcccb1",
+      "source": "us_usfs_lolo_v1.0.parquet",
+      "source_sha256": "85ad24d445e13275035c999bc3d40628bf0caae3f524bd690f3f27109efcccb1"
+    },
+    "us_usfs_lolo_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "d3fdb1342da246790f8d6a73754f436ffe426851670e33fe58333dee82e15aaf",
+      "source": "us_usfs_lolo_v1.0.parquet.meta.yaml",
+      "source_sha256": "d3fdb1342da246790f8d6a73754f436ffe426851670e33fe58333dee82e15aaf"
+    },
+    "us_utah_slc_roads_overture_connectors_v1.0.parquet": {
+      "rows": 402374,
+      "sha256": "03bf4451fe61d46dfe76a8eacbea5926ccce4b4fadfaf3e41288ef952bc87d6f",
+      "source": "us_utah_slc_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "03bf4451fe61d46dfe76a8eacbea5926ccce4b4fadfaf3e41288ef952bc87d6f"
+    },
+    "us_utah_slc_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8015453dda2b5d6c7b2d212f5786d6119072056b881724b6ffd14f813574ff1a",
+      "source": "us_utah_slc_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "8015453dda2b5d6c7b2d212f5786d6119072056b881724b6ffd14f813574ff1a"
+    },
+    "us_utah_slc_roads_overture_segments_v1.0.parquet": {
+      "rows": 240941,
+      "sha256": "999eb0313d27d21a6ed6b6442a179b33c31774847f85582c33c3a449759978c8",
+      "source": "us_utah_slc_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "999eb0313d27d21a6ed6b6442a179b33c31774847f85582c33c3a449759978c8"
+    },
+    "us_utah_slc_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8ecb0c7f96584dc2450c47b6072d6656ae5c38cba447ce946b750a3e6eac96de",
+      "source": "us_utah_slc_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "8ecb0c7f96584dc2450c47b6072d6656ae5c38cba447ce946b750a3e6eac96de"
+    },
+    "us_utah_slc_roads_v1.0.parquet": {
+      "rows": 74718,
+      "sha256": "9d00cb44587367be2f81a0cb3cc78173b6c1284f1f5a099c8fa21c7d40cfa5f5",
+      "source": "us_utah_slc_roads_v1.0.parquet",
+      "source_sha256": "9d00cb44587367be2f81a0cb3cc78173b6c1284f1f5a099c8fa21c7d40cfa5f5"
+    },
+    "us_utah_slc_roads_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "7e01ecbc6de121f4509a3c56ea1263b10a26a6d0b1eafed32d4b1957f1352081",
+      "source": "us_utah_slc_roads_v1.0.parquet.meta.yaml",
+      "source_sha256": "7e01ecbc6de121f4509a3c56ea1263b10a26a6d0b1eafed32d4b1957f1352081"
+    }
+  },
+  "labels_data_sha256": {
+    "au_melbourne_roads": "a031062c4ccd7aa73567dbdebbc4db070d6da0456d56102079fb2af8d0034ef9",
+    "au_sydney_roads": "f3055fcd433f73940a660c03a53395e3f66315a1e28924f57e8d86496ce6ef0f",
+    "br_sao_paulo_roads": "7723a3df4699f61b41b08b537c8d8472af78ce62e9316f42701bd2e3b3285786",
+    "ca_toronto_roads": "d072a24ffcbc207de8f444da9f09471191aec828ad1a787215a611650de599ca",
+    "ch_geneva_hiking_routes": "cd770be0bdfc55057d02c0bc52089d35201b171e6278c3589c4e7fec90ae1ef0",
+    "ch_geneva_pedestrian_network": "5aa28d5289584b2e048241f2210ea15ab7425f068859a7bd1e61051a3bd4fde9",
+    "co_bogota_bike_network": "adc77051673bd979080a69d30ef634993d10d171501c03adc8409ea460cfa1f1",
+    "co_bogota_roads": "dace522cfc01ce6a2cb1330780a51cdd6b7351c6c8210aba4ecbeb9271537a85",
+    "de_berlin_roads": "3cb0ee070df8a7205012bb4ce1b82660cf362dff927e17e8e01b36c3c8929bc5",
+    "fi_helsinki_roads": "e929717510aae98e8c8165b8b567520b00ee90622381e58f79b3e88e8328838f",
+    "gb_london_roads": "6e23d72e83f3b64ef5657bc01ef64fa055dd610fc6da31791cf30b3a764b29c4",
+    "hk_hongkong_roads": "8342dfdd17d55d3a5ec546b84cda1eae5726fd2eee7072bad8bbb3696861338b",
+    "in_mumbai_streets": "7fb599a5217e4d12c0da2e6a2a7fad5bd245e13a905f30421b3647182f306169",
+    "jp_tokyo_emergency_roads": "6ffbbefec2b4545ee9acad0d33bab43a75b527787aa29b928b74237bbc2d7f60",
+    "ke_kisumu_roads": "3340e2a28ea7efe4c85d0bda5aeeb4cf2893cb7c9650f447235e05ebf78a638d",
+    "ke_nairobi_roads": "9aa556742a0c451d409352600a9b9062414226a258b67ea41e0f5f226f4cea95",
+    "nl_amsterdam_roads": "e62381d57300d42fb584f22608735a1062e27b85cdf8fbbf739c8c2c7a8e713f",
+    "sg_singapore_footpaths": "d0a645155c142bcb89aa93862967dbf780fa4b380cd51ba3f934cb687e97554a",
+    "sg_singapore_roads": "06c3ff74c6207fc2edab5e763b1b2f57c1485c5e1c8f85c2cca0d564ae70da8f",
+    "tn_tunis_ml_roads": "7839d00059b6f1fadfbcfd2aa887b18baadaba4c0219183f754ef0cc5a61444c",
+    "us_austin_sidewalks": "4f0fb03e1acee965bf2101c491d76f1c326c7a78d8bf5e432db928fc24c2921f",
+    "us_boston_bike_network": "1428de36398d9eb8754e9ee148c468da67ef72cdd13be3dbaf37adb4c4f4d0e7",
+    "us_boston_sidewalks": "2825d1bcabf5be28fc2ac8f4acec717fe334f9c5cc6dceef96f73309f2823bb3",
+    "us_boston_streets": "8dc6e232828b356ce44ce27638e8fa4dba372d995c4e18667bf4d19952092c3e",
+    "us_fort_collins_sidewalks": "cd69018bcb91c5471c864c81838bb33539b95cabe8be86eaeae8d4b5c8792499",
+    "us_fort_collins_streets": "d0bc0eda1694a1857193a318fe4ec305c319f2ced34c52092e7c34a58be80702",
+    "us_frisco_trails": "f94669f7854388dbb2ffd1e725a9794ee40a5847ab8354d621fcd64af517fe61",
+    "us_montana_helena": "629e05108c6055a615c1044041caf64c200ab045582e37dee1e6e6597a55a642",
+    "us_montana_missoula": "112f833e9570f4efd2303ff9e57101e9581f49b7f4577b2860b49b28b360af1a",
+    "us_philadelphia_sidewalks": "0cbec870247600236aed18d2b19231e17b743868747a3c3529af98ee6d30b759",
+    "us_seattle_sidewalks": "30ce30eed6a4670537e5a3280dfd552fa60a1fa78a2d04efb6aaf5f5a0cd8316",
+    "us_usfs_flathead": "85d059354aac56656d0d6ef8915093daa84bd9d34d2556f7fe91f725ad9f4fb1",
+    "us_usfs_lolo": "2a3e4bbb6d32f6b6f87dcd0c53e3c28de9214d702f2de4e3084aaaebd7fb5f1b",
+    "us_utah_slc_roads": "ab33b1fd50405c3a67930b34728b1f3c0d669ac556a5f0971912451387664af5"
+  },
+  "overture_releases": {
+    "au_melbourne_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "au_sydney_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "br_sao_paulo_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "ca_toronto_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "ch_geneva_hiking_routes_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "co_bogota_bike_network_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "co_bogota_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "de_berlin_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "fi_helsinki_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "gb_london_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "hk_hongkong_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "in_mumbai_streets_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "ke_kisumu_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "ke_nairobi_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "nl_amsterdam_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "sg_singapore_footpaths_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "sg_singapore_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "tn_tunis_ml_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_austin_sidewalks_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_boston_bike_network_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_boston_sidewalks_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_boston_streets_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_fort_collins_sidewalks_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_fort_collins_streets_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_frisco_trails_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_montana_helena_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_montana_missoula_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_philadelphia_sidewalks_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_seattle_sidewalks_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_usfs_flathead_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_usfs_lolo_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "us_utah_slc_roads_overture_segments_v1.0.parquet": "2026-11-18.0"
+  },
+  "params": {
+    "endpoint_snap_m": 1.0,
+    "hops": 3,
+    "radius_m": null
+  },
+  "schema_version": 1,
+  "snapshot_id": "S1",
+  "utm_epsg": {
+    "au_melbourne_roads_overture_segments_v1.0.parquet": 32755,
+    "au_sydney_roads_overture_segments_v1.0.parquet": 32756,
+    "br_sao_paulo_roads_overture_segments_v1.0.parquet": 32723,
+    "ca_toronto_roads_overture_segments_v1.0.parquet": 32617,
+    "ch_geneva_hiking_routes_overture_segments_v1.0.parquet": 32632,
+    "ch_geneva_pedestrian_network_overture_segments_v1.0.parquet": 32632,
+    "co_bogota_bike_network_overture_segments_v1.0.parquet": 32618,
+    "co_bogota_roads_overture_segments_v1.0.parquet": 32618,
+    "de_berlin_roads_overture_segments_v1.0.parquet": 32633,
+    "fi_helsinki_roads_overture_segments_v1.0.parquet": 32635,
+    "gb_london_roads_overture_segments_v1.0.parquet": 32630,
+    "hk_hongkong_roads_overture_segments_v1.0.parquet": 32650,
+    "in_mumbai_streets_overture_segments_v1.0.parquet": 32643,
+    "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet": 32654,
+    "ke_kisumu_roads_overture_segments_v1.0.parquet": 32736,
+    "ke_nairobi_roads_overture_segments_v1.0.parquet": 32737,
+    "nl_amsterdam_roads_overture_segments_v1.0.parquet": 32631,
+    "sg_singapore_footpaths_overture_segments_v1.0.parquet": 32648,
+    "sg_singapore_roads_overture_segments_v1.0.parquet": 32648,
+    "tn_tunis_ml_roads_overture_segments_v1.0.parquet": 32632,
+    "us_austin_sidewalks_overture_segments_v1.0.parquet": 32614,
+    "us_boston_bike_network_overture_segments_v1.0.parquet": 32619,
+    "us_boston_sidewalks_overture_segments_v1.0.parquet": 32619,
+    "us_boston_streets_overture_segments_v1.0.parquet": 32619,
+    "us_fort_collins_sidewalks_overture_segments_v1.0.parquet": 32613,
+    "us_fort_collins_streets_overture_segments_v1.0.parquet": 32613,
+    "us_frisco_trails_overture_segments_v1.0.parquet": 32614,
+    "us_montana_helena_overture_segments_v1.0.parquet": 32612,
+    "us_montana_missoula_overture_segments_v1.0.parquet": 32611,
+    "us_philadelphia_sidewalks_overture_segments_v1.0.parquet": 32618,
+    "us_seattle_sidewalks_overture_segments_v1.0.parquet": 32610,
+    "us_usfs_flathead_overture_segments_v1.0.parquet": 32612,
+    "us_usfs_lolo_overture_segments_v1.0.parquet": 32611,
+    "us_utah_slc_roads_overture_segments_v1.0.parquet": 32612
+  }
+}
