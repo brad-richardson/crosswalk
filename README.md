@@ -326,6 +326,7 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | `crosswalk train` | Train ML model on labeled data (optional — a pretrained model is bundled) |
 | `crosswalk eval` | Cross-validation evaluation (or evaluate existing model with `--model`) |
 | `crosswalk backfill` | Recompute features for labeled pairs |
+| `crosswalk snapshot build/verify` | Pin the data label features are computed from (`backfill --snapshot`) |
 | `crosswalk ui` | Launch web UI (labeling, label review, integration QA) |
 | `crosswalk version` | Show version information |
 

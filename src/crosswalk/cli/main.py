@@ -42,6 +42,23 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
+def _write_feature_snapshot_marker(partition_path: Path, snapshot_dir: Path) -> None:
+    """Record which snapshot a feature partition was computed from."""
+    import json
+
+    from ..config import FEATURE_VERSION
+    from ..labeling.snapshot import MANIFEST_NAME, sha256_file
+
+    manifest_path = Path(snapshot_dir) / MANIFEST_NAME
+    snapshot_id = json.loads(manifest_path.read_text())["snapshot_id"]
+    marker = {
+        "snapshot_id": snapshot_id,
+        "manifest_sha256": sha256_file(manifest_path),
+        "feature_version": FEATURE_VERSION,
+    }
+    (partition_path / "snapshot.json").write_text(json.dumps(marker, indent=2) + "\n")
+
+
 def _explicit_options(ctx: typer.Context, names: list[str]) -> str:
     """Comma-separated --flags among ``names`` that were set on the command line."""
     given = [
@@ -1863,8 +1880,28 @@ def register_commands(app: typer.Typer) -> None:
             None,
             "--dataset",
             "-D",
-            help="Only backfill these datasets (repeatable). Useful when some "
-            "datasets need a slow/unavailable Overture auto-fetch.",
+            help="Only backfill these datasets (repeatable).",
+        ),
+        snapshot: Path | None = typer.Option(
+            None,
+            "--snapshot",
+            help="Compute features only from this pinned snapshot directory "
+            "(see `crosswalk snapshot build`). Verifies the manifest hashes, never "
+            "fetches, ignores stored topology unless --stored-topology, and does not "
+            "write back to labels/data.",
+        ),
+        auto_fetch: bool = typer.Option(
+            False,
+            "--auto-fetch/--no-auto-fetch",
+            help="Fetch the current Overture release when a dataset's file is missing "
+            "from --data-dir. Off by default: features would silently come from "
+            "a different release than the rest of the store.",
+        ),
+        stored_topology: bool | None = typer.Option(
+            None,
+            "--stored-topology/--no-stored-topology",
+            help="Override computed topology with values stored in labels/data. "
+            "Default: on without --snapshot, off with it.",
         ),
     ):
         """Recompute features for human labels using current feature computation code.
@@ -1886,7 +1923,32 @@ def register_commands(app: typer.Typer) -> None:
             crosswalk backfill --include-agent # Also include agent labels
             crosswalk backfill --missing-only  # Only compute for labels without features
             crosswalk backfill -D us_boston_streets -D us_seattle_sidewalks
+            crosswalk backfill --snapshot data/snapshots/S1 --include-agent
         """
+        from ..labeling.snapshot import SnapshotError, load_snapshot
+
+        snapshot_manifest = None
+        if snapshot is not None:
+            if auto_fetch:
+                raise typer.BadParameter("--auto-fetch cannot be used with --snapshot")
+            try:
+                snapshot_manifest = load_snapshot(snapshot)
+            except SnapshotError as e:
+                console.print(f"[red]Error: {e}[/red]")
+                raise typer.Exit(1) from e
+            data_dir = Path(snapshot)
+            console.print(
+                f"[blue]Snapshot {snapshot_manifest.snapshot_id}: "
+                f"{len(snapshot_manifest.datasets)} datasets, files verified[/blue]"
+            )
+        if snapshot is not None and missing_only:
+            raise typer.BadParameter(
+                "--missing-only cannot be used with --snapshot: a partition must come "
+                "from one snapshot"
+            )
+        if stored_topology is None:
+            stored_topology = snapshot is None
+        write_back = snapshot is None
 
         from ..labeling.feature_store import FeatureStore
         from ..labeling.label_store import LabelStore
@@ -2037,6 +2099,15 @@ def register_commands(app: typer.Typer) -> None:
         total_skipped = 0
         total_errored = 0
 
+        if snapshot_manifest is not None:
+            outside = [ds for ds in datasets if ds not in snapshot_manifest.datasets]
+            if outside:
+                console.print(
+                    f"[red]Error: snapshot {snapshot_manifest.snapshot_id} does not cover: "
+                    f"{', '.join(outside)}. Rebuild it, or pass -D for covered datasets.[/red]"
+                )
+                raise typer.Exit(1)
+
         for ds in datasets:
             dataset_keys = [(g, t) for g, t, d in keys_to_process if d == ds]
             if not dataset_keys:
@@ -2049,7 +2120,13 @@ def register_commands(app: typer.Typer) -> None:
             target_path = find_target_file(data_dir, ds)
 
             if overture_path is None:
-                # Auto-fetch Overture data using dataset config bbox
+                if not auto_fetch:
+                    console.print(
+                        f"  [red]Error: no Overture segments for {ds} in {data_dir}. "
+                        "Fetch them explicitly (`crosswalk fetch reference`) or pass "
+                        "--auto-fetch.[/red]"
+                    )
+                    raise typer.Exit(1)
                 overture_path = _auto_fetch_overture(ds, data_dir)
                 if overture_path is None:
                     console.print(
@@ -2363,7 +2440,7 @@ def register_commands(app: typer.Typer) -> None:
             from crosswalk.labeling.data_store import reconstruct_topo_connectors_from_sampled
 
             for cand, (_gid, _tid, pair_data) in zip(candidates, candidate_metadata):
-                if pair_data is not None:
+                if stored_topology and pair_data is not None:
                     stored_ref_topo = pair_data.get("ref_topology")
                     stored_target_topo = pair_data.get("target_topology")
                     if stored_ref_topo:
@@ -2402,7 +2479,8 @@ def register_commands(app: typer.Typer) -> None:
 
                 # Backfill topology into data store if not already stored
                 if (
-                    has_stored_data
+                    write_back
+                    and has_stored_data
                     and pair_data is not None
                     and pair_data.get("ref_topology") is None
                 ):
@@ -2418,7 +2496,8 @@ def register_commands(app: typer.Typer) -> None:
 
                 # Backfill sampled target topology connectors into data store
                 if (
-                    has_stored_data
+                    write_back
+                    and has_stored_data
                     and pair_data is not None
                     and pair_data.get("target_topo_sampled") is None
                 ):
@@ -2438,7 +2517,7 @@ def register_commands(app: typer.Typer) -> None:
                         )
 
                 # Backfill raw names structs into data store
-                if has_stored_data and pair_data is not None:
+                if write_back and has_stored_data and pair_data is not None:
                     ref_names_struct = (
                         worker_data["ref_names"][candidates[i].ref_idx]
                         if "ref_names" in worker_data
@@ -2469,7 +2548,12 @@ def register_commands(app: typer.Typer) -> None:
             # Save feature store and data store (topology backfill)
             if computed > 0:
                 feature_store.save()
-                if has_stored_data:
+                if snapshot_manifest is not None:
+                    _write_feature_snapshot_marker(feature_store.partition_path, snapshot)
+                elif (feature_store.partition_path / "snapshot.json").exists():
+                    # Recomputed from live data: the partition no longer matches a snapshot.
+                    (feature_store.partition_path / "snapshot.json").unlink()
+                if write_back and has_stored_data:
                     data_store.save()
                 parts = [f"Computed {computed} features"]
                 if used_stored > 0 or used_lookup > 0:
