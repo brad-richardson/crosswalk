@@ -518,6 +518,60 @@ class TestParallelSiblingDetection:
         assert dist == pytest.approx(15.0, abs=1.0)
         assert parallel_fraction > 0.8
 
+    def test_find_parallel_sibling_tie_is_order_independent(self):
+        """Equal parallel fractions resolve the same way whatever order the index returns.
+
+        STRtree returns query results in tree order, which depends on the extent the
+        tree was built over; a stub index returns every permutation explicitly.
+        """
+        import itertools
+
+        import numpy as np
+
+        from crosswalk.features.relational import find_parallel_sibling
+
+        main = LineString([(0, 0), (500, 0)])
+        geoms = [
+            main,
+            LineString([(0, 12), (500, 12)]),  # nearest twin
+            LineString([(0, -25), (500, -25)]),
+            LineString([(0, 25), (500, 25)]),  # same offset as the one above: id decides
+        ]
+        data = [
+            ("m", "Main St", "primary"),
+            ("n", "Main St", "primary"),
+            ("f2", "Main St", "primary"),
+            ("f1", "Main St", "primary"),
+        ]
+
+        class StubIndex:
+            def __init__(self, order):
+                self.geometries = np.array(geoms, dtype=object)
+                self._order = np.array(order)
+
+            def query(self, _geom):
+                return self._order
+
+        def run(order, exclude=()):
+            stub = StubIndex([i for i in order if i not in exclude])
+            r = find_parallel_sibling(
+                segment=main,
+                segment_id="m",
+                segment_name="Main St",
+                segment_class="primary",
+                spatial_index=stub,
+                segment_data=data,
+            )
+            return (r[0], round(r[1], 6), r[2])
+
+        results = {run(p) for p in itertools.permutations(range(4))}
+        assert len(results) == 1
+        ((has_sibling, dist, _),) = results
+        assert has_sibling is True
+        assert dist == pytest.approx(12.0, abs=1.0)
+        # Without the nearest twin, the two 25 m candidates tie on fraction and offset.
+        assert len({run(p, exclude=(1,)) for p in itertools.permutations(range(4))}) == 1
+
     def test_find_parallel_sibling_no_sibling(self):
         """No sibling for isolated centerline road."""
         from shapely import STRtree

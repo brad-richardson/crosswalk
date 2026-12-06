@@ -514,8 +514,9 @@ def parked_label_keys(
     if strict and (len(ids) > 1 or unmarked):
         raise ValueError(
             f"feature partitions mix snapshots {sorted(ids)} and live data "
-            f"({len(unmarked)} unmarked, e.g. {unmarked[:3]}); re-run `crosswalk backfill "
-            "--snapshot` for every dataset"
+            f"({len(unmarked)} unmarked, e.g. {unmarked[:3]}); re-run `crosswalk snapshot migrate` "
+            "and `crosswalk backfill --snapshot` for every dataset (or `crosswalk backfill "
+            "--unmark-snapshot` to go back to live features)"
         )
     snapshot_id = sorted(ids)[0]
     path = migration_path(labels_dir, snapshot_id)

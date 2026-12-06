@@ -81,7 +81,7 @@ When adding a new ML feature (e.g., a new similarity metric), update ALL of thes
    - Add to `compute_pair_features()` return dict
    - Add to `_get_error_features()` with a sensible default
 
-4. **Backfill existing labels**: Run `crosswalk backfill` to compute the new feature for all existing labeled pairs
+4. **Backfill existing labels**: the feature store is snapshot-pinned (every partition has a `snapshot.json`), so recompute it from the snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
 
 **Automated verification:**
 - Run `pytest tests/unit/test_label_store.py` - this test ensures feature parity
@@ -200,6 +200,7 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
   - Parked pairs get no features, and the rest are computed only from the snapshot's own features, under the label's original key.
   - A dataset with nothing to compute gets an empty, marked partition.
   - The table records the manifest hash and a per-dataset digest of the stored pair keys and geometry. A mismatch with either is refused: re-run `snapshot migrate` after adding labels.
+- **Live writes:** a snapshot partition refuses live feature writes. A label added in the UI is saved without features (with a warning), and training reports it as missing features until `snapshot migrate` and `backfill --snapshot` are re-run.
 - **Training:** human and agent labels leave out parked pairs. In strict mode, a feature store that mixes snapshots, or mixes snapshot and live partitions (within the datasets being loaded), is refused.
 - **Never changed:** verdicts, ids and stored geometry. Parked pairs stay in the labels and are reported separately.
 - **Target reclassification:** if a target file has a `crosswalk data reclassify` handler, reclassify a *copy* of the target files before building the snapshot, and point `--labels` at a scratch copy. Reclassify also rewrites `labels/data`, which must stay as it was at labeling time.

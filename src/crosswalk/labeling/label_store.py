@@ -428,11 +428,18 @@ class LabelStore:
         self._df = pd.concat([self.df, pd.DataFrame([new_row])], ignore_index=True)
         self.save()
 
-        # Write to FeatureStore (always, if features provided)
-        if features:
-            from .feature_store import FeatureStore
+        # Write to FeatureStore (if features provided). A snapshot partition is not
+        # written live: the label is kept, and gets features from the next
+        # `snapshot migrate` + `backfill --snapshot`.
+        from .feature_store import SNAPSHOT_WORKFLOW, FeatureStore
 
-            feature_store = FeatureStore(self.dataset_id, features_dir=self.labels_dir / "features")
+        feature_store = FeatureStore(self.dataset_id, features_dir=self.labels_dir / "features")
+        if features and feature_store.is_snapshot:
+            logger.warning(
+                f"{self.dataset_id}: label saved; features not written (snapshot feature "
+                f"store). {SNAPSHOT_WORKFLOW}"
+            )
+        elif features:
             feature_store.add(
                 gers_id=gers_id,
                 target_id=target_id,

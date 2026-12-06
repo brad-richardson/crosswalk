@@ -22,6 +22,7 @@ from crosswalk.config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
 from crosswalk.labeling.data_store import DATA_COLUMNS, DataStore
 from crosswalk.labeling.feature_store import FEATURE_KEY_COLUMNS, FeatureStore
 from crosswalk.labeling.label_store import HUMAN_LABEL_COLUMNS, LabelStore
+from crosswalk.labeling.migration import drop_parked_labels
 
 # Default paths for label storage
 LABELS_DIR = Path("labels")
@@ -247,6 +248,8 @@ class TestLabelFeatureParity:
 
         labels = LabelStore.load_human_labels(HUMAN_DIR)
         features = FeatureStore.load_all(FEATURES_DIR)
+        # Labels parked by a snapshot migration deliberately have no features.
+        labels = drop_parked_labels(labels, LABELS_DIR, strict=True)
 
         if len(labels) == 0:
             pytest.skip("No human labels found")
@@ -509,6 +512,7 @@ class TestCrossStoreReferentialIntegrity:
 
         labels = LabelStore.load_agent_labels(AGENT_DIR)
         features = FeatureStore.load_all(FEATURES_DIR)
+        labels = drop_parked_labels(labels, LABELS_DIR, strict=True)
 
         if len(labels) == 0:
             pytest.skip("No agent labels found")

@@ -287,10 +287,11 @@ class TestSnapshotBackfill:
         assert result.exit_code == 0, result.output
         pd.testing.assert_frame_equal(first, pd.read_parquet(part / "data.parquet"))
 
-        # A later live-data backfill drops the marker: the partition is no longer pinned.
-        result = runner.invoke(
-            app, ["backfill", "-l", str(labels_dir), "-d", str(data_dir), "-D", DATASET]
-        )
+        # A later live-data backfill is refused unless it explicitly unmarks.
+        live = ["backfill", "-l", str(labels_dir), "-d", str(data_dir), "-D", DATASET]
+        assert runner.invoke(app, live).exit_code == 1
+        assert (part / "snapshot.json").exists()
+        result = runner.invoke(app, [*live, "--unmark-snapshot"])
         assert result.exit_code == 0, result.output
         assert not (part / "snapshot.json").exists()
 
@@ -393,15 +394,22 @@ class TestSnapshotHardening:
         marker = json.loads((labels_dir / f"features/dataset={DATASET}/snapshot.json").read_text())
         assert marker["n_rows"] == 1 and marker["stored_topology"] is False
 
-    def test_any_other_save_clears_the_marker(self, tmp_path):
-        from crosswalk.labeling.feature_store import SNAPSHOT_MARKER, FeatureStore
+    def test_live_save_is_refused_unless_unmarking(self, tmp_path):
+        from crosswalk.labeling.feature_store import (
+            SNAPSHOT_MARKER,
+            FeatureStore,
+            SnapshotPartitionError,
+        )
 
         fs = FeatureStore("ds", features_dir=tmp_path)
         fs.add("r", "t", {})
         fs.save(snapshot_marker={"snapshot_id": "S9"})
         assert (tmp_path / "dataset=ds" / SNAPSHOT_MARKER).exists()
         fs.add("r2", "t2", {})
-        fs.save()
+        with pytest.raises(SnapshotPartitionError):
+            fs.save()
+        assert (tmp_path / "dataset=ds" / SNAPSHOT_MARKER).exists()
+        fs.save(allow_unmark=True)
         assert not (tmp_path / "dataset=ds" / SNAPSHOT_MARKER).exists()
 
     def test_whole_snapshot_matches_live_backfill(self, tmp_path):
