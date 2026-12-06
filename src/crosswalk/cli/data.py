@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import typer
 from rich.markup import escape
 
+from ..utils.frames import set_cell
 from .utils import console
 
 if TYPE_CHECKING:
@@ -3242,12 +3243,12 @@ def stitch_reinterpret_sets(
             npairs = len(parse_selected_edges(row.get("selected_edges")))
             converted.append((str(row["group_id"]), npairs, len(refs), len(tgts)))
             if not dry_run:
-                df.at[idx, "label_semantics"] = LABEL_SEMANTICS_SET
-                df.at[idx, "selected_edges"] = "[]"
-                df.at[idx, "ref_ids"] = json.dumps(refs)
-                df.at[idx, "target_ids"] = json.dumps(tgts)
-                df.at[idx, "num_refs"] = len(refs)
-                df.at[idx, "num_targets"] = len(tgts)
+                set_cell(df, idx, "label_semantics", LABEL_SEMANTICS_SET)
+                set_cell(df, idx, "selected_edges", "[]")
+                set_cell(df, idx, "ref_ids", json.dumps(refs))
+                set_cell(df, idx, "target_ids", json.dumps(tgts))
+                set_cell(df, idx, "num_refs", len(refs))
+                set_cell(df, idx, "num_targets", len(tgts))
 
         verb = "Would convert" if dry_run else "Converted"
         console.print(

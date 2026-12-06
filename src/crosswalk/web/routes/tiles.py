@@ -10,6 +10,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import mercantile
+import pandas as pd
 from fastapi import APIRouter
 from fastapi.responses import Response
 
@@ -96,9 +97,9 @@ def _generate_tile(dataset: str, z: int, x: int, y: int) -> bytes:
             continue
 
         props = {}
-        if "name" in tile_gdf.columns and row.get("name") is not None:
+        if "name" in tile_gdf.columns and pd.notna(row.get("name")):
             props["name"] = str(row["name"])
-        if "class" in tile_gdf.columns and row.get("class") is not None:
+        if "class" in tile_gdf.columns and pd.notna(row.get("class")):
             props["class"] = str(row["class"])
 
         features.append(

@@ -190,11 +190,16 @@ class TestNormalizeRanges:
         assert len(result.ranges) == 4
 
         # Check values
-        values = [(r.start, r.end, r.value) for r in result.ranges]
-        assert values[0] == pytest.approx((0.0, 0.2, "X"), rel=0.01)
-        assert values[1] == pytest.approx((0.2, 0.6, "A"), rel=0.01)
-        assert values[2] == pytest.approx((0.6, 0.8, "B"), rel=0.01)
-        assert values[3] == pytest.approx((0.8, 1.0, "X"), rel=0.01)
+        # pytest >= 9.2 rejects approx() on mixed numeric/str tuples, so compare
+        # the bounds approximately and the values exactly.
+        bounds = [(r.start, r.end) for r in result.ranges]
+        assert bounds == [
+            pytest.approx((0.0, 0.2), rel=0.01),
+            pytest.approx((0.2, 0.6), rel=0.01),
+            pytest.approx((0.6, 0.8), rel=0.01),
+            pytest.approx((0.8, 1.0), rel=0.01),
+        ]
+        assert [r.value for r in result.ranges] == ["X", "A", "B", "X"]
 
     def test_adjacent_merge(self):
         """Test that adjacent ranges with same value are merged."""

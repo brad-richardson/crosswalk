@@ -9,6 +9,8 @@ from loguru import logger
 from shapely import wkt
 from shapely.geometry import LineString
 
+from ..utils.frames import set_cell
+
 # Default directory for geometry companion files (parallel to labels/)
 DEFAULT_GEOMETRIES_DIR = Path("label_geometries")
 
@@ -390,7 +392,7 @@ class GeometryStore:
             target_attrs["road_flags_lr"] = target_road_flags_lr
 
         # Serialize back to JSON
-        self._df.at[idx, "ref_attributes"] = json.dumps(ref_attrs)
-        self._df.at[idx, "target_attributes"] = json.dumps(target_attrs)
+        set_cell(self._df, idx, "ref_attributes", json.dumps(ref_attrs))
+        set_cell(self._df, idx, "target_attributes", json.dumps(target_attrs))
 
         return True
