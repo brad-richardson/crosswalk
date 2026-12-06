@@ -132,6 +132,8 @@ def feature_marker(
     n_rows: int,
     n_skipped: int,
     stored_topology: bool,
+    migration_sha256: str | None = None,
+    n_parked: int = 0,
 ) -> dict:
     """The ``snapshot.json`` a snapshot backfill writes into a feature partition."""
     from ..config import FEATURE_VERSION
@@ -144,6 +146,8 @@ def feature_marker(
         "n_rows": n_rows,
         "n_skipped": n_skipped,
         "stored_topology": stored_topology,
+        "migration_sha256": migration_sha256,
+        "n_parked": n_parked,
     }
 
 

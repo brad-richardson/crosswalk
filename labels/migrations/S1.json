@@ -1,0 +1,81 @@
+{
+  "by_reason": {
+    "pair_interval_changed": 4,
+    "pair_orientation_changed": 2,
+    "ref_geometry_changed": 125,
+    "ref_geometry_changed; target_geometry_changed": 1,
+    "ref_geometry_changed; target_missing": 1,
+    "ref_missing": 296,
+    "ref_missing; target_missing": 2,
+    "target_geometry_changed": 13,
+    "target_missing": 15
+  },
+  "by_status": {
+    "carry": 5116,
+    "park": 459,
+    "re_id": 3
+  },
+  "manifest_sha256": "e4fe82ddffa1cbede050de17f125e2887e7640ba2544481d7248cde9f30bb0b2",
+  "n_pairs": 5578,
+  "pairs_sha256": {
+    "au_melbourne_roads": "be72315725711e82a17be96c302e94a1c73aafe9cf0d83a1a50d8f3cd9de1830",
+    "au_sydney_roads": "078c71ec6dc71f17f20b5b82c797f10686c8abc7d212e518824917eb74d0fca8",
+    "br_sao_paulo_roads": "4296c2a2bd83213402011b9f6cdaaf1d9ce787d64ffb1b2e0b98607de3548d43",
+    "ca_toronto_roads": "c8b36f666f693383d9a5a384c38c00235a0eea222f383221c6119358657be7ce",
+    "ch_geneva_hiking_routes": "839cc395e9c226df66cb6f6b60610cbb6a9b4e48039425cdb573d97a0aa74094",
+    "ch_geneva_pedestrian_network": "e61b28a0c0cc8332c2e26cc4fc579a9e5482324ac57b72ead3c9a1ff3b9d808a",
+    "co_bogota_bike_network": "3ef51cec7c4a749039fc477602b68de960643db917b7a97d43a9ec9e250627ae",
+    "co_bogota_roads": "fa0e6e00b5fadb37577c4992eb84d75b0f64e9dd45b9f8d42dc98c51c18c03cf",
+    "de_berlin_roads": "a205b2d09c48f5827841aedf925ee67a94d4ee4359cea9a36e31953323848242",
+    "fi_helsinki_roads": "05eb9b3777529c775f979bfa6813d74502c263b50ccb228c03ac483adb9beb87",
+    "gb_london_roads": "10444a1c15defe6b941e1e07fc2704ecaac63113caab04a6add4ed32de1fef40",
+    "hk_hongkong_roads": "0be9739818021b40134365280e934952bfe742add87fd70ca284931f7d7a8ec4",
+    "in_mumbai_streets": "5e734b4bfe1070b8a1ec24c74940f8687dd1c7d8a5710e90197567ab49232200",
+    "jp_tokyo_emergency_roads": "25b3126ce0bcbc7d353144fb6331d4090025bf4fba364fb91bcfe66334f635df",
+    "ke_kisumu_roads": "c637ca97d8d88065ff6bfaa3b253a8ab065269b78c24a728cb6d68bf6a3c69a2",
+    "ke_nairobi_roads": "c8b5c457414695fb0e19a86c832a9b8d5e2d732c450bd4c3156735b6832bc548",
+    "nl_amsterdam_roads": "bac3928d9ebaec46b7de84bd85898c80b178be519404a254f2a46e78fcf29057",
+    "sg_singapore_footpaths": "6d9467d49c916788acf99f36e698561896ac0b775f81b9ed35aefc69ec0c2fd2",
+    "sg_singapore_roads": "d478b4fc51170dc9f50e45d884443be27eb801529dc0d67b9c363f1730ce046d",
+    "tn_tunis_ml_roads": "650fb05417c93b922fd18a270a842c9ed4ccc0f4892d64956d0addd2feee515a",
+    "us_austin_sidewalks": "26cc56806419d6120d225fd8d72adbe42db92152371e83798c89e4657cad16cb",
+    "us_boston_bike_network": "1045c3f26c54a4c70220a3b43186856dfd9747266b2fa918ae53d9b6bddcffb0",
+    "us_boston_sidewalks": "e8a8e1ea2ef50c2064cc63f82ad572615bf7286578dd28b3310f68a3a66c031f",
+    "us_boston_streets": "79456c762871a8449b3ce7c5f751af30f82420ed5b8a977c251669261982c565",
+    "us_fort_collins_sidewalks": "5d209aa32147a830c108c17edcab140adcd47eda434087061db0f2a1272cb92b",
+    "us_fort_collins_streets": "5b29a0c65616a62bf816883987ec253debbe8f6c49bca5b96408244c1a87a972",
+    "us_frisco_trails": "39b36aff7b473ac5ab31f00369a68b5a8fadf6a6eea82f01dfec479361c57ea7",
+    "us_montana_helena": "902fc314b523c34ba7868eb5381ea04cfc78cb30838f39f6c322f378d55b0d4f",
+    "us_montana_missoula": "982ff5dca2ba9325cdb8471085989d2e605ea1699da9f9ae1b42a637f8d87c68",
+    "us_philadelphia_sidewalks": "2e4998ed8f7120028a68039092d6ad0b8c4afc2c20c3421da9e5ae6247934fd4",
+    "us_seattle_sidewalks": "43b63a1644e5ebee360c370731a772627ee295b9daf85248d83e0c9951197f0c",
+    "us_usfs_flathead": "6b81992f685e58985315c2eabcd30c4d64686fedded5f4f8d2bf5aa369a8db6e",
+    "us_usfs_lolo": "39ddd2de674d5382ca617eae4dacda0eb461dfac38b9e91e2369186351084c0d",
+    "us_utah_slc_roads": "65142f5d97af740063a62502a1138967855e60454d68276984f83e185c3dd1e1"
+  },
+  "rules": {
+    "max_interval_shift": 0.1,
+    "ref": {
+      "carry_max_hausdorff_m": 5.0,
+      "carry_max_hausdorff_share": 0.25,
+      "carry_max_length_change": 0.1,
+      "re_id_max_hausdorff_m": 2.0,
+      "re_id_max_length_change": 0.05,
+      "unique_margin_m": 3.0,
+      "unique_max_heading_deg": 20.0,
+      "unique_max_share": 0.5
+    },
+    "target": {
+      "carry_max_hausdorff_m": 1.0,
+      "carry_max_hausdorff_share": null,
+      "carry_max_length_change": 0.02,
+      "re_id_max_hausdorff_m": 1.0,
+      "re_id_max_length_change": 0.02,
+      "unique_margin_m": null,
+      "unique_max_heading_deg": 20.0,
+      "unique_max_share": 0.5
+    }
+  },
+  "schema_version": 1,
+  "snapshot_id": "S1"
+}

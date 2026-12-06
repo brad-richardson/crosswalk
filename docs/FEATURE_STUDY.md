@@ -13,6 +13,40 @@
 
 **Principle (Brad's caution):** drop a feature only on positive evidence that it doesn't help, on every population and in both training regimes, *after* its inputs are verified present and correct. If the evidence is inconclusive, keep it, or MOVE it if it needs network context.
 
+## Progress
+
+- **M1 (#497):** the plan.
+- **M2a (#498), snapshots S0 and S1:**
+  - Whole copies of about 3.4 GB each, local under `data/snapshots/`; their manifests are in `labels/snapshots/`.
+  - **S0 reproduces the stored July features exactly on 5,413 of 5,532 pairs (97.8%).** The other 119 trace to the input state when the features were last written (2026-08-07), which can't be reconstructed. Code and dependency changes contribute nothing.
+  - The reversal A/B's drift was its scratch backfill reading 2026-11-18. It wasn't backfill instability.
+- **Determinism and extent bugs found on the way:**
+
+  | Bug | Status |
+  |---|---|
+  | Backfill pair order followed the hash seed, so native target degree varied between runs (21 Tokyo pairs) | fixed in #498 |
+  | Inferred-graph construction followed input row order (graphlet / clustering) | fixed in #500 |
+  | The sibling search broke ties in STRtree order, which depends on extent | fixed in #499, study branch |
+  | `transverse_neighbor_fraction_*` (≤ 36 pairs), `crossing_angle_min_*` (≤ 7) and target degree (≤ 7) still differ between full and 500 m-clipped inputs | open; whole copies are the default |
+
+- **S1 targets:** four target files in `data/raw` had been re-fetched without `crosswalk data reclassify`: Kisumu 100% `unknown`, Bogotá 10%, Amsterdam 12%, Berlin 5%. That's the likely source of the July class inconsistency below. S1 is built from a reclassified copy; S0 keeps the raw files, so it still reproduces July.
+- **Migration to S1** (`crosswalk snapshot migrate`, mapping table `labels/migrations/S1.parquet`):
+  - 5,578 stored pairs: **5,116 carry, 3 re-id, 459 park (8.2%)**. 268 carries are flagged near-parallel for the audit.
+  - Parked by cause: ref missing 296 (mostly splits and merges, median successor coverage 1.0), ref geometry changed 125, target missing or changed 32, interval or orientation changed 6.
+  - **Audit:** 628 labelled pairs, with strata hidden from the reviewers.
+
+    | Stratum | Result |
+    |---|---|
+    | flagged near-parallel carries | 255 of 256 same feature and extent |
+    | random carries | 309 of 309 (error ≤ about 1%, 95% one-sided) |
+    | re-ids | 3 of 3 |
+    | parked | 2 of 60 show an obvious single successor |
+
+    - The one miss was a 5 m junction stub that turned onto the cross street. It added the rule that a carry needs Hausdorff ≤ 25% of the stored length; that rule parks 3 stubs.
+    - Label-quality notes (no verdicts changed) feed the label-noise sensitivity analysis: 21 questionable labels, mostly `match` on short connectors, and inconsistent Boston sidewalk-vs-road verdicts.
+  - Human match labels park more often than no-match (9.0% vs 6.5%).
+  - Mumbai is the hot spot (about a third parked).
+
 ## What we know going in
 - **Backfill mixes inputs.** It uses stored geometry, but live ref geometry and attributes whenever the id still exists, plus live target attributes and live network context. So a label's features depend on whichever release is on disk. The reversal A/B's re-backfill ran against 2026-11-18, while the stored July features came from 2026-07-22. Together with the live inputs, that explains its drift: −0.004 AUC out of distribution, with no difference attributable to code or dependency changes. Step 3 (the S0 reproduction) checks this.
 - **The stored label data can't recompute features on its own:**
@@ -53,9 +87,11 @@
 - **A cross-release stability signal:** on pairs carried unchanged in both snapshots, how much a feature moves between S0 and S1. This feeds stage 0 integrity.
 
 **D3. Migration rules, ref side (per pair, with an explicit old→new mapping table kept):**
-- **carry:** the same id, Hausdorff ≤ 5 m, and the **unique correspondence** check passes. No other S1 segment may be within the pair's offset + 3 m over ≥ 50% of the aligned length; this guards against parallel-road switches.
+- **carry:** the same id, Hausdorff ≤ 5 m (and ≤ 25% of the stored length) and length within 10%.
+  - *Changed 2026-12-06:* the unique-correspondence check (no other S1 segment within offset + 3 m over ≥ 50% of the length) only **flags** carries for the audit.
+  - As first written, it parked 454 carries. The competitors were crosswalks crossing roads and sidewalks 3–4 m beside streets: distinct features, not switches. A carried id is its own identity evidence.
 - **Interval and orientation:** the aligned interval and `is_reversed` must still agree, else re-verify.
-- **re-id:** a single unambiguous successor (Hausdorff ≤ 2 m, length within 5%, no second candidate within 2× that distance).
+- **re-id:** a single unambiguous successor (Hausdorff ≤ 2 m, length within 5%, no second candidate within 2× that distance). The unique-correspondence check applies here, with competitors limited to near-parallel ones (heading within 20°).
 - **park:** everything else. That covers geometry moved over 5 m, splits and merges, ambiguous cases and failed checks.
 - Attribute-only changes carry, but they're **audited** (below), because a new subclass can change sidewalk or carriageway interpretation.
 
@@ -83,11 +119,14 @@
 - Re-anchoring is a deliberate batch step with a migration report: when we want newer attributes, not on every release.
 - Backfill's silent auto-fetch is removed.
 
-**D7. Input fixes before judging** (each its own PR; their FEATURE_VERSION bumps are covered by the delegation):
-- the reversal fix (#493 code, in this era; no reship);
-- Kisumu class NaN;
-- `has_name_*` emitted as 0 when names are absent;
-- `oneway_match` / `speed_limit_similarity` inputs from the snapshot.
+**D7. Input fixes before judging** (each its own reviewed PR):
+- **Routing:** a `FEATURE_VERSION` bump forces a refit and reship (`test_shipped_model.py`).
+  - Fixes that only remove arbitrary order-dependence go to `main` with no bump: #498 backfill order, #500 graph order.
+  - Fixes that shift a feature's distribution go to the **`study/feature-prune`** branch: #493 reversal, #499 sibling tie-break.
+  - The study branch bumps `FEATURE_VERSION` and refits as needed (Brad: bumps are fine for iteration). It reaches `main` only with the reship decision.
+- **Kisumu class NaN:** a data-prep gap (unreclassified targets), fixed in S1's target copy rather than in code.
+- **`has_name_*`:** crosswalk already emits 0 when names are absent; the NaN is the platform's. That's a hand-off item.
+- **`oneway_match` / `speed_limit_similarity`:** these are revived features, computed in the step-7 side-car from snapshot attributes.
 
 ## Populations
 
@@ -199,6 +238,9 @@ Push notifications to Brad: M1 (plan merged), M2a/M2 (snapshots and migration), 
 - reshipping F3 and the H1 timing;
 - whether N features stay in the pairwise model until a network stage exists;
 - whether O becomes phase-2 training data.
+- **platform hand-offs found so far:**
+  - the Spark port of the intersection-overlap features lacks #493's reversal fix;
+  - the platform emits NaN for `has_name_*` when name columns are missing.
 
 ## Changes from review (Astra, 2026-12-06)
 1. Migration validity:

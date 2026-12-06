@@ -1330,6 +1330,13 @@ class MLMatcher:
                     ].copy()
 
                 if len(agent_labels) > 0:
+                    # Leave out agent labels the feature store's snapshot migration
+                    # parked (same rule as LabelStore.load_all for human labels).
+                    from ..labeling.migration import drop_parked_labels
+
+                    agent_labels = drop_parked_labels(agent_labels, Path(labels_dir), strict=True)
+
+                if len(agent_labels) > 0:
                     # Load features for agent labels
                     features_dir = Path(labels_dir) / "features"
                     if features_dir.exists():

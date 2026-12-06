@@ -1950,6 +1950,46 @@ def register_commands(app: typer.Typer) -> None:
             stored_topology = snapshot is None
         write_back = snapshot is None
 
+        # Label migration onto this snapshot (labels/migrations/<id>.parquet, from
+        # `crosswalk snapshot migrate`): parked pairs get no features, carried and
+        # re-id'd pairs are computed purely from the snapshot's own features.
+        migration_lookup: dict[tuple[str, str, str], tuple[str, str] | None] | None = None
+        migration_sha256 = None
+        migration_pairs_sha256: dict[str, str | None] = {}
+        if snapshot_manifest is not None:
+            from ..labeling.migration import PARK, load_migration, migration_path
+            from ..labeling.snapshot import MANIFEST_NAME, sha256_file
+
+            try:
+                mig = load_migration(
+                    Path(labels_dir),
+                    snapshot_manifest.snapshot_id,
+                    sha256_file(Path(snapshot) / MANIFEST_NAME),
+                )
+            except ValueError as e:
+                console.print(f"[red]Error: {e}[/red]")
+                raise typer.Exit(1) from e
+            if mig is not None:
+                if stored_topology:
+                    raise typer.BadParameter(
+                        "--stored-topology cannot be used with a label migration: migrated "
+                        "pairs are computed from the snapshot only"
+                    )
+                migration_sha256 = sha256_file(
+                    migration_path(Path(labels_dir), snapshot_manifest.snapshot_id)
+                )
+                migration_pairs_sha256 = mig.attrs["summary"].get("pairs_sha256", {})
+                migration_lookup = {
+                    (r.dataset, str(r.gers_id), str(r.target_id)): (
+                        None if r.status == PARK else (str(r.s1_gers_id), str(r.s1_target_id))
+                    )
+                    for r in mig.itertuples(index=False)
+                }
+                n_park = sum(v is None for v in migration_lookup.values())
+                console.print(
+                    f"[blue]Label migration: {len(migration_lookup)} pairs, {n_park} parked[/blue]"
+                )
+
         from ..labeling.feature_store import FeatureStore
         from ..labeling.label_store import LabelStore
 
@@ -2217,6 +2257,19 @@ def register_commands(app: typer.Typer) -> None:
             used_stored = 0
             used_lookup = 0
             no_stored_rejected = 0
+            n_parked = 0
+            n_unmapped = 0
+            if migration_lookup is not None:
+                from ..labeling.migration import pairs_digest
+
+                if pairs_digest(labels_dir / "data", ds) != migration_pairs_sha256.get(ds):
+                    console.print(
+                        f"[red]Error: {ds}: stored pairs (labels/data keys or geometry) changed "
+                        "since `crosswalk snapshot migrate`; re-run it[/red]"
+                    )
+                    raise typer.Exit(1)
+            # snapshot key -> label key, for pairs a migration re-ids
+            label_key_of: dict[tuple[str, str], tuple[str, str]] = {}
 
             # --- Phase 1: Resolve geometries for all labeled pairs ---
             # Collect stored target geometries for building the augmented target GDF
@@ -2227,6 +2280,33 @@ def register_commands(app: typer.Typer) -> None:
             stored_ref_attrs = {}  # gers_id -> attribute dict for those refs
 
             for gers_id, target_id in dataset_keys:
+                if migration_lookup is not None:
+                    key = (ds, str(gers_id), str(target_id))
+                    if key not in migration_lookup:
+                        n_unmapped += 1
+                        skipped += 1
+                        continue
+                    mapped = migration_lookup[key]
+                    if mapped is None:
+                        n_parked += 1
+                        skipped += 1
+                        continue
+                    s_gid, s_tid = mapped
+                    if (
+                        s_gid not in ref_lookup.index
+                        or target_lookup is None
+                        or s_tid not in target_lookup.index
+                    ):
+                        console.print(
+                            f"[red]Error: migration maps {ds} {gers_id}/{target_id} to "
+                            f"{s_gid}/{s_tid}, which the snapshot lacks[/red]"
+                        )
+                        raise typer.Exit(1)
+                    label_key_of[(s_gid, s_tid)] = (str(gers_id), str(target_id))
+                    used_lookup += 1
+                    resolved_pairs.append((s_gid, s_tid, None))
+                    continue
+
                 pair_data = None
                 used_stored_for_pair = False
 
@@ -2290,10 +2370,34 @@ def register_commands(app: typer.Typer) -> None:
                 resolved_pairs.append((gers_id, target_id, pair_data))
 
             if not resolved_pairs:
-                reason = "IDs not in data"
+                if migration_lookup is not None:
+                    reason = f"{n_parked} parked, {n_unmapped} not in the migration"
+                else:
+                    reason = "IDs not in data"
                 if no_stored_rejected > 0:
                     reason += f", {no_stored_rejected} rejected (no stored data)"
                 console.print(f"  [yellow]Skipped all {skipped} pairs ({reason})[/yellow]")
+                if snapshot_manifest is not None:
+                    # Every partition must say which snapshot it is: a dataset
+                    # with nothing to compute gets an empty, marked partition
+                    # (never a stale live one that training would join).
+                    from ..labeling.snapshot import feature_marker
+
+                    feature_store.clear()
+                    feature_store.save(
+                        snapshot_marker=feature_marker(
+                            snapshot,
+                            snapshot_manifest,
+                            ds,
+                            labels_dir / "data",
+                            n_rows=0,
+                            n_skipped=skipped,
+                            stored_topology=stored_topology,
+                            migration_sha256=migration_sha256,
+                            n_parked=n_parked,
+                        )
+                    )
+                    console.print(f"  [yellow]{ds}: wrote an empty snapshot partition[/yellow]")
                 total_skipped += skipped
                 continue
 
@@ -2407,6 +2511,27 @@ def register_commands(app: typer.Typer) -> None:
                 if no_stored_rejected > 0:
                     reason += f", {no_stored_rejected} rejected (no stored data)"
                 console.print(f"  [yellow]Skipped all pairs ({reason})[/yellow]")
+                if snapshot_manifest is not None:
+                    # Every partition must say which snapshot it is: a dataset
+                    # with nothing to compute gets an empty, marked partition
+                    # (never a stale live one that training would join).
+                    from ..labeling.snapshot import feature_marker
+
+                    feature_store.clear()
+                    feature_store.save(
+                        snapshot_marker=feature_marker(
+                            snapshot,
+                            snapshot_manifest,
+                            ds,
+                            labels_dir / "data",
+                            n_rows=0,
+                            n_skipped=skipped,
+                            stored_topology=stored_topology,
+                            migration_sha256=migration_sha256,
+                            n_parked=n_parked,
+                        )
+                    )
+                    console.print(f"  [yellow]{ds}: wrote an empty snapshot partition[/yellow]")
                 total_skipped += skipped
                 continue
 
@@ -2565,7 +2690,10 @@ def register_commands(app: typer.Typer) -> None:
                                 target_names=target_dict,
                             )
 
-                feature_store.add(gers_id=gers_id, target_id=target_id, features=result)
+                label_gid, label_tid = label_key_of.get(
+                    (str(gers_id), str(target_id)), (gers_id, target_id)
+                )
+                feature_store.add(gers_id=label_gid, target_id=label_tid, features=result)
                 computed += 1
 
             # Save feature store and data store (topology backfill)
@@ -2582,6 +2710,8 @@ def register_commands(app: typer.Typer) -> None:
                         n_rows=computed,
                         n_skipped=skipped,
                         stored_topology=stored_topology,
+                        migration_sha256=migration_sha256,
+                        n_parked=n_parked,
                     )
                 feature_store.save(snapshot_marker=marker)
                 if write_back and has_stored_data:
@@ -2591,21 +2721,42 @@ def register_commands(app: typer.Typer) -> None:
                     parts[0] += f" (stored={used_stored}, lookup={used_lookup})"
                 if no_stored_rejected > 0:
                     parts.append(f"rejected={no_stored_rejected} (no stored data)")
+                if n_parked or n_unmapped:
+                    parts.append(f"parked={n_parked}, not in migration={n_unmapped}")
                 if errored > 0:
                     error_rate = errored / computed
                     parts.append(f"[red]errored={errored} ({error_rate:.0%})[/red]")
                 parts.append(f"skipped={skipped}")
                 console.print("  " + ", ".join(parts))
             else:
-                if snapshot_manifest is not None:
-                    console.print(
-                        f"  [yellow]{ds}: nothing computed from the snapshot; the existing "
-                        "partition was left unchanged[/yellow]"
-                    )
-                reason = "IDs not in data"
+                if migration_lookup is not None:
+                    reason = f"{n_parked} parked, {n_unmapped} not in the migration"
+                else:
+                    reason = "IDs not in data"
                 if no_stored_rejected > 0:
                     reason += f", {no_stored_rejected} rejected (no stored data)"
                 console.print(f"  [yellow]Skipped all {skipped} pairs ({reason})[/yellow]")
+                if snapshot_manifest is not None:
+                    # Every partition must say which snapshot it is: a dataset
+                    # with nothing to compute gets an empty, marked partition
+                    # (never a stale live one that training would join).
+                    from ..labeling.snapshot import feature_marker
+
+                    feature_store.clear()
+                    feature_store.save(
+                        snapshot_marker=feature_marker(
+                            snapshot,
+                            snapshot_manifest,
+                            ds,
+                            labels_dir / "data",
+                            n_rows=0,
+                            n_skipped=skipped,
+                            stored_topology=stored_topology,
+                            migration_sha256=migration_sha256,
+                            n_parked=n_parked,
+                        )
+                    )
+                    console.print(f"  [yellow]{ds}: wrote an empty snapshot partition[/yellow]")
 
             total_computed += computed
             total_skipped += skipped
