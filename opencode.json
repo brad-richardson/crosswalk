@@ -68,7 +68,8 @@
         "task": false,
         "todowrite": false,
         "todoread": false,
-        "patch": false
+        "patch": false,
+        "skill": false
       }
     }
   }

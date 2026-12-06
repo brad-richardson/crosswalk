@@ -1233,6 +1233,7 @@ def _gemini_flex_opencode_config(model: str) -> dict:
                         "todowrite",
                         "todoread",
                         "patch",
+                        "skill",
                     )
                 },
             }

@@ -8,6 +8,7 @@ and metadata itself, writing results to a CSV file.
 import csv
 import os
 import subprocess
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -333,11 +334,17 @@ def invoke_claude_batch(
     Args:
         model: Model name (e.g. ``opus``, ``sonnet``).
         prompt_path: Path to the prompt text file.
-        batch_dir: Working directory for the CLI invocation.
+        batch_dir: Batch directory; the prompt's relative paths resolve against it.
         timeout: Timeout in seconds.
 
     Returns:
         :class:`subprocess.CompletedProcess` result.
+
+    The CLI runs from a neutral temp directory holding a symlink to each entry
+    of ``batch_dir``, not from ``batch_dir`` itself. Batch dirs live inside the
+    repo (``data/agents/batches/``), and Claude Code loads every ``CLAUDE.md``
+    from its cwd up to the repo root, which would put the developer guide in
+    the labeler's context. Relative reads and writes go through the symlinks.
     """
     cmd = [
         "claude",
@@ -350,15 +357,20 @@ def invoke_claude_batch(
     ]
 
     prompt_text = prompt_path.read_text()
+    batch_root = batch_dir.resolve()
+    cmd += ["--add-dir", str(batch_root)]
 
-    result = subprocess.run(
-        cmd,
-        input=prompt_text,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=str(batch_dir),
-    )
+    with tempfile.TemporaryDirectory(prefix="claude_batch_") as neutral_cwd:
+        for entry in batch_root.iterdir():
+            (Path(neutral_cwd) / entry.name).symlink_to(entry)
+        result = subprocess.run(
+            cmd,
+            input=prompt_text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=neutral_cwd,
+        )
 
     return result
 

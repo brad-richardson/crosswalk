@@ -3147,6 +3147,17 @@ def test_gemini_flex_endpoint_is_pinned_without_openrouter_rerouting():
     assert not any(isolated["agent"]["vote"]["tools"].values())
 
 
+def test_vote_agent_disables_every_tool_including_skill():
+    """The vote agent must not load skills (opencode discovers ~/.claude/skills)."""
+    repo_tools = json.loads((Path(__file__).parents[2] / "opencode.json").read_text())["agent"][
+        "vote"
+    ]["tools"]
+    flex_tools = sr._gemini_flex_opencode_config(sr.GEMINI_MODEL)["agent"]["vote"]["tools"]
+    assert repo_tools == flex_tools
+    assert repo_tools["skill"] is False
+    assert not any(repo_tools.values())
+
+
 def test_gemini_flex_injects_isolated_route_config(monkeypatch, tmp_path):
     captured = {}
 
