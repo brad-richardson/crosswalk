@@ -411,7 +411,7 @@ def _transform_to_overture_schema(
         gdf["connectors"] = None
 
     # Drop internal columns (but NOT connectors - those are preserved)
-    gdf.drop(columns=["tags", "name", "node_ids"], inplace=True, errors="ignore")
+    gdf = gdf.drop(columns=["tags", "name", "node_ids"], errors="ignore")
 
     return gdf
 

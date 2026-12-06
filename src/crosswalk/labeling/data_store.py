@@ -14,7 +14,14 @@ import pandas as pd
 from loguru import logger
 from shapely.geometry import LineString
 
-from ..utils.frames import set_cell
+from ..utils.frames import na_to_none, set_cell
+
+
+def _opt_str(value) -> str | None:
+    """str(value), or None when value is missing (None or NaN; see na_to_none)."""
+    value = na_to_none(value)
+    return None if value is None else str(value)
+
 
 # Default directory for pair data
 DEFAULT_DATA_DIR = Path("labels/data")
@@ -380,10 +387,10 @@ class DataStore:
             "target_geometry": target_geometry,
             "ref_names": _serialize_lr_data(ref_names),
             "target_names": _serialize_lr_data(target_names),
-            "ref_class": str(ref_class) if ref_class is not None else None,
-            "target_class": str(target_class) if target_class is not None else None,
-            "ref_subclass": str(ref_subclass) if ref_subclass is not None else None,
-            "target_subclass": str(target_subclass) if target_subclass is not None else None,
+            "ref_class": _opt_str(ref_class),
+            "target_class": _opt_str(target_class),
+            "ref_subclass": _opt_str(ref_subclass),
+            "target_subclass": _opt_str(target_subclass),
             "ref_names_lr": _serialize_lr_data(ref_names_lr),
             "target_names_lr": _serialize_lr_data(target_names_lr),
             "ref_subclass_lr": _serialize_lr_data(ref_subclass_lr),

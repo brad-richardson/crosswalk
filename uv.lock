@@ -800,7 +800,7 @@ web = [
 
 [package.metadata]
 requires-dist = [
-    { name = "apache-sedona", marker = "extra == 'spark'", specifier = "==1.9.0" },
+    { name = "apache-sedona", marker = "extra == 'spark'", specifier = ">=1.7,<1.10" },
     { name = "duckdb", specifier = ">=1.1" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.115" },
     { name = "geopandas", specifier = ">=1.0" },

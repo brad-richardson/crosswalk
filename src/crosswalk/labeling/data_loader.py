@@ -22,6 +22,7 @@ from ..features.alignment import create_subline
 from ..filenames import feature_cache_path, scored_cache_path
 from ..matching.ml import MLMatcher
 from ..utils import ensure_projected_crs, filter_to_linestrings
+from ..utils.frames import na_to_none, str_nulls_to_none
 from ..utils.linear_ref import extract_lr_name
 
 logger = logging.getLogger(__name__)
@@ -84,10 +85,10 @@ def extract_pair_attributes(
         if has_target_names_lr
         else None
     )
-    ref_class = ref_data.get(ref_class_column) if has_ref_class else None
-    target_class = target_data.get(target_class_column) if has_target_class else None
-    ref_subclass = ref_data.get("subclass") if has_ref_subclass else None
-    target_subclass = target_data.get("subclass") if has_target_subclass else None
+    ref_class = na_to_none(ref_data.get(ref_class_column)) if has_ref_class else None
+    target_class = na_to_none(target_data.get(target_class_column)) if has_target_class else None
+    ref_subclass = na_to_none(ref_data.get("subclass")) if has_ref_subclass else None
+    target_subclass = na_to_none(target_data.get("subclass")) if has_target_subclass else None
     return ref_name, target_name, ref_class, target_class, ref_subclass, target_subclass
 
 
@@ -511,7 +512,7 @@ def load_cached_candidates(dataset_id: str) -> list[CandidatePairView] | None:
 
     logger.info(f"Loading cached candidates from {cache_path}")
     try:
-        df = pd.read_parquet(cache_path)
+        df = str_nulls_to_none(pd.read_parquet(cache_path))
         # Use to_dict('records') instead of iterrows() for 10-20x faster loading
         candidates = [CandidatePairView.from_dict(row) for row in df.to_dict("records")]
 
@@ -1221,22 +1222,22 @@ def build_views_from_feature_df(
 
     # Convert to dicts for O(1) lookup - drop duplicates keeping first occurrence
     ref_records = (
-        reference.drop_duplicates(subset=[ref_id_column], keep="first")
+        str_nulls_to_none(reference.drop_duplicates(subset=[ref_id_column], keep="first"))
         .set_index(ref_id_column)
         .to_dict("index")
     )
     target_records = (
-        target.drop_duplicates(subset=[target_id_column], keep="first")
+        str_nulls_to_none(target.drop_duplicates(subset=[target_id_column], keep="first"))
         .set_index(target_id_column)
         .to_dict("index")
     )
     ref_proj_records = (
-        reference_proj.drop_duplicates(subset=[ref_id_column], keep="first")
+        str_nulls_to_none(reference_proj.drop_duplicates(subset=[ref_id_column], keep="first"))
         .set_index(ref_id_column)
         .to_dict("index")
     )
     target_proj_records = (
-        target_proj.drop_duplicates(subset=[target_id_column], keep="first")
+        str_nulls_to_none(target_proj.drop_duplicates(subset=[target_id_column], keep="first"))
         .set_index(target_id_column)
         .to_dict("index")
     )

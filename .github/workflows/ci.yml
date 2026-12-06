@@ -121,6 +121,9 @@ jobs:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
+    env:
+      # .python-version selects 3.14 for dev; this job must stay on 3.11.
+      UV_PYTHON: "3.11"
     steps:
       # These tests use synthetic data and the bundled model, so materializing
       # the LFS-backed training corpus would only consume bandwidth.
@@ -179,6 +182,9 @@ jobs:
     # standalone job if you ever want releases to ignore it.
     needs: [lint, mbench, test]
     runs-on: ubuntu-latest
+    env:
+      # .python-version selects 3.14 for dev; this job must stay on 3.11.
+      UV_PYTHON: "3.11"
     environment: pypi
     permissions:
       id-token: write

@@ -60,7 +60,7 @@ def _pyspark_needs_distutils() -> bool:
     Python 3.12 (PEP 632), so the call dies with a bare
     ``ModuleNotFoundError: No module named 'distutils'`` from deep inside
     pyspark -- which reads like a broken test rather than an unsupported
-    interpreter. ``pyproject.toml`` allows ``>=3.10`` and CI pins 3.11, so a
+    interpreter. ``pyproject.toml`` allows ``>=3.11`` and the CI Spark job pins 3.11, so a
     contributor on 3.12 with the [spark] extra and a JDK installed hits this.
 
     Skip with a real explanation instead. Removable once the [spark] extra moves
@@ -85,7 +85,7 @@ pytestmark = [
     ),
 ]
 
-# pyspark 3.5.x <-> apache-sedona 1.6.x. The shaded jar bundles Sedona + its
+# pyspark 3.5.x <-> apache-sedona 1.9.x. The shaded jar bundles Sedona + its
 # GeoTools deps; the geotools-wrapper supplies the remaining GeoTools classes.
 _SEDONA_PACKAGES = (
     "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.0,"
