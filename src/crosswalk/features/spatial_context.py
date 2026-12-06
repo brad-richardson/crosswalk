@@ -2340,6 +2340,43 @@ def _build_inferred_graph_with_features(
     return G, seg_to_start, seg_to_end, node_features
 
 
+def _canonical_segment_order(segment_ids: np.ndarray, geometries) -> np.ndarray:
+    """Row permutation that sorts segments by id, breaking id ties by geometry WKB.
+
+    Graph construction that depends on processing order (pair orientation,
+    Union-Find roots) is made a function of the data alone by running it in this
+    order. Rows that tie on both id and geometry are identical, so their relative
+    order cannot affect the result.
+
+    WKB is computed only for rows whose id repeats (exploded multi-part targets),
+    and compared as bytes: no fixed-width string arrays sized to the longest
+    geometry.
+    """
+    import shapely
+
+    ids = np.asarray(segment_ids).astype(str)
+    order = np.argsort(ids, kind="stable")
+    if len(ids) < 2:
+        return order
+    sorted_ids = ids[order]
+    same = sorted_ids[1:] == sorted_ids[:-1]
+    if not same.any():
+        return order
+    in_dup_run = np.zeros(len(ids), dtype=bool)
+    in_dup_run[1:] |= same
+    in_dup_run[:-1] |= same
+    dup_rows = order[in_dup_run]
+    dup_ids = sorted_ids[in_dup_run]
+    wkb = shapely.to_wkb(np.asarray(geometries, dtype=object)[dup_rows])
+    keys = sorted(
+        range(len(dup_rows)), key=lambda k: (dup_ids[k], wkb[k] if wkb[k] is not None else b"")
+    )
+    # Duplicate runs are contiguous and stay in id order, so re-sorting them by
+    # (id, wkb) only permutes rows within each run.
+    order[in_dup_run] = dup_rows[keys]
+    return order
+
+
 def build_inferred_connector_graph(
     gdf: gpd.GeoDataFrame,
     id_column: str = "id",
@@ -2398,8 +2435,18 @@ def build_inferred_connector_graph(
         work_gdf = gdf.to_crs(utm_crs)
         logger.debug(f"[graphlet-infer] Projected to {utm_crs}")
 
-    geometries = work_gdf.geometry.values
-    segment_ids = work_gdf[id_column].astype(str).values
+    # Process segments in a canonical order (by id, then geometry) rather than
+    # input row order. The mid-crossing pass below visits each close pair once,
+    # as (lower index, higher index), and nearest_points(a, b) != nearest_points(b, a)
+    # whenever the closest approach is not unique (e.g. collinear overlaps), so
+    # whether a virtual connector lands on a or on b — and hence the graph's
+    # degrees/clustering — used to depend on the order the rows arrived in
+    # (file order locally, partition order on Spark). Canonical order also makes
+    # the Union-Find roots, and so the returned node ids, reproducible.
+    segment_ids = work_gdf[id_column].astype(str).to_numpy()
+    order = _canonical_segment_order(segment_ids, work_gdf.geometry.values)
+    geometries = work_gdf.geometry.values[order]
+    segment_ids = segment_ids[order]
 
     # Collect all connection points: (seg_id, seg_idx, at_position, x, y)
     connection_points = []
