@@ -1,5 +1,7 @@
 # Evaluation Roadmap
 
+> **Superseded 2026-12-06 by [`ROADMAP.md`](ROADMAP.md).** Kept as history; open items worth keeping are carried there.
+
 Findings from the deep evaluation-methodology review (2026-07-02), what has been
 fixed, what remains, and the recommended sequence. This is a living document —
 update it as items land.

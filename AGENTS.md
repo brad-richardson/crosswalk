@@ -1,0 +1,95 @@
+# Crosswalk: agent guide
+
+Crosswalk links road linestrings (local datasets, and OSM ways after Overture segmentation) to Overture transportation segments (GERS ids), with linear-reference intervals. It's moving towards a small general-purpose matcher; **[`docs/ROADMAP.md`](docs/ROADMAP.md) is the source of truth** for direction, decisions and gates. Read it before starting non-trivial work, and update its status and decisions log when your work lands.
+
+Other references:
+- [README.md](README.md): install, usage, CLI.
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): web UI, stitching review, adding features, performance rules, backfill, before/after and stitch gate.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ML pipeline (being refreshed per roadmap 0.6).
+- [docs/RESEARCH_GRAVEYARD.md](docs/RESEARCH_GRAVEYARD.md): what was tried and dropped. Check it before re-proposing an idea.
+
+## Commands
+
+Use `uv` for everything.
+
+```bash
+uv sync --extra dev --extra ml --extra web          # as CI does
+uv run ruff format . && uv run ruff check .          # CI lints the whole repo
+uv run pytest tests/                                 # xdist; tests/performance skip here
+uv run pytest tests/performance -n0                  # timing tests, run serially
+uv run crosswalk --help
+```
+
+`tests/regression/test_training.py` runs only in CI (it skips unless `GITHUB_ACTIONS=true`, after CI trains a model). To run it locally: `uv run crosswalk train`, then `GITHUB_ACTIONS=true uv run pytest tests/regression/test_training.py`.
+
+**CI** (`.github/workflows/ci.yml`):
+- **x86_64 runs everything:** lint, `uv lock --check`, mbench tests, model training plus the test suite, and Spark end-to-end. x86_64 is authoritative.
+- **arm64** repeats the test and Spark jobs as an informational check.
+- `main` has no branch protection, so check `gh pr checks` yourself.
+
+**Worktrees** have no `data/` (it's gitignored). Run before/after comparisons and the stitch gate from the main checkout, or point at its data.
+
+**XGBoost on a shared machine:** `n_jobs=-1` oversubscribes the CPU when other jobs are running; one fit has taken 292 s instead of 1.4 s. Cap threads for experiments.
+
+## Code map
+
+- **Engine** (becomes the `crosswalk_engine` distribution in roadmap 1.1): `matching/` (alignment, ML, optimizer), `features/`, `blocking/`, `resolution/`, `resolver/`, `topology/`, `pipeline/`, `utils/` (crs, linear_ref, geometry), `spatial.py`, `spark.py`, `model_export.py`, `_model/` (shipped artifacts), `config.py`, `errors.py`, `provenance.py`, `filenames.py`, `eval_utils.py`.
+- **Lab**: `agent_labeling/`, `labeling/`, `factory/`, `web/`, `fetch/`, `datasets/`, `quality/`, `integration/`, `integration_qa/`, `post_integration/`, `screen/`, `classification/`, `validation/`, `cli/`.
+- **The engine → lab boundary doesn't hold yet.** Known violations, to be removed in 1.1:
+  - `matching/ml.py` → `labeling`;
+  - `resolver/*` → `agent_labeling`;
+  - `pipeline/runner.py` → `fetch`, `datasets`;
+  - `blocking/spatial_index.py` → data loading.
+
+  Don't add new ones.
+- `mbench/`: benchmark harness (own tests in CI). `research/`: dated experiment write-ups and scripts (history; not imported by `src/`).
+
+## Invariants
+
+- **Units:** geometry is projected to one local UTM zone per run, so all thresholds are in metres. Never apply a fraction computed in metres to a lon/lat line, or vice versa.
+- **Features:** `config.py::FEATURE_CATEGORIES` is the single source of truth. A new feature touches config, `features/`, `compute.py` (including its error defaults), and needs a `crosswalk backfill`. `tests/unit/test_label_store.py` and `tests/unit/test_feature_consistency.py` enforce parity (details in DEVELOPMENT.md).
+- **Backfill** stays a thin wrapper over the inference feature path (`tests/unit/test_backfill_parity.py`).
+- **Shipped models:**
+  - Matching uses the bundled `src/crosswalk/_model/` artifacts even when a local model exists. To use a local model, pass `crosswalk stitch --model-path …` or set `MATCHER_MODEL_PATH`.
+  - The bundled artifacts must match `FEATURE_VERSION` (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`).
+  - Reship from a clean tree:
+    - native model: `uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib`;
+    - Spark model: `uv run crosswalk export-spark-model -o data/models/export`, then copy `model.json` → `_model/spark_model.json` and `manifest.json` → `_model/spark_manifest.json`.
+
+  Reshipping needs Brad (see below).
+- **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.
+- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
+  - The headline metric is held-out-dataset (or held-out-region) performance, not segment CV.
+  - Holdout numbers aren't comparable across label versions until roadmap 0.3 lands.
+- **Labels and data:**
+  - **Label rows** (`labels/human`, `labels/agent`, `labels/stitching`, `labels/votes`) are curated ground truth. Never add, delete or rewrite them without asking Brad.
+  - **Derived stores** (`labels/features`, `labels/data`) may be regenerated by `crosswalk backfill` or a rekey in a reviewed PR, with before/after numbers.
+- **Panel voters** (`agent_labeling/stitch_runner.py`) run from a neutral cwd so they never see this file. Keep it that way.
+
+## Agent PR workflow
+
+Brad has authorized agents to work through PRs autonomously in this repo:
+
+1. Branch from `main` (use a worktree for parallel work); never push to `main` directly.
+2. Open a PR with a clear body: what, why, verification, and before/after numbers for matching or model changes (see DEVELOPMENT.md).
+3. Have an **independent subagent review** the PR (correctness, tests, invariants above, roadmap fit).
+4. Fix every finding rated **should-fix or above**. Nits are optional; note the ones you skip.
+5. **Merge (squash) once every check is green** (`gh pr checks`). If only an arm64 job fails, stop and ask: it usually means numeric divergence. No per-PR approval is needed otherwise.
+6. **Ask Brad instead of proceeding** when the scope or the right call is ambiguous: product direction, or anything the roadmap doesn't cover. Always ask before:
+   - changing label rows, or deleting untracked files, branches, worktrees or research history;
+   - reshipping `_model/` or bumping `FEATURE_VERSION`;
+   - pushing tags or bumping the version (CI publishes to PyPI);
+   - running `crosswalk publish` or changing `site/` / Pages;
+   - editing `.github/workflows`, secrets or repo settings;
+   - force-pushing or rewriting history;
+   - launching paid or quota-consuming LLM or agent-labeling runs;
+   - changing what panel voters see;
+   - changing a hand-off contract with the Overture platform (roadmap hand-offs).
+
+   Deleting code through a reviewed PR is fine.
+
+**Commit rules:**
+- Imperative, descriptive subjects that explain why.
+- Never amend unless Brad asks; address review with new commits.
+- Keep PRs small and focused.
+- This repo is **public**: no secrets, local paths, or non-public details of other projects.

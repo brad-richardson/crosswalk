@@ -16,7 +16,7 @@ assertion, because it trains everyone to re-run until green.
 
 So: skip under xdist, with a reason that says exactly how to run them. CI runs
 them in a dedicated serial step (``ci.yml``), which takes ~10s for all 42, and
-CLAUDE.md documents the local invocation.
+AGENTS.md documents the local invocation.
 
 **This guard is scoped by DIRECTORY, not by property.** Wall-clock assertions
 living outside ``tests/performance/`` still run in the parallel suite and still

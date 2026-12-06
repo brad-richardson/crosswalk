@@ -5,7 +5,7 @@ makes a city's locally-keyed data joinable to the open map. This document covers
 the engine behind that: technical details of the ML pipeline, feature computation,
 and decision thresholds.
 
-For usage instructions, see [README.md](../README.md). For development workflow, see [CLAUDE.md](../CLAUDE.md).
+For usage instructions, see [README.md](../README.md). For development workflow, see [AGENTS.md](../AGENTS.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## ML Model
 

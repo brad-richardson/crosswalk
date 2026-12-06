@@ -2473,7 +2473,7 @@ def stitch_batch(
     if all_datasets:
         # Find all groups sidecar files, gated to real dataset membership. The
         # sidecar glob also contains before_/after_/baseline_ comparison
-        # artifacts (from the CLAUDE.md change-tracking workflow); those are NOT
+        # artifacts (from the change-tracking workflow in docs/DEVELOPMENT.md); those are NOT
         # datasets. Admitting one would regenerate a junk batch cache for it and
         # route its review labels to a labels/stitching/dataset=before_*/
         # partition no consumer reads. Same gate as `stitch-batch-all`.
@@ -2578,7 +2578,7 @@ def stitch_batch_all(
 
     # Gate everything on real dataset membership. The sidecar glob and the batch
     # cache both contain before_/after_/baseline_ comparison artifacts (from the
-    # CLAUDE.md change-tracking workflow); those are NOT datasets. Admitting one
+    # change-tracking workflow in docs/DEVELOPMENT.md); those are NOT datasets. Admitting one
     # into the queue would route its review labels to a junk
     # labels/stitching/dataset=before_*/ partition no consumer reads (silent
     # loss), so they are excluded from BOTH the refresh and the combine.
