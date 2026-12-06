@@ -223,17 +223,22 @@ A feature that fails is FIXed and re-run. Invariance sensitivity triggers a FIX 
 **Stage 4: internal validation on the frozen holdout (read once).**
 - **Models:** each set is fit on all of development H with the registered hyperparameters and nested isotonic calibration. Probabilities are averaged over the 5 seeds.
 - **Statistic:** per-region Δ on the 7 holdout regions, macro-averaged. The interval is a percentile bootstrap over regions, 10,000 resamples.
-- **Non-inferiority of removal** (Δ = reduced − full): the one-sided 95% lower AUC bound > −δ_AUC **and** the one-sided 95% upper logloss bound < +δ_logloss. That holds for the macro and for every reportable slice the claim covers, at 2δ. With 7 units the inference is weak, and that is disclosed.
+- **Non-inferiority of removal** (Δ = reduced − full): the lower AUC bound > −δ_AUC **and** the upper logloss bound < +δ_logloss, for the macro and for every reportable slice the claim covers (at 2δ).
+- **Test levels:** each hypothesis gets a one-sided bootstrap p-value per metric and per covered slice. Its p-value is the largest of these, because all of them must pass. The multiplicity procedures below compare these p-values, so the bound tested at each step is the level-adjusted one. The one-sided 95% bounds are what gets reported, not what gets tested.
+- With 7 units the inference is weak, and that is disclosed.
 
-1. **Set level (the gate):** F3 vs F0 and F3fb vs F0, Holm across the two at α = 0.05.
+1. **Set level (the gate):** F3 vs F0 and F3fb vs F0, as a graphical procedure at total α = 0.05.
+   - Each starts at α/2.
+   - A passing F3fb passes its level to F3, as in Holm.
+   - A passing F3 passes its level on to the claims. So the claims run at α only if both set-level tests pass, and at α/2 if only F3 passed.
 
    | Outcome | Recommendation |
    |---|---|
-   | F3 passes | recommend F3; go to the claims with the full α = 0.05 |
+   | F3 passes | recommend F3; go to the claims at the level F3 passes on (α or α/2) |
    | only F3fb passes | recommend F3fb; no feature claims are validated |
    | neither passes | no set is validated; production stays on F0 and the F3 branch is exploratory |
 
-2. **Claims** (≤ 10 in total, only if F3 passed). Three families, tested serially, each Holm at α = 0.05; a family is tested only if **every** claim in the one before it passed:
+2. **Claims** (≤ 10 in total, only if F3 passed). Three families, tested serially, each Holm at the level passed on from the gate; a family is tested only if **every** claim in the one before it passed:
    - **A, restored groups:** each dropped redundancy or interaction group G, as (F3) − (F3 + G). Selection: every dropped group of ≥ 2 features, at most 4, largest first.
    - **B, single DROPs:** (F3) − (F3 + f). Selection: N features first, then by serving or parity cost, filling the budget left after A and C.
    - **C, REVIVE:** superiority of the revived feature, as Δ = (F3 − f) − F3. It passes if the one-sided 95% upper AUC bound < 0 **and** the lower logloss bound > 0. Selection: every REVIVE feature, at most 3.
@@ -334,12 +339,19 @@ Also added (not from review): S0 as a reproduction check, and S0↔S1 feature st
 5. **Migration:**
    - same-id carries only *flag* near-parallel neighbours;
    - the uniqueness check gates re-ids, against near-parallel competitors;
-   - the audit covered all flagged carries, all re-ids and 300 random carries.
+   - the audit covered all labelled flagged carries, all re-ids and 300 random carries.
    - Still to do: compare competitors on the old ref's corresponding interval using local tangents modulo 180°. The 20° threshold is provisional, with 10°/30° sensitivity checked before stage 1.
 6. **Partial-interval rule:** kept for O diagnostics only, with independent reference intervals, interval precision and recall, supported metres and segment share, sensitivity at 0.5 / 0.8 / 0.95, and audit by type.
 7. **Any O interpretation needs an audit first:** 100 positives and 100 near negatives per city, with a Wilson lower bound ≥ 90%.
 8. **O-hist:** deferred; a 100-case audited pilot only for a specific robustness question.
 9. **S:** calibrated on development H only, with fixed stress cases kept. MOVE doesn't authorize removal before a network stage.
 
-**Internal review of revision 2 (subagent):** stage 4 is now specified to be preregistrable: a fallback defined before the read, a gate decision table, named test families with their passing rule, a REVIVE superiority criterion, a claim selection rule and approver, and a power simulation that sizes the claim list. F3 keeps the MOVE features, so it is the set that would ship. The holdout freeze uses key hashes rather than file hashes.
+**Changed after internal review of revision 2:**
+- F3fb is defined before the read.
+- The gate has a decision table and passes its level on as a graphical procedure.
+- The claim families have named passing rules and use bootstrap p-values with Holm.
+- REVIVE claims have a superiority criterion.
+- The claim selection rule and the approver are stated, and a power simulation sizes the claim list.
+- F3 keeps the MOVE features.
+- The holdout is frozen as a key list.
 
