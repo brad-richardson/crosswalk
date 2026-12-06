@@ -245,7 +245,25 @@ crosswalk eval --cv-folds 10 --seed 123
 
 # Evaluate on specific dataset(s)
 crosswalk eval --model data/models/matcher_model_combined.joblib -d us_frisco_trails
+
+# Grouped evaluation harness: the yardstick for feature and model changes
+crosswalk eval --scheme loro                      # leave one region out (headline)
+crosswalk eval --scheme lodo --feature-set spark --seeds 3
+crosswalk eval --scheme seg --freeze-manifest     # re-freeze eval/manifests/seg-k5.json
 ```
+
+The harness (`src/crosswalk/evaluation/`) scores out-of-fold predictions under a
+grouping scheme: `seg` and `spatial` (5 folds over segment components, merged with
+H3 res-6 cells for `spatial`), or leave one `dataset`, `city`, `country` or `region`
+out, with geography from `evaluation/regions.toml`. It reports pooled metrics with
+region-bootstrap 90% CIs, macro means by dataset and region, and each dataset's
+trivial all-match F1 floor, and writes `summary.json`, per-group CSVs and an
+`oof.parquet` under `benchmarks/harness/` (git-ignored). `seg` folds come from the frozen manifest
+`eval/manifests/seg-k5.json` when present: new pairs inherit their component's fold
+or hash to one, and a label that links components frozen in different folds fails
+loudly, because the manifest then needs a new version. Compare numbers only within
+one manifest version. Use `paired_cluster_bootstrap` for A/B deltas on the same OOF
+rows.
 
 **Why holdout/CV matters:**
 - Evaluating on training data gives artificially inflated accuracy (~99%)

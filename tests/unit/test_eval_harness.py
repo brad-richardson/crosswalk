@@ -1,0 +1,241 @@
+"""Grouped evaluation harness (roadmap 0.3): geography, folds, manifests, metrics, CLI."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from typer.testing import CliRunner
+
+from crosswalk.cli import app
+from crosswalk.evaluation import (
+    EvalFrame,
+    ManifestConflictError,
+    build_manifest,
+    load_regions,
+    make_folds,
+    pair_metrics,
+    paired_cluster_bootstrap,
+    run_oof,
+)
+from crosswalk.evaluation.folds import assign_kfold, pair_keys
+
+REPO = Path(__file__).parents[2]
+
+
+def _frame(n_per=40, datasets=("a_x", "a_y", "b_z", "c_w"), seed=0):
+    """Synthetic frame: chains of pairs sharing segments, one city per dataset prefix."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for d in datasets:
+        for i in range(n_per):
+            rows.append(
+                {
+                    "dataset": d,
+                    "gers_id": f"{d}_G{i // 2}",  # pairs 2i and 2i+1 share a segment
+                    "target_id": f"{d}_T{i}",
+                    "label": "match" if rng.random() < 0.6 else "no_match",
+                    "seg_group": f"{d}_{i // 2}",
+                    "city": d.split("_")[0],
+                    "country": d.split("_")[0],
+                    "region": {"a": "r1", "b": "r2", "c": "r3"}[d[0]],
+                    "type_group": "road_good",
+                    "h3_6": f"{d}_cell{i // 8}",
+                }
+            )
+    meta = pd.DataFrame(rows)
+    y = (meta["label"] == "match").astype(int).to_numpy()
+    X = np.column_stack([y + rng.normal(0, 0.5, len(y)), rng.normal(size=len(y))]).astype(
+        np.float32
+    )
+    return EvalFrame(meta=meta, X=X, y=y, feature_names=["signal", "noise"])
+
+
+# --- geography -------------------------------------------------------------
+
+
+def test_regions_cover_every_dataset_config():
+    from crosswalk.datasets.schema import list_dataset_configs
+
+    regions = load_regions()
+    names = set(list_dataset_configs())
+    assert names <= set(regions), sorted(names - set(regions))
+
+
+def test_regions_cover_every_labelled_dataset():
+    human = REPO / "labels" / "human"
+    if not human.is_dir():
+        pytest.skip("no labels in this checkout")
+    labelled = {p.name.split("=", 1)[1] for p in human.glob("dataset=*")}
+    assert labelled <= set(load_regions()), sorted(labelled - set(load_regions()))
+
+
+def test_same_city_datasets_share_a_city():
+    regions = load_regions()
+    assert regions["us_boston_streets"]["city"] == regions["us_boston_sidewalks"]["city"]
+    assert (
+        regions["ch_geneva_hiking_routes"]["city"]
+        == regions["ch_geneva_pedestrian_network"]["city"]
+    )
+
+
+# --- folds -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scheme", ["seg", "spatial", "lodo", "locity", "locountry", "loro"])
+def test_folds_partition_the_rows(scheme):
+    frame = _frame()
+    folds = make_folds(frame, scheme)
+    tests = np.concatenate([f.test_idx for f in folds])
+    assert sorted(tests.tolist()) == list(range(len(frame.y)))
+    for f in folds:
+        assert not set(f.train_idx) & set(f.test_idx)
+
+
+@pytest.mark.parametrize("scheme,unit", [("seg", "seg_group"), ("spatial", "h3_6")])
+def test_kfold_keeps_components_together(scheme, unit):
+    frame = _frame()
+    folds = assign_kfold(frame.meta, scheme)
+    per_unit = pd.Series(folds).groupby(frame.meta[unit].to_numpy()).nunique()
+    assert (per_unit == 1).all()
+
+
+def test_leave_one_city_holds_out_same_city_datasets_together():
+    frame = _frame()
+    for fold in make_folds(frame, "locity"):
+        held = set(frame.meta["dataset"].iloc[fold.test_idx])
+        assert held in ({"a_x", "a_y"}, {"b_z"}, {"c_w"})
+
+
+def test_kfold_assignment_is_deterministic_and_order_free():
+    frame = _frame()
+    shuffled = frame.meta.sample(frac=1.0, random_state=3).reset_index(drop=True)
+    a = dict(zip(pair_keys(frame.meta), assign_kfold(frame.meta, "seg"), strict=True))
+    b = dict(zip(pair_keys(shuffled), assign_kfold(shuffled, "seg"), strict=True))
+    assert a == b
+
+
+def test_manifest_freezes_assignments_and_new_components_hash():
+    frame = _frame()
+    manifest = build_manifest(frame, "seg")
+    assert manifest["version"] == 1 and manifest["n_pairs"] == len(frame.y)
+    # Corrupt the hash for one existing component in the manifest: frozen wins.
+    key = pair_keys(frame.meta)[0]
+    sibling = pair_keys(frame.meta)[1]  # same seg_group
+    forced = (manifest["assignments"][key] + 1) % 5
+    manifest["assignments"][key] = manifest["assignments"][sibling] = forced
+    folds = assign_kfold(frame.meta, "seg", manifest=manifest)
+    assert folds[0] == folds[1] == forced
+    # A brand-new component falls back to the deterministic hash.
+    extra = frame.meta.iloc[[0]].assign(gers_id="new_G", target_id="new_T", seg_group="new")
+    meta2 = pd.concat([frame.meta, extra], ignore_index=True)
+    fresh = assign_kfold(meta2, "seg")[-1]
+    assert assign_kfold(meta2, "seg", manifest=manifest)[-1] == fresh
+
+
+def test_label_linking_frozen_folds_conflicts():
+    frame = _frame()
+    manifest = build_manifest(frame, "seg")
+    keys = pair_keys(frame.meta)
+    folds = assign_kfold(frame.meta, "seg")
+    i, j = next((i, j) for i in range(len(keys)) for j in range(len(keys)) if folds[i] != folds[j])
+    merged = frame.meta.copy()
+    merged.loc[j, "seg_group"] = merged.loc[i, "seg_group"]  # a new label links them
+    with pytest.raises(ManifestConflictError, match="new manifest version"):
+        assign_kfold(merged, "seg", manifest=manifest)
+
+
+def test_manifest_version_bumps_only_on_change():
+    frame = _frame()
+    v1 = build_manifest(frame, "seg")
+    assert build_manifest(frame, "seg", previous=v1)["version"] == 1
+    bigger = _frame(n_per=42)
+    assert build_manifest(bigger, "seg", previous=v1)["version"] == 2
+
+
+def test_manifest_for_another_scheme_is_rejected():
+    frame = _frame()
+    with pytest.raises(ValueError, match="scheme"):
+        assign_kfold(frame.meta, "spatial", manifest=build_manifest(frame, "seg"))
+
+
+# --- metrics ---------------------------------------------------------------
+
+
+def test_pair_metrics_trivial_floor_and_single_class():
+    y = np.array([1, 1, 1, 0])
+    m = pair_metrics(y, np.array([0.9, 0.8, 0.2, 0.1]))
+    assert m["trivial_f1"] == pytest.approx(2 * 0.75 / 1.75)
+    assert m["f1"] == pytest.approx(0.8)
+    single = pair_metrics(np.ones(3, dtype=int), np.array([0.9, 0.8, 0.7]))
+    assert np.isnan(single["auc"]) and single["f1"] == 1.0
+
+
+def test_paired_bootstrap_identical_models_is_zero():
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 200)
+    p = rng.random(200)
+    clusters = np.repeat(np.arange(20), 10)
+    assert paired_cluster_bootstrap(y, p, p, clusters, n_boot=50) == (0.0, 0.0, 0.0)
+
+
+def test_paired_bootstrap_detects_a_better_model():
+    rng = np.random.default_rng(1)
+    y = rng.integers(0, 2, 400)
+    noisy = np.clip(y + rng.normal(0, 0.6, 400), 0, 1)
+    clean = np.clip(y + rng.normal(0, 0.2, 400), 0, 1)
+    delta, lo, hi = paired_cluster_bootstrap(
+        y, noisy, clean, np.repeat(np.arange(40), 10), metric="f1", n_boot=200
+    )
+    assert delta > 0 and lo > 0
+
+
+# --- out-of-fold scoring ---------------------------------------------------
+
+
+@pytest.mark.parametrize("scheme", ["seg", "loro"])
+def test_run_oof_scores_every_row_out_of_fold(scheme):
+    pytest.importorskip("xgboost")
+    frame = _frame()
+    p = run_oof(frame, scheme, params={"n_estimators": 10, "max_depth": 2}, n_workers=1)
+    assert np.isfinite(p).all()
+    assert pair_metrics(frame.y, p)["auc"] > 0.7  # the signal column is informative
+
+
+def test_run_oof_feature_subset_and_seed_average():
+    pytest.importorskip("xgboost")
+    frame = _frame()
+    params = {"n_estimators": 10, "max_depth": 2}
+    noise = run_oof(frame, "seg", features=["noise"], params=params, n_workers=1)
+    assert pair_metrics(frame.y, noise)["auc"] < 0.7
+    two = run_oof(frame, "seg", params=params, seeds=(0, 1), n_workers=1)
+    assert np.isfinite(two).all()
+
+
+# --- CLI -------------------------------------------------------------------
+
+
+def test_cli_rejects_unknown_scheme_and_conflicts(tmp_path):
+    runner = CliRunner()
+    bad = runner.invoke(app, ["eval", "--scheme", "nope", "--labels", str(tmp_path)])
+    assert bad.exit_code == 1 and "Unknown scheme" in bad.output
+    both = runner.invoke(app, ["eval", "--scheme", "loro", "--loo", "--labels", str(tmp_path)])
+    assert both.exit_code == 1 and "can't be combined" in both.output
+
+
+def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
+    pytest.importorskip("xgboost")
+    import crosswalk.evaluation.report as report
+
+    frame = _frame()
+    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir: frame)
+    monkeypatch.setattr(report, "FEATURE_SETS", {"full": ["signal", "noise"]})
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        app, ["eval", "--scheme", "seg", "--freeze-manifest", "-o", str(tmp_path / "out")]
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "eval" / "manifests" / "seg-k5.json").is_file()
+    assert "manifest v1" in result.output
+    runs = list((tmp_path / "out" / "harness").glob("*_seg_full"))
+    assert runs and (runs[0] / "summary.json").is_file() and (runs[0] / "oof.parquet").is_file()

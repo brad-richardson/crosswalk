@@ -91,3 +91,6 @@ mbench_results.jsonl
 
 # Local secrets / env files (never commit)
 .env*
+
+# Evaluation harness runs (crosswalk eval --scheme); copy a run out to keep it
+benchmarks/harness/
