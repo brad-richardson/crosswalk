@@ -2109,7 +2109,10 @@ def register_commands(app: typer.Typer) -> None:
                 raise typer.Exit(1)
 
         for ds in datasets:
-            dataset_keys = [(g, t) for g, t, d in keys_to_process if d == ds]
+            # Sorted: keys_to_process is a set, and with stored topology, pairs that
+            # share a target segment overwrite one slot in order, so set (hash)
+            # order made native target degree vary between runs.
+            dataset_keys = sorted((g, t) for g, t, d in keys_to_process if d == ds)
             if not dataset_keys:
                 continue
 
