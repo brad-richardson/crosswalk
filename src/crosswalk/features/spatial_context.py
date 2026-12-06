@@ -2340,6 +2340,26 @@ def _build_inferred_graph_with_features(
     return G, seg_to_start, seg_to_end, node_features
 
 
+def _canonical_segment_order(segment_ids: np.ndarray, geometries) -> np.ndarray:
+    """Row permutation that sorts segments by id, breaking id ties by geometry WKB.
+
+    Graph construction that depends on processing order (pair orientation,
+    Union-Find roots) is made a function of the data alone by running it in this
+    order. Rows that tie on both id and geometry are identical, so their relative
+    order cannot affect the result.
+    """
+    import pandas as pd
+    import shapely
+
+    ids = np.asarray(segment_ids).astype(str)
+    if len(np.unique(ids)) == len(ids):
+        return np.argsort(ids, kind="stable")
+    wkb = shapely.to_wkb(np.asarray(geometries), hex=True)
+    wkb = np.where(pd.isna(wkb), "", wkb).astype(str)
+    # np.lexsort sorts by the LAST key first: id, then WKB.
+    return np.lexsort((wkb, ids))
+
+
 def build_inferred_connector_graph(
     gdf: gpd.GeoDataFrame,
     id_column: str = "id",
@@ -2398,8 +2418,18 @@ def build_inferred_connector_graph(
         work_gdf = gdf.to_crs(utm_crs)
         logger.debug(f"[graphlet-infer] Projected to {utm_crs}")
 
-    geometries = work_gdf.geometry.values
-    segment_ids = work_gdf[id_column].astype(str).values
+    # Process segments in a canonical order (by id, then geometry) rather than
+    # input row order. The mid-crossing pass below visits each close pair once,
+    # as (lower index, higher index), and nearest_points(a, b) != nearest_points(b, a)
+    # whenever the closest approach is not unique (e.g. collinear overlaps), so
+    # whether a virtual connector lands on a or on b — and hence the graph's
+    # degrees/clustering — used to depend on the order the rows arrived in
+    # (file order locally, partition order on Spark). Canonical order also makes
+    # the Union-Find roots, and so the returned node ids, reproducible.
+    segment_ids = work_gdf[id_column].astype(str).to_numpy()
+    order = _canonical_segment_order(segment_ids, work_gdf.geometry.values)
+    geometries = work_gdf.geometry.values[order]
+    segment_ids = segment_ids[order]
 
     # Collect all connection points: (seg_id, seg_idx, at_position, x, y)
     connection_points = []
