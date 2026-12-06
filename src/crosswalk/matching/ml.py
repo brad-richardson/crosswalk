@@ -2476,236 +2476,90 @@ def train_model(
     return results
 
 
-def evaluate_by_dataset(
-    model_path: str,
-    labels_dir: str = "labels",
-    binary: bool = True,
-    show_by_dataset: bool = True,
-    holdout: bool = True,
-    holdout_pct: float = 0.2,
-    seed: int = 42,
-    filter_datasets: list[str] | None = None,
-) -> dict[str, dict[str, Any]]:
-    """Evaluate model performance broken down by dataset.
+class ModelHoldout(NamedTuple):
+    """The holdout rows of an existing model, as reconstructed by `model_holdout`."""
 
-    Loads all label partitions and evaluates the model on each dataset separately.
+    test_df: pd.DataFrame
+    n_labels: int
+    seed: int
+    test_size: float
+    # True: the reconstructed split matches the artifact's split fingerprint, so
+    # no test row was a training row. False: labels changed since training, so
+    # some test rows may be training rows. None: the artifact records no split
+    # fingerprint (pre-provenance model), so membership cannot be checked.
+    verified: bool | None
 
-    Args:
-        model_path: Path to trained model
-        labels_dir: Directory containing Hive-partitioned label CSVs
-        binary: Evaluate as binary (match vs no_match)
-        show_by_dataset: If True, show per-dataset metrics; if False, only show overall
-        holdout: If True (default), use holdout set for unbiased evaluation
-        holdout_pct: Fraction of data to hold out for testing (default 0.2 = 20%)
-        seed: Random seed for holdout split (for reproducibility)
-        filter_datasets: If provided, only evaluate on these datasets
 
-    Returns:
-        Dictionary mapping dataset name to metrics dict
+def model_holdout(
+    matcher: MLMatcher,
+    labels_dir: str | Path,
+    *,
+    datasets: list[str] | None = None,
+    default_seed: int = 42,
+    default_test_size: float = 0.2,
+) -> ModelHoldout:
+    """Reconstruct an existing model's holdout split, then optionally filter it.
+
+    The split must be computed on the same frame ``train()`` split: every human
+    label, preprocessed identically. Filtering to ``datasets`` before splitting
+    (the previous behaviour) yields a different partition, and most of its
+    "test" rows were training rows of the model.
+
+    The seed and test size come from the artifact's ``training_metadata.split``
+    when recorded, and from the defaults otherwise. When the artifact records a
+    ``split_sha256`` fingerprint, the reconstructed partition is checked against
+    it; see ``ModelHoldout.verified``.
     """
-    from sklearn.metrics import (
-        accuracy_score,
-        confusion_matrix,
-        f1_score,
-        precision_score,
-        recall_score,
-    )
-
-    from ..config import settings
     from ..labeling.label_store import LabelStore
 
-    # Load model
-    # Evaluating an existing (possibly older) model is a first-class flow; a
-    # version mismatch warns rather than blocking the evaluation.
-    matcher = MLMatcher(model_path, allow_version_mismatch=True)
-
-    # Evaluation is a quality gate too: fail closed on missing partitions or
-    # joins, while limiting strictness to an explicitly requested dataset set.
-    all_labels = LabelStore.load_all(
-        Path(labels_dir),
-        skip_errors=False,
-        required_datasets=filter_datasets,
-    )
-
-    if len(all_labels) == 0:
-        logger.warning(f"No labels found in {labels_dir}")
-        return {}
-
-    valid_labels = {"match", "no_match"}
-    all_labels = all_labels[all_labels["label"].isin(valid_labels)].copy()
+    labels = LabelStore.load_all(Path(labels_dir), skip_errors=False)
+    labels = labels[labels["label"].isin({"match", "no_match"})].copy()
     matcher._check_feature_versions(
-        all_labels,
+        labels,
         allow_stale_features=False,
         expected_version=matcher.feature_version,
     )
-    all_labels = matcher._validate_training_pairs(
-        all_labels,
-        max_hausdorff_m=1000.0,
+    labels = matcher._validate_training_pairs(labels, max_hausdorff_m=1000.0)
+    labels = _canonicalize_training_frame(labels, source="Evaluation")
+
+    if datasets:
+        missing = sorted(set(datasets) - set(labels["dataset"].unique()))
+        if missing:
+            raise ValueError(f"No valid labels for requested datasets: {missing}")
+
+    metadata = matcher.training_metadata or {}
+    split = metadata.get("split") or {}
+    seed = int(split.get("random_state", default_seed))
+    test_size = float(split.get("test_size", default_test_size))
+
+    _, test_idx = segment_aware_split(labels, test_size=test_size, random_state=seed)
+
+    verified: bool | None = None
+    expected = (metadata.get("fingerprints") or {}).get("split_sha256")
+    if expected:
+        # Mirror train(): features in the artifact's column order, with
+        # pending-backfill columns absent from the labels as NaN. Built directly
+        # because _extract_features_and_labels narrows matcher.feature_names.
+        X = labels.reindex(columns=matcher.feature_names).to_numpy(dtype=np.float32)
+        y = (labels["label"] == "match").astype(int).to_numpy()
+        partitions = np.full(len(labels), "train", dtype=object)
+        partitions[test_idx] = "test"
+        actual = _matrix_rows_sha256(
+            labels,
+            matcher._cap_infinities(X),
+            y,
+            matcher.feature_names,
+            partitions=partitions,
+        )
+        verified = actual == expected
+
+    test_df = labels.iloc[test_idx].copy()
+    if datasets:
+        test_df = test_df[test_df["dataset"].isin(datasets)].copy()
+    return ModelHoldout(
+        test_df=test_df,
+        n_labels=len(labels),
+        seed=seed,
+        test_size=test_size,
+        verified=verified,
     )
-    all_labels = _canonicalize_training_frame(all_labels, source="Evaluation")
-
-    # Get unique datasets
-    if "dataset" not in all_labels.columns:
-        logger.warning("No 'dataset' column found - cannot evaluate by dataset")
-        return {}
-
-    # Filter to specific datasets if requested
-    if filter_datasets:
-        all_labels = all_labels[all_labels["dataset"].isin(filter_datasets)].copy()
-        if len(all_labels) == 0:
-            logger.warning(f"No labels found for datasets: {filter_datasets}")
-            return {}
-        logger.info(f"Filtered to {len(all_labels)} labels from: {filter_datasets}")
-
-    # If holdout requested, split the data first using segment-aware splitting
-    if holdout:
-        eval_df = all_labels
-        _, test_idx = segment_aware_split(eval_df, test_size=holdout_pct, random_state=seed)
-        all_labels = eval_df.iloc[test_idx]
-        print(
-            f"\n[Holdout mode: evaluating on {len(all_labels)} samples ({holdout_pct * 100:.0f}% of data, seed={seed})]"
-        )
-
-    datasets = all_labels["dataset"].unique()
-
-    results = {}
-    all_y_true = []
-    all_y_pred = []
-    all_y_pred_production = []
-
-    if show_by_dataset:
-        print("\n" + "=" * 60)
-        print("EVALUATION BY DATASET")
-        print("=" * 60)
-
-    for dataset_name in sorted(datasets):
-        # Filter to this dataset
-        df = all_labels[all_labels["dataset"] == dataset_name].copy()
-
-        # Filter to valid labels
-        valid_labels = {"match", "no_match"}
-        df = df[df["label"].isin(valid_labels)].copy()
-
-        if len(df) == 0:
-            logger.warning(f"No valid labels for dataset {dataset_name}")
-            continue
-
-        # Extract features
-        X, y = matcher._extract_features_and_labels(df, binary=binary)
-
-        # Cap infinities (XGBoost handles NaN natively)
-        X = matcher._cap_infinities(X)
-
-        # Preserve the historical raw classifier metrics, and separately score
-        # the exact deployment path: calibrated MLMatcher.predict probabilities
-        # thresholded at settings.scoring_match_threshold.
-        y_pred = matcher.model.predict(X)
-        if binary:
-            feature_records = df.reindex(columns=matcher.feature_names).to_dict("records")
-            production_probs = matcher.predict(feature_records)
-            y_pred_production = (production_probs >= settings.scoring_match_threshold).astype(int)
-        else:
-            y_pred_production = y_pred
-
-        # Compute metrics
-        accuracy = accuracy_score(y, y_pred)
-        f1 = f1_score(y, y_pred, average=METRIC_AVERAGE, zero_division=0)
-        precision = precision_score(y, y_pred, average=METRIC_AVERAGE, zero_division=0)
-        recall = recall_score(y, y_pred, average=METRIC_AVERAGE, zero_division=0)
-        production_accuracy = accuracy_score(y, y_pred_production)
-        production_f1 = f1_score(y, y_pred_production, average=METRIC_AVERAGE, zero_division=0)
-        production_precision = precision_score(
-            y, y_pred_production, average=METRIC_AVERAGE, zero_division=0
-        )
-        production_recall = recall_score(
-            y, y_pred_production, average=METRIC_AVERAGE, zero_division=0
-        )
-
-        # Count labels
-        n_match = (y == 1).sum() if binary else (df["label"] == "match").sum()
-        n_no_match = (y == 0).sum() if binary else (df["label"] == "no_match").sum()
-
-        results[dataset_name] = {
-            "n_samples": len(df),
-            "n_match": int(n_match),
-            "n_no_match": int(n_no_match),
-            "accuracy": accuracy,
-            "f1": f1,
-            "precision": precision,
-            "recall": recall,
-            "confusion_matrix": confusion_matrix(y, y_pred).tolist(),
-            "raw_accuracy": accuracy,
-            "raw_f1": f1,
-            "raw_precision": precision,
-            "raw_recall": recall,
-            "raw_confusion_matrix": confusion_matrix(y, y_pred).tolist(),
-            "production_accuracy": production_accuracy,
-            "production_f1": production_f1,
-            "production_precision": production_precision,
-            "production_recall": production_recall,
-            "production_confusion_matrix": confusion_matrix(y, y_pred_production).tolist(),
-            "production_scoring_match_threshold": (
-                settings.scoring_match_threshold if binary else None
-            ),
-            "production_calibrated": matcher.calibration_active if binary else False,
-        }
-
-        # Accumulate for overall
-        all_y_true.extend(y)
-        all_y_pred.extend(y_pred)
-        all_y_pred_production.extend(y_pred_production)
-
-        # Print summary (only if showing by dataset)
-        if show_by_dataset:
-            print(f"\n{dataset_name}:")
-            print(f"  Samples: {len(df)} ({n_match} match, {n_no_match} no_match)")
-            print(f"  Accuracy: {accuracy:.3f}")
-            print(f"  F1: {f1:.3f}")
-            print(f"  Precision: {precision:.3f}")
-            print(f"  Recall: {recall:.3f}")
-            if binary:
-                print(
-                    f"  Production (threshold={settings.scoring_match_threshold:.3f}, "
-                    f"calibrated={matcher.calibration_active}): "
-                    f"F1={production_f1:.3f}, precision={production_precision:.3f}, "
-                    f"recall={production_recall:.3f}"
-                )
-
-    # Overall metrics
-    if all_y_true:
-        overall_accuracy = accuracy_score(all_y_true, all_y_pred)
-        overall_f1 = f1_score(all_y_true, all_y_pred, average=METRIC_AVERAGE, zero_division=0)
-        overall_production_accuracy = accuracy_score(all_y_true, all_y_pred_production)
-        overall_production_f1 = f1_score(
-            all_y_true,
-            all_y_pred_production,
-            average=METRIC_AVERAGE,
-            zero_division=0,
-        )
-
-        if show_by_dataset:
-            print("\n" + "-" * 60)
-        else:
-            print("\n" + "=" * 60)
-        print("OVERALL:")
-        print(f"  Total samples: {len(all_y_true)}")
-        print(f"  Accuracy: {overall_accuracy:.3f}")
-        print(f"  F1: {overall_f1:.3f}")
-        if binary:
-            print(f"  Production F1: {overall_production_f1:.3f}")
-
-        results["_overall"] = {
-            "n_samples": len(all_y_true),
-            "accuracy": overall_accuracy,
-            "f1": overall_f1,
-            "raw_accuracy": overall_accuracy,
-            "raw_f1": overall_f1,
-            "production_accuracy": overall_production_accuracy,
-            "production_f1": overall_production_f1,
-            "production_scoring_match_threshold": (
-                settings.scoring_match_threshold if binary else None
-            ),
-            "production_calibrated": matcher.calibration_active if binary else False,
-        }
-
-    return results

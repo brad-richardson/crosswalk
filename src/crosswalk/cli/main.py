@@ -51,15 +51,13 @@ def _eval_existing_model(
     output_dir: Path,
     skip_save: bool,
 ) -> None:
-    """Evaluate an existing trained model on labeled data using 20% holdout."""
+    """Evaluate an existing trained model on its own training-time holdout."""
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     from ..config import METRIC_AVERAGE, settings
-    from ..labeling.label_store import LabelStore
     from ..matching.ml import (
         MLMatcher,
-        _canonicalize_training_frame,
-        segment_aware_split,
+        model_holdout,
     )
 
     if not model.exists():
@@ -75,7 +73,7 @@ def _eval_existing_model(
     if dataset:
         console.print(f"[blue]Filtering to datasets: {', '.join(dataset)}[/blue]")
 
-    console.print(f"[blue]Evaluating {model.name} on 20% holdout (seed={seed})...[/blue]")
+    console.print(f"[blue]Evaluating {model.name} on its training-time holdout...[/blue]")
 
     # Load model. Evaluating an existing (possibly older) model is the point of
     # this flow, so a feature_version mismatch warns rather than blocking.
@@ -86,36 +84,37 @@ def _eval_existing_model(
         (matcher.training_metadata or {}).get("fingerprints", {}).get("training_data_sha256")
     )
 
-    # Load labels
+    # Reconstruct the model's own holdout on the full label set, THEN filter to
+    # --dataset. Splitting an already-filtered frame gives a different partition
+    # whose "test" rows are mostly the model's training rows.
     console.print("[blue]Loading labels...[/blue]")
-    all_labels = LabelStore.load_all(
-        labels_dir,
-        skip_errors=False,
-        required_datasets=dataset or None,
+    try:
+        holdout = model_holdout(matcher, labels_dir, datasets=dataset or None, default_seed=seed)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    test_df = holdout.test_df
+    seed = holdout.seed
+    console.print(f"  Valid labels (match/no_match): {holdout.n_labels}")
+    console.print(
+        f"  Holdout: {holdout.test_size:.0%} split, seed={holdout.seed}"
+        + (f", filtered to {dataset}" if dataset else "")
+        + f": {len(test_df)} samples"
     )
-    console.print(f"  Total labels: {len(all_labels)}")
-
-    # Filter to valid labels only
-    valid_labels = {"match", "no_match"}
-    all_labels = all_labels[all_labels["label"].isin(valid_labels)].copy()
-    matcher._check_feature_versions(
-        all_labels,
-        allow_stale_features=False,
-        expected_version=matcher.feature_version,
-    )
-    all_labels = matcher._validate_training_pairs(all_labels, max_hausdorff_m=1000.0)
-    all_labels = _canonicalize_training_frame(all_labels, source="Evaluation")
-    console.print(f"  Valid labels (match/no_match): {len(all_labels)}")
-
-    # Filter to specific datasets if requested
-    if dataset:
-        all_labels = all_labels[all_labels["dataset"].isin(dataset)].copy()
-        console.print(f"  Filtered to datasets {dataset}: {len(all_labels)}")
-
-    # Segment-aware split to get test set (20% holdout)
-    _, test_idx = segment_aware_split(all_labels, test_size=0.2, random_state=seed)
-    test_df = all_labels.iloc[test_idx].copy()
-    console.print(f"  Test set: {len(test_df)} samples")
+    if holdout.verified is True:
+        console.print("  [green]Holdout verified against the model's split fingerprint.[/green]")
+    elif holdout.verified is False:
+        console.print(
+            "  [yellow]Holdout NOT verified: labels changed since this model was trained, "
+            "so some test rows may be training rows and metrics are optimistic.[/yellow]"
+        )
+    else:
+        console.print(
+            "  [yellow]Holdout unverifiable: the model records no split fingerprint.[/yellow]"
+        )
+    if len(test_df) == 0:
+        console.print("[red]No holdout rows for the requested datasets.[/red]")
+        raise typer.Exit(1)
 
     # Evaluate
     X_test, y_test = matcher._extract_features_and_labels(test_df, binary=True)
@@ -310,7 +309,7 @@ def _eval_existing_model(
                     "dataset": dataset_name,
                     "n_train": "N/A (existing model)",
                     "n_test": len(test_df),
-                    "train_size": 0.8,  # Fixed 80/20 split for existing model eval
+                    "train_size": 1.0 - holdout.test_size,
                     "n_samples": metrics.get("n_samples", 0),
                     "n_match": metrics.get("n_match", 0),
                     "n_no_match": metrics.get("n_no_match", 0),
@@ -1395,7 +1394,7 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             "-s",
-            help="Random seed for CV splits",
+            help="Random seed for CV splits (with --model: only if the artifact records no split)",
         ),
         skip_save: bool = typer.Option(
             False,
