@@ -57,6 +57,7 @@
       "description": "Tool-less stitch-panel voter: answer ONLY from the attached evidence pack, never call tools.",
       "mode": "primary",
       "tools": {
+        "*": false,
         "write": false,
         "edit": false,
         "bash": false,

@@ -1154,13 +1154,14 @@ def invoke_opencode(
     # Copy os.environ and ADD the override — the subprocess still needs the rest of
     # the environment (META_API_KEY, OpenRouter creds, PATH, ...).
     env = dict(os.environ)
+    # opencode loads the first AGENTS.md/CLAUDE.md/CONTEXT.md it finds walking up
+    # from its cwd as rules, which would put the repo's dev guide in the voter's
+    # system prompt. Disable project discovery outright for every caller (a
+    # non-git tmp cwd, including an explicit scratch cwd, would otherwise walk up
+    # through /tmp).
+    env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
     if cwd is None:
-        # Neutral cwd: opencode loads the first AGENTS.md/CLAUDE.md/CONTEXT.md it
-        # finds walking up from its cwd as rules, which would put the repo's dev
-        # guide in the voter's system prompt. Disable project discovery outright
-        # (a non-git tmp cwd would otherwise walk up through /tmp) and pin the
-        # repo config explicitly: the same file provenance hashes.
-        env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+        # Neutral cwd: pin the repo config explicitly, the same file provenance hashes.
         repo_config = _repo_opencode_config_path()
         ambient = os.environ.get("OPENCODE_CONFIG")
         if repo_config.is_file():
@@ -1221,6 +1222,7 @@ def _gemini_flex_opencode_config(model: str) -> dict:
                 "tools": {
                     name: False
                     for name in (
+                        "*",
                         "write",
                         "edit",
                         "bash",

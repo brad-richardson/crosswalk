@@ -208,14 +208,15 @@ def run_one_prompt(
         cmd += ["-f", img]
 
     env = _isolated_env(cfg)
-    neutral_cwd = tempfile.mkdtemp(prefix="opencode_calib_cwd_")
-    # Each invocation its own DB to avoid sqlite locking when parallel waves,
-    # same logic as stitch_runner.py
-    db_dir = tempfile.mkdtemp(prefix="opencode_calib_db_")
-    env["OPENCODE_DB"] = str(Path(db_dir) / "opencode.db")
-
+    neutral_cwd = db_dir = None
     start = time.monotonic()
     try:
+        neutral_cwd = tempfile.mkdtemp(prefix="opencode_calib_cwd_")
+        # Each invocation its own DB to avoid sqlite locking when parallel waves,
+        # same logic as stitch_runner.py
+        db_dir = tempfile.mkdtemp(prefix="opencode_calib_db_")
+        env["OPENCODE_DB"] = str(Path(db_dir) / "opencode.db")
+        start = time.monotonic()
         result = subprocess.run(
             cmd,
             input=prompt,
@@ -273,8 +274,9 @@ def run_one_prompt(
     finally:
         import shutil
 
-        shutil.rmtree(db_dir, ignore_errors=True)
-        shutil.rmtree(neutral_cwd, ignore_errors=True)
+        for d in (db_dir, neutral_cwd):
+            if d is not None:
+                shutil.rmtree(d, ignore_errors=True)
 
 
 def main():

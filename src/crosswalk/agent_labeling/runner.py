@@ -328,8 +328,8 @@ def invoke_claude_batch(
 ) -> subprocess.CompletedProcess:
     """Invoke Claude Code CLI with a prompt file for batch processing.
 
-    Pipes the prompt via stdin.  Uses ``--allowedTools`` to restrict the
-    agent to Read, Write, and Glob (no Bash, no Edit, no web).
+    Pipes the prompt via stdin.  Uses ``--tools`` to restrict the agent to
+    Read, Write, and Glob (no Bash, no Edit, no web).
 
     Args:
         model: Model name (e.g. ``opus``, ``sonnet``).
@@ -351,9 +351,13 @@ def invoke_claude_batch(
         "-p",
         "--model",
         model,
-        "--allowedTools",
+        # --tools limits which built-in tools exist at all. --allowedTools only
+        # auto-approves, and under --dangerously-skip-permissions it restricted
+        # nothing (Bash, Edit, WebFetch, Task were all available).
+        "--tools",
         "Read,Write,Glob",
         "--dangerously-skip-permissions",
+        "--no-session-persistence",
     ]
 
     prompt_text = prompt_path.read_text()
@@ -370,6 +374,8 @@ def invoke_claude_batch(
             text=True,
             timeout=timeout,
             cwd=neutral_cwd,
+            # Never load CLAUDE.md from --add-dir directories (some runners enable it).
+            env={**os.environ, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "0"},
         )
 
     return result

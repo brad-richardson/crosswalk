@@ -5480,7 +5480,7 @@ def test_invoke_opencode_without_repo_config_injects_none(monkeypatch, tmp_path)
 
 
 def test_invoke_opencode_explicit_cwd_is_untouched(monkeypatch, tmp_path):
-    """Callers that pass cwd (edge ballots) keep their own config handling."""
+    """Callers that pass cwd (edge ballots) keep their cwd and config, but never discover project rules."""
     monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
     captured = _capture_run(monkeypatch)
 
@@ -5488,7 +5488,7 @@ def test_invoke_opencode_explicit_cwd_is_untouched(monkeypatch, tmp_path):
 
     assert Path(captured["cwd"]) == tmp_path
     assert "OPENCODE_CONFIG" not in captured["env"]
-    assert "OPENCODE_DISABLE_PROJECT_CONFIG" not in captured["env"]
+    assert captured["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
 
 
 def test_invoke_opencode_neutral_cwd_removed_on_timeout(monkeypatch, tmp_path):
