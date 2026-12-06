@@ -5382,3 +5382,73 @@ def test_invoke_agy_prompt_via_file_not_argv(tmp_path, monkeypatch):
     pf = tmp_path / "panel_prompt.txt"
     assert pf.exists() and pf.read_text() == _BIG_PROMPT  # prompt written to file
     assert "--dangerously-skip-permissions" in cap["cmd"]
+
+
+def _capture_run(monkeypatch, stdout='{"choice":"A","confidence":1,"reasoning":"x"}'):
+    import subprocess as sp
+
+    captured: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured.update(kwargs)
+        cwd = kwargs.get("cwd")
+        captured["cwd_existed"] = cwd is not None and Path(cwd).is_dir()
+        return sp.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(sr.subprocess, "run", fake_run)
+    return captured
+
+
+def test_invoke_codex_runs_from_neutral_cwd_with_absolute_images(monkeypatch, tmp_path):
+    """codex loads AGENTS.md from its cwd's git root; voters must not see the dev guide."""
+    repo = tmp_path / "repo"
+    (repo / "grp").mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("developer guide")
+    (repo / "grp" / "overview.png").write_bytes(b"\x89PNG")
+    monkeypatch.chdir(repo)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_codex("P", Path("grp"), [], "gpt-x", timeout=99)
+
+    cwd = Path(captured["cwd"])
+    assert captured["cwd_existed"]
+    assert repo not in (cwd, *cwd.parents)
+    images = [captured["cmd"][i + 1] for i, tok in enumerate(captured["cmd"]) if tok == "-i"]
+    assert images == [str((repo / "grp" / "overview.png").resolve())]
+
+
+def test_invoke_opencode_runs_from_neutral_cwd_but_keeps_project_config(monkeypatch, tmp_path):
+    """opencode loads AGENTS.md/CLAUDE.md as rules from its cwd; keep opencode.json only."""
+    repo = tmp_path / "repo"
+    (repo / "grp").mkdir(parents=True)
+    (repo / "sub").mkdir()
+    (repo / "opencode.json").write_text("{}")
+    (repo / "AGENTS.md").write_text("developer guide")
+    (repo / "grp" / "overview.png").write_bytes(b"\x89PNG")
+    monkeypatch.chdir(repo / "sub")  # discovery walks up, as opencode does
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", repo / "grp", [], "openrouter/moonshotai/kimi-k2.6", agent="vote")
+
+    cwd = Path(captured["cwd"])
+    assert captured["cwd_existed"]
+    assert repo not in (cwd, *cwd.parents)
+    assert not cwd.exists(), "neutral cwd is cleaned up after the call"
+    assert captured["env"]["OPENCODE_CONFIG"] == str(repo / "opencode.json")
+    images = [captured["cmd"][i + 1] for i, tok in enumerate(captured["cmd"]) if tok == "-f"]
+    assert images == [str((repo / "grp" / "overview.png").resolve())]
+
+
+def test_invoke_opencode_explicit_cwd_and_config_are_respected(monkeypatch, tmp_path):
+    gdir = tmp_path / "grp"
+    gdir.mkdir()
+    monkeypatch.setenv("OPENCODE_CONFIG", "/elsewhere/opencode.json")
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", gdir, [], "meta/muse-spark-1.1", cwd=gdir)
+    assert Path(captured["cwd"]) == gdir
+
+    sr.invoke_opencode("P", gdir, [], "meta/muse-spark-1.1")
+    assert captured["env"]["OPENCODE_CONFIG"] == "/elsewhere/opencode.json"

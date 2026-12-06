@@ -850,6 +850,15 @@ class GroupScopedProviderError(RuntimeError):
         self.invocation_route = invocation_route
 
 
+def _find_opencode_config(start: Path) -> Path | None:
+    """The nearest ``opencode.json`` at or above ``start``, as opencode discovers it."""
+    for directory in (start, *start.parents):
+        candidate = directory / "opencode.json"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _check_exit(provider: str, result: subprocess.CompletedProcess) -> None:
     """Raise on non-zero CLI exit so failures don't masquerade as parse errors.
 
@@ -947,8 +956,12 @@ def invoke_codex(
     file, so stdin (not a file pointer) is the mechanism here.
 
     stdout is a transcript, so the answer is read from the -o output file.
+
+    Runs from a neutral tmp cwd, like ``invoke_claude``: codex loads ``AGENTS.md``
+    from the git root of its cwd, which would put the repo's developer guide in
+    the voter's context. Image paths are made absolute for the same reason.
     """
-    imgs = _image_paths(group_dir, letters)
+    imgs = [str(Path(p).resolve()) for p in _image_paths(group_dir, letters)]
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "out.json"
         cmd = [
@@ -972,6 +985,7 @@ def invoke_codex(
             capture_output=True,
             text=True,
             timeout=timeout,
+            cwd=tmp,
         )
         _check_exit("codex", result)
         if out_path.exists():
@@ -1104,8 +1118,14 @@ def invoke_opencode(
     agent (defined in the repo-root ``opencode.json``) that forces a pure-text
     answer instead of the agentic ls/cat/read loop that stalls a voter under
     ``build`` (Muse burned its turn on it; Kimi timed out on it).
+
+    Without an explicit ``cwd`` it runs from a neutral tmp dir, so opencode does
+    not load the repo's ``AGENTS.md`` (or ``CLAUDE.md``) as rules into the voter's
+    context. The ``opencode.json`` it would have discovered from the caller's cwd
+    is passed via ``OPENCODE_CONFIG`` instead, so providers and the ``vote`` agent
+    resolve exactly as before. Image paths are made absolute.
     """
-    imgs = _image_paths(group_dir, letters)
+    imgs = [str(Path(p).resolve()) for p in _image_paths(group_dir, letters)]
     # Pipe the prompt via STDIN (no positional message) rather than as an argv
     # string: a large group's prompt (>128 KB) exceeds the OS single-argument
     # limit (Linux MAX_ARG_STRLEN) and fails with E2BIG. opencode reads the
@@ -1128,6 +1148,11 @@ def invoke_opencode(
     # the environment (META_API_KEY, OpenRouter creds, PATH, ...).
     db_dir = tempfile.mkdtemp(prefix="opencode_db_")
     env = {**os.environ, "OPENCODE_DB": str(Path(db_dir) / "opencode.db")}
+    if cwd is None:
+        project_config = _find_opencode_config(Path.cwd())
+        if project_config is not None and "OPENCODE_CONFIG" not in env:
+            env["OPENCODE_CONFIG"] = str(project_config)
+        neutral_cwd = tempfile.mkdtemp(prefix="opencode_cwd_")
     if config_content is not None:
         # OPENCODE_CONFIG_CONTENT is merged at highest precedence. The
         # route-aware Gemini caller supplies every ballot-changing key so a
@@ -1142,13 +1167,15 @@ def invoke_opencode(
             text=True,
             timeout=timeout,
             env=env,
-            **({"cwd": cwd} if cwd is not None else {}),
+            cwd=cwd if cwd is not None else neutral_cwd,
         )
     finally:
         # rmtree clears opencode.db plus its -shm/-wal siblings in one shot; the
         # finally guarantees cleanup even when subprocess.run raises (e.g. the
         # TimeoutExpired that _attempt_provider turns into a CLI-timeout abstain).
         shutil.rmtree(db_dir, ignore_errors=True)
+        if cwd is None:
+            shutil.rmtree(neutral_cwd, ignore_errors=True)
     _check_exit("opencode", result)
     return result.stdout
 
