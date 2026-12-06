@@ -8,6 +8,7 @@ and metadata itself, writing results to a CSV file.
 import csv
 import os
 import subprocess
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -327,38 +328,55 @@ def invoke_claude_batch(
 ) -> subprocess.CompletedProcess:
     """Invoke Claude Code CLI with a prompt file for batch processing.
 
-    Pipes the prompt via stdin.  Uses ``--allowedTools`` to restrict the
-    agent to Read, Write, and Glob (no Bash, no Edit, no web).
+    Pipes the prompt via stdin.  Uses ``--tools`` to restrict the agent to
+    Read, Write, and Glob (no Bash, no Edit, no web).
 
     Args:
         model: Model name (e.g. ``opus``, ``sonnet``).
         prompt_path: Path to the prompt text file.
-        batch_dir: Working directory for the CLI invocation.
+        batch_dir: Batch directory; the prompt's relative paths resolve against it.
         timeout: Timeout in seconds.
 
     Returns:
         :class:`subprocess.CompletedProcess` result.
+
+    The CLI runs from a neutral temp directory holding a symlink to each entry
+    of ``batch_dir``, not from ``batch_dir`` itself. Batch dirs live inside the
+    repo (``data/agents/batches/``), and Claude Code loads every ``CLAUDE.md``
+    from its cwd up to the repo root, which would put the developer guide in
+    the labeler's context. Relative reads and writes go through the symlinks.
     """
     cmd = [
         "claude",
         "-p",
         "--model",
         model,
-        "--allowedTools",
+        # --tools limits which built-in tools exist at all. --allowedTools only
+        # auto-approves, and under --dangerously-skip-permissions it restricted
+        # nothing (Bash, Edit, WebFetch, Task were all available).
+        "--tools",
         "Read,Write,Glob",
         "--dangerously-skip-permissions",
+        "--no-session-persistence",
     ]
 
     prompt_text = prompt_path.read_text()
+    batch_root = batch_dir.resolve()
+    cmd += ["--add-dir", str(batch_root)]
 
-    result = subprocess.run(
-        cmd,
-        input=prompt_text,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=str(batch_dir),
-    )
+    with tempfile.TemporaryDirectory(prefix="claude_batch_") as neutral_cwd:
+        for entry in batch_root.iterdir():
+            (Path(neutral_cwd) / entry.name).symlink_to(entry)
+        result = subprocess.run(
+            cmd,
+            input=prompt_text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=neutral_cwd,
+            # Never load CLAUDE.md from --add-dir directories (some runners enable it).
+            env={**os.environ, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "0"},
+        )
 
     return result
 

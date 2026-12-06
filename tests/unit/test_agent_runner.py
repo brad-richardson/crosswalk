@@ -514,3 +514,35 @@ class TestVariantConfigCompleteness:
             assert desc_name in VARIANT_CONFIG, (
                 f"Description '{desc_name}' missing from VARIANT_CONFIG"
             )
+
+
+def test_invoke_claude_batch_runs_outside_the_repo(tmp_path):
+    """Batch dirs sit inside the repo; the CLI must not inherit its CLAUDE.md files."""
+    from crosswalk.agent_labeling.runner import invoke_claude_batch
+
+    batch_dir = tmp_path / "repo" / "data" / "batches" / "b1"
+    (batch_dir / "candidates").mkdir(parents=True)
+    (batch_dir / "labels").mkdir()
+    prompt_path = tmp_path / "prompt.txt"
+    prompt_path.write_text("go")
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        cwd = Path(kwargs["cwd"])
+        seen["cmd"] = cmd
+        seen["cwd"] = cwd
+        seen["links"] = {p.name: p.resolve() for p in cwd.iterdir() if p.is_symlink()}
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    with patch("crosswalk.agent_labeling.runner.subprocess.run", side_effect=fake_run):
+        invoke_claude_batch(model="sonnet", prompt_path=prompt_path, batch_dir=batch_dir)
+
+    assert batch_dir.resolve() not in [seen["cwd"], *seen["cwd"].resolve().parents]
+    assert seen["links"] == {
+        "candidates": (batch_dir / "candidates").resolve(),
+        "labels": (batch_dir / "labels").resolve(),
+    }
+    i = seen["cmd"].index("--add-dir")
+    assert seen["cmd"][i + 1] == str(batch_dir.resolve())
+    assert not seen["cwd"].exists()  # temp dir cleaned up; batch dir untouched
+    assert (batch_dir / "candidates").is_dir()
