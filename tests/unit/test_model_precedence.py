@@ -69,14 +69,18 @@ def test_calibration_dependent_thresholds_receive_the_resolved_model(tmp_path, m
         return True
 
     monkeypatch.setattr(runner, "_calibration_active", _active)
+
+    def _image(model_path, raw):
+        seen.append(model_path)
+        return 0.61
+
+    monkeypatch.setattr(runner, "_calibrated_image", _image)
     monkeypatch.setattr(settings, "resolver_prune_enabled", True)
     monkeypatch.setattr(settings, "resolver_prune_overrides", {"ds": 0.91})
 
-    assert runner._effective_glue_min_confidence(local_model) == pytest.approx(
-        settings.optimizer_glue_min_confidence
-    )
+    assert runner._effective_glue_min_confidence(local_model) == pytest.approx(0.61)
     assert runner._effective_prune_threshold("ds", local_model) == pytest.approx(0.91)
-    assert seen == [local_model, local_model]
+    assert seen == [local_model, local_model, local_model]
 
 
 def test_run_pipeline_threads_one_model_path_through_score_and_export(tmp_path, monkeypatch):

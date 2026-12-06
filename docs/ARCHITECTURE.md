@@ -108,7 +108,7 @@ when `enable_calibration` is True. There is no consumer left on raw scores:
 |----------|--------------|-------------------|-------|
 | ML scorer decision (`predict_batch`) | `scoring_match_threshold` 0.5, `scoring_review_threshold` 0.1 | `predict()` | Calibrated |
 | Optimizer candidate floor (`find_match_components`) | `min_confidence` (0.1 from runner) | `MatchResult.confidence` | Calibrated |
-| Optimizer grouping glue prune | `optimizer_glue_min_confidence` **0.575** (calibrated) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
+| Optimizer grouping glue prune | calibrated image of raw 0.5 under the active model's calibrator (**0.586** for the bundled model; `optimizer_glue_min_confidence` overrides) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
 | Resolver confidence-drop prune (post-optimizer, group edges) | per-dataset **allowlist** `resolver_prune_overrides` (Boston streets 0.96, Seattle sidewalks 0.90); `resolver_prune_enabled` master switch; datasets absent from the map are NOT pruned | `MatchResult.confidence` | Calibrated |
 | Optimizer 1:N group decision | `optimizer_review_threshold` 0.5 (avg conf) | `MatchResult.confidence` | Calibrated |
 | Labeling UI review band | `optimizer_match_threshold` 0.75 / `optimizer_review_threshold` 0.5 | `predict()` | Calibrated |
@@ -121,17 +121,25 @@ when `enable_calibration` is True. There is no consumer left on raw scores:
 **Glue-prune calibration equivalence.** The grouping-only glue prune is the one
 threshold that was *empirically tuned* against raw scores: the corridor-aware
 design (#267) validated it at raw `p=0.5` (`research/group_splitting_design.md`).
-Because isotonic calibration maps the mid-range raw 0.5 to ~0.575, a naive `0.5`
+Because isotonic calibration maps the mid-range raw 0.5 above 0.5, a naive `0.5`
 on calibrated scores is a weaker raw~0.42 prune. The prune is therefore
 **calibration-aware**: `runner.py::_effective_glue_min_confidence` inspects the
-loaded model's `MLMatcher.calibration_active` and passes
-`optimizer_glue_min_confidence` (**0.575**, the calibrated image of raw 0.5) when
-calibration is active, or `optimizer_glue_min_confidence_raw` (**0.5**) for an
-uncalibrated model — so the effective prune population matches what #267
-validated in either state and an uncalibrated model never silently over-prunes.
+loaded model's `MLMatcher.calibration_active` and, when calibration is active,
+passes the calibrated image of raw 0.5 under **that model's** calibrator, derived
+at load time (0.586 for the bundled model; an all-labels refit gives 0.547, so a
+hard-coded constant goes stale on every retrain). `optimizer_glue_min_confidence`
+overrides it when set. An uncalibrated model gets `optimizer_glue_min_confidence_raw`
+(**0.5**), so the effective prune population matches what #267 validated in either
+state and an uncalibrated model never silently over-prunes. The calibrator is
+piecewise linear with flat plateaus, so the derived point sits on a knot: for the
+bundled model calibrated >= 0.5862 means raw >= 0.47498 (not exactly raw >= 0.5),
+and the derived value is kept at `predict()`'s float32 precision so edges exactly
+on the knot compare the same on the fresh and cached paths. Moving from the old
+constant 0.575 to the derived 0.5862 for the bundled model only affects raw scores
+in [0.47409, 0.47498): 3 of 5,457 labelled pairs, none on Boston.
 Measured with a calibrated model, keeping the prune at 0.5-calibrated regrouped
 7.0% of selected edges (Boston) / 15.3% (Seattle) vs the raw-0.5 baseline; the
-0.575-calibrated point cuts that to 4.4% / 11.5% (the residual is the
+calibrated image of raw 0.5 cuts that to 4.4% / 11.5% (the residual is the
 candidate-floor effect, not the glue prune) while leaving all monster (>20-edge)
 groups identical (Boston 6, Seattle 2).
 

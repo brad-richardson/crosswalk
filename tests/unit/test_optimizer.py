@@ -2010,38 +2010,93 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
     """The grouping-only glue prune consumes ``MatchResult.confidence``, which is
     calibrated P(match) when ``enable_calibration`` is True. The prune constant
     is therefore the calibrated image of the raw-0.5 point the #267 corridor
-    design validated (isotonic maps mid-range raw 0.5 -> ~0.575), so the effective
+    design validated (isotonic maps mid-range raw 0.5 above 0.5), so the effective
     prune population is preserved under calibration."""
 
     def _mr(self, rid, tid, conf):
         return MatchResult(rid, tid, MatchDecision.MATCH, conf, {}, {})
 
-    def test_default_is_calibrated_equivalent_of_raw_half(self):
+    def test_default_derives_glue_from_the_bundled_calibrator(self):
+        import numpy as np
+
+        from crosswalk.config import bundled_model_path, settings
+        from crosswalk.matching.ml import MLMatcher
+        from crosswalk.pipeline import runner
+
+        # No hard-coded calibrated constant: the default is the active model's
+        # calibrated image of the raw-0.5 point #267 validated.
+        assert settings.optimizer_glue_min_confidence is None
+        matcher = MLMatcher(model_path=str(bundled_model_path()), allow_version_mismatch=True)
+        expected = float(matcher.calibrator.transform(np.array([0.5]))[0])
+        assert runner._effective_glue_min_confidence() == pytest.approx(expected)
+        # Guard against a silent revert to the raw-scale 0.5 (an effective raw
+        # ~0.42 prune on calibrated scores, i.e. weaker glue).
+        assert expected > settings.scoring_match_threshold
+
+    def test_bundled_glue_prunes_the_calibrated_band(self):
+        # An edge whose calibrated confidence sits just above 0.5 but below the
+        # calibrated image of raw 0.5 must NOT glue.
         from crosswalk.config import settings
+        from crosswalk.pipeline import runner
 
-        # Guard against a silent revert to the raw-scale 0.5: with calibration on
-        # (the default), 0.5 would prune at an effective raw ~0.42 (weaker glue).
-        assert settings.optimizer_glue_min_confidence == pytest.approx(0.575)
-        assert settings.optimizer_glue_min_confidence > settings.scoring_match_threshold
-
-    def test_configured_default_prunes_the_calibrated_band(self):
-        from crosswalk.config import settings
-
-        # An edge whose calibrated confidence sits in the [0.5, 0.575) band --
-        # i.e. it maps below the raw-0.5 the design pruned -- must NOT glue at
-        # the configured default (which optimize_matches_with_grouping passes in).
-        assert settings.optimizer_glue_min_confidence > 0.55
+        glue = runner._effective_glue_min_confidence()
+        assert glue > settings.scoring_match_threshold
+        band = (settings.scoring_match_threshold + glue) / 2  # in the (0.5, glue) band
         results = [
             self._mr("r1", "t1", 0.9),
             self._mr("r2", "t2", 0.9),
-            self._mr("r1", "t2", 0.55),  # calibrated conf in the (0.5, 0.575) band
+            self._mr("r1", "t2", band),
         ]
-        comps = find_match_components(
-            results,
-            min_confidence=0.1,
-            glue_min_confidence=settings.optimizer_glue_min_confidence,
+        comps = find_match_components(results, min_confidence=0.1, glue_min_confidence=glue)
+        assert len(comps) == 2
+
+    def test_edge_exactly_on_the_derived_knot_glues_on_every_path(self):
+        import numpy as np
+
+        from crosswalk.pipeline import runner
+
+        # Edges whose calibrated confidence is exactly the derived knot must glue
+        # whether confidences arrive as float32 (fresh scoring) or as Python
+        # floats (factory scored cache).
+        glue = runner._effective_glue_min_confidence()
+        for conf in (np.float32(glue), float(np.float32(glue))):
+            results = [
+                self._mr("r1", "t1", 0.9),
+                self._mr("r2", "t2", 0.9),
+                self._mr("r1", "t2", conf),
+            ]
+            comps = find_match_components(results, min_confidence=0.1, glue_min_confidence=glue)
+            assert len(comps) == 1, type(conf)
+
+    def test_optimizer_default_without_a_model(self, monkeypatch):
+        from crosswalk.config import settings
+        from crosswalk.matching import optimizer
+
+        seen = {}
+
+        def spy(results, min_confidence, **kwargs):
+            seen["glue"] = kwargs.get("glue_min_confidence")
+            return []
+
+        import geopandas as gpd
+
+        empty = gpd.GeoDataFrame({"id": []}, geometry=[], crs="EPSG:3857")
+        monkeypatch.setattr(optimizer, "find_match_components", spy)
+        optimizer.optimize_matches_with_grouping([], empty, empty)
+        assert seen["glue"] == pytest.approx(max(settings.optimizer_glue_min_confidence_raw, 0.1))
+        monkeypatch.setattr(settings, "optimizer_glue_min_confidence", 0.66)
+        optimizer.optimize_matches_with_grouping([], empty, empty)
+        assert seen["glue"] == pytest.approx(0.66)
+
+    def test_override_is_ignored_for_an_uncalibrated_model(self, monkeypatch):
+        from crosswalk.config import settings
+        from crosswalk.pipeline import runner
+
+        monkeypatch.setattr(runner, "_calibration_active", lambda model_path=None: False)
+        monkeypatch.setattr(settings, "optimizer_glue_min_confidence", 0.66)
+        assert runner._effective_glue_min_confidence() == pytest.approx(
+            settings.optimizer_glue_min_confidence_raw
         )
-        assert len(comps) == 2  # 0.55 edge does not weld at the 0.575 default
 
     def test_band_edge_would_glue_at_old_raw_half(self):
         # The same 0.55 edge WOULD have glued under the old raw-scale 0.5 default,
@@ -2056,14 +2111,21 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
 
     def test_pipeline_selects_glue_by_calibration_state(self, monkeypatch):
         # The pipeline keys the glue prune off whether the loaded model actually
-        # applies calibration: calibrated -> 0.575, raw -> 0.5. This keeps an
-        # uncalibrated model at the raw-0.5 point #267 validated (no over-prune).
+        # applies calibration: calibrated -> its calibrator's image of raw 0.5
+        # (or an explicit override), raw -> 0.5. This keeps an uncalibrated model
+        # at the raw-0.5 point #267 validated (no over-prune).
+        import numpy as np
+
         from crosswalk.config import settings
         from crosswalk.pipeline import runner
 
+        class _Calibrator:
+            def transform(self, probs):
+                return np.asarray(probs) + 0.11
+
         class _FakeMatcher:
             def __init__(self, *a, **k):
-                pass
+                self.calibrator = _Calibrator()
 
         _FakeMatcher.calibration_active = property(lambda self: self._active)
 
@@ -2078,8 +2140,11 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
 
         monkeypatch.setattr(ml_mod, "MLMatcher", lambda *a, **k: make(True))
         assert runner._effective_glue_min_confidence() == pytest.approx(
-            settings.optimizer_glue_min_confidence
+            settings.optimizer_glue_min_confidence_raw + 0.11
         )
+        monkeypatch.setattr(settings, "optimizer_glue_min_confidence", 0.7)
+        assert runner._effective_glue_min_confidence() == pytest.approx(0.7)
+        monkeypatch.setattr(settings, "optimizer_glue_min_confidence", None)
 
         monkeypatch.setattr(ml_mod, "MLMatcher", lambda *a, **k: make(False))
         assert runner._effective_glue_min_confidence() == pytest.approx(

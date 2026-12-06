@@ -30,7 +30,10 @@ from mbench.eval.stitch_metrics import StitchEvalResult, evaluate_stitch_groups
 from crosswalk.config import DEFAULT_SNAP_TOLERANCE_M
 from crosswalk.matching.optimizer import optimize_matches_with_grouping
 from crosswalk.matching.types import MatchDecision, MatchResult
-from crosswalk.pipeline.runner import score_candidates_from_geodataframes
+from crosswalk.pipeline.runner import (
+    _effective_glue_min_confidence,
+    score_candidates_from_geodataframes,
+)
 from crosswalk.utils.geometry import filter_to_linestrings
 
 # Default paths (relative to project root)
@@ -196,6 +199,8 @@ def run_sweep(
             contiguity_tolerance=contiguity_tol,
             ref_id_column="id",
             target_id_column="id",
+            # Same glue as production: scores come from the bundled calibrated model.
+            glue_min_confidence=_effective_glue_min_confidence(),
         )
         opt_time = time.perf_counter() - t0
 
