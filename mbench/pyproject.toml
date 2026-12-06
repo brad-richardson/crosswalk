@@ -27,7 +27,7 @@ meili = ["geopandas>=1.0", "shapely>=2.0", "osmium>=3.6", "pyvalhalla>=3.7; pyth
 # Maven Central and manages the JDK) — so there is no Python engine dep and it
 # works on Python 3.11. Install jbang separately: `brew install jbang`.
 graphhopper = ["geopandas>=1.0", "shapely>=2.0", "osmium>=3.6"]
-dev = ["pytest>=8.0", "ruff>=0.5"]
+dev = ["pytest>=8.0", "ruff>=0.17.6"]
 
 [project.scripts]
 mbench = "mbench.cli:app"

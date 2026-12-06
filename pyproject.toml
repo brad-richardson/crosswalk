@@ -7,7 +7,7 @@ name = "crosswalk-py"
 version = "0.2.0"
 description = "Road network conflation pipeline - link local roads to Overture GERS"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Brad Richardson" }]
 keywords = ["overture-maps", "gers", "conflation", "road-network", "gis", "map-matching"]
@@ -45,7 +45,9 @@ dependencies = [
     "loguru>=0.7",
     "python-dotenv>=1.0",
     "numba>=0.59",
-    "xgboost>=3.1.3",
+    # Exported Spark models are loaded by the Overture platform's Glue jobs
+    # (xgboost==3.2.0); raise this cap together with theirs.
+    "xgboost>=3.2.0,<3.3",
     "networkx>=3.2",  # optimizer M:N chain grouping (matching/optimizer.py)
 ]
 
@@ -73,16 +75,17 @@ spark = [
     # bundled Spark-portable booster inside a SparkSession, Sedona spatial joins).
     # Requires a JDK (Temurin 17) at runtime; the Sedona jars are pulled at
     # session start via spark.jars.packages, so no jar files are vendored here.
-    # pyspark 3.5.x <-> apache-sedona 1.6.x is the tested pairing.
+    # pyspark 3.5.x <-> apache-sedona 1.9.x is the tested pairing, matching the
+    # Overture platform's Glue 5.0 jobs (Spark 3.5, Python 3.11).
     "pyspark>=3.5,<3.6",
-    "apache-sedona>=1.6,<1.7",
+    "apache-sedona==1.9.0",
     "shapely>=2.0",  # Sedona Python <-> Shapely geometry bridge
 ]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.1",
     "pytest-xdist>=3.5",
-    "ruff>=0.5",
+    "ruff>=0.17.6",
     "ipykernel>=6.27",
     "httpx>=0.27",  # Required for FastAPI TestClient
     "jsonschema>=4.21",  # datasets/*.json recipe validation (tests/unit/test_dataset_registry_schema.py)
@@ -122,6 +125,11 @@ artifacts = ["src/crosswalk/_model/*.joblib", "src/crosswalk/_model/*.json"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.format]
+# ruff >= 0.17 also formats Python code blocks in Markdown; leave dated research
+# notes and design docs exactly as written.
+exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

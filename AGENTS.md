@@ -22,6 +22,8 @@ uv run crosswalk --help
 
 `tests/regression/test_training.py` runs only in CI (it skips unless `GITHUB_ACTIONS=true`, after CI trains a model). To run it locally: `uv run crosswalk train`, then `GITHUB_ACTIONS=true uv run pytest tests/regression/test_training.py`.
 
+**Python:** development and CI run on 3.14 (`.python-version`). The floor stays at 3.11 because the engine has to run on the Overture platform's Glue 5.0 jobs (Python 3.11, Spark 3.5). The Spark job tests on 3.11, and ruff targets py311, so newer syntax can't slip in. After the engine/lab split (roadmap 1.1) only the engine keeps the 3.11 floor. Exported models must load with the platform's xgboost (3.2.x), hence the `<3.3` cap.
+
 **CI** (`.github/workflows/ci.yml`):
 - **x86_64 runs everything:** lint, `uv lock --check`, mbench tests, model training plus the test suite, and Spark end-to-end. x86_64 is authoritative.
 - **arm64** repeats the test and Spark jobs as an informational check.
