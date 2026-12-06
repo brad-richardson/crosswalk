@@ -12,6 +12,8 @@ import errno
 import io
 import json
 import math
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -5382,3 +5384,145 @@ def test_invoke_agy_prompt_via_file_not_argv(tmp_path, monkeypatch):
     pf = tmp_path / "panel_prompt.txt"
     assert pf.exists() and pf.read_text() == _BIG_PROMPT  # prompt written to file
     assert "--dangerously-skip-permissions" in cap["cmd"]
+
+
+def _capture_run(monkeypatch, stdout='{"choice":"A","confidence":1,"reasoning":"x"}'):
+    import subprocess as sp
+
+    captured: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured.update(kwargs)
+        cwd = kwargs.get("cwd")
+        captured["cwd_existed"] = cwd is not None and Path(cwd).is_dir()
+        return sp.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(sr.subprocess, "run", fake_run)
+    return captured
+
+
+def test_invoke_codex_runs_from_neutral_cwd_with_absolute_images(monkeypatch, tmp_path):
+    """codex loads AGENTS.md from its cwd's git root; voters must not see the dev guide."""
+    repo = tmp_path / "repo"
+    (repo / "grp").mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("developer guide")
+    (repo / "grp" / "overview.png").write_bytes(b"\x89PNG")
+    monkeypatch.chdir(repo)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_codex("P", Path("grp"), [], "gpt-x", timeout=99)
+
+    cwd = Path(captured["cwd"])
+    assert captured["cwd_existed"]
+    assert repo not in (cwd, *cwd.parents)
+    images = [captured["cmd"][i + 1] for i, tok in enumerate(captured["cmd"]) if tok == "-i"]
+    assert images == [str((repo / "grp" / "overview.png").resolve())]
+
+
+def test_invoke_opencode_runs_from_neutral_cwd_with_pinned_repo_config(monkeypatch, tmp_path):
+    """No repo instructions reach opencode voters; the repo opencode.json still applies."""
+    repo = tmp_path / "repo"
+    (repo / "grp").mkdir(parents=True)
+    (repo / "opencode.json").write_text("{}")
+    (repo / "grp" / "overview.png").write_bytes(b"\x89PNG")
+    monkeypatch.setattr(sr, "_repo_opencode_config_path", lambda: repo / "opencode.json")
+    monkeypatch.chdir(repo)
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", Path("grp"), [], "openrouter/moonshotai/kimi-k2.6", agent="vote")
+
+    cwd = Path(captured["cwd"])
+    assert captured["cwd_existed"]
+    assert repo not in (cwd, *cwd.parents)
+    assert not cwd.exists(), "neutral cwd is cleaned up after the call"
+    env = captured["env"]
+    assert env["OPENCODE_CONFIG"] == str(repo / "opencode.json")
+    assert env["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+    images = [captured["cmd"][i + 1] for i, tok in enumerate(captured["cmd"]) if tok == "-f"]
+    assert images == [str((repo / "grp" / "overview.png").resolve())]
+
+
+def test_invoke_opencode_overrides_ambient_config_with_repo_config(monkeypatch, tmp_path):
+    """An ambient OPENCODE_CONFIG must not silently replace the provenance-bound file."""
+    repo_config = tmp_path / "opencode.json"
+    repo_config.write_text("{}")
+    monkeypatch.setattr(sr, "_repo_opencode_config_path", lambda: repo_config)
+    monkeypatch.setenv("OPENCODE_CONFIG", str(tmp_path / "elsewhere.json"))
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", tmp_path, [], "meta/muse-spark-1.1")
+
+    assert captured["env"]["OPENCODE_CONFIG"] == str(repo_config)
+
+
+def test_invoke_opencode_without_repo_config_injects_none(monkeypatch, tmp_path):
+    monkeypatch.setattr(sr, "_repo_opencode_config_path", lambda: tmp_path / "missing.json")
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", tmp_path, [], "meta/muse-spark-1.1")
+
+    assert "OPENCODE_CONFIG" not in captured["env"]
+    assert captured["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+
+
+def test_invoke_opencode_explicit_cwd_is_untouched(monkeypatch, tmp_path):
+    """Callers that pass cwd (edge ballots) keep their own config handling."""
+    monkeypatch.delenv("OPENCODE_CONFIG", raising=False)
+    captured = _capture_run(monkeypatch)
+
+    sr.invoke_opencode("P", tmp_path, [], "meta/muse-spark-1.1", cwd=tmp_path)
+
+    assert Path(captured["cwd"]) == tmp_path
+    assert "OPENCODE_CONFIG" not in captured["env"]
+    assert "OPENCODE_DISABLE_PROJECT_CONFIG" not in captured["env"]
+
+
+def test_invoke_opencode_neutral_cwd_removed_on_timeout(monkeypatch, tmp_path):
+    import subprocess as sp
+
+    captured: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["cwd"] = Path(kwargs["cwd"])
+        raise sp.TimeoutExpired(cmd, timeout=1)
+
+    monkeypatch.setattr(sr.subprocess, "run", fake_run)
+    with pytest.raises(sp.TimeoutExpired):
+        sr.invoke_opencode("P", tmp_path, [], "openrouter/moonshotai/kimi-k2.6", timeout=1)
+    assert not captured["cwd"].exists()
+
+
+def test_every_seat_binds_instruction_isolation():
+    for spec in (
+        sr.ProviderSpec("codex", "m"),
+        sr.MUSE_HIGH_EFFORT,
+        sr.ProviderSpec("claude", "m"),
+    ):
+        binding = sr._provider_invocation_binding(spec)
+        assert binding["instruction_isolation"] == sr.VOTER_INSTRUCTION_ISOLATION
+
+
+@pytest.mark.skipif(shutil.which("opencode") is None, reason="opencode CLI not installed")
+def test_real_opencode_resolves_vote_agent_from_neutral_cwd(tmp_path):
+    """`opencode debug config` makes no model call. It proves the pinned config resolves."""
+    import subprocess as sp
+
+    env = {
+        **os.environ,
+        "OPENCODE_CONFIG": str(sr._repo_opencode_config_path()),
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+        "OPENCODE_DB": str(tmp_path / "opencode.db"),
+    }
+    out = sp.run(
+        ["opencode", "debug", "config"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    assert '"vote"' in out.stdout

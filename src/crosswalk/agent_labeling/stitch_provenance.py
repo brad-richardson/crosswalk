@@ -715,7 +715,11 @@ def load_evidence_manifest(group_dir: Path, *, allow_legacy: bool = True) -> dic
 # a route injects. Adding these keys re-mints panel_invocation_sha256 for EVERY
 # run going forward — deliberately, because ballots drawn under an unbound input
 # were not fully attributable to their recorded provenance.
-INVOCATION_PROVENANCE_ERA = "2026-07-16.1"
+# ``2026-12-06.1`` additionally binds each seat's ``instruction_isolation``. Before
+# it, opencode seats (Kimi, Muse, Qwen, the Gemini OpenRouter route) ran with the
+# repo cwd and loaded the repo-root CLAUDE.md as rules into their system prompt;
+# from this era every voter runs from a neutral cwd with no repo instructions.
+INVOCATION_PROVENANCE_ERA = "2026-12-06.1"
 
 
 def invocation_signature(
