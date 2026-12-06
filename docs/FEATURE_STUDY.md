@@ -14,11 +14,11 @@
 **Principle (Brad's caution):** drop a feature only on positive evidence that it doesn't help, on every population and in both training regimes, *after* its inputs are verified present and correct. If the evidence is inconclusive, keep it, or MOVE it if it needs network context.
 
 ## What we know going in
-- **Backfill mixes inputs.** It uses stored geometry, but live ref geometry and attributes whenever the id still exists, plus live target attributes and live network context. So no label's features come from one snapshot. That explains the drift in the reversal A/B: −0.004 AUC out of distribution, with no difference attributable to code or dependency changes.
+- **Backfill mixes inputs.** It uses stored geometry, but live ref geometry and attributes whenever the id still exists, plus live target attributes and live network context. So a label's features depend on whichever release is on disk. The reversal A/B's re-backfill ran against 2026-11-18, while the stored July features came from 2026-07-22. Together with the live inputs, that explains its drift: −0.004 AUC out of distribution, with no difference attributable to code or dependency changes. Step 3 (the S0 reproduction) checks this.
 - **The stored label data can't recompute features on its own:**
   - 35% of rows lack the `*_lr` attributes (oneway, speed, road_flags, subclass, names along the line);
   - names are missing for 938 ref and 510 target rows;
-  - no connectors or neighbours are stored.
+  - no connector graph or neighbours are stored, only per-pair topology summaries (`ref_topology`, `target_topology`, `target_topo_sampled`).
 - **Two releases are available:**
   - **2026-07-22.0**, local only, in `data/raw/`, fetched 2026-08-07. It's what the July-era features were computed from.
   - **2026-11-18.0**, public, in `data/`.
@@ -41,10 +41,10 @@
   - crossing angle is more valuable out of distribution;
   - Boston bike needs the N features.
 
-## Label decisions (delegated to me; made now)
+## Label decisions (delegated by Brad to the coordinating agent; made now)
 
 **D1. A label is an observation; features are a function of (label, snapshot).**
-- Label rows and their stored labeling-time geometry and attributes are history, and are never rewritten.
+- Label rows and their stored labeling-time geometry and attributes are history, and are never rewritten. Schema changes are additive only: new columns or side tables such as the mapping table.
 - Training features come from one pinned snapshot, i.e. a release plus hashed target files, with no live inputs.
 
 **D2. Two snapshots, with S1 as the training anchor.**
@@ -64,8 +64,8 @@
 - On a mismatch, look the target up again by geometry. Reject ambiguous matches; if no match is found, park the pair.
 
 **D4. Audit, and selective attrition.**
-- **Migration audit:** I review rendered pairs myself, with no paid runs. It's stratified by migration type (carry, attributes-only, re-id), including **negatives**: 30 per type.
-- **Targeted parked sample:** 60 pairs weighted to the hot spots (Mumbai, Singapore footpaths, Nairobi, Lolo). I verdict the ones I can, and the rest form the re-verify queue.
+- **Migration audit:** the coordinating agent reviews rendered pairs itself, with no paid runs. It's stratified by migration type (carry, attributes-only, re-id), including **negatives**: 30 per type.
+- **Targeted parked sample:** 60 pairs weighted to the hot spots (Mumbai, Singapore footpaths, Nairobi, Lolo). The agent verdicts the ones it can, and the rest form the re-verify queue.
 - **Retention report:** by verdict, dataset type, migration cause and a difficulty proxy (alignment coverage, offset).
 - If retention is selective in a slice, the recommendations for that slice are scoped to the retained population and flagged.
 
@@ -83,7 +83,7 @@
 - Re-anchoring is a deliberate batch step with a migration report: when we want newer attributes, not on every release.
 - Backfill's silent auto-fetch is removed.
 
-**D7. Input fixes before judging (each its own PR):**
+**D7. Input fixes before judging** (each its own PR; their FEATURE_VERSION bumps are covered by the delegation):
 - the reversal fix (#493 code, in this era; no reship);
 - Kisumu class NaN;
 - `has_name_*` emitted as 0 when names are absent;
@@ -139,7 +139,7 @@
 - **Seeds:** 5 for estimator stability. They don't add geographic sample size, and the CIs bootstrap geographic units.
 
 **Margins (δ, justified):**
-- ΔAUC −0.002 and Δlogloss +0.003 macro. That's about 1/10 of the LODO gap and below the human-set noise floor measured in the ablation (seed SD about 0.0015 F1).
+- ΔAUC −0.002 and Δlogloss +0.003 macro. That's about 1/10 of the LODO gap (ΔAUC −0.021, Δlogloss about +0.03). It's comparable to the smallest category effects the ablation could resolve (ΔAUC ±0.0015–0.005 with CIs), so smaller effects can't be told apart from noise on this data.
 - 2× for reportable slices.
 - **Operational check:** F1 at a fixed operating threshold, and matched-length precision/recall on the stitch gate for F3 only.
 
@@ -153,7 +153,7 @@
 A feature that fails is FIXed and re-run. Invariance sensitivity triggers a FIX attempt (e.g. normalise for digitisation). It becomes a DROP reason only if no fix works and the value comes from digitisation artefacts.
 
 **Stage 1: screen, every feature and every group.**
-- Drop-one for each of the 83 + 10 features, and drop-group for each of the 17 categories and the revived groups.
+- Drop-one for each of the 83 current and 11 revived features (the traffic-tier pair counts as two), and drop-group for each of the 17 categories and the revived groups.
 - R1 and R2; H-loro, H-lodo, O by city, O-hard.
 - Redundancy clusters come from training-fold Spearman correlation **plus** mutual information **plus** missingness patterns, across categories. Within a cluster, drop-one is uninformative, so the cluster gets a group drop and a "keep-best-one" variant.
 
@@ -164,9 +164,9 @@ A feature that fails is FIXed and re-run. Invariance sensitivity triggers a FIX 
 
 **Stage 3: development comparison.** F0, F1, F2 (F1 + revived) and F3, across all populations and regimes. This gives the end-to-end checks on the stitch gate for F0 vs F3: candidate recall, interval accuracy, matched-length P/R.
 
-**Stage 4: confirmation (pre-declared before stage 1; read once):** on the untouched O test cities and the S1 parked-but-re-verified pairs:
+**Stage 4: confirmation (pre-declared before stage 1; read once):** on the untouched O test cities. Re-verified parked pairs are added as a secondary set only if at least 200 exist by then; otherwise they are reported descriptively.
 - (a) F3 vs F0 and F3 vs F1, set-level non-inferiority by the δ rule;
-- (b) feature-level tests for every DROP and REVIVE claim: F3 + feature vs F3, with Holm correction across the claims.
+- (b) feature-level tests for every claim, with Holm correction across them: F3 + feature vs F3 for each DROP, and F3 vs F3 − feature for each REVIVE.
 
 A claim that fails (b) is reported as exploratory, and is KEEP by default. H-loro numbers are development evidence throughout.
 
@@ -175,22 +175,23 @@ A claim that fails (b) is reported as exploratory, and is KEEP by default. H-lor
 - **KEEP:** helps anywhere (CI excludes 0) with no harm beyond δ.
 - **MOVE:** an N feature that would otherwise be KEEP. The recommendation names its measured value as the target for the network stage.
 - **FIX:** fails integrity.
-- **REVIVE:** a graveyard feature that's KEEP on F1/F3.
+- **REVIVE:** a pair-local graveyard feature that's KEEP on F1/F3. A revived N feature that would be KEEP is MOVE.
+- **Mixed** (helps beyond δ in one population or slice, hurts beyond δ in another): reported as such, and KEEP by default; the conflict goes to Brad's decision list.
 - **Inconclusive:** KEEP (P) or MOVE (N).
 
 ## Sequence (each step its own PR under the agent PR workflow; pilot before scale)
-1. ✅ **Plan:** this document, ROADMAP 0.6 and the decisions log, plus AGENTS.md on delegated label migration.
+1. ✅ **Plan:** this document **(M1)**, ROADMAP 0.6 and the decisions log, plus AGENTS.md on delegated label migration.
 2. **Snapshot mode:** build S0 and S1 locally, with dependency-complete clips and manifests. `backfill --snapshot` with no live inputs, no auto-fetch and no topology override. Tests: two `data/` dirs give identical output; clip vs unclipped stability.
 3. **S0 reproduction check:** S0 against the stored July features. Every differing pair is explained. **(M2a)**
 4. **Migration to S1:** carry, re-id and park rules, the mapping table, the target-id check, the audits and the retention report. Input fixes (D7) and #493 land here; then backfill on S1 and the H baseline. **(M2)**
 5. **Minimal correspondence rules,** and the O pilot (3 cities) with its audit. **(M3a)**
-6. **Scale O;** freeze the test cities and exclusions. S suite.
+6. **Scale O;** freeze the test cities and exclusions. S suite. **(M3)**
 7. **Side-car revived features;** harness extension: populations, regimes, exclusion, macro-by-geography, slices.
 8. **Stages 0–2.** Results go to `research/feature_study_2026-12/`.
 9. **Stage 3** plus the stitch-gate checks, then the **stage 4 read.** **(M4)**
 10. **Recommendation** (results section here), and the F3 branch ready for a reship decision.
 
-Push notifications to Brad: M1 (plan merged), M2a/M2 (snapshots and migration), M3a (O pilot audit), M4 (recommendation), and whenever blocked.
+Push notifications to Brad: M1 (plan merged), M2a/M2 (snapshots and migration), M3a/M3 (O pilot audit, populations ready), M4 (recommendation), and whenever blocked.
 
 **Expected decisions for Brad at the end:**
 - re-verifying the remaining parked labels (human or paid panel);
