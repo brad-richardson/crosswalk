@@ -42,6 +42,72 @@ def _auto_fetch_overture(dataset: str, data_dir: Path) -> Path | None:
     return find_overture_segments(data_dir, dataset)
 
 
+def _model_training_sha256(metadata: dict | None) -> str | None:
+    """Fingerprint of the rows the artifact's booster was fit on (the refit's, if refit)."""
+    metadata = metadata or {}
+    refit = metadata.get("refit") or {}
+    return refit.get("training_data_sha256") or (metadata.get("fingerprints") or {}).get(
+        "training_data_sha256"
+    )
+
+
+def _reject_options_with_ship(ctx: typer.Context, names: list[str]) -> None:
+    """--ship builds the bundled model: refuse options that would change what it is."""
+    # Compare by name: typer may expose its own ParameterSource enum, not click's.
+    given = [
+        n
+        for n in names
+        if getattr(ctx.get_parameter_source(n), "name", None) not in ("DEFAULT", None)
+    ]
+    if given:
+        flags = ", ".join("--" + n.replace("_", "-") for n in given)
+        raise typer.BadParameter(f"--ship cannot be combined with {flags}")
+
+
+def _require_clean_tree_for_ship(labels_dir: Path) -> None:
+    """Refuse to ship unless the checkout (and the labels it trains on) is reproducible.
+
+    The artifact's source_commit must identify both the code and the labels:
+    no tracked changes anywhere, labels inside the checkout, and no untracked
+    files under them (a new uncommitted dataset partition would train in).
+    """
+    import subprocess
+
+    from ..provenance import source_commit_provenance
+
+    def refuse(reason: str) -> None:
+        console.print(
+            f"[red]Refusing to ship: {reason}. Commit or stash first, so the "
+            "artifact's source_commit identifies the code and labels that built it.[/red]"
+        )
+        raise typer.Exit(1)
+
+    prov = source_commit_provenance()
+    if prov.get("tracked_dirty") is None:
+        refuse(
+            "the tree can't be verified "
+            f"({prov.get('error') or prov.get('reason') or 'git state unavailable'})"
+        )
+    if prov.get("tracked_dirty"):
+        refuse(f"{prov.get('tracked_change_count')} tracked change(s)")
+    root = Path(__file__).resolve().parents[3]
+    labels = labels_dir.resolve()
+    if not labels.is_relative_to(root):
+        refuse(f"--labels {labels_dir} is outside the checkout {root}")
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", str(labels)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if untracked.returncode != 0:
+        refuse(f"git ls-files failed: {untracked.stderr.strip()}")
+    files = [line for line in untracked.stdout.splitlines() if line]
+    if files:
+        refuse(f"{len(files)} untracked file(s) under {labels_dir}, e.g. {files[0]}")
+
+
 def _eval_existing_model(
     model: Path,
     labels_dir: Path,
@@ -80,9 +146,7 @@ def _eval_existing_model(
     matcher = MLMatcher()
     matcher.load_model(str(model), allow_version_mismatch=True)
     model_sha256 = hashlib.sha256(model.read_bytes()).hexdigest()
-    model_training_sha256 = (
-        (matcher.training_metadata or {}).get("fingerprints", {}).get("training_data_sha256")
-    )
+    model_training_sha256 = _model_training_sha256(matcher.training_metadata)
 
     # Reconstruct the model's own holdout on the full label set, THEN filter to
     # --dataset. Splitting an already-filtered frame gives a different partition
@@ -92,6 +156,11 @@ def _eval_existing_model(
         holdout = model_holdout(matcher, labels_dir, datasets=dataset or None, default_seed=seed)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
+        recorded = (matcher.training_metadata or {}).get("holdout_metrics")
+        if recorded and (matcher.training_metadata or {}).get("refit"):
+            console.print("[yellow]Recorded holdout metrics (reporting model):[/yellow]")
+            for key, value in recorded.items():
+                console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
@@ -1149,6 +1218,7 @@ def register_commands(app: typer.Typer) -> None:
 
     @app.command()
     def train(
+        ctx: typer.Context,
         labels_dir: Path = typer.Option(
             Path("labels"),
             "--labels",
@@ -1192,6 +1262,19 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
+        ),
+        refit_full: bool = typer.Option(
+            False,
+            "--refit-full",
+            help="After measuring the holdout, refit on ALL labels (holdout metrics are "
+            "recorded in the artifact's training_metadata).",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled model: implies --refit-full, writes "
+            "src/crosswalk/_model/matcher_model_combined.joblib, and refuses a tree "
+            "with tracked changes.",
         ),
     ):
         """Train an ML model on labeled data.
@@ -1253,11 +1336,30 @@ def register_commands(app: typer.Typer) -> None:
         # Train model
         model_type = "geometry-only" if exclude_semantic else "full"
         console.print(f"[blue]Training {model_type} model...[/blue]")
+        if ship:
+            _reject_options_with_ship(
+                ctx,
+                [
+                    "output",
+                    "exclude_semantic",
+                    "exclude_dataset",
+                    "exclude_features",
+                    "agent_weight",
+                    "min_agent_confidence",
+                ],
+            )
+            _require_clean_tree_for_ship(labels_dir)
+            from ..config import bundled_model_path
+
+            output = bundled_model_path()
+            refit_full = True
+            console.print(f"[blue]Shipping: refit on all labels, writing {output}[/blue]")
         matcher = MLMatcher()
         metrics = matcher.train(
             labels_dir=labels_dir,
             test_size=0.2,
             binary=True,
+            refit_full=refit_full,
             exclude_semantic=exclude_semantic,
             exclude_datasets=list(exclude_dataset) if exclude_dataset else None,
             exclude_features=list(exclude_features) if exclude_features else None,
@@ -1272,13 +1374,16 @@ def register_commands(app: typer.Typer) -> None:
 
         console.print(f"\n[green]Model saved to {output}[/green]")
         console.print(f"[green]Holdout accuracy: {metrics['test_accuracy']:.1%}[/green]")
-        fingerprints = metrics["training_metadata"]["fingerprints"]
         console.print(
-            f"[green]Training fingerprint: {fingerprints['training_data_sha256']}[/green]"
+            "[green]Training fingerprint: "
+            f"{_model_training_sha256(metrics['training_metadata'])}"
+            + (" (refit on all labels)" if metrics["training_metadata"].get("refit") else "")
+            + "[/green]"
         )
 
     @app.command("export-spark-model")
     def export_spark_model(
+        ctx: typer.Context,
         labels_dir: Path = typer.Option(
             Path("labels"),
             "--labels",
@@ -1295,6 +1400,14 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             help="Shared seed for the grouped holdout split and XGBoost training.",
+        ),
+        ship: bool = typer.Option(
+            False,
+            "--ship",
+            help="Build the bundled Spark model: refit on ALL labels, write "
+            "src/crosswalk/_model/spark_model.json + spark_manifest.json, regenerate "
+            "the metrics block of docs/SPARK_MODEL_CARD.md, and refuse a tree with "
+            "tracked changes.",
         ),
     ):
         """Train and export a Spark-portable XGBoost model for Overture matching.
@@ -1342,6 +1455,14 @@ def register_commands(app: typer.Typer) -> None:
             f"[dim]Excluding {len(exclude_features)} features requiring topology/graph/spatial-index[/dim]"
         )
 
+        card = Path(__file__).resolve().parents[3] / "docs" / "SPARK_MODEL_CARD.md"
+        if ship:
+            _reject_options_with_ship(ctx, ["output_dir"])
+            _require_clean_tree_for_ship(labels_dir)
+            if not card.is_file():
+                console.print(f"[red]--ship needs the model card at {card}[/red]")
+                raise typer.Exit(1)
+
         # Train with Spark-portable hyperparams (tuned for the 34-feature subset)
         matcher = MLMatcher()
         metrics = matcher.train(
@@ -1350,22 +1471,43 @@ def register_commands(app: typer.Typer) -> None:
             binary=True,
             exclude_features=exclude_features,
             seed=seed,
+            refit_full=ship,
             **SPARK_PORTABLE_XGB_PARAMS,
         )
 
         # Export
-        output_dir.mkdir(parents=True, exist_ok=True)
+        if ship:
+            from ..config import bundled_spark_manifest_path, bundled_spark_model_path
 
-        model_out = output_dir / "model.json"
-        matcher.model.get_booster().save_model(str(model_out))
-        model_size_kb = os.path.getsize(model_out) / 1024
-
+            model_out = bundled_spark_model_path()
+            manifest_out = bundled_spark_manifest_path()
+        else:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            model_out = output_dir / "model.json"
+            manifest_out = output_dir / "manifest.json"
         # Isotonic calibration knots make the artifact calibration-ready. The
         # consumer still owns applying them and fitting calibrated thresholds.
         manifest = build_spark_model_manifest(matcher)
-        manifest_out = output_dir / "manifest.json"
+        card_text = None
+        if ship:
+            # Render the card before writing any artifact, so a broken card can't
+            # leave _model/ half-updated.
+            from ..model_export import render_model_card
+
+            try:
+                card_text = render_model_card(card.read_text(encoding="utf-8"), manifest)
+            except ValueError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(1) from exc
+
+        matcher.model.get_booster().save_model(str(model_out))
+        model_size_kb = os.path.getsize(model_out) / 1024
         with open(manifest_out, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if card_text is not None:
+            card.write_text(card_text, encoding="utf-8")
+            console.print(f"  regenerated the metrics block of {card}")
 
         # Verify the exported model loads and predicts
         console.print("[blue]Verifying exported model...[/blue]")
@@ -1382,11 +1524,14 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
-        console.print(f"\n[green]Exported to {output_dir}/[/green]")
-        console.print(f"  model.json: {model_size_kb:.0f} KB")
-        console.print(f"  manifest.json: {len(matcher.feature_names)} features")
-        console.print(f"  CV F1: {metrics['cv_f1_mean']:.4f} ± {metrics.get('cv_f1_std', 0):.4f}")
-        console.print(f"  Holdout accuracy: {metrics['test_accuracy']:.1%}")
+        console.print(f"\n[green]Exported to {model_out.parent}/[/green]")
+        console.print(f"  {model_out.name}: {model_size_kb:.0f} KB")
+        console.print(f"  {manifest_out.name}: {len(matcher.feature_names)} features")
+        suffix = " (reporting model)" if ship else ""
+        console.print(
+            f"  CV F1{suffix}: {metrics['cv_f1_mean']:.4f} ± {metrics.get('cv_f1_std', 0):.4f}"
+        )
+        console.print(f"  Holdout accuracy{suffix}: {metrics['test_accuracy']:.1%}")
 
     @app.command("eval")
     def eval_model(

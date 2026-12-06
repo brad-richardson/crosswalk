@@ -54,9 +54,10 @@ uv run crosswalk --help
 - **Shipped models:**
   - Matching uses the bundled `src/crosswalk/_model/` artifacts even when a local model exists. To use a local model, pass `crosswalk stitch --model-path …` or set `MATCHER_MODEL_PATH`.
   - The bundled artifacts must match `FEATURE_VERSION` (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`).
-  - Reship from a clean tree:
-    - native model: `uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib`;
-    - Spark model: `uv run crosswalk export-spark-model -o data/models/export`, then copy `model.json` → `_model/spark_model.json` and `manifest.json` → `_model/spark_manifest.json`.
+  - Reship (both commands refuse a tree with tracked changes, refit on all labels after measuring the holdout, and record the holdout metrics in the artifact):
+    - native model: `uv run crosswalk train --ship`;
+    - Spark model: `uv run crosswalk export-spark-model --ship` (also regenerates the metrics block of `docs/SPARK_MODEL_CARD.md`).
+  - A shipped model has no holdout of its own, so `crosswalk eval --model` refuses it and prints its recorded holdout metrics.
 
   Reshipping needs Brad (see below).
 - **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.

@@ -1088,9 +1088,10 @@ class MLMatcher:
                 logger.warning(msg)
             else:
                 raise ValueError(msg)
-        fingerprint = (
-            (self.training_metadata or {}).get("fingerprints", {}).get("training_data_sha256")
-        )
+        metadata = self.training_metadata or {}
+        fingerprint = (metadata.get("refit") or {}).get("training_data_sha256") or (
+            metadata.get("fingerprints") or {}
+        ).get("training_data_sha256")
         provenance = f" (training_data_sha256={fingerprint})" if fingerprint else ""
         logger.info(f"Loaded model from {path}{provenance}")
 
@@ -1133,6 +1134,7 @@ class MLMatcher:
         max_hausdorff_m: float = 1000.0,
         allow_stale_features: bool = False,
         seed: int = 42,
+        refit_full: bool = False,
         **kwargs,
     ) -> dict[str, Any]:
         """Train the model on labeled data.
@@ -1173,6 +1175,14 @@ class MLMatcher:
                                  train anyway (features may have mixed semantics).
             seed: Random seed shared by the grouped holdout split and every
                   XGBoost model fit.
+            refit_full: After measuring the holdout on the usual train/test split,
+                  refit the final model on ALL labels (every human row plus agent
+                  rows when weighted in), with the calibrator fit on segment-grouped
+                  out-of-fold predictions over all human rows. The holdout metrics
+                  then describe the 80% reporting model and are recorded in
+                  ``training_metadata["holdout_metrics"]``; the artifact's own
+                  holdout no longer exists, so ``model_holdout`` refuses it. Used
+                  for shipped models (``crosswalk train --ship``).
             **kwargs: Additional XGBoost parameters
 
         Returns:
@@ -1472,6 +1482,9 @@ class MLMatcher:
             X_train, X_test = X[train_idx], X[test_idx]
             self.feature_names = list(self.feature_names) + pending_missing
 
+        # Every agent row, before the holdout-overlap drop below; a full refit
+        # (refit_full) has no holdout to protect.
+        agent_df_all = agent_df
         training_rows_df = df.iloc[train_idx].copy().reset_index(drop=True)
         training_sources = ["human"] * len(training_rows_df)
         n_agent_train = 0
@@ -1638,17 +1651,9 @@ class MLMatcher:
                 f"Using sample weights (min={weights_train.min():.2f}, max={weights_train.max():.2f})"
             )
 
-        # Only use eval_set if we have test data
-        if len(X_test) > 0:
-            self.model.fit(
-                X_train,
-                y_train,
-                eval_set=[(X_test, y_test)],
-                verbose=False,
-                **fit_kwargs,
-            )
-        else:
-            self.model.fit(X_train, y_train, verbose=False, **fit_kwargs)
+        # No eval_set: passing the holdout to fit() is a latent leak (it would
+        # drive early stopping if anyone enabled it) and is otherwise unused.
+        self.model.fit(X_train, y_train, verbose=False, **fit_kwargs)
 
         # Results dict
         target_names = ["no_match", "match"]
@@ -1818,12 +1823,173 @@ class MLMatcher:
             print("=" * 50)
             print(f"Training samples: {results['n_train']}")
 
+        if self.training_metadata is not None and len(X_test) > 0:
+            self.training_metadata["holdout_metrics"] = {
+                "model": "this model (trained on the split's train rows)",
+                **{k: _json_safe(results[k]) for k in self._HOLDOUT_METRIC_KEYS if k in results},
+            }
+        if refit_full:
+            self._refit_on_all_labels(
+                xgb=xgb,
+                X=X,
+                y=y,
+                groups=groups,
+                df=df,
+                agent_df=agent_df_all,
+                agent_weight=agent_weight,
+                params=params,
+                binary=binary,
+                recompute_scale_pos_weight="scale_pos_weight" not in kwargs,
+                results=results,
+            )
+
         print("\nFeature Importance (top 5):")
         importance = sorted(results["feature_importance"].items(), key=lambda x: -x[1])
         for feat, imp in importance[:5]:
             print(f"  {feat}: {imp:.3f}")
 
         return results
+
+    # Holdout metrics recorded in training_metadata["holdout_metrics"]; after a
+    # refit on all labels they describe the 80% reporting model.
+    _HOLDOUT_METRIC_KEYS = (
+        "n_train",
+        "n_test",
+        "test_accuracy",
+        "test_f1_raw",
+        "test_f1_production",
+        "test_accuracy_production",
+        "production_scoring_match_threshold",
+        "production_calibrated",
+        "cv_f1_mean",
+        "cv_f1_std",
+        "ece_raw",
+        "ece_calibrated",
+        "brier_raw",
+        "brier_calibrated",
+    )
+
+    def _refit_on_all_labels(
+        self,
+        *,
+        xgb,
+        X: np.ndarray,
+        y: np.ndarray,
+        groups: pd.Series,
+        df: pd.DataFrame,
+        agent_df: pd.DataFrame | None,
+        agent_weight: float,
+        params: dict[str, Any],
+        binary: bool,
+        recompute_scale_pos_weight: bool,
+        results: dict[str, Any],
+    ) -> None:
+        """Replace the 80% model with one fit on every label (see ``train(refit_full=)``)."""
+        metadata = self.training_metadata
+        assert metadata is not None
+        if "holdout_metrics" in metadata:
+            metadata["holdout_metrics"]["model"] = (
+                "reporting model trained on the split's train rows; the artifact's "
+                "model was then refit on all labels"
+            )
+
+        X_human = self._cap_infinities(X)
+        rows_df = df.reset_index(drop=True).copy()
+        sources = ["human"] * len(rows_df)
+        X_fit, y_fit = X_human, y
+        weights = np.ones(len(X_human), dtype=np.float32)
+        n_agent = 0
+        if agent_df is not None and len(agent_df) > 0:
+            X_agent = self._cap_infinities(
+                agent_df.reindex(columns=self.feature_names).to_numpy(dtype=np.float32)
+            )
+            if binary:
+                y_agent = (agent_df["label"] == "match").astype(int).to_numpy()
+            else:
+                y_agent = agent_df["label"].map(self.label_encoder).to_numpy()
+            X_fit = np.concatenate([X_human, X_agent], axis=0)
+            y_fit = np.concatenate([y, y_agent])
+            weights = np.concatenate(
+                [weights, np.full(len(agent_df), agent_weight, dtype=np.float32)]
+            )
+            rows_df = pd.concat([rows_df, agent_df], ignore_index=True, sort=False)
+            sources.extend(["agent"] * len(agent_df))
+            n_agent = len(agent_df)
+
+        full_params = dict(params)
+        if binary and recompute_scale_pos_weight:
+            # Mirror train(): set only when both classes give a positive ratio.
+            n_pos = int((y_fit == 1).sum())
+            spw = float((y_fit == 0).sum()) / n_pos if n_pos > 0 else 1.0
+            if spw:
+                full_params["scale_pos_weight"] = spw
+            else:
+                full_params.pop("scale_pos_weight", None)
+
+        # Calibrator: isotonic on segment-grouped OOF predictions over every
+        # human row (agent rows stay out of calibration, as in train()).
+        calibrator = None
+        n_groups = int(groups.nunique())
+        if binary and n_groups >= 2:
+            oof = np.full(len(X_human), np.nan)
+            for tr, te in GroupKFold(n_splits=min(5, n_groups)).split(X_human, y, groups):
+                fold = xgb.XGBClassifier(**{**full_params, "n_jobs": 1})
+                fold.fit(X_human[tr], y[tr])
+                oof[te] = fold.predict_proba(X_human[te])[:, 1]
+            calibrator = fit_isotonic_oof(oof, y)
+
+        model = xgb.XGBClassifier(**full_params)
+        fit_kwargs = {"sample_weight": weights} if n_agent else {}
+        model.fit(X_fit, y_fit, verbose=False, **fit_kwargs)
+        self.model = model
+        self.calibrator = calibrator
+
+        metadata["refit"] = {
+            "scope": "all_labels",
+            "counts": {
+                "human": len(X_human),
+                "agent": n_agent,
+                "training_total": len(X_fit),
+                "training_datasets": (
+                    {
+                        str(k): int(v)
+                        for k, v in rows_df["dataset"]
+                        .astype(str)
+                        .value_counts()
+                        .sort_index()
+                        .items()
+                    }
+                    if "dataset" in rows_df.columns
+                    else {}
+                ),
+            },
+            "training_data_sha256": _matrix_rows_sha256(
+                rows_df,
+                X_fit,
+                y_fit,
+                self.feature_names,
+                sources=sources,
+                sample_weights=weights,
+            ),
+            "calibration": (
+                f"isotonic on {min(5, n_groups)}-fold segment-grouped OOF over all human rows"
+                if calibrator is not None
+                else None
+            ),
+            "model_params": _json_safe(full_params),
+        }
+        results["refit"] = metadata["refit"]
+        results["feature_importance"] = dict(
+            zip(self.feature_names, self.model.feature_importances_, strict=True)
+        )
+        logger.info(
+            f"Refit on all labels: {len(X_human)} human + {n_agent} agent rows; "
+            f"holdout metrics above describe the 80% reporting model"
+        )
+        print(
+            f"\nRefit on ALL labels ({len(X_fit)} rows). Holdout metrics above are from "
+            "the reporting model and are recorded in training_metadata['holdout_metrics']."
+        )
 
     def _extract_features_and_labels(
         self, df: pd.DataFrame, binary: bool = True
@@ -2522,6 +2688,15 @@ def model_holdout(
     options = metadata.get("training_options") or {}
     max_hausdorff_m = float(options.get("max_hausdorff_m", 1000.0))
     excluded = sorted(options.get("exclude_datasets") or [])
+
+    if metadata.get("refit") and not (datasets and set(datasets) <= set(excluded)):
+        raise ValueError(
+            "This model was refit on all labels, so it has no holdout: scoring "
+            "it on labelled rows would be in-sample. Its holdout metrics (from the "
+            "reporting model) are in training_metadata['holdout_metrics']; use "
+            "`crosswalk eval` without --model for fresh cross-validated numbers. "
+            "Datasets the model excluded at training can still be scored with --dataset."
+        )
 
     def _prepare(frame: pd.DataFrame) -> pd.DataFrame:
         frame = frame[frame["label"].isin({"match", "no_match"})].copy()

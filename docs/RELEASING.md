@@ -28,7 +28,7 @@ forwards.
    if you bumped features since the last reship:
 
    ```bash
-   uv run crosswalk train -o src/crosswalk/_model/matcher_model_combined.joblib
+   uv run crosswalk train --ship   # clean tree required; refits on all labels
    uv run pytest tests/unit/test_shipped_model.py -q
    ```
 
@@ -37,12 +37,11 @@ forwards.
    must equal `config.FEATURE_VERSION` and its `features` must exactly match
    `config.SPARK_PORTABLE_FEATURES`. If you bumped features (or the
    Spark-portable feature set / hyperparams) since the last reship, re-export
-   and copy the two artifacts into the package:
+   straight into the package (this also regenerates the metrics block of
+   `docs/SPARK_MODEL_CARD.md`):
 
    ```bash
-   uv run crosswalk export-spark-model -o data/models/export
-   cp data/models/export/model.json    src/crosswalk/_model/spark_model.json
-   cp data/models/export/manifest.json src/crosswalk/_model/spark_manifest.json
+   uv run crosswalk export-spark-model --ship   # clean tree required; refits on all labels
    uv run pytest tests/unit/test_shipped_spark_model.py -q
    ```
 
