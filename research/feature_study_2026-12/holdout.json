@@ -65,5 +65,22 @@
       "human_csv": "e5d3ea8080c133cf2230f669ae5a43129121692f0acbc62e554a22c61cf76a86",
       "labels_data": "9aa556742a0c451d409352600a9b9062414226a258b67ea41e0f5f226f4cea95"
     }
-  }
+  },
+  "label_keys": {
+    "file": "holdout_keys.csv",
+    "sha256": "41b26ab7f758c619315b77df691321205469576386c2c8733b0bac10093e28b4",
+    "n": 1011,
+    "definition": "Every human match/no_match label in the holdout datasets at the freeze, sorted. These rows are the holdout; labels added later to these datasets are not read and never enter development."
+  },
+  "snapshot": {
+    "snapshot_id": "S1",
+    "manifest_sha256": "e4fe82ddffa1cbede050de17f125e2887e7640ba2544481d7248cde9f30bb0b2"
+  },
+  "counts": {
+    "labels": 1011,
+    "retained_at_freeze": 954,
+    "retained_after_final_migration": 953,
+    "note": "label_keys covers all 1,011 human match/no_match labels. Those parked by the S1 migration are not read (57 at the freeze; 58 after the audit's 25%-of-length carry rule)."
+  },
+  "label_sha256_note": "Per-file hashes, informational only: backfill rewrites labels/data, and new labels change the CSVs. label_keys is the freeze."
 }

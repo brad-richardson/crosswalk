@@ -6,18 +6,20 @@
 - It also uses a later finding: the July-era Overture release (2026-07-22.0) is still on disk on the maintainer's machine.
 
 **Endpoint:** a results section added to this document, containing:
-1. **An internally validated set-level result:** the recommended feature set (F3) against today's 83 (F0) and pair-local-only (F1).
-   - It's tested once, with end-to-end checks, on a frozen holdout of 7 regions ([`research/feature_study_2026-12/holdout.json`](../research/feature_study_2026-12/holdout.json)).
+1. **An internally validated set-level result:** the recommended deployment set (F3) against today's 83 (F0), tested once on a frozen holdout of 7 regions, with descriptive end-to-end checks ([`research/feature_study_2026-12/holdout.json`](../research/feature_study_2026-12/holdout.json)).
+   - F3 vs pair-local-only (F1) is reported on the holdout too, descriptively.
    - It is **not** a clean confirmation: those datasets were in the 2026-12 ablation that produced the hypotheses.
    - A true confirmation needs newly labelled, independent regions (about 15–20 geographic units, sized by power simulation). Brad deferred that on 2026-12-06.
-2. **A per-feature verdict for each of the 83 plus the revived graveyard features:** KEEP / MOVE / DROP / FIX / REVIVE, each with its evidence.
+2. **A per-feature verdict for each of the 83 plus the revived graveyard features:** KEEP / MOVE / DROP / FIX / REVIVE / insufficient evidence to remove / mixed, each with its evidence.
    - Each verdict is labelled **exploratory** or **internally validated**. Only the pre-declared stage-4 claims can be internally validated.
    - MOVE is an architectural recommendation (the network stage should recover this value), not a deletion. It does not authorize removing an N feature before a network stage shows it recovers the value.
-3. **A branch** with F3 trained and evaluated, ready for a reship decision. Platform hand-off H1 stays Brad's call.
+3. **A branch** with F3 trained and evaluated, ready for a reship decision. Reshipping F3 and platform hand-off H1 are Brad's calls. (The M2 reship is of F0, today's 83 features, after the input fixes; Brad approved that on 2026-12-06.)
 
 **Principle (Brad's caution):** drop a feature only on positive evidence that it doesn't help, on the human-label development regions and every reportable slice, *after* its inputs are verified present and correct. If the evidence is inconclusive, keep it ("insufficient evidence to remove", which is not the same as demonstrated benefit), or MOVE it if it needs network context. Conclusions are scoped to models trained on human labels.
 
 ## Progress
+
+Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, input fixes and the S1 baseline; M3 stages 0–2; M4 the recommendation.
 
 - **M1 (#497):** the plan.
 - **M2a (#498), snapshots S0 and S1:**
@@ -30,21 +32,25 @@
   |---|---|
   | Backfill pair order followed the hash seed, so native target degree varied between runs (21 Tokyo pairs) | fixed in #498 |
   | Inferred-graph construction followed input row order (graphlet / clustering) | fixed in #500 |
-  | The sibling search broke ties in STRtree order, which depends on extent | fixed in #499, study branch |
+  | The sibling search broke ties in STRtree order, which depends on extent | fixed in #499 |
   | `transverse_neighbor_fraction_*` (≤ 36 pairs), `crossing_angle_min_*` (≤ 7) and target degree (≤ 7) still differ between full and 500 m-clipped inputs | open; whole copies are the default |
 
 - **S1 targets:** four target files in `data/raw` had been re-fetched without `crosswalk data reclassify`: Kisumu 100% `unknown`, Bogotá 10%, Amsterdam 12%, Berlin 5%. That's the likely source of the July class inconsistency below. S1 is built from a reclassified copy; S0 keeps the raw files, so it still reproduces July.
 - **Migration to S1** (`crosswalk snapshot migrate`, mapping table `labels/migrations/S1.parquet`):
-  - 5,578 stored pairs: **5,116 carry, 3 re-id, 459 park (8.2%)**. 268 carries are flagged near-parallel for the audit.
+  - 5,578 stored pairs: **5,116 carry, 3 re-id, 459 park (8.2%)**. 263 carries are flagged near-parallel; 255 of them have a human or agent label (the other 8 are stored pairs with no label, which never reach training).
   - Parked by cause: ref missing 296 (mostly splits and merges, median successor coverage 1.0), ref geometry changed 125, target missing or changed 32, interval or orientation changed 6.
   - **Audit:** 628 labelled pairs, with strata hidden from the reviewers.
 
     | Stratum | Result |
     |---|---|
-    | flagged near-parallel carries | 255 of 256 same feature and extent |
+    | flagged near-parallel carries (all labelled ones, drawn from an earlier table) | 255 of 256 same feature and extent |
     | random carries | 309 of 309 (error ≤ about 1%, 95% one-sided) |
     | re-ids | 3 of 3 |
     | parked | 2 of 60 show an obvious single successor |
+
+    - Adjudicated from rendered geometry, without model scores. The random-carry bound assumes independent pairs; correlated road examples weaken it.
+    - Class changed on 19 of the audited carries (e.g. residential → tertiary), all on the same feature. No separate attribute-only stratum was drawn.
+    - Under the final rules, all 255 labelled flagged carries were audited (the one miss is now parked).
 
     - The one miss was a 5 m junction stub that turned onto the cross street. It added the rule that a carry needs Hausdorff ≤ 25% of the stored length; that rule parks 3 stubs.
     - Label-quality notes (no verdicts changed) feed the label-noise sensitivity analysis: 21 questionable labels, mostly `match` on short connectors, and inconsistent Boston sidewalk-vs-road verdicts.
@@ -93,9 +99,10 @@
 **D3. Migration rules, ref side (per pair, with an explicit old→new mapping table kept):**
 - **carry:** the same id, Hausdorff ≤ 5 m (and ≤ 25% of the stored length) and length within 10%.
   - *Changed 2026-12-06:* the unique-correspondence check (no other S1 segment within offset + 3 m over ≥ 50% of the length) only **flags** carries for the audit.
-  - As first written, it parked 454 carries. The competitors were crosswalks crossing roads and sidewalks 3–4 m beside streets: distinct features, not switches. A carried id is its own identity evidence.
+  - As first written, it would have parked 454 additional carries. The competitors were crosswalks crossing roads and sidewalks 3–4 m beside streets: distinct features, not switches. A carried id is its own identity evidence.
 - **Interval and orientation:** the aligned interval and `is_reversed` must still agree, else re-verify.
 - **re-id:** a single unambiguous successor (Hausdorff ≤ 2 m, length within 5%, no second candidate within 2× that distance). The unique-correspondence check applies here, with competitors limited to near-parallel ones (heading within 20°).
+  - **Provisional:** the 20° threshold uses whole-segment headings. Still to do before stage 1: compare competitors on the old ref's corresponding interval, with local tangents modulo 180°, and check sensitivity at 10° and 30°. Only 3 pairs re-id today, so the counts barely move; holdout membership is by dataset, so it can't shift.
 - **park:** everything else. That covers geometry moved over 5 m, splits and merges, ambiguous cases and failed checks.
 - Attribute-only changes carry, but they're **audited** (below), because a new subclass can change sidewalk or carriageway interpretation.
 
@@ -104,7 +111,7 @@
 - On a mismatch, look the target up again by geometry. Reject ambiguous matches; if no match is found, park the pair.
 
 **D4. Audit, and selective attrition.**
-- **Migration audit:** the coordinating agent reviews rendered pairs itself, with no paid runs. It's stratified by migration type (carry, attributes-only, re-id), including **negatives**: 30 per type.
+- **Migration audit:** rendered pairs reviewed by agents, with no paid runs and no model scores. As run: all labelled flagged carries, all re-ids, 300 random unflagged carries stratified by dataset × label (both signs), and 60 parked pairs; 628 in total. Results are in the Progress section.
 - **Targeted parked sample:** 60 pairs weighted to the hot spots (Mumbai, Singapore footpaths, Nairobi, Lolo). The agent verdicts the ones it can, and the rest form the re-verify queue.
 - **Retention report:** by verdict, dataset type, migration cause and a difficulty proxy (alignment coverage, offset).
 - If retention is selective in a slice, the recommendations for that slice are scoped to the retained population and flagged.
@@ -127,7 +134,7 @@
 - **Routing:** a `FEATURE_VERSION` bump forces a refit and reship (`test_shipped_model.py`).
   - Fixes that only remove arbitrary order-dependence go to `main` with no bump: #498 backfill order, #500 graph order.
   - Fixes that shift a feature's distribution go to the **`study/feature-prune`** branch: #493 reversal, #499 sibling tie-break.
-  - The study branch bumps `FEATURE_VERSION` and refits as needed (Brad: bumps are fine for iteration). It reaches `main` only with the reship decision.
+  - Brad later allowed bumps with refit and reship on `main` too, so the study branch is folded into `main` with one bump and an F0 refit/reship (the S1 baseline, M2).
 - **Kisumu class NaN:** a data-prep gap (unreclassified targets), fixed in S1's target copy rather than in code.
 - **`has_name_*`:** crosswalk already emits 0 when names are absent; the NaN is the platform's. That's a hand-off item.
 - **`oneway_match` / `speed_limit_similarity`:** these are revived features, computed in the step-7 side-car from snapshot attributes.
@@ -135,29 +142,31 @@
 ## Populations
 
 **H: human labels on S1.** The only population that produces verdicts.
-- After migration, 5,003 human match/no-match labels are retained over 33 datasets. Parked labels (454 human) are reported separately (Brad: they stay parked for now).
-- **Development:** 21 regions (24 datasets), 4,050 labels.
+- After migration, 5,003 human match/no-match labels are retained over 33 datasets. The 454 parked human labels (of 459 parked pairs) are reported separately (Brad: they stay parked for now).
+- **Development:** 20 regions (24 datasets), 4,050 labels. A region is a city or a natural area; datasets that share one (Boston, Singapore, Fort Collins) are held out together.
 - **Holdout:** 7 regions (9 datasets), 953 labels: Berlin, Tokyo, Bogotá, Seattle, Geneva, Frisco and Nairobi.
-  - It was frozen on 2026-12-06, before stage 1, with label hashes in `holdout.json`.
-  - The freeze counted 954; the audit's 25%-of-length carry rule parked one more.
-  - Holdout labels are never used for selection, tuning, calibration or screening.
-  - Stage 0 may read holdout features, never holdout labels.
+  - Frozen on 2026-12-06, before stage 1. The frozen rows are the key list [`holdout_keys.csv`](../research/feature_study_2026-12/holdout_keys.csv): all 1,011 human match/no-match labels in these datasets. `holdout.json` records its hash and the S1 manifest hash. The per-file hashes there are informational only, because backfill rewrites `labels/data`.
+  - Of those, 954 were retained by the migration at the freeze; the audit's 25%-of-length carry rule parked one more, so 953 are read.
+  - Holdout labels are never used for selection, tuning, calibration or screening. Stage 0 may read holdout features, never holdout labels.
+  - Labels added later to these datasets are not part of the read, and never enter development.
+  - **Reportable holdout slices are limited:** bike is Bogotá bike alone (27 labels, one region), so the holdout can't validate the Boston-bike N-feature question. Stage 4 claims cover only slices with ≥ 100 labels over ≥ 2 holdout regions.
 - **Label noise:** the migration audit flagged about 21 questionable verdicts (mostly `match` on short connectors) and inconsistent Boston sidewalk-vs-road verdicts. Stage 3 reruns the key comparisons with the flagged labels removed, and with them flipped, as a sensitivity check.
 
-**O: OSM-provenance pairs. A diagnostic only, for every feature family.**
+**O: OSM-provenance pairs. Not used in stages 0–4** unless a specific diagnostic question arises, and never for verdicts.
 - The pilot covered Munich, Portland and Lima, about 5×5 km each. Its scripts and notes are kept outside the repo.
 - **`between` semantics:** it's a fraction of the segment's geodesic length, in digitisation direction (p99 0.005 m over 1,192 intervals).
 - **OSM side:** version and geometry checks reject 0.8–5.1% of entries; with the dated Geofabrik 2026-11-01 extract, ≤ 0.16%. The release's real OSM cutoff is about 2026-11-01.
 - **Positives are circular:** 99.7–99.99% are exact geometric copies of the Overture segment, and 98–99.7% have the same class.
   - So O can't judge geometry, class or name features.
   - Topology and segmentation are shared with Overture too, so it can't independently judge the N features either.
-- **Consequences:**
-  - O is excluded from all verdicts, and R2 (H + O training) is dropped.
-  - Any diagnostic use first needs an audit of 100 positives and 100 near negatives per city (≥ 95% precision, two-sided 95% Wilson lower bound ≥ 90%), with easy and hard negatives reported separately.
-  - **O-hist** (the same way from a years-old extract) is deferred. It would only be worth a 100-case audited pilot if a specific robustness question needs it.
-- The correspondence rule for partial pairs (interval share as provenance-supported aligned length ÷ aligned length; sensitivity at 0.5 / 0.8 / 0.95; audit metadata, never a serving feature) is kept for that case.
+- **Consequences:** O is excluded from all verdicts, R2 (H + O training) is dropped, and conclusions are scoped to models trained on human labels.
+- **Before any diagnostic use:**
+  - An audit of 100 positives and 100 near or touching negatives per city, oversampling short segments, parallel sidewalks and crossings. It needs ≥ 95% precision with a two-sided 95% Wilson lower bound ≥ 90%. Easy and hard negatives are reported separately, and the unknowns are inspected for excluded hard matches.
+  - **Partial pairs:** interval share = provenance-supported aligned length ÷ aligned length. It needs reference intervals set independently (provenance or manual), interval precision **and recall**, absolute supported metres and segment share, short / partial / M:N cases audited separately, and sensitivity at 0.5 / 0.8 / 0.95. It's audit metadata, never a serving feature.
+- **O-hist** (pairs linked by the same OSM way ID in a years-old extract) is deferred. A pilot would only be worth it for a specific robustness question: 100 changed-geometry cases across three cities, split into unchanged, redigitised and physically changed roads, held to the same precision rule.
 
 **S: synthetic.** A diagnostic, never a gate.
+- Generated on S1 networks in the development regions.
 - Perturbations (offset, vertex spacing, endpoint trims, splits, simplification) are fitted on **development H only**, preserving their joint dependencies.
 - It also keeps fixed stress cases beyond the observed residuals: reversal, re-split, densify/simplify, small offsets, name abbreviation, parallel copies at 8–25 m.
 
@@ -170,17 +179,17 @@
 - Computed as a side-car table keyed by (pair, snapshot), hashed.
 - Deferred: the new pair-local crossing proxy (only if stage 3 shows that F1 loses the crossing value) and spectral embedding.
 
-**Training:** H development regions only. Every candidate set gets the same nested, geography-grouped tuning budget, and calibration is nested too.
+**Training:** development H only. Every candidate set gets the same nested, region-grouped tuning budget, and calibration is nested too.
 
 **Aggregation:**
-- **Primary:** macro over development regions of Δlogloss and ΔAUC.
+- **Primary:** macro over development regions of Δlogloss and ΔAUC. Δ is always reduced − full.
 - **Secondary:** pooled.
 - **Slices** (sidewalk, bike, hiking, road_poor) are reported only where n ≥ 100 pairs over ≥ 2 regions. Smaller slices are descriptive and limit any claim that covers them.
 - **Seeds:** 5 for estimator stability. They don't add geographic sample size; CIs bootstrap regions, never pairs or seeds.
 
 **Margins (δ):**
-- ΔAUC −0.002 and Δlogloss +0.003 macro, 2× for reportable slices. Δ is always reduced − full.
-- **Operational justification, in stage 3, before stage 4:** δ is mapped to F1 at the fixed operating threshold and to matched-length precision/recall on the stitch gate. If δ allows more than 0.5 pp of operating-point F1 loss, it is tightened before the stage-4 read.
+- ΔAUC −0.002 and Δlogloss +0.003 macro, 2× for reportable slices.
+- **Operational justification, in stage 3, before stage 4:** δ is mapped to F1 at the fixed operating threshold and to matched-length precision/recall on the stitch gate. If δ allows more than 0.5 pp of operating-point F1 loss, it is tightened before the stage-4 registration.
 
 **Stage 0: integrity (every feature):**
 - NaN and coverage, separating genuinely absent from failed extraction, and spot-checking suspicious non-missing values;
@@ -197,33 +206,48 @@ A feature that fails is FIXed and re-run. Invariance sensitivity triggers a FIX 
   - Within a cluster, drop-one is uninformative, so the cluster gets a group drop and a "keep-best-one" variant.
 
 **Stage 2: build sets.**
-- **F1 = pair-local**, then backward elimination of stage-1 DROP candidates in order of evidence, re-checking each removal on the reduced set.
-- Revived features are tested as add-one against **both F0 and the reduced set**, plus the bundles they plausibly interact with (oneway+speed, the tier pair).
-- The result is F3.
+- **F1 = the pair-local subset of F0.** A reference that measures what the N features add; it is not a deployment candidate.
+- **F2 = F1 + the revived P features.**
+- **F3, the deployment candidate:** start from F0. Remove stage-1 DROP candidates by backward elimination (groups first, then single features, in order of evidence), re-checking each removal on the reduced set. Then add REVIVE features, tested as add-one against **both F0 and the reduced set**, plus the bundles they plausibly interact with (oneway+speed, the tier pair).
+  - N features stay in F3 unless they are DROP. KEEP, MOVE and insufficient-evidence N features are all kept, so F3 is the set that would actually ship.
+- **F3fb, the fallback:** F3 with every DROP restored (F0 plus REVIVE features). It's defined from F3 before the holdout is read, so it doesn't depend on any stage-4 result.
 
 **Stage 3: development comparison.**
-- F0, F1, F2 (F1 + revived) and F3 on development H, with slices, plus the label-noise sensitivity check.
+- F0, F1, F2, F3 and F3fb on development H, with slices, plus the label-noise sensitivity check.
 - End-to-end stitch-gate checks for F0 vs F3: interval accuracy and matched-length P/R. Candidate recall is only measurable against independently enumerated correspondences, so it's reported where labels allow and marked otherwise.
-- Then the **stage-4 registration** is frozen before the holdout is opened, as a document committed with its hash:
-  - the claims list;
-  - the fallback set;
-  - the test allocation;
-  - the final δ.
+- **Power:** simulate 7-region reads by resampling 7 development regions (matched to the holdout's types where possible) under the development Δ estimates. A claim is registered only if its estimated power is ≥ 80% under the full stage-4 procedure. The rest stay exploratory.
+- Then the **stage-4 registration** is frozen before the holdout is opened, as a document committed with its hash: F3, F3fb, the hyperparameters, the claim families, α and the final δ.
+  - The coordinating agent writes it under the rules below; Brad is notified at that point and can veto before the read.
+  - The read script refuses to run unless the registration hash matches.
 
-**Stage 4: internal validation on the frozen holdout (read once).** Bootstrap over its 7 regions. With 7 units the inference is weak, and that is disclosed.
-1. **Set level (gate):** F3 vs F0 non-inferiority. The adjusted lower AUC bound must be > −δ_AUC and the upper logloss bound < +δ_logloss, on both metrics and on every pre-declared slice the claim covers.
-2. **Claims** (≤ 10, only if 1 passes), with Holm correction within a fixed gatekeeping order:
-   - each dropped redundancy or interaction **group restored together** (F3 + group vs F3), then selected individual DROP claims (F3 + feature vs F3);
-   - REVIVE claims (F3 vs F3 − feature).
-3. **Fallback:** **F3fb** = F3 plus every feature whose claim fails. It's frozen and trained before the read, and its set-level test runs in the same read (Holm across the two set-level tests). A failed or inconclusive DROP keeps its feature.
+**Stage 4: internal validation on the frozen holdout (read once).**
+- **Models:** each set is fit on all of development H with the registered hyperparameters and nested isotonic calibration. Probabilities are averaged over the 5 seeds.
+- **Statistic:** per-region Δ on the 7 holdout regions, macro-averaged. The interval is a percentile bootstrap over regions, 10,000 resamples.
+- **Non-inferiority of removal** (Δ = reduced − full): the one-sided 95% lower AUC bound > −δ_AUC **and** the one-sided 95% upper logloss bound < +δ_logloss. That holds for the macro and for every reportable slice the claim covers, at 2δ. With 7 units the inference is weak, and that is disclosed.
 
-Parked pairs are reported descriptively. H-loro numbers are development evidence throughout.
+1. **Set level (the gate):** F3 vs F0 and F3fb vs F0, Holm across the two at α = 0.05.
+
+   | Outcome | Recommendation |
+   |---|---|
+   | F3 passes | recommend F3; go to the claims with the full α = 0.05 |
+   | only F3fb passes | recommend F3fb; no feature claims are validated |
+   | neither passes | no set is validated; production stays on F0 and the F3 branch is exploratory |
+
+2. **Claims** (≤ 10 in total, only if F3 passed). Three families, tested serially, each Holm at α = 0.05; a family is tested only if **every** claim in the one before it passed:
+   - **A, restored groups:** each dropped redundancy or interaction group G, as (F3) − (F3 + G). Selection: every dropped group of ≥ 2 features, at most 4, largest first.
+   - **B, single DROPs:** (F3) − (F3 + f). Selection: N features first, then by serving or parity cost, filling the budget left after A and C.
+   - **C, REVIVE:** superiority of the revived feature, as Δ = (F3 − f) − F3. It passes if the one-sided 95% upper AUC bound < 0 **and** the lower logloss bound > 0. Selection: every REVIVE feature, at most 3.
+3. **A final set mixing passed and failed claims** lies between F3 and F3fb. It is not directly validated, and is labelled exploratory.
+4. **Descriptive, not tested:** F3 vs F1 on the holdout, and the stitch-gate checks (interval accuracy, matched-length P/R) for the recommended set vs F0.
+
+Parked pairs are reported descriptively. Development numbers are development evidence throughout.
 
 **Verdicts:**
 - **DROP:** non-inferior on removal on development H in every reportable slice, plus a positive reason: it improves something, it's a digitisation artefact with no working fix, or it has a parity or serving cost with no benefit. It's "internally validated" only if its stage-4 claim passes.
+- **Non-inferior on removal with no positive reason:** insufficient evidence to remove (kept).
 - **KEEP:** helps (CI excludes 0) with no harm beyond δ.
-- **Insufficient evidence to remove:** kept, and recorded as such.
-- **MOVE:** an N feature that would otherwise be KEEP. The recommendation names its measured value as the target for the network stage.
+- **Insufficient evidence to remove:** anything inconclusive. It's kept, and recorded as such; for an N feature the verdict is MOVE.
+- **MOVE:** an N feature that would otherwise be KEEP or inconclusive. The recommendation names its measured value as the target for the network stage. It stays in F3.
 - **FIX:** fails integrity.
 - **REVIVE:** a pair-local graveyard feature that's KEEP on F1/F3. A revived N feature that would be KEEP is MOVE.
 - **Mixed** (helps beyond δ in one slice, hurts beyond δ in another): reported as such, kept by default, and the conflict goes to Brad's decision list.
@@ -232,14 +256,14 @@ Parked pairs are reported descriptively. H-loro numbers are development evidence
 1. ✅ **Plan:** this document **(M1)**, ROADMAP 0.6 and the decisions log, plus AGENTS.md on delegated label migration.
 2. ✅ **Snapshot mode** (#498): S0/S1, manifests, `backfill --snapshot`.
 3. ✅ **S0 reproduction check** (97.8% exact) **(M2a)**.
-4. **Migration to S1** (✅ #501, audited); input fixes (#493, #499, #500); then the FEATURE_VERSION bump, the S1 backfill, the refit/reship and the H baseline **(M2)**.
-5. ✅ **O pilot** (3 cities): finding: circular, so diagnostic only. Revision 2 of this plan, with the holdout frozen.
+4. **Migration to S1** (✅ #501, audited); input fixes (#493, #499, #500); then the FEATURE_VERSION bump, the S1 backfill, the F0 refit/reship and the H baseline **(M2)**.
+5. ✅ **O pilot** (3 cities): finding: circular, so not used for verdicts. Revision 2 of this plan, with the holdout frozen.
 6. **S suite** (calibrated on development H) and **side-car revived features**; harness: development/holdout split, macro-by-region, slices, label-noise sensitivity.
-7. **Stages 0–2.** Results go to `research/feature_study_2026-12/`.
-8. **Stage 3** plus the stitch-gate checks and δ justification, then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
+7. **Stages 0–2** **(M3)**. Results go to `research/feature_study_2026-12/`.
+8. **Stage 3** plus the stitch-gate checks, δ justification and power simulation; then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
 9. **Recommendation** (results section here), and the F3 branch ready for a reship decision.
 
-Push notifications to Brad: M2 (S1 baseline), M3 (stages 0–2 done), M4 (recommendation), and whenever blocked.
+Push notifications to Brad: M2 (S1 baseline), M3 (stages 0–2 done), the stage-4 registration, M4 (recommendation), and whenever blocked.
 
 **Expected decisions for Brad at the end:**
 - re-verifying the parked labels (human or paid panel);
@@ -252,6 +276,8 @@ Push notifications to Brad: M2 (S1 baseline), M3 (stages 0–2 done), M4 (recomm
   - the platform emits NaN for `has_name_*` when name columns are missing.
 
 ## Changes from review (Astra, 2026-12-06)
+
+*Superseded by revision 2 where they conflict: R2, scaling O, the overlap cities, "pilot before scale" for O, and "confirmed" (now "internally validated").*
 1. Migration validity:
    - unique-correspondence and interval/orientation checks;
    - mapping table;
@@ -309,9 +335,11 @@ Also added (not from review): S0 as a reproduction check, and S0↔S1 feature st
    - same-id carries only *flag* near-parallel neighbours;
    - the uniqueness check gates re-ids, against near-parallel competitors;
    - the audit covered all flagged carries, all re-ids and 300 random carries.
-   - Still to do: compare competitors on the old ref's corresponding interval using local tangents, with 10°/30° sensitivity. It's provisional, and those checks run before stage 1.
-6. **Partial-interval rule:** kept for O diagnostics only, with sensitivity at 0.5 / 0.8 / 0.95 and audit by type.
+   - Still to do: compare competitors on the old ref's corresponding interval using local tangents modulo 180°. The 20° threshold is provisional, with 10°/30° sensitivity checked before stage 1.
+6. **Partial-interval rule:** kept for O diagnostics only, with independent reference intervals, interval precision and recall, supported metres and segment share, sensitivity at 0.5 / 0.8 / 0.95, and audit by type.
 7. **Any O interpretation needs an audit first:** 100 positives and 100 near negatives per city, with a Wilson lower bound ≥ 90%.
 8. **O-hist:** deferred; a 100-case audited pilot only for a specific robustness question.
 9. **S:** calibrated on development H only, with fixed stress cases kept. MOVE doesn't authorize removal before a network stage.
+
+**Internal review of revision 2 (subagent):** stage 4 is now specified to be preregistrable: a fallback defined before the read, a gate decision table, named test families with their passing rule, a REVIVE superiority criterion, a claim selection rule and approver, and a power simulation that sizes the claim list. F3 keeps the MOVE features, so it is the set that would ship. The holdout freeze uses key hashes rather than file hashes.
 
