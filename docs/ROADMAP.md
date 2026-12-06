@@ -53,7 +53,13 @@ Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform
 |---|---|---|
 | 0.1 | **Repo cleanup** (see the checklist below) | First, in small PRs. Aggressive is fine. |
 | 0.2 | ✅ **Agent docs rewrite:** guidance in `AGENTS.md` (shared by all agent tools); `CLAUDE.md` imports it; detail moved to `docs/DEVELOPMENT.md` | Done 2026-12-06 (#488). Panel voters isolated from it in #490. |
-| 0.3 | **Evaluation harness v1** (`crosswalk eval --scheme {seg,spatial,loro,locountry}`): splits come from a **hash of a stable key** propagated through segment components, so a new label never moves an old one. Report per-pair MCC, PR-AUC, no-match F1, Brier and ECE per dataset type, plus each dataset's trivial floor. Bootstrap CIs on the difference against a stored baseline. | Port the 2026-12-06 ablation harness (fold builders, paired cluster bootstrap) into `src/`; its scripts are committed under `research/` with the harness PR. The headline is **leave-one-region-out** (Boston, Fort Collins, Bogota, Singapore and Geneva datasets grouped), because LODO leaks between datasets in the same city. |
+| 0.3 | **Evaluation harness v1** (`crosswalk eval --scheme {seg,spatial,loro,locountry}`): | Port the 2026-12-06 ablation harness (fold builders, paired cluster bootstrap) into `src/`; its scripts are committed under `research/` with the harness PR. |
+| | (a) **Frozen, versioned split manifests** (pair key → fold). New labels get a stable hash assignment, unless they join a component already in a fold, in which case they inherit that fold. When a new label links components in different folds, the manifest gets a new version, and old numbers aren't compared across it. | A stable hash alone can't guarantee both fixed assignments and component isolation. |
+| | (b) **Regions defined in a checked-in file**, so same-city datasets share a fold. Report pooled *and* macro-by-region results with region-level bootstrap CIs. | The headline is leave-one-region-out, because LODO leaks between datasets in the same city. Note that it tests geography only, not new sources or time. |
+| | (c) **Pair metrics:** MCC, PR-AUC, no-match F1, Brier, ECE per dataset type, and each dataset's trivial floor | |
+| | (d) **End-to-end metrics** on stitch output: candidate-generation recall, interval accuracy, matched-length precision/recall, runtime and memory | A classifier can improve while the whole matcher misses roads or assigns wrong intervals. |
+| | (e) **An untouched final test set:** a few regions never used for tuning, calibration or feature selection, read only at phase gates; tuning and calibration use nested grouped CV | |
+| | (f) **Gate rules:** each phase gate names its metric, tolerance and confidence rule (e.g. "loro macro-MCC not worse than −0.005 at 90% CI"), plus a time limit after which Brad decides | Small strata ("no regression on any type") would otherwise make gates noisy or block forever. |
 | 0.4 | **Fix the reversal bug** in `post_node_continuation_m` and `endpoint_heading_divergence` (`features/compute.py::_compute_intersection_overlap_features`), with a test that digitises an L-shaped road backwards | FEATURE_VERSION bump, backfill, retrain. → Hand-off H1. |
 | 0.5 | **Fix the training flaws:** | |
 | | (a) `eval --model --dataset`: split first, then filter, and refuse rows recorded in the artifact's split fingerprint | In progress: #489. |
@@ -63,8 +69,10 @@ Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform
 | | (e) refuse to ship a model from a tree with tracked changes; remove the latent `eval_set=[(X_test, y_test)]` | |
 | | (f) try per-type reliability, and Platt or beta calibration, against isotonic, under the harness | |
 | | (g) retune hyperparameters with a dataset-grouped objective on logloss, once 0.3 splits are stable; prefer shallower trees; delete `best_params.json` | The ablation found nested dataset-grouped tuning gives logloss 0.276 vs 0.285, with F1 flat. |
-| 0.6 | **Retire the 83-feature full model (decided 2026-12-06).** Pairwise moves to pair-local features only, so no network, graph or spatial-context features. The ablation supports this: Spark 34 ≈ full 83 under LODO. Candidates under LODO logloss/AUC: drop `vertex_density`; test a pair-local crossing-angle feature, which matters more for unseen cities, and for bike lanes beside roads. Emit `has_name_*` as 0, not NaN, when names are missing. | Record it in `docs/RESEARCH_GRAVEYARD.md` with the numbers; git history keeps the old model. |
+| 0.6 | **Retire the 83-feature full model (decided 2026-12-06).** Pairwise moves to pair-local features only, so no network, graph or spatial-context features. The ablation supports this: Spark 34 ≈ full 83 under LODO. Candidates under LODO logloss/AUC: drop `vertex_density`; test a pair-local crossing-angle feature, which matters more for unseen cities, and for bike lanes beside roads. Emit `has_name_*` as 0, not NaN, when names are missing. | **Deletion is gated:** the reduced model must pass the 0.3 slice and end-to-end gates (sidewalk, bike, hiking slices; loro; stitch output) before the full path is deleted. Until then the 83-feature model stays only as an experimental baseline. Record the result in `docs/RESEARCH_GRAVEYARD.md`. |
 | 0.7 | Fix the stretched agent-labeling images and the lon/lat substring tooling (`image_renderer`, `stitch_evidence`, `combiner`, web review) | Before generating more agent labels. |
+| 0.8 | **Maintenance pass:** require Python ≥3.11; `uv lock --upgrade` for both the main and `mbench/` locks; bump ruff and the CI pins; bump xgboost, numba, shapely and geopandas | Engine limit: it must keep running on the platform's runtime (Python 3.11, Spark 3.5, Sedona 1.7) and emit xgboost JSON the platform can load. The training regression and shipped-model tests guard against drift; if model output changes, before/after numbers go in the PR. |
+| 0.9 | **Production-population seed evaluation:** a small OSM ↔ Overture evaluation slice (2–3 cities from public releases, labelled per the 2.2 rules) plus, if available, a sample of real ID misses (H5) | Moved up from phase 2 (2.5) so feature retirement (0.6) and engine work are judged on the population that matters for adoption, not only on human-labelled local datasets. |
 
 ## Phase 1: Engine extraction
 
@@ -72,35 +80,41 @@ Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform
 
 | # | Task | Notes |
 |---|---|---|
-| 1.1 | **Engine/lab split (decided: uv workspace, two distributions).** `crosswalk_engine` (distribution `crosswalk-engine`) covers alignment, features, model, resolution and the I/O contract, with shapely, numpy and xgboost as its only dependencies. `crosswalk` (the lab: agent_labeling, factory, web, fetch/datasets, quality, integration, screen, classification, CLI) depends on the engine. The package boundary enforces the dependency direction, and the platform gets a small wheel for free. | Enforce with import-linter in CI. Delete dead code freely (e.g. the dead AEQD branch in alignment, unused fallbacks). |
-| 1.2 | **Pure featurizer:** `featurize(ref, tgt, alignment, ctx) -> dict`, metres in and out, with no global state or dataset-wide context | The pair-local feature set from 0.6. |
+| 1.1 | **Engine/lab split (decided: uv workspace, two distributions).** `crosswalk_engine` (distribution `crosswalk-engine`) covers alignment, features, model, resolution and the I/O contract, with a small dependency set (target: shapely, numpy, xgboost, pyproj; settled when 1.5 fixes who owns projection and I/O). `crosswalk` (the lab: agent_labeling, factory, web, fetch/datasets, quality, integration, screen, classification, CLI) depends on the engine. The package boundary enforces the dependency direction, and the platform gets a small wheel for free. | Enforce with import-linter in CI. Delete dead code freely (e.g. the dead AEQD branch in alignment, unused fallbacks). |
+| 1.2 | **Pure, batch featurizer:** columnar in, columnar out (`featurize(pairs: arrays/Arrow) -> feature matrix`), metres only, with no global state or dataset-wide context. A per-pair convenience wrapper is fine, but not as the hot path. | The pair-local feature set from 0.6. |
 | 1.3 | **Lightweight engine wheel** (no geopandas; shapely, numpy, xgboost only) with a pandas-UDF adapter, tested on Spark 3.5 / Python 3.11 locally | Public PyPI has everything needed: pyspark 3.5, apache-sedona, JDK 17, with `PYSPARK_PYTHON` pinned to the venv. → Hand-off H2. |
 | 1.4 | **Parity fixtures:** golden pairs (reversed, curved, short, high-latitude, antimeridian) with expected features, published as a versioned artifact | → Hand-off H3, so the platform can run them in its CI. |
-| 1.5 | **Narrow contract:** input GeoParquet (any CRS, optional `name`/`class`/`oneway` via one schema file); output `ref_id, ref_between, gers_id, gers_between, reversed, p`; one calibrated `p`; manifest records the CRS, units, latitude range and featurizer version | Replaces the dual model artifacts and their lockstep tests. → Hand-off H4. |
-| 1.6 | **Collapse the threshold zoo** (the full model is already gone per 0.6). Today: the scoring 0.5/0.1, optimizer 0.75/0.5, glue 0.575/0.5-raw and bridge 0.5 thresholds, the calibrated/raw toggles, and the prune allowlist. Keep one calibrated `p` and a consumer-chosen cut. | Phase 3 removes the rest. |
+| 1.5 | **Narrow contract, specified before packaging:** input GeoParquet (CRS handling owned by the engine, optional `name`/`class`/`oneway` via one schema file); output `ref_id, ref_between, gers_id, gers_between, reversed, p` with **interval orientation defined**, plus explicit unmatched and error rows; manifest records CRS, units, supported latitude and extent, featurizer version and release provenance; behaviour at partition boundaries defined | Replaces the dual model artifacts and their lockstep tests. → Hand-off H4. |
+| 1.6 | **Separate probability from policy.** The engine emits one `p` (calibrated as well as the harness supports, without promising per-city calibration). **Consumer policy** (accept/review cuts, per-city thresholds from 2.7) and **resolver costs** (phase 3) are separate, explicit inputs. This replaces today's scattered thresholds: scoring 0.5/0.1, optimizer 0.75/0.5, glue 0.575/0.5-raw, bridge 0.5, the calibrated/raw toggles and the prune allowlist. | Phase 3 removes the rest. |
+| 1.7 | **Correspondence rules + seed golden set:** write down what counts as a match (a collapsed centreline vs both carriageways, sidewalks vs their street, partial overlaps, M:N splits). Label ~50 exact groups against those rules. | Moved up from 3.1. Phase 3's algorithm choice depends on these semantics; the graveyard already records competing pairs that are both correct. |
 
 ## Phase 2: Training data (synthetic + OSM ↔ Overture)
 
-**Exit gate:** the retrained model has no LODO regression on any dataset type in the human sets, and is better on the OSM ↔ Overture evaluation set.
+**Exit gate:** per the 0.3(f) rules: better on the OSM ↔ Overture evaluation set (0.9/2.5) and the untouched final test, with no loro regression beyond tolerance on the human sets.
 
 | # | Task | Notes |
 |---|---|---|
-| 2.1 | **Synthetic generator** (`crosswalk.synth`, in the lab): from an Overture network, re-split and merge, offset 1–15 m, simplify or densify, drop or abbreviate names, collapse dual carriageways, add sidewalks and parallel service roads, and reverse digitisation. Output has known M:N truth with intervals. | Also the engine's property-test and regression suite. Experiment freely with the perturbation mix. |
-| 2.2 | **OSM ↔ Overture pairs, crosswalk-side:** use the OSM `sources` (`record_id=w<way>@v` + `between`) already in public Overture releases as truth. Run crosswalk's spatial candidate generation with IDs ignored. ID-truth pairs are positives; the other candidates are hard negatives. | No platform dependency: public releases carry the mapping. Start with ~5 cities spanning latitude and density; the ablation says city diversity beats volume. |
-| 2.3 | **Hard-case weighting:** human labels at weight 1; OSM-truth pairs down-weighted overall, with "hard" ones (low alignment coverage, offsets, re-segmentation) up-weighted | ID hits are easier than the platform's real ID misses. |
-| 2.4 | **Retrain matrix under the harness:** human-only vs + OSM-truth vs + synthetic; report LODO per dataset type, with sidewalk/hiking/bike as guardrails | |
-| 2.5 | **OSM ↔ Overture evaluation set:** a held-out set of cities from 2.2, plus ~300 hard cases reviewed by a human (or panel + human) | Proxy for the platform's ID-miss population until H5 arrives. |
+| 2.1 | **Synthetic generator** (`crosswalk.synth`, in the lab): from an Overture network, re-split and merge, offset 1–15 m, simplify or densify, drop or abbreviate names, collapse dual carriageways, add sidewalks and parallel service roads, and reverse digitisation. Output has known M:N truth with intervals. | **Tests first:** start with perturbations that have clear invariants (reversal, re-segmentation, densify or simplify, small offsets) as engine property tests. Add each perturbation to training separately, only if a real-data ablation supports it. Semantic ones (invented sidewalks, collapsed carriageways) need truth rules from 1.7. Split source networks into train and test before generating variants. |
+| 2.2 | **OSM ↔ Overture pairs, crosswalk-side:** use the OSM `sources` (`record_id=w<way>@v` + `between`) already in public Overture releases as truth. Run crosswalk's spatial candidate generation with IDs ignored. Treat provenance as **partial supervision**, with three states:
+- **positive:** the provenance overlaps the candidate's interval;
+- **negative:** only candidates that are clearly disjoint, in provenance and geometry;
+- **unknown:** everything else (overlapping representations, M:N), which never enters the loss.
+
+Audit a sample of positives and of negatives by hand. Pin OSM versions and Overture releases, check `between` semantics, and keep shared source geometry out of both sides of any split. | No platform dependency: public releases carry the mapping. Start with ~5 cities spanning latitude and density; the ablation says city diversity beats volume. Risk: training on ID truth can reward rebuilding Overture's existing choices, so 0.9 includes real ID misses where possible. |
+| 2.3 | **Hard-case weighting:** human labels at weight 1; OSM-truth pairs down-weighted overall, with "hard" ones (low alignment coverage, offsets, re-segmentation) up-weighted | ID hits are easier than the platform's real ID misses. Weighting can't fix systematically wrong labels, which is why 2.2 audits them. |
+| 2.4 | **Retrain matrix under the harness:** human-only vs + OSM-truth vs + synthetic; report loro (pooled and macro) per dataset type, with sidewalk/hiking/bike as guardrails | |
+| 2.5 | **OSM ↔ Overture evaluation set, expanded** from the 0.9 seed: held-out cities from 2.2, plus ~300 hard cases reviewed by a human (or panel + human) | Proxy for the platform's ID-miss population until H5 arrives. |
 | 2.6 | **Learning curves on the new data** | Baseline (2026-12-06): diversity beats volume, still rising at 32 datasets. Spend human labels on new cities and regimes, ~150–200 each. |
-| 2.7 | **Per-city threshold from a small sample:** set a per-dataset threshold or intercept from about 50 labelled pairs | Upper bound about +0.03 macro-F1 under LODO; the largest single lever found. |
+| 2.7 | **Per-city threshold from a small sample:** set a per-dataset threshold or intercept from about 50 labelled pairs | Upper bound about +0.03 macro-F1 under LODO; the largest single lever found. Evaluate it on separate test labels, not the 50 used to fit. This is consumer policy (1.6), not a resolver threshold. |
 
 ## Phase 3: Network resolution rebuilt
 
-**Exit gate:** on the golden network set, at least as good as today's optimizer plus prunes, with no per-dataset thresholds.
+**Exit gate:** per the 0.3(f) rules, on the golden network set and end-to-end metrics: not worse than today's optimizer plus prunes beyond tolerance, with no per-dataset *resolver* parameters. Consumer accept thresholds (2.7) are allowed.
 
 | # | Task | Notes |
 |---|---|---|
-| 3.1 | **Golden network evaluation set:** 150–300 exact human groups stratified by dataset type, plus synthetic and OSM-truth groups as extra tiers | Today's 38 exact human rows can't separate designs. Uses partial observations: keep accepted, rejected and unknown edges separately; never infer the complement. |
-| 3.2 | **Interval assignment:** per ref segment, maximise Σ covered length × p, with no overlap along ref or target, plus a connectivity bonus (weighted interval scheduling / dynamic programming over the linear reference) | Deterministic, explainable, threshold-light. |
+| 3.1 | **Golden network evaluation set:** grow the 1.7 seed to 150–300 exact human groups stratified by dataset type, plus synthetic and OSM-truth groups as extra tiers | Today's 38 exact human rows can't separate designs. Uses partial observations: keep accepted, rejected and unknown edges separately; never infer the complement. |
+| 3.2 | **Interval assignment, prototyped on the 1.7 cases first:** maximise Σ covered length × (utility of `p` vs abstaining). Overlap is allowed only where the 1.7 rules sanction it (e.g. a centreline matching both carriageways), plus a connectivity bonus. Per-ref dynamic programming can't enforce shared target capacity or connectivity on its own, so expect a global step (an ILP/min-cost-flow over a component, or per-ref DP with iterative reconciliation). | Deterministic and explainable. The utility makes weak isolated matches cost something rather than add free length. |
 | 3.3 | **Three-way A/B, then delete:** (a) the current optimizer + glue prune + resolver prune with allowlist; (b) the learned resolver with the fixes from `research/resolver_gap_diagnosis_2026-09-21.md` (`scale_pos_weight=1`, the optimizer's own decision as a feature; reported edge-F1 0.949 vs the optimizer's 0.943 on 319 groups); (c) interval assignment. Keep the winner, or (c) with (b) as a learned scorer. Delete the rest, plus the allowlist and the calibration-aware switching. | Re-derive anything tuned to the old resolver's 0.23 behaviour. |
 | 3.4 | Expose the resolver through the engine wheel | → Hand-off H6. |
 
@@ -115,7 +129,7 @@ Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform
 - [ ] **`TODO.md`** (902 lines): live items become issues, ideas go to `docs/RESEARCH_IDEAS.md`, stale items are deleted. Replace it with a short pointer to this roadmap.
 - [x] **Root clutter:** `light_aligner_benchmark.log` and `best_params.json` are gitignored local files, so no repo change is needed. `mbench/` (CI-tested) and `site/` (Pages) stay.
 - [ ] **Stale docs:** `SPARK_MODEL_CARD.md` ("78-feature … not re-measured"), `ARCHITECTURE.md` (83-feature model as production), and the Feb/July ablation doc (superseded by the new report). Refresh after 0.6.
-- [ ] **`scripts/`** (31): fold the ones still used into CLI subcommands; archive the rest to `research/scripts/`.
+- [ ] **`scripts/`** (31): archive dead scripts to `research/scripts/`. Folding live ones into the CLI is off the critical path; do it when touched.
 - [ ] **`research/`** (84 entries): add a short index (date, question, verdict). Older trials stay as history.
 - [ ] **CI:** add import-linter (1.1), parity fixtures (1.4) and `eval --smoke`.
 
@@ -141,4 +155,15 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
 - 2026-12-06: retire the 83-feature model; pairwise uses pair-local features only.
 - 2026-12-06: engine/lab as two distributions in a uv workspace (coordinator's call; Brad had no preference).
 - 2026-12-06: this plan moved into the repo as `docs/ROADMAP.md`.
+- 2026-12-06: plan reviewed by Astra (gpt-6-astra). Adopted:
+  - frozen split manifests, defined regions, end-to-end metrics, an untouched test set and explicit gate rules (0.3);
+  - feature-retirement deletion gated on slice and end-to-end results (0.6);
+  - a production-population evaluation moved up (0.9);
+  - correspondence rules and a seed golden set moved up (1.7);
+  - a batch featurizer and a fuller contract (1.2, 1.5);
+  - probability separated from policy (1.6);
+  - OSM provenance as partial supervision (2.2);
+  - synthetic data tests-first (2.1);
+  - interval assignment with sanctioned overlap, abstention utility and global capacity (3.2).
+- 2026-12-06: maintenance pass added (0.8).
 - 2026-12-06: agent PR workflow adopted. Open the PR, run a subagent review, fix should-fix-and-above findings, merge when CI is green, ask when ambiguous (codified in `AGENTS.md`).
