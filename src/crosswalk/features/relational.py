@@ -977,8 +977,9 @@ def find_parallel_sibling(
     # ---- Phase 3: offset band + same-road evidence gates ----
     # Best = highest parallel fraction, then smallest offset, then smallest id.
     # parallel_fraction moves in 1/16 steps, so ties are common; a full key
-    # keeps the result independent of STRtree query order (which depends on
-    # the extent the tree was built over).
+    # makes the pick independent of STRtree query order (which depends on the
+    # extent the tree was built over). The candidate set itself still depends
+    # on what the tree contains.
     best_key: tuple[float, float, str] | None = None
     best_parallel_fraction = 0.0
     best_offset = float("inf")
