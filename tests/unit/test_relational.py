@@ -518,6 +518,39 @@ class TestParallelSiblingDetection:
         assert dist == pytest.approx(15.0, abs=1.0)
         assert parallel_fraction > 0.8
 
+    def test_find_parallel_sibling_tie_is_order_independent(self):
+        """Equal parallel fractions resolve to the nearest twin, whatever the tree order."""
+        import itertools
+
+        from shapely import STRtree
+
+        from crosswalk.features.relational import find_parallel_sibling
+
+        main = LineString([(0, 0), (500, 0)])
+        near = LineString([(0, 12), (500, 12)])
+        far = LineString([(0, -25), (500, -25)])
+        rows = [
+            (main, ("m", "Main St", "primary")),
+            (near, ("n", "Main St", "primary")),
+            (far, ("f", "Main St", "primary")),
+        ]
+        results = set()
+        for perm in itertools.permutations(rows):
+            geoms = [g for g, _ in perm]
+            result = find_parallel_sibling(
+                segment=main,
+                segment_id="m",
+                segment_name="Main St",
+                segment_class="primary",
+                spatial_index=STRtree(geoms),
+                segment_data=[d for _, d in perm],
+            )
+            results.add((result[0], round(result[1], 6), result[2]))
+        assert len(results) == 1
+        ((has_sibling, dist, _),) = results
+        assert has_sibling is True
+        assert dist == pytest.approx(12.0, abs=1.0)
+
     def test_find_parallel_sibling_no_sibling(self):
         """No sibling for isolated centerline road."""
         from shapely import STRtree
