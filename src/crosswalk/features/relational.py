@@ -907,8 +907,8 @@ def find_parallel_sibling(
     # conflicts. The (more expensive, now batched) perpendicular-offset check
     # and the same-road gates run only on survivors.
     survivor_geoms: list[LineString] = []
-    # Each entry: (candidate_class, parallel_fraction, name_match)
-    survivor_info: list[tuple[str | None, float, bool | None]] = []
+    # Each entry: (candidate_id, candidate_class, parallel_fraction, name_match)
+    survivor_info: list[tuple[str, str | None, float, bool | None]] = []
 
     # Precomputed per-segment arrays (value-identical fast lookups)
     ctx_coords = context.segment_coords if context is not None else None
@@ -957,7 +957,7 @@ def find_parallel_sibling(
             continue
 
         survivor_geoms.append(candidate_geom)
-        survivor_info.append((candidate_class, parallel_fraction, name_match))
+        survivor_info.append((str(candidate_id), candidate_class, parallel_fraction, name_match))
 
     if not survivor_geoms:
         return ParallelSiblingResult(False, float("inf"), 0.0)
@@ -975,12 +975,20 @@ def find_parallel_sibling(
     )
 
     # ---- Phase 3: offset band + same-road evidence gates ----
+    # Best = highest parallel fraction, then smallest offset, then smallest id.
+    # parallel_fraction moves in 1/16 steps, so ties are common; a full key
+    # makes the pick independent of STRtree query order (which depends on the
+    # extent the tree was built over). The candidate set itself still depends
+    # on what the tree contains.
+    best_key: tuple[float, float, str] | None = None
     best_parallel_fraction = 0.0
     best_offset = float("inf")
     found_sibling = False
     seg_class_norm = _normalize_road_class(segment_class)
 
-    for i, (candidate_class, parallel_fraction, name_match) in enumerate(survivor_info):
+    for i, (candidate_id, candidate_class, parallel_fraction, name_match) in enumerate(
+        survivor_info
+    ):
         offset_p25 = float(offsets_p25[i])
         if not (min_offset <= offset_p25 <= max_offset):
             continue
@@ -1012,8 +1020,10 @@ def find_parallel_sibling(
             if length_ratio < unnamed_min_length_ratio:
                 continue
 
-        # Valid sibling - track the best by parallel_fraction.
-        if parallel_fraction > best_parallel_fraction:
+        # Valid sibling - track the best by (fraction desc, offset asc, id asc).
+        key = (-parallel_fraction, offset_p25, candidate_id)
+        if best_key is None or key < best_key:
+            best_key = key
             best_parallel_fraction = parallel_fraction
             best_offset = offset_p25
             found_sibling = True
