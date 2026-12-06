@@ -2347,17 +2347,34 @@ def _canonical_segment_order(segment_ids: np.ndarray, geometries) -> np.ndarray:
     Union-Find roots) is made a function of the data alone by running it in this
     order. Rows that tie on both id and geometry are identical, so their relative
     order cannot affect the result.
+
+    WKB is computed only for rows whose id repeats (exploded multi-part targets),
+    and compared as bytes: no fixed-width string arrays sized to the longest
+    geometry.
     """
-    import pandas as pd
     import shapely
 
     ids = np.asarray(segment_ids).astype(str)
-    if len(np.unique(ids)) == len(ids):
-        return np.argsort(ids, kind="stable")
-    wkb = shapely.to_wkb(np.asarray(geometries), hex=True)
-    wkb = np.where(pd.isna(wkb), "", wkb).astype(str)
-    # np.lexsort sorts by the LAST key first: id, then WKB.
-    return np.lexsort((wkb, ids))
+    order = np.argsort(ids, kind="stable")
+    if len(ids) < 2:
+        return order
+    sorted_ids = ids[order]
+    same = sorted_ids[1:] == sorted_ids[:-1]
+    if not same.any():
+        return order
+    in_dup_run = np.zeros(len(ids), dtype=bool)
+    in_dup_run[1:] |= same
+    in_dup_run[:-1] |= same
+    dup_rows = order[in_dup_run]
+    dup_ids = sorted_ids[in_dup_run]
+    wkb = shapely.to_wkb(np.asarray(geometries, dtype=object)[dup_rows])
+    keys = sorted(
+        range(len(dup_rows)), key=lambda k: (dup_ids[k], wkb[k] if wkb[k] is not None else b"")
+    )
+    # Duplicate runs are contiguous and stay in id order, so re-sorting them by
+    # (id, wkb) only permutes rows within each run.
+    order[in_dup_run] = dup_rows[keys]
+    return order
 
 
 def build_inferred_connector_graph(

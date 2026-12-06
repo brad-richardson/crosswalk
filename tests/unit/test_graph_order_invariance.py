@@ -145,3 +145,23 @@ def test_random_network_graph_independent_of_row_order(seed):
     for order in (np.arange(len(gdf))[::-1], rng.permutation(len(gdf))):
         other = precompute_graphlet_features(_permuted(gdf, order))
         _assert_same_graph(base, other, sorted(set(gdf["id"])))
+
+
+def test_canonical_order_breaks_duplicate_ids_by_geometry():
+    from crosswalk.features.spatial_context import _canonical_segment_order
+
+    long_line = LineString([(i, (i % 7) * 0.1) for i in range(3000)])
+    short_a = LineString([(0, 0), (1, 1)])
+    short_b = LineString([(0, 0), (2, 2)])
+    ids = np.array(["b", "a", "a", "c", "a"])
+    geoms = [short_a, long_line, short_b, short_a, short_a]
+    rng = np.random.default_rng(0)
+    canon = None
+    for _ in range(20):
+        perm = rng.permutation(len(ids))
+        order = _canonical_segment_order(ids[perm], [geoms[k] for k in perm])
+        rows = [(ids[perm][k], geoms[perm[k]].wkb) for k in order]
+        assert [r[0] for r in rows] == ["a", "a", "a", "b", "c"]
+        if canon is None:
+            canon = rows
+        assert rows == canon
