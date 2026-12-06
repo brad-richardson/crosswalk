@@ -1,0 +1,86 @@
+{
+  "frozen": "2026-12-06",
+  "purpose": "Internal-validation holdout for docs/FEATURE_STUDY.md stage 4. Never used for selection, tuning, calibration or screening in stages 0-3 (stage 0 may read these datasets' features, never their labels).",
+  "caveat": "Not untouched: these datasets were in the 2026-12 LODO ablation that generated the hypotheses. Results on them are internal validation, not confirmation.",
+  "regions": {
+    "berlin": [
+      "de_berlin_roads"
+    ],
+    "tokyo": [
+      "jp_tokyo_emergency_roads"
+    ],
+    "bogota": [
+      "co_bogota_roads",
+      "co_bogota_bike_network"
+    ],
+    "seattle": [
+      "us_seattle_sidewalks"
+    ],
+    "geneva": [
+      "ch_geneva_hiking_routes",
+      "ch_geneva_pedestrian_network"
+    ],
+    "frisco": [
+      "us_frisco_trails"
+    ],
+    "nairobi": [
+      "ke_nairobi_roads"
+    ]
+  },
+  "selection": "Whole regions (no dev/holdout geography sharing), spread over road/sidewalk/path types and continents; Boston excluded (it drove earlier hypotheses). Retained human labels on S1: 954 (594 match / 360 no_match).",
+  "label_sha256": {
+    "de_berlin_roads": {
+      "human_csv": "a69348cbdb27602329a8df8f305cc9b28c3642087aa16871ef2dfc1128de31ca",
+      "labels_data": "3cb0ee070df8a7205012bb4ce1b82660cf362dff927e17e8e01b36c3c8929bc5"
+    },
+    "jp_tokyo_emergency_roads": {
+      "human_csv": "4d1fbf186c3c22854f257f577dcfca22da37d6a1ab6c3e7ba030432352685b8e",
+      "labels_data": "6ffbbefec2b4545ee9acad0d33bab43a75b527787aa29b928b74237bbc2d7f60"
+    },
+    "co_bogota_roads": {
+      "human_csv": "fa1e021b2c3baa023acba66315c59edb943c900677c3f97332ad8e8f1ee83a89",
+      "labels_data": "dace522cfc01ce6a2cb1330780a51cdd6b7351c6c8210aba4ecbeb9271537a85"
+    },
+    "co_bogota_bike_network": {
+      "human_csv": "2adbd2dd0005d02f7395ee0577e3c5e92e460b86614c7a1435177fcaf154fe12",
+      "labels_data": "adc77051673bd979080a69d30ef634993d10d171501c03adc8409ea460cfa1f1"
+    },
+    "us_seattle_sidewalks": {
+      "human_csv": "0a4c4adb3adb36cb6cba1017ff1fd034cde3897ea467367da02b9d94abfb4495",
+      "labels_data": "30ce30eed6a4670537e5a3280dfd552fa60a1fa78a2d04efb6aaf5f5a0cd8316"
+    },
+    "ch_geneva_hiking_routes": {
+      "human_csv": "8af8849cc34a8c610bdbe221acdb33d600f53058ff96fdd729de7950489a9179",
+      "labels_data": "cd770be0bdfc55057d02c0bc52089d35201b171e6278c3589c4e7fec90ae1ef0"
+    },
+    "ch_geneva_pedestrian_network": {
+      "human_csv": "a14a40b590eb2a55797bcb6b6b654c5cf5ac5e904ef28daa8b9e7818d45a9bf7",
+      "labels_data": "5aa28d5289584b2e048241f2210ea15ab7425f068859a7bd1e61051a3bd4fde9"
+    },
+    "us_frisco_trails": {
+      "human_csv": "d380356af85f7dc164a5cb42c144022cefec2e66cfc261d120259313fa181869",
+      "labels_data": "f94669f7854388dbb2ffd1e725a9794ee40a5847ab8354d621fcd64af517fe61"
+    },
+    "ke_nairobi_roads": {
+      "human_csv": "e5d3ea8080c133cf2230f669ae5a43129121692f0acbc62e554a22c61cf76a86",
+      "labels_data": "9aa556742a0c451d409352600a9b9062414226a258b67ea41e0f5f226f4cea95"
+    }
+  },
+  "label_keys": {
+    "file": "holdout_keys.csv",
+    "sha256": "41b26ab7f758c619315b77df691321205469576386c2c8733b0bac10093e28b4",
+    "n": 1011,
+    "definition": "Every human match/no_match label in the holdout datasets at the freeze, sorted. These rows are the holdout; labels added later to these datasets are not read and never enter development."
+  },
+  "snapshot": {
+    "snapshot_id": "S1",
+    "manifest_sha256": "e4fe82ddffa1cbede050de17f125e2887e7640ba2544481d7248cde9f30bb0b2"
+  },
+  "counts": {
+    "labels": 1011,
+    "retained_at_freeze": 954,
+    "retained_after_final_migration": 953,
+    "note": "label_keys covers all 1,011 human match/no_match labels. Those parked by the S1 migration are not read (57 at the freeze; 58 after the audit's 25%-of-length carry rule)."
+  },
+  "label_sha256_note": "Per-file hashes, informational only: backfill rewrites labels/data, and new labels change the CSVs. label_keys is the freeze."
+}
