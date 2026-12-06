@@ -131,7 +131,12 @@ def _calibrated_image(model_path: str | Path | None, raw: float) -> float | None
         return None
     if not matcher.calibration_active or matcher.calibrator is None:
         return None
-    return float(matcher.calibrator.transform(np.array([raw], dtype=np.float64))[0])
+    # At predict()'s float32 precision: confidences are float32 on the fresh path
+    # and float64 copies of those float32 values on the cached path, so a float32
+    # threshold compares identically on both. The derived value sits on an
+    # isotonic knot, which many edges hit exactly.
+    image = matcher.calibrator.transform(np.array([raw], dtype=np.float64))[0]
+    return float(np.float32(image))
 
 
 def _effective_glue_min_confidence(model_path: str | Path | None = None) -> float:
@@ -154,7 +159,10 @@ def _effective_glue_min_confidence(model_path: str | Path | None = None) -> floa
         return settings.optimizer_glue_min_confidence
     derived = _calibrated_image(model_path, raw)
     if derived is None:
-        logger.warning("Calibration is active but its image of the raw glue point is unavailable")
+        logger.error(
+            "Calibration is active but its image of the raw glue point is unavailable; "
+            "falling back to the raw point (weaker glue on calibrated scores)"
+        )
         return raw
     logger.info(f"Glue prune: calibrated image of raw {raw} under the active model = {derived:.4f}")
     return derived

@@ -823,7 +823,7 @@ class MatcherSettings(BaseSettings):
     # (#267) tuned and validated this prune against RAW XGBoost scores at p=0.5
     # (research/group_splitting_design.md: Boston monster residue 23->6, Seattle
     # 85->8, orphaning only 3.7%/5.9% of labeled selected edges). Isotonic
-    # calibration maps the mid-range raw 0.5 to ~0.575, so a naive p=0.5 prune on
+    # calibration maps the mid-range raw 0.5 above 0.5, so a naive p=0.5 prune on
     # calibrated scores is effectively a weaker raw~0.42 prune that welds more
     # weak edges and regroups the M:N components. Setting the calibrated default
     # to the calibrated image of raw 0.5 keeps the EFFECTIVE prune population
@@ -840,7 +840,9 @@ class MatcherSettings(BaseSettings):
         default=None,
         description="Grouping-only glue prune applied to CALIBRATED P(match). None "
         "(default) derives it from the active model as calibrator("
-        "optimizer_glue_min_confidence_raw); set a value to override.",
+        "optimizer_glue_min_confidence_raw); set a value to override. The pipeline "
+        "ignores the override for an uncalibrated model; direct optimizer callers "
+        "that pass no value get the override, else the raw point.",
     )
     optimizer_glue_min_confidence_raw: float = Field(
         default=0.5,

@@ -130,9 +130,13 @@ at load time (0.586 for the bundled model; an all-labels refit gives 0.547, so a
 hard-coded constant goes stale on every retrain). `optimizer_glue_min_confidence`
 overrides it when set. An uncalibrated model gets `optimizer_glue_min_confidence_raw`
 (**0.5**), so the effective prune population matches what #267 validated in either
-state and an uncalibrated model never silently over-prunes. (The previous constant,
-0.575, and the derived 0.586 prune identical edge sets for the bundled model: its
-isotonic map has no step between 0.5714 and 0.5862.)
+state and an uncalibrated model never silently over-prunes. The calibrator is
+piecewise linear with flat plateaus, so the derived point sits on a knot: for the
+bundled model calibrated >= 0.5862 means raw >= 0.47498 (not exactly raw >= 0.5),
+and the derived value is kept at `predict()`'s float32 precision so edges exactly
+on the knot compare the same on the fresh and cached paths. Moving from the old
+constant 0.575 to the derived 0.5862 for the bundled model only affects raw scores
+in [0.47409, 0.47498): 3 of 5,457 labelled pairs, none on Boston.
 Measured with a calibrated model, keeping the prune at 0.5-calibrated regrouped
 7.0% of selected edges (Boston) / 15.3% (Seattle) vs the raw-0.5 baseline; the
 calibrated image of raw 0.5 cuts that to 4.4% / 11.5% (the residual is the
