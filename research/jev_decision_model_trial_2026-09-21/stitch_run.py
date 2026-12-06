@@ -10,10 +10,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
-
-sys.path.insert(
-    0, "/tmp/claude-1000/-home-brad-dev-crosswalk/707fae63-a2ca-4932-a31e-a10e609bb3d0/scratchpad"
-)
 from jev_client import decide
 
 HERE = os.path.dirname(__file__)

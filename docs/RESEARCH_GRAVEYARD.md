@@ -315,6 +315,8 @@ TypeSafe's `jev-1.13` "System One" decision model (via OpenRouter's alpha decisi
 #### Lessons Learned
 - The trial's stitch baseline exposed a real resolver defect, an inverted `scale_pos_weight` (see `research/resolver_gap_diagnosis_2026-09-21.md`, carried into roadmap 3.3).
 
+---
+
 ## Template for Future Entries
 
 ### Feature Name (Removed/Parked YYYY-MM-DD)

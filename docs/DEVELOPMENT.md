@@ -86,7 +86,7 @@ When adding a new ML feature (e.g., a new similarity metric), update ALL of thes
 **Automated verification:**
 - Run `pytest tests/unit/test_label_store.py` - this test ensures feature parity
 - `test_compute_pair_features_returns_all_declared_features` verifies all config features are computed
-- `test_ml_feature_columns_match_computed_features` verifies ML uses the same features
+- `tests/unit/test_feature_consistency.py` verifies ML uses the same features
 
 **Label storage architecture** (normalized format):
 - `labels/human/dataset=*/data.csv` - Human label metadata (no features)
@@ -134,7 +134,7 @@ See `compute_crossing_angle_features()` in `geometric.py` for a reference implem
 ## Feature Computation Architecture
 
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the full architecture including:
-- 78 features across 17 categories (source of truth: `config.py::FEATURE_COLUMNS`)
+- 83 features across 17 categories (source of truth: `config.py::FEATURE_COLUMNS`)
 - Three computation paths (ML inference, labeling UI, training)
 - Pre-computation table (what's pre-computed and why)
 - Missing value handling (NaN passthrough to XGBoost, inf capping)
@@ -168,6 +168,8 @@ See `tests/unit/test_backfill_parity.py` for the test that enforces this invaria
 ## Change Tracking
 
 ### Before/After Comparison for PRs
+
+Worktrees have no `data/`. Run these from the main checkout, or check out the two revisions there in turn.
 
 When making changes to matching logic, feature computation, or optimization, run before/after comparisons on the Boston datasets to track impact:
 

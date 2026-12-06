@@ -1,6 +1,6 @@
 # Roadmap: crosswalk → general-purpose road matcher (phases 0–3)
 
-Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel and Brad coordinates it with the contributors there. This plan only defines the **hand-offs** crosswalk gives the platform (see the end). Phase 4 (porting into `OvertureMaps/matchers`) is deferred.
+Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform, which consumes crosswalk's Spark model, runs in parallel and Brad coordinates it with the contributors there. This plan only defines the **hand-offs** crosswalk gives the platform (see the end). Phase 4 (porting into `OvertureMaps/matchers`) is deferred.
 
 **Stance:** crosswalk is Brad's repo, so it's fine to break things, delete, and experiment.
 - No backwards-compatibility shims for internal APIs.
@@ -16,7 +16,24 @@ Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel a
   - agent-labeling images are drawn square in degrees, so they're stretched east-west by 1/cos(lat), e.g. 2× at Helsinki (task 0.7);
   - several tools apply UTM fractions to lon/lat lines, with errors up to ~540 m (task 0.7);
   - the Spark contract states no CRS or units (task 1.5).
-- **Generalisation ablation.** Pooled F1: segment-component CV 0.925; spatial-block CV 0.927, so no within-city leakage; leave-one-dataset-out (LODO) 0.901 (95% CI on the gap 1.5–3.6 points); leave-one-country-out 0.894. Calibration error roughly doubles under LODO. F1 varies by about 0.09 across held-out datasets.
+- **Generalisation ablation** (3 seeds, paired cluster-bootstrap CIs; feeds 0.3, 0.5, 0.6 and phase 2).
+  - **The gap is between cities, not between neighbouring pairs.** Pooled F1:
+
+    | Scheme | F1 |
+    |---|---|
+    | Segment-component CV | 0.925 |
+    | Spatial-block CV | 0.927 |
+    | Leave-one-dataset-out (LODO) | 0.901 (gap CI 1.5–3.6 points) |
+    | Leave-one-city-out | 0.899 |
+    | Leave-one-country-out | 0.894 |
+    | Leave-one-region-out | 0.888 |
+
+  - **Hardest unseen datasets:** São Paulo (0.65), Geneva hiking (0.69), Hong Kong (0.73), Seattle sidewalks (0.75), Bogotá roads (0.76). Most of them, apart from São Paulo and Geneva hiking, separate well (AUC ≥0.88) but get a badly placed threshold.
+  - **Feature categories under LODO:** `class`, `alignment_coverage` and `crossing_angle` help everywhere. Names help only within cities already seen; for new cities they net to about 0. `vertex_density`, `endpoint_connectivity` and `graphlet` slightly hurt new cities. The July topology result doesn't reproduce: it came from a single-holdout read.
+  - **Feature sets:** the Spark 34 with its own parameters equals the full 83 on LODO pooled F1 (0.9005 vs 0.9005), and is 0.005 lower on AUC. Exception: Boston bike (0.77 vs 0.96), where bike-beside-road needs crossing context.
+  - **Data:** more datasets beats more labels from the same datasets at every budget, and the curve is still rising.
+  - **Hyperparameters:** worth less than 0.003 F1, but the shipped depth-10 parameters are the worst-calibrated for new cities. Shallower trees tuned on dataset-grouped logloss do better.
+  - **Calibration:** the global isotonic map barely helps under LODO. Per-city oracle thresholds range from 0.05 to 0.92.
 - **Training-methodology review** (feeds 0.3 and 0.5). Retraining reproduces both shipped artifacts bit for bit, but:
   - **the holdout isn't stable:** removing one label changes about half of it, and 60–80% of today's holdout rows were training rows when the shipped hyperparameters were tuned;
   - **`eval --model --dataset` is mostly in-sample:** it filters before splitting, so 77% of the rows it scores are training rows;
@@ -35,27 +52,27 @@ Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel a
 | # | Task | Notes |
 |---|---|---|
 | 0.1 | **Repo cleanup** (see the checklist below) | First, in small PRs. Aggressive is fine. |
-| 0.2 | **Agent docs rewrite:** `CLAUDE.md` down to ~80 lines (engine-first, harness commands, engine/lab rule, conventions), plus `AGENTS.md` for opencode and others | Push the stitching-queue and UI detail into `docs/`. |
-| 0.3 | **Evaluation harness v1** (`crosswalk eval --scheme {seg,spatial,loro,locountry}`): splits come from a **hash of a stable key** propagated through segment components, so a new label never moves an old one. Report per-pair MCC, PR-AUC, no-match F1, Brier and ECE per dataset type, plus each dataset's trivial floor. Bootstrap CIs on the difference against a stored baseline. | Adopt the ablation agent's scripts into `src/` rather than rewrite them. The headline is **leave-one-region-out** (Boston, Fort Collins, Bogota, Singapore and Geneva datasets grouped), because LODO leaks between datasets in the same city. |
-| 0.4 | **Fix the reversal bug** in `post_node_continuation_m` and `endpoint_heading_divergence` (`features/compute.py:1063-1153`), with a test that digitises an L-shaped road backwards | FEATURE_VERSION bump, backfill, retrain. → Hand-off H1. |
+| 0.2 | ✅ **Agent docs rewrite:** guidance in `AGENTS.md` (shared by all agent tools); `CLAUDE.md` imports it; detail moved to `docs/DEVELOPMENT.md` | Done 2026-12-06 (#488). Panel voters isolated from it in #490. |
+| 0.3 | **Evaluation harness v1** (`crosswalk eval --scheme {seg,spatial,loro,locountry}`): splits come from a **hash of a stable key** propagated through segment components, so a new label never moves an old one. Report per-pair MCC, PR-AUC, no-match F1, Brier and ECE per dataset type, plus each dataset's trivial floor. Bootstrap CIs on the difference against a stored baseline. | Port the 2026-12-06 ablation harness (fold builders, paired cluster bootstrap) into `src/`; its scripts are committed under `research/` with the harness PR. The headline is **leave-one-region-out** (Boston, Fort Collins, Bogota, Singapore and Geneva datasets grouped), because LODO leaks between datasets in the same city. |
+| 0.4 | **Fix the reversal bug** in `post_node_continuation_m` and `endpoint_heading_divergence` (`features/compute.py::_compute_intersection_overlap_features`), with a test that digitises an L-shaped road backwards | FEATURE_VERSION bump, backfill, retrain. → Hand-off H1. |
 | 0.5 | **Fix the training flaws:** | |
-| | (a) `eval --model --dataset`: split first, then filter, and refuse rows recorded in the artifact's split fingerprint | Fixed in a PR. |
+| | (a) `eval --model --dataset`: split first, then filter, and refuse rows recorded in the artifact's split fingerprint | In progress: #489. |
 | | (b) shipped models are refit on 100% of labels, with the calibrator fit on out-of-fold predictions over all rows | The 80% model is kept only for reporting metrics. |
 | | (c) the glue threshold is derived from the artifact's calibration knots at load time, not hard-coded | Replaced by a single `p` in 1.6. |
 | | (d) the model card and manifest metrics are generated by `export-spark-model` | |
 | | (e) refuse to ship a model from a tree with tracked changes; remove the latent `eval_set=[(X_test, y_test)]` | |
 | | (f) try per-type reliability, and Platt or beta calibration, against isotonic, under the harness | |
-| | (g) retune hyperparameters once 0.3 splits are stable; delete `best_params.json` | |
-| 0.6 | **Retire the 83-feature full model (decided 2026-12-06).** Pairwise moves to pair-local features only, so no network, graph or spatial-context features. The LODO ablation decides whether anything beyond the Spark 34 earns a pair-local port. | Record it in `docs/RESEARCH_GRAVEYARD.md` with the numbers; git history keeps the old model. |
+| | (g) retune hyperparameters with a dataset-grouped objective on logloss, once 0.3 splits are stable; prefer shallower trees; delete `best_params.json` | The ablation found nested dataset-grouped tuning gives logloss 0.276 vs 0.285, with F1 flat. |
+| 0.6 | **Retire the 83-feature full model (decided 2026-12-06).** Pairwise moves to pair-local features only, so no network, graph or spatial-context features. The ablation supports this: Spark 34 ≈ full 83 under LODO. Candidates under LODO logloss/AUC: drop `vertex_density`; test a pair-local crossing-angle feature, which matters more for unseen cities, and for bike lanes beside roads. Emit `has_name_*` as 0, not NaN, when names are missing. | Record it in `docs/RESEARCH_GRAVEYARD.md` with the numbers; git history keeps the old model. |
 | 0.7 | Fix the stretched agent-labeling images and the lon/lat substring tooling (`image_renderer`, `stitch_evidence`, `combiner`, web review) | Before generating more agent labels. |
 
 ## Phase 1: Engine extraction
 
-**Exit gate:** `crosswalk.engine` is a small, pure, Spark-runnable package. The lab depends on it, never the reverse. Harness numbers are unchanged, apart from intended fixes.
+**Exit gate:** `crosswalk_engine` is a small, pure, Spark-runnable package. The lab depends on it, never the reverse. Harness numbers are unchanged, apart from intended fixes.
 
 | # | Task | Notes |
 |---|---|---|
-| 1.1 | **Engine/lab split (decided: uv workspace, two distributions).** `crosswalk-engine` (`src/crosswalk_engine`) covers alignment, features, model, resolution and the I/O contract, with shapely, numpy and xgboost as its only dependencies. `crosswalk` (the lab: agent_labeling, factory, web, fetch/datasets, quality, integration, screen, classification, CLI) depends on the engine. The package boundary enforces the dependency direction, and the platform gets a small wheel for free. | Enforce with import-linter in CI. Delete dead code freely (e.g. the dead AEQD branch in alignment, unused fallbacks). |
+| 1.1 | **Engine/lab split (decided: uv workspace, two distributions).** `crosswalk_engine` (distribution `crosswalk-engine`) covers alignment, features, model, resolution and the I/O contract, with shapely, numpy and xgboost as its only dependencies. `crosswalk` (the lab: agent_labeling, factory, web, fetch/datasets, quality, integration, screen, classification, CLI) depends on the engine. The package boundary enforces the dependency direction, and the platform gets a small wheel for free. | Enforce with import-linter in CI. Delete dead code freely (e.g. the dead AEQD branch in alignment, unused fallbacks). |
 | 1.2 | **Pure featurizer:** `featurize(ref, tgt, alignment, ctx) -> dict`, metres in and out, with no global state or dataset-wide context | The pair-local feature set from 0.6. |
 | 1.3 | **Lightweight engine wheel** (no geopandas; shapely, numpy, xgboost only) with a pandas-UDF adapter, tested on Spark 3.5 / Python 3.11 locally | Public PyPI has everything needed: pyspark 3.5, apache-sedona, JDK 17, with `PYSPARK_PYTHON` pinned to the venv. → Hand-off H2. |
 | 1.4 | **Parity fixtures:** golden pairs (reversed, curved, short, high-latitude, antimeridian) with expected features, published as a versioned artifact | → Hand-off H3, so the platform can run them in its CI. |
@@ -68,12 +85,13 @@ Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel a
 
 | # | Task | Notes |
 |---|---|---|
-| 2.1 | **Synthetic generator** (`crosswalk.lab.synth`): from an Overture network, re-split and merge, offset 1–15 m, simplify or densify, drop or abbreviate names, collapse dual carriageways, add sidewalks and parallel service roads, and reverse digitisation. Output has known M:N truth with intervals. | Also the engine's property-test and regression suite. Experiment freely with the perturbation mix. |
-| 2.2 | **OSM ↔ Overture pairs, crosswalk-side:** use the OSM `sources` (`record_id=w<way>@v` + `between`) already in public Overture releases as truth. Run crosswalk's spatial candidate generation with IDs ignored. ID-truth pairs are positives; the other candidates are hard negatives. | No platform dependency: the public release carries the mapping, as the turn-restriction examples showed. Start with ~5 cities spanning latitude and density. |
+| 2.1 | **Synthetic generator** (`crosswalk.synth`, in the lab): from an Overture network, re-split and merge, offset 1–15 m, simplify or densify, drop or abbreviate names, collapse dual carriageways, add sidewalks and parallel service roads, and reverse digitisation. Output has known M:N truth with intervals. | Also the engine's property-test and regression suite. Experiment freely with the perturbation mix. |
+| 2.2 | **OSM ↔ Overture pairs, crosswalk-side:** use the OSM `sources` (`record_id=w<way>@v` + `between`) already in public Overture releases as truth. Run crosswalk's spatial candidate generation with IDs ignored. ID-truth pairs are positives; the other candidates are hard negatives. | No platform dependency: public releases carry the mapping. Start with ~5 cities spanning latitude and density; the ablation says city diversity beats volume. |
 | 2.3 | **Hard-case weighting:** human labels at weight 1; OSM-truth pairs down-weighted overall, with "hard" ones (low alignment coverage, offsets, re-segmentation) up-weighted | ID hits are easier than the platform's real ID misses. |
 | 2.4 | **Retrain matrix under the harness:** human-only vs + OSM-truth vs + synthetic; report LODO per dataset type, with sidewalk/hiking/bike as guardrails | |
 | 2.5 | **OSM ↔ Overture evaluation set:** a held-out set of cities from 2.2, plus ~300 hard cases reviewed by a human (or panel + human) | Proxy for the platform's ID-miss population until H5 arrives. |
-| 2.6 | **Learning curves:** labels vs datasets as the lever | Tests "pairwise is in a good place". |
+| 2.6 | **Learning curves on the new data** | Baseline (2026-12-06): diversity beats volume, still rising at 32 datasets. Spend human labels on new cities and regimes, ~150–200 each. |
+| 2.7 | **Per-city threshold from a small sample:** set a per-dataset threshold or intercept from about 50 labelled pairs | Upper bound about +0.03 macro-F1 under LODO; the largest single lever found. |
 
 ## Phase 3: Network resolution rebuilt
 
@@ -91,8 +109,8 @@ Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel a
 ## Cleanup checklist (0.1)
 
 - [x] **Untracked research (2026-12-06).**
-  - Deleted the 09-09 deep dive, its metrics and the frontier stitch trial (72 files). Byte-identical copies, or ruff-format-only diffs, are preserved on the pushed branch `docs/repo-deep-dive-2026-09-09`.
-  - Committed with this roadmap: `research/resolver_gap_diagnosis_2026-09-21.md` (feeds 3.3) and the JEV trial (`research/jev_decision_model_trial_2026-09-21*`, negative verdict; graveyard entry added).
+  - Deleted the 09-09 deep dive, its metrics and the frontier stitch trial (72 files). Byte-identical copies, or ruff-format-only diffs, are preserved on the pushed branch `docs/repo-deep-dive-2026-09-09`, the head of open PR #487. Keep the branch if that PR is closed.
+  - Committed with this roadmap: `research/resolver_gap_diagnosis_2026-09-21.md` (feeds 3.3) and the JEV trial (`research/jev_decision_model_trial_2026-09-21*`, negative verdict; graveyard entry added). Their scripts got `ruff format` / `ruff check --fix` (unused imports removed, imports sorted) and line-level `noqa`; behaviour is unchanged.
 - [x] **Worktrees and branches (2026-12-06).** Removed two agent worktrees holding stale drafts of docs whose newer versions are on `main`, and pruned the dead scratch worktree. Deleted 33 `worktree-agent-*` branches, all fully merged into `main`.
 - [ ] **`TODO.md`** (902 lines): live items become issues, ideas go to `docs/RESEARCH_IDEAS.md`, stale items are deleted. Replace it with a short pointer to this roadmap.
 - [x] **Root clutter:** `light_aligner_benchmark.log` and `best_params.json` are gitignored local files, so no repo change is needed. `mbench/` (CI-tested) and `site/` (Pages) stay.
@@ -101,16 +119,16 @@ Adopted 2026-12-06. Crosswalk-only. The tf-data-platform work runs in parallel a
 - [ ] **`research/`** (84 entries): add a short index (date, question, verdict). Older trials stay as history.
 - [ ] **CI:** add import-linter (1.1), parity fixtures (1.4) and `eval --smoke`.
 
-## Hand-offs to tf-data-platform (Brad coordinates)
+## Hand-offs to the Overture platform (Brad coordinates)
 
 | ID | What crosswalk provides | When | Platform side (not in this plan) |
 |---|---|---|---|
-| H1 | Reversal-bug fix, new FEATURE_VERSION, retrained model | End of phase 0 | Matching fix in `ml_features.py`, shipped in the same release as the model |
-| H2 | Engine wheel with Spark UDF adapter | Phase 1 | Replace the `ml_features.py` reimplementation |
+| H1 | Reversal-bug fix, new FEATURE_VERSION, retrained model | End of phase 0 | Matching fix in its feature reimplementation, shipped in the same release as the model |
+| H2 | Engine wheel with Spark UDF adapter | Phase 1 | Replace its feature reimplementation |
 | H3 | Parity fixtures artifact | Phase 1 | Run them in CI |
-| H4 | Contract + manifest (CRS, units, latitude range, calibrated `p`) | Phase 1 | Re-fit 0.4 / 0.95 / 0.80 on calibrated `p` |
-| H5 | (request) A sample of real ID-miss records from an Orbis run | Phase 2, optional | Export only |
-| H6 | Resolver through the engine | Phase 3 | Replace sequence detection and top-N selection (and with them the #6614-type bugs) |
+| H4 | Contract + manifest (CRS, units, latitude range, calibrated `p`) | Phase 1 | Re-derive its thresholds on calibrated `p` |
+| H5 | (request) A sample of real ID-miss records from a production run | Phase 2, optional | Export only |
+| H6 | Resolver through the engine | Phase 3 | Replace sequence detection and top-N selection (and the bugs in them) |
 
 ## Way of working
 

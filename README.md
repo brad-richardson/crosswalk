@@ -435,7 +435,7 @@ pytest tests/performance -n0
 ruff format src/ tests/ && ruff check src/ tests/
 ```
 
-See [CLAUDE.md](CLAUDE.md) for development workflow, commit conventions, and feature addition checklist.
+See [AGENTS.md](AGENTS.md) for development workflow and commit conventions, and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the feature addition checklist.
 
 ## License
 

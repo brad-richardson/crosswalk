@@ -42,6 +42,8 @@ All scripts in this directory; every XGBoost number uses the repo's own machiner
 (`DEFAULT_XGB_PARAMS`, `create_segment_groups`, `GroupKFold`, `_make_model`,
 `resolver.features`) so baselines are honest and out-of-fold.
 
+The raw results are committed gzipped. To re-run the analysis scripts, first `gunzip -k jev_decision_model_trial_2026-09-21/*.jsonl.gz`.
+
 ```bash
 # pair-level
 python build_corpus.py     # 5,457 human labels + 83 features + raw names/classes, 33 datasets

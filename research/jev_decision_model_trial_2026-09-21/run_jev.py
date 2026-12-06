@@ -9,10 +9,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd
-
-sys.path.insert(
-    0, "/tmp/claude-1000/-home-brad-dev-crosswalk/707fae63-a2ca-4932-a31e-a10e609bb3d0/scratchpad"
-)
 from jev_client import decide
 
 from crosswalk.config import FEATURE_COLUMNS
