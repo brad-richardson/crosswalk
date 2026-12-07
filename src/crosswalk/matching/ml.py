@@ -898,6 +898,11 @@ def _json_safe(value: Any) -> Any:
 _TRAINING_ROW_KEY = ["dataset", "gers_id", "target_id"]
 
 
+def _with_osm_groups(groups: pd.Series, osm_groups: np.ndarray) -> pd.Series:
+    """Human segment groups followed by the OSM-drift examples' own groups."""
+    return pd.Series([*(f"human:{g}" for g in groups), *(f"osm:{g}" for g in osm_groups)])
+
+
 def _canonicalize_training_frame(df: pd.DataFrame, *, source: str) -> pd.DataFrame:
     """Validate unique pair keys and impose a canonical training row order."""
     missing = [column for column in _TRAINING_ROW_KEY if column not in df.columns]
@@ -1135,6 +1140,7 @@ class MLMatcher:
         allow_stale_features: bool = False,
         seed: int = 42,
         refit_full: bool = False,
+        osm_examples: bool = False,
         **kwargs,
     ) -> dict[str, Any]:
         """Train the model on labeled data.
@@ -1183,6 +1189,13 @@ class MLMatcher:
                   ``training_metadata["holdout_metrics"]``; the artifact's own
                   holdout no longer exists, so ``model_holdout`` refuses it. Used
                   for shipped models (``crosswalk train --ship``).
+            osm_examples: Also train on the automatic OSM-drift examples
+                  (``labels/auto/osm_drift``), at weight 1.0. They never enter the
+                  holdout, and those sharing a segment with it are dropped from the
+                  reporting model. Unlike agent labels, they do take part in the
+                  grouped folds that fit the calibrator, so the calibrator describes
+                  the model that ships; ``cv_f1_*`` still scores human rows only.
+                  Examples from the countries of ``exclude_datasets`` are left out.
             **kwargs: Additional XGBoost parameters
 
         Returns:
@@ -1432,6 +1445,19 @@ class MLMatcher:
             else:
                 logger.info("No agent labels found")
 
+        osm_df = None
+        if osm_examples:
+            from ..labeling.osm_drift import load_osm_drift_examples
+
+            osm_df = load_osm_drift_examples(
+                labels_dir,
+                exclude_countries={name.split("_")[0] for name in exclude_datasets or []},
+            )
+            # No _validate_training_pairs: its Hausdorff cut catches stale geometry
+            # lookups, and here a short way beside a very long segment is legitimate.
+            osm_df = _canonicalize_training_frame(osm_df, source="OSM-drift")
+            logger.info(f"Loaded {len(osm_df)} automatic OSM-drift examples for training only")
+
         # Extract features (NaN preserved — XGBoost handles missing values natively)
         # Human labels only — agent labels are appended to X_train below.
         X, y = self._extract_features_and_labels(df, binary=binary)
@@ -1536,6 +1562,28 @@ class MLMatcher:
                     "agent labels excluded from test set and CV"
                 )
 
+        # Append the OSM-drift examples to the TRAINING portion only, with the
+        # same leakage rule as agent labels.
+        osm_df_all = osm_df
+        X_osm, y_osm, groups_osm = self._osm_example_arrays(osm_df, binary=binary)
+        if osm_df is not None:
+            test_rows = df.iloc[test_idx]
+            test_segments = set(test_rows["gers_id"]) | set(test_rows["target_id"])
+            keep = ~(
+                osm_df["gers_id"].isin(test_segments) | osm_df["target_id"].isin(test_segments)
+            ).to_numpy()
+            osm_df = osm_df[keep]
+            X_osm, y_osm, groups_osm = X_osm[keep], y_osm[keep], groups_osm[keep]
+            X_train = np.concatenate([X_train, X_osm], axis=0)
+            y_train = np.concatenate([y_train, y_osm])
+            weights_train = np.concatenate([weights_train, np.ones(len(osm_df), np.float32)])
+            training_rows_df = pd.concat([training_rows_df, osm_df], ignore_index=True, sort=False)
+            training_sources.extend(["osm_drift"] * len(osm_df))
+            logger.info(
+                f"Training data: + {len(osm_df)} OSM-drift examples "
+                f"({int((~keep).sum())} dropped for sharing a segment with the holdout)"
+            )
+
         # Cap infinite values (XGBoost handles NaN natively but not inf)
         X_train = self._cap_infinities(X_train)
         X_test = self._cap_infinities(X_test)
@@ -1620,6 +1668,7 @@ class MLMatcher:
                 "human_train": len(train_idx),
                 "human_test": len(test_idx),
                 "agent_train": n_agent_train,
+                **({"osm_drift_train": len(osm_df)} if osm_df is not None else {}),
                 "training_total": len(X_train),
                 "training_labels": training_label_counts,
                 "training_datasets": dataset_counts,
@@ -1633,6 +1682,7 @@ class MLMatcher:
                 "min_agent_confidence": float(min_agent_confidence),
                 "max_hausdorff_m": float(max_hausdorff_m),
                 "allow_stale_features": allow_stale_features,
+                **({"osm_examples": True} if osm_examples else {}),
             },
             "model_params": _json_safe(params),
             "runtime_versions": {
@@ -1678,10 +1728,16 @@ class MLMatcher:
             # Cross-validation score with segment-aware folding, restricted to
             # the TRAINING rows only so CV scores are independent of the
             # holdout test set (test rows must never appear in any CV fold).
-            # Agent labels are excluded from CV entirely (human labels only).
+            # Agent labels are excluded from CV entirely. OSM-drift examples join
+            # the folds (the calibrator needs them), but F1 scores human rows only.
             # XGBoost handles NaN natively — no imputation needed.
             X_cv = X[train_idx]
             y_cv = y[train_idx]
+            n_cv_human = len(X_cv)
+            if osm_df is not None:
+                X_cv = np.concatenate([X_cv, X_osm], axis=0)
+                y_cv = np.concatenate([y_cv, y_osm])
+                groups_train = _with_osm_groups(groups_train, groups_osm)
             n_cv_groups = groups_train.nunique()
             # Out-of-fold predicted P(match) for every training row, used to fit
             # the probability calibrator without leakage: each row's calibration
@@ -1705,9 +1761,10 @@ class MLMatcher:
                     # calibration is skipped for multiclass models (see below).
                     if binary:
                         oof_probs[cv_test_idx] = cv_model.predict_proba(X_cv_test)[:, 1]
+                    human = cv_test_idx < n_cv_human
                     fold_f1 = f1_score(
-                        y_cv_test,
-                        y_cv_pred,
+                        y_cv_test[human],
+                        y_cv_pred[human],
                         average=METRIC_AVERAGE,
                         zero_division=0,
                     )
@@ -1844,6 +1901,7 @@ class MLMatcher:
                 df=df,
                 agent_df=agent_df_all,
                 agent_weight=agent_weight,
+                osm_df=osm_df_all,
                 params=params,
                 binary=binary,
                 recompute_scale_pos_weight="scale_pos_weight" not in kwargs,
@@ -1876,6 +1934,20 @@ class MLMatcher:
         "brier_calibrated",
     )
 
+    def _osm_example_arrays(
+        self, osm_df: pd.DataFrame | None, *, binary: bool
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Features, labels and fold groups (one per OSM way) of the OSM-drift examples."""
+        if osm_df is None:
+            empty = np.empty(0)
+            return np.empty((0, len(self.feature_names)), np.float32), empty, empty
+        X = osm_df.reindex(columns=self.feature_names).to_numpy(dtype=np.float32)
+        if binary:
+            y = (osm_df["label"] == "match").astype(int).to_numpy()
+        else:
+            y = osm_df["label"].map(self.label_encoder).to_numpy()
+        return self._cap_infinities(X), y, osm_df["target_id"].astype(str).to_numpy()
+
     def _refit_on_all_labels(
         self,
         *,
@@ -1886,6 +1958,7 @@ class MLMatcher:
         df: pd.DataFrame,
         agent_df: pd.DataFrame | None,
         agent_weight: float,
+        osm_df: pd.DataFrame | None,
         params: dict[str, Any],
         binary: bool,
         recompute_scale_pos_weight: bool,
@@ -1922,6 +1995,17 @@ class MLMatcher:
             rows_df = pd.concat([rows_df, agent_df], ignore_index=True, sort=False)
             sources.extend(["agent"] * len(agent_df))
             n_agent = len(agent_df)
+        X_cal, y_cal = X_human, y
+        if osm_df is not None:
+            X_osm, y_osm, groups_osm = self._osm_example_arrays(osm_df, binary=binary)
+            X_fit = np.concatenate([X_fit, X_osm], axis=0)
+            y_fit = np.concatenate([y_fit, y_osm])
+            weights = np.concatenate([weights, np.ones(len(osm_df), np.float32)])
+            rows_df = pd.concat([rows_df, osm_df], ignore_index=True, sort=False)
+            sources.extend(["osm_drift"] * len(osm_df))
+            X_cal = np.concatenate([X_human, X_osm], axis=0)
+            y_cal = np.concatenate([y, y_osm])
+            groups = _with_osm_groups(groups, groups_osm)
 
         full_params = dict(params)
         if binary and recompute_scale_pos_weight:
@@ -1934,16 +2018,16 @@ class MLMatcher:
                 full_params.pop("scale_pos_weight", None)
 
         # Calibrator: isotonic on segment-grouped OOF predictions over every
-        # human row (agent rows stay out of calibration, as in train()).
+        # human row and OSM-drift example (agent rows stay out, as in train()).
         calibrator = None
         n_groups = int(groups.nunique())
         if binary and n_groups >= 2:
-            oof = np.full(len(X_human), np.nan)
-            for tr, te in GroupKFold(n_splits=min(5, n_groups)).split(X_human, y, groups):
+            oof = np.full(len(X_cal), np.nan)
+            for tr, te in GroupKFold(n_splits=min(5, n_groups)).split(X_cal, y_cal, groups):
                 fold = xgb.XGBClassifier(**{**full_params, "n_jobs": 1})
-                fold.fit(X_human[tr], y[tr])
-                oof[te] = fold.predict_proba(X_human[te])[:, 1]
-            calibrator = fit_isotonic_oof(oof, y)
+                fold.fit(X_cal[tr], y_cal[tr])
+                oof[te] = fold.predict_proba(X_cal[te])[:, 1]
+            calibrator = fit_isotonic_oof(oof, y_cal)
 
         model = xgb.XGBClassifier(**full_params)
         fit_kwargs = {"sample_weight": weights} if n_agent else {}
@@ -1956,6 +2040,7 @@ class MLMatcher:
             "counts": {
                 "human": len(X_human),
                 "agent": n_agent,
+                **({"osm_drift": len(osm_df)} if osm_df is not None else {}),
                 "training_total": len(X_fit),
                 "training_datasets": (
                     {
@@ -1980,6 +2065,7 @@ class MLMatcher:
             ),
             "calibration": (
                 f"isotonic on {min(5, n_groups)}-fold segment-grouped OOF over all human rows"
+                + (" and OSM-drift examples" if osm_df is not None else "")
                 if calibrator is not None
                 else None
             ),
@@ -1990,7 +2076,8 @@ class MLMatcher:
             zip(self.feature_names, self.model.feature_importances_, strict=True)
         )
         logger.info(
-            f"Refit on all labels: {len(X_human)} human + {n_agent} agent rows; "
+            f"Refit on all labels: {len(X_human)} human + {n_agent} agent + "
+            f"{0 if osm_df is None else len(osm_df)} OSM-drift rows; "
             f"holdout metrics above describe the 80% reporting model"
         )
         print(
