@@ -1385,6 +1385,12 @@ def register_commands(app: typer.Typer) -> None:
             "src/crosswalk/_model/matcher_model_combined.joblib, and refuses a tree "
             "with tracked changes.",
         ),
+        osm_examples: bool = typer.Option(
+            True,
+            "--osm-examples/--no-osm-examples",
+            help="Also train on the automatic OSM-drift examples in labels/auto/osm_drift "
+            "(training rows only; never in the holdout). The shipped model uses them.",
+        ),
     ):
         """Train an ML model on labeled data.
 
@@ -1455,6 +1461,7 @@ def register_commands(app: typer.Typer) -> None:
                     "exclude_features",
                     "agent_weight",
                     "min_agent_confidence",
+                    "osm_examples",
                 ],
             )
             _require_clean_tree_for_ship(labels_dir)
@@ -1463,6 +1470,16 @@ def register_commands(app: typer.Typer) -> None:
             output = bundled_model_path()
             refit_full = True
             console.print(f"[blue]Shipping: refit on all labels, writing {output}[/blue]")
+        from ..labeling.osm_drift import osm_drift_path
+
+        if osm_examples and not osm_drift_path(labels_dir).is_file():
+            if ship:
+                console.print(f"[red]--ship needs {osm_drift_path(labels_dir)}[/red]")
+                raise typer.Exit(1)
+            console.print(
+                f"[yellow]No {osm_drift_path(labels_dir)}: training on human labels only[/yellow]"
+            )
+            osm_examples = False
         matcher = MLMatcher()
         metrics = matcher.train(
             labels_dir=labels_dir,
@@ -1475,6 +1492,7 @@ def register_commands(app: typer.Typer) -> None:
             agent_weight=agent_weight,
             min_agent_confidence=min_agent_confidence,
             seed=seed,
+            osm_examples=osm_examples,
         )
 
         # Save model

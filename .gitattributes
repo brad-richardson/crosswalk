@@ -1,3 +1,4 @@
 labels/features/**/*.parquet filter=lfs diff=lfs merge=lfs -text
 labels/data/**/*.parquet filter=lfs diff=lfs merge=lfs -text
 labels/migrations/*.parquet filter=lfs diff=lfs merge=lfs -text
+labels/auto/**/*.parquet filter=lfs diff=lfs merge=lfs -text

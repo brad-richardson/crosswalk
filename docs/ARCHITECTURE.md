@@ -13,7 +13,7 @@ For usage instructions, see [README.md](../README.md). For development workflow,
 - **Features**: 83 features across 17 categories (defined in `src/crosswalk/config.py::FEATURE_COLUMNS`)
 - **Production location**: bundled `src/crosswalk/_model/matcher_model_combined.joblib`
 - **Local training output**: `data/models/matcher_model_combined.joblib`
-- **Training**: `crosswalk train` (trains on all labeled data in `labels/`)
+- **Training**: `crosswalk train` (trains on the human labels plus the automatic examples in `labels/auto/osm_drift`)
 - **Parallelization**: Uses `ProcessPoolExecutor` with worker initialization for feature computation
 - **Auto Model Selection**: the advisory labeling workflow can use a local geometry-only model for datasets with low name coverage (< 50%)
 
@@ -108,7 +108,7 @@ when `enable_calibration` is True. There is no consumer left on raw scores:
 |----------|--------------|-------------------|-------|
 | ML scorer decision (`predict_batch`) | `scoring_match_threshold` 0.5, `scoring_review_threshold` 0.1 | `predict()` | Calibrated |
 | Optimizer candidate floor (`find_match_components`) | `min_confidence` (0.1 from runner) | `MatchResult.confidence` | Calibrated |
-| Optimizer grouping glue prune | calibrated image of raw 0.5 under the active model's calibrator (**0.586** for the bundled model; `optimizer_glue_min_confidence` overrides) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
+| Optimizer grouping glue prune | calibrated image of raw 0.5 under the active model's calibrator (**0.571** for the bundled model since 2026-12-07; `optimizer_glue_min_confidence` overrides) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
 | Resolver confidence-drop prune (post-optimizer, group edges) | per-dataset **allowlist** `resolver_prune_overrides` (Boston streets 0.96, Seattle sidewalks 0.90); `resolver_prune_enabled` master switch; datasets absent from the map are NOT pruned | `MatchResult.confidence` | Calibrated |
 | Optimizer 1:N group decision | `optimizer_review_threshold` 0.5 (avg conf) | `MatchResult.confidence` | Calibrated |
 | Labeling UI review band | `optimizer_match_threshold` 0.75 / `optimizer_review_threshold` 0.5 | `predict()` | Calibrated |
@@ -126,7 +126,7 @@ on calibrated scores is a weaker raw~0.42 prune. The prune is therefore
 **calibration-aware**: `runner.py::_effective_glue_min_confidence` inspects the
 loaded model's `MLMatcher.calibration_active` and, when calibration is active,
 passes the calibrated image of raw 0.5 under **that model's** calibrator, derived
-at load time (0.586 for the bundled model; an all-labels refit gives 0.547, so a
+at load time (0.586 for the model bundled when this was written, 0.571 since 2026-12-07, so a
 hard-coded constant goes stale on every retrain). `optimizer_glue_min_confidence`
 overrides it when set. An uncalibrated model gets `optimizer_glue_min_confidence_raw`
 (**0.5**), so the effective prune population matches what #267 validated in either
@@ -190,10 +190,16 @@ deploy (calibrated model, `PYTHONHASHSEED=0`):
 | us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
 | us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
 
+The table describes the model shipped at the time. The bundled model now also trains on
+automatic OSM-drift examples, which shift confidences down. With it, Boston's 0.96 drops more
+wrong links and some more correct ones. 0.94 was tried and not adopted, because wrong matches
+matter more than lost ones. Numbers: [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
+
 Seattle's lower-confidence sidewalks over-prune at 0.96 (filtered F1 regresses to
 0.848, below keep-all); 0.90 is its F1/exact-maximizing point, which is why it
-carries its own allowlist floor. Both shipped datasets were tuned via the #284
-sweep recipe. Adding a new dataset to the allowlist requires the same per-dataset
+carries its own allowlist floor. It hasn't been rechecked with the OSM-drift examples,
+because Seattle is in the feature study's unread holdout. Both datasets were first tuned
+via the #284 sweep recipe. Adding a new dataset to the allowlist requires the same per-dataset
 tuning first (see SCALING_ROADMAP M2) — datasets are never pruned on an untuned
 inherited default.
 

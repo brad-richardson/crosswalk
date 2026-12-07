@@ -28,6 +28,7 @@ class TestTrainingRegression:
         results = train_model(
             labels_dir=str(labels_dir),
             output_path=str(tmp_path / "test_model.joblib"),
+            osm_examples=True,  # the shipped recipe
         )
 
         # Check accuracy threshold

@@ -16,6 +16,7 @@ from crosswalk.model_export import (
 )
 
 from .test_model_holdout import DATASETS, FAST_XGB, _make_labels_dir
+from .test_osm_drift_examples import write_osm_examples
 
 pytest.importorskip("xgboost")
 
@@ -116,10 +117,16 @@ def test_ship_writes_bundled_refit_model(labels_dir, tmp_path, monkeypatch):
         ml_module, "DEFAULT_XGB_PARAMS", {**ml_module.DEFAULT_XGB_PARAMS, **FAST_XGB}
     )
     result = CliRunner().invoke(app, ["train", "--labels", str(labels_dir), "--ship"])
+    assert result.exit_code == 1  # the shipped recipe includes the OSM-drift examples
+    assert "--ship needs" in result.output and not target.exists()
+
+    write_osm_examples(labels_dir, n=12)
+    result = CliRunner().invoke(app, ["train", "--labels", str(labels_dir), "--ship"])
     assert result.exit_code == 0, result.output
     loaded = MLMatcher()
     loaded.load_model(str(target), allow_version_mismatch=True)
     assert loaded.training_metadata["refit"]["scope"] == "all_labels"
+    assert loaded.training_metadata["refit"]["counts"]["osm_drift"] == 12
 
 
 def test_model_card_metrics_block_is_regenerated(labels_dir, tmp_path):
@@ -147,7 +154,14 @@ def test_real_model_card_has_markers():
 
 
 @pytest.mark.parametrize(
-    "extra", [["-x", "ds_a"], ["--exclude-semantic"], ["-o", "x.joblib"], ["--agent-weight", "0.5"]]
+    "extra",
+    [
+        ["-x", "ds_a"],
+        ["--exclude-semantic"],
+        ["-o", "x.joblib"],
+        ["--agent-weight", "0.5"],
+        ["--no-osm-examples"],
+    ],
 )
 def test_ship_rejects_options_that_change_the_artifact(labels_dir, extra):
     result = CliRunner().invoke(app, ["train", "--labels", str(labels_dir), "--ship", *extra])

@@ -1053,9 +1053,12 @@ class MatcherSettings(BaseSettings):
     #
     # Shipped allowlist (validated under the #271 stitch gate):
     #   us_boston_streets    0.96  (117-label clean slice: filtered edge-F1
-    #                               0.8671 -> 0.8790, group exact 0.5093 -> 0.5833)
+    #                               0.8671 -> 0.8790, group exact 0.5093 -> 0.5833;
+    #                               rechecked with the OSM-drift examples 2026-12-07,
+    #                               research/osm_drift_examples_2026-12/README.md)
     #   us_seattle_sidewalks 0.90  (27-label slice: 0.8665 -> 0.8913, 0.40 -> 0.50;
-    #                               0.96 regresses this set below keep-all)
+    #                               0.96 regresses this set below keep-all; not
+    #                               rechecked since the OSM-drift examples)
     # Set an allowlist value <= 0 to keep a dataset explicitly disabled.
     #
     # CALIBRATED-ONLY OPERATING POINTS. Every validated floor was tuned on
