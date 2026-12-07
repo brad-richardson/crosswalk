@@ -175,3 +175,8 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - labels are re-anchored with carry / re-id / park rules and an explicit mapping table;
   - parked pairs keep their rows and go to a re-verify queue;
   - durable snapshot hosting is Brad's decision.
+- 2026-12-07: **keep the 83 features in production for now** (Brad), after the [feature study](FEATURE_STUDY.md#results-and-recommendation-2026-12-07).
+  - 16 features are redundant as a set, but leaving them out gains little, and the 7-region holdout is too small to confirm it. The holdout models stay unrun.
+  - The move to pair-local features (0.6) is still gated and wasn't tested here.
+  - Vehicle roads come before sidewalks, cycleways and paths. Rail and ferry are out of scope for now.
+  - Next: OSM-drift training examples, which first need a larger audited set of redrawn roads.

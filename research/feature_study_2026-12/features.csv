@@ -1,0 +1,84 @@
+feature,category,verdict,in_67,in_64,duplicate_group,non_inferior_region,non_inferior_dataset,region_d_auc,region_d_auc_lo,region_d_auc_hi,region_d_logloss,region_d_logloss_lo,region_d_logloss_hi,dataset_d_auc,dataset_d_auc_lo,dataset_d_auc_hi,dataset_d_logloss,dataset_d_logloss_lo,dataset_d_logloss_hi
+hausdorff_distance_m,Geometric,redundant as a set,False,False,4,False,True,-0.00055,-0.0017,0.00049,0.00055,-0.0019,0.0031,-0.00044,-0.00145,0.00044,0.00052,-0.00148,0.00259
+mean_hausdorff_distance_m,Geometric,insufficient evidence to remove,True,False,4,False,True,0.0002,-0.00052,0.00102,0.00077,-0.00159,0.00339,0.00045,-0.00037,0.00136,-6e-05,-0.00271,0.00264
+hausdorff_p95_m,Geometric,redundant as a set,False,False,4,False,False,0.00036,-0.00038,0.00105,-0.00013,-0.00369,0.00476,0.00045,-0.00029,0.00121,-8e-05,-0.00302,0.00387
+buffer_iou_5m,Geometric,insufficient evidence to remove,True,True,4,False,False,-0.00223,-0.00547,0.00018,0.00293,-0.00207,0.00931,-0.0018,-0.00447,0.00021,0.00199,-0.00262,0.00719
+buffer_iou_15m,Geometric,redundant as a set,False,False,4,True,True,0.0006,-0.00113,0.00271,-0.00324,-0.00961,0.0021,0.00061,-0.00087,0.00236,-0.00317,-0.00827,0.00153
+heading_delta,Geometric,insufficient evidence to remove,True,True,,False,False,-0.00277,-0.00645,0.00031,0.00497,-0.00058,0.01126,-0.00203,-0.00524,0.00063,0.00367,-0.00085,0.00888
+collinear_gap_ratio,Geometric,insufficient evidence to remove,True,True,,True,True,8e-05,-0.00073,0.00089,-3e-05,-0.00245,0.00244,-2e-05,-0.00069,0.00064,0.00032,-0.00169,0.00231
+angle_histogram_similarity,Geometric,insufficient evidence to remove,True,True,,True,True,-0.00028,-0.00134,0.00057,0.00032,-0.00219,0.00282,-0.00012,-0.00107,0.00067,8e-05,-0.00212,0.00212
+edge_distance_rmse_m,Geometric,redundant as a set,False,False,4,False,False,-3e-05,-0.00073,0.00064,0.00121,-0.00084,0.00353,0.0,-0.00062,0.0006,0.00102,-0.00101,0.00317
+name_levenshtein,Name Similarity,redundant as a set,False,False,9,True,True,0.00043,-0.00058,0.00171,0.00031,-0.00173,0.00243,0.00032,-0.0006,0.00143,0.00033,-0.00165,0.00212
+name_jaro_winkler,Name Similarity,insufficient evidence to remove,True,True,9,True,True,0.00016,-0.00085,0.00103,-0.00019,-0.00202,0.00186,0.00013,-0.00077,0.00085,-9e-05,-0.00192,0.00175
+name_token_sort,Name Similarity,insufficient evidence to remove,True,False,9,False,False,8e-05,-0.00088,0.00104,0.00096,-0.00182,0.00395,0.00012,-0.00081,0.00103,0.00131,-0.00105,0.00379
+name_soundex,Name Similarity,redundant as a set,False,False,9,True,True,0.00015,-0.00067,0.00101,-0.00044,-0.00239,0.00138,0.00029,-0.00052,0.00114,-0.00011,-0.00209,0.0017
+name_metaphone,Name Similarity,redundant as a set,False,False,9,True,True,0.00096,0.0001,0.00215,-0.00209,-0.00497,0.00131,0.00089,9e-05,0.00196,-0.00166,-0.00423,0.00116
+has_name_ref,Name Similarity,insufficient evidence to remove,True,True,,True,True,0.00103,0.00018,0.00207,-0.00102,-0.00283,0.00102,0.0007,-0.00018,0.00168,-0.00016,-0.00205,0.00182
+has_name_target,Name Similarity,insufficient evidence to remove,True,True,,True,True,0.00051,-0.00023,0.00131,-0.0016,-0.00419,0.00073,0.0004,-0.00028,0.00113,-3e-05,-0.00225,0.00195
+name_is_generic,Name Similarity,insufficient evidence to remove,True,True,,True,True,-7e-05,-0.00131,0.00089,-0.00011,-0.00214,0.00214,-0.00014,-0.00114,0.0007,-0.00011,-0.00207,0.00201
+name_numeric_match,Name Similarity,insufficient evidence to remove,True,True,,True,True,0.00032,-0.00034,0.00099,-0.00016,-0.00219,0.00225,0.00029,-0.00034,0.00088,-0.00031,-0.0023,0.00183
+route_prefix_match,Name Similarity,untestable here,True,True,,True,True,-0.00024,-0.00116,0.00058,-0.00032,-0.00234,0.00191,-0.00019,-0.001,0.00057,-0.00038,-0.00248,0.00168
+class_similarity,Class,KEEP,True,True,,False,False,-0.01704,-0.02878,-0.00659,0.02429,0.00309,0.04746,-0.01915,-0.03029,-0.009,0.02961,0.0068,0.05443
+min_endpoint_proximity_m,Endpoint/Connectivity,redundant as a set,False,False,1,True,True,0.00091,-0.00032,0.00256,-0.00169,-0.00506,0.00116,0.00055,-0.00047,0.00194,-0.00052,-0.00344,0.00193
+max_endpoint_proximity_m,Endpoint/Connectivity,insufficient evidence to remove,True,True,1,True,True,-0.00015,-0.00112,0.00069,-0.00172,-0.00413,0.00083,-0.00014,-0.00102,0.00059,-0.00058,-0.00284,0.00165
+shared_endpoint_count,Endpoint/Connectivity,insufficient evidence to remove,True,True,,True,True,0.00053,-1e-05,0.00117,0.00032,-0.0019,0.00244,0.0002,-0.00034,0.00076,0.00042,-0.00171,0.00247
+lateral_offset_m,Lateral Offset,insufficient evidence to remove,True,False,4,True,True,0.00106,1e-05,0.00224,-0.00278,-0.00584,-0.00024,0.00082,-9e-05,0.00185,-0.00128,-0.00401,0.00089
+lateral_offset_iqr_m,Lateral Offset,insufficient evidence to remove,True,True,,False,False,-0.00084,-0.00222,0.0003,0.00176,-0.00164,0.00587,-0.00062,-0.00176,0.00035,0.00096,-0.00206,0.00455
+lateral_offset_p95_m,Lateral Offset,redundant as a set,False,False,4,True,True,-0.0002,-0.00101,0.00056,-0.00099,-0.00385,0.00162,-0.00024,-0.00093,0.00043,-0.00044,-0.00308,0.00193
+from_degree_ref,Topology,insufficient evidence to remove,True,True,,True,True,0.00022,-0.0009,0.00143,-0.00061,-0.00283,0.00177,0.00032,-0.00066,0.00138,-0.00038,-0.00248,0.00173
+to_degree_ref,Topology,insufficient evidence to remove,True,True,,True,True,-1e-05,-0.00119,0.00103,-0.00168,-0.0045,0.00123,7e-05,-0.00093,0.00098,-0.00195,-0.00466,0.00046
+from_degree_target,Topology,insufficient evidence to remove,True,True,,True,True,0.00111,0.00026,0.00188,-0.00295,-0.00504,-0.00116,0.0009,0.00016,0.00159,-0.0022,-0.00409,-0.00042
+to_degree_target,Topology,insufficient evidence to remove,True,True,,True,True,0.00091,0.00046,0.0014,-0.00294,-0.00433,-0.00141,0.00073,0.00034,0.00115,-0.00285,-0.00407,-0.00172
+from_degree_target_native,Topology,insufficient evidence to remove,True,True,,False,False,-4e-05,-0.00127,0.00157,0.00081,-0.00217,0.00398,-1e-05,-0.00113,0.00132,0.00059,-0.00185,0.00324
+to_degree_target_native,Topology,insufficient evidence to remove,True,True,,True,True,0.00068,8e-05,0.00134,-0.00234,-0.00444,7e-05,0.00032,-0.00021,0.00088,-0.00091,-0.00295,0.00124
+degree_match_score,Topology,redundant as a set,False,False,5,True,True,-5e-05,-0.00095,0.00076,-0.00241,-0.00417,-0.00047,-9e-05,-0.00084,0.00059,-0.00191,-0.00385,7e-05
+degree_signature_similarity,Topology,insufficient evidence to remove,True,True,5,True,True,-5e-05,-0.00061,0.0005,-0.00058,-0.00284,0.00171,-1e-05,-0.00053,0.00048,-0.00032,-0.00243,0.00174
+is_dead_end_ref,Topology,insufficient evidence to remove,True,True,,True,True,0.00027,-0.00104,0.00166,-0.00194,-0.00492,0.00122,0.00019,-0.00093,0.00127,-0.00101,-0.00374,0.00172
+is_dead_end_target,Topology,insufficient evidence to remove,True,True,,True,True,0.00041,-0.00028,0.00122,-0.0016,-0.00389,0.00074,0.00026,-0.00037,0.00091,-0.00105,-0.00298,0.00089
+is_dead_end_target_native,Topology,insufficient evidence to remove,True,True,,True,True,0.00042,-0.00053,0.00129,-0.00195,-0.00438,0.00035,0.00021,-0.00059,0.00097,-0.00112,-0.00336,0.00094
+dead_end_match,Topology,insufficient evidence to remove,True,True,,False,True,-0.00015,-0.00096,0.0008,0.00035,-0.00218,0.00315,-0.00021,-0.00089,0.00059,0.0003,-0.00195,0.0029
+is_intersection_ref,Topology,insufficient evidence to remove,True,True,,True,True,0.00059,-0.00043,0.00147,-0.00138,-0.00367,0.00085,0.00044,-0.00038,0.00124,-0.00033,-0.00244,0.00164
+is_intersection_target,Topology,insufficient evidence to remove,True,True,,True,True,0.00047,-0.00017,0.00108,-0.00295,-0.00501,-0.00071,0.00038,-0.00012,0.00089,-0.00215,-0.00416,-0.0001
+is_intersection_target_native,Topology,insufficient evidence to remove,True,True,,True,True,0.00015,-0.00038,0.00061,-0.00194,-0.0049,0.00091,0.00026,-0.00029,0.00081,-0.00142,-0.00411,0.00109
+intersection_match,Topology,insufficient evidence to remove,True,True,,True,True,7e-05,-0.00072,0.00077,-0.0015,-0.00326,0.00022,3e-05,-0.00059,0.00064,-0.00034,-0.00201,0.00134
+interior_junction_count_ref,Topology,insufficient evidence to remove,True,True,,True,True,-0.00022,-0.00134,0.00067,-0.00119,-0.00368,0.00169,-0.00011,-0.00105,0.00062,-0.00115,-0.00329,0.00113
+interior_junction_count_target,Topology,insufficient evidence to remove,True,True,6,True,True,-0.00017,-0.00116,0.00066,-0.0009,-0.00318,0.00166,-4e-05,-0.00085,0.00068,-0.00045,-0.00242,0.00161
+interior_junction_count_delta,Topology,insufficient evidence to remove,True,True,6,True,True,0.00019,-0.00051,0.00088,-0.00133,-0.00367,0.00136,0.00026,-0.00034,0.00083,-0.00199,-0.00423,0.00048
+interior_connector_jaccard,Topology,insufficient evidence to remove,True,True,6,False,False,-0.001,-0.00257,0.00031,0.00036,-0.00231,0.00301,-0.00111,-0.0023,3e-05,0.00132,-0.00134,0.00401
+interior_junction_position_sim,Topology,insufficient evidence to remove,True,True,6,True,True,-9e-05,-0.0012,0.00082,-0.00339,-0.00544,-0.00143,-1e-05,-0.00092,0.00078,-0.0025,-0.00427,-0.00084
+shared_anchor_count,Topology,insufficient evidence to remove,True,True,,True,True,-0.00014,-0.00069,0.00041,-0.0005,-0.00308,0.00234,2e-05,-0.00048,0.00055,-0.00024,-0.00266,0.00213
+ref_coverage,Alignment Coverage,insufficient evidence to remove,True,True,,False,False,0.00068,-0.0004,0.00198,0.00049,-0.00294,0.0051,0.00075,-0.00015,0.00178,-0.00022,-0.00384,0.00396
+target_coverage,Alignment Coverage,insufficient evidence to remove,True,True,,True,True,0.00026,-0.00045,0.00096,-0.00173,-0.00387,0.00042,0.0001,-0.00054,0.00075,-0.0012,-0.00317,0.00077
+min_coverage,Alignment Coverage,insufficient evidence to remove,True,True,8,True,True,-0.00015,-0.00083,0.00049,-0.00035,-0.00248,0.00163,7e-05,-0.00056,0.00068,-0.00121,-0.00357,0.00085
+coverage_ratio,Alignment Coverage,redundant as a set,False,False,8,True,True,0.00039,-0.0005,0.00124,-0.00459,-0.0075,-0.00152,0.00027,-0.00044,0.00103,-0.0032,-0.0058,-0.00069
+max_coverage,Alignment Coverage,insufficient evidence to remove,True,True,,False,False,-0.00053,-0.00224,0.00104,0.00197,-0.00202,0.00651,-0.00042,-0.00197,0.00098,0.00186,-0.00167,0.00597
+graphlet_similarity,Graphlet,insufficient evidence to remove,True,True,,True,True,4e-05,-0.00103,0.00105,-0.00196,-0.0048,0.00085,-6e-05,-0.00091,0.00084,-0.00136,-0.00374,0.00107
+endpoint_degree_similarity,Graphlet,insufficient evidence to remove,True,True,,True,True,0.00034,-0.00078,0.00143,-0.00053,-0.00284,0.00185,0.00032,-0.0007,0.00127,-0.00108,-0.0033,0.00104
+clustering_coef_ref,Clustering,insufficient evidence to remove,True,True,,False,True,-0.00035,-0.00149,0.00061,0.00078,-0.00147,0.00322,-0.00028,-0.00135,0.00066,0.00057,-0.00166,0.00296
+clustering_coef_target,Clustering,insufficient evidence to remove,True,True,,False,False,0.00093,-0.00018,0.00245,-0.00014,-0.00319,0.00386,0.00063,-0.00037,0.00191,0.00027,-0.00238,0.00374
+clustering_coef_delta,Clustering,insufficient evidence to remove,True,True,,True,True,0.00022,-0.00069,0.00116,-0.00099,-0.00323,0.0017,0.00027,-0.00048,0.00107,-0.00124,-0.00333,0.00098
+sinuosity_ref,Sinuosity,insufficient evidence to remove,True,True,3,True,True,1e-05,-0.0007,0.00065,-0.001,-0.00251,0.00051,-9e-05,-0.00067,0.00046,-0.00098,-0.00231,0.00044
+sinuosity_target,Sinuosity,redundant as a set,False,False,2,True,True,0.00044,-0.00025,0.00121,-0.00139,-0.00301,0.00023,0.00033,-0.0002,0.0009,-0.00069,-0.00222,0.00086
+sinuosity_delta,Sinuosity,insufficient evidence to remove,True,True,3,True,True,-0.00016,-0.00106,0.00058,-0.00139,-0.00334,0.00041,6e-05,-0.0008,0.00078,-0.00169,-0.00366,0.00014
+heading_consistency_ref,Heading Consistency,insufficient evidence to remove,True,True,3,True,True,0.00068,-0.00019,0.00163,-0.00246,-0.00429,-0.00066,0.00062,-0.00017,0.00143,-0.00214,-0.00392,-0.00037
+heading_consistency_target,Heading Consistency,insufficient evidence to remove,True,True,2,False,True,0.00071,-0.00043,0.00214,-0.00031,-0.00327,0.00317,0.00062,-0.00034,0.00186,-0.00032,-0.00313,0.00273
+heading_consistency_delta,Heading Consistency,insufficient evidence to remove,True,True,3,True,True,-9e-05,-0.00114,0.00086,-0.0017,-0.00399,0.0009,-9e-05,-0.001,0.00071,-0.00027,-0.00266,0.00216
+vertex_density_ref,Vertex Density,insufficient evidence to remove,True,True,7,True,True,0.00051,-0.00015,0.00108,-0.00112,-0.0032,0.00106,0.0007,3e-05,0.00143,-0.00086,-0.00278,0.00101
+vertex_density_target,Vertex Density,redundant as a set,False,False,7,False,False,1e-05,-0.00101,0.00103,-6e-05,-0.003,0.00372,0.00031,-0.00078,0.00149,0.00044,-0.00239,0.00382
+vertex_density_ratio,Vertex Density,insufficient evidence to remove,True,True,,True,True,0.00024,-0.00052,0.00093,-0.00185,-0.00424,0.00049,0.0003,-0.00045,0.00102,-0.00165,-0.00415,0.0009
+min_length_m,Length,redundant as a set,False,False,7,True,True,0.00031,-0.00071,0.00139,-0.00068,-0.00301,0.00197,0.0004,-0.00057,0.00147,-0.00075,-0.00327,0.00181
+aligned_length_m,Length,insufficient evidence to remove,True,True,,True,True,0.00018,-0.00092,0.0012,-0.00112,-0.00405,0.00188,0.00031,-0.00054,0.00118,-0.00064,-0.00307,0.00209
+shape_complexity_ref,Shape Complexity,insufficient evidence to remove,True,True,,True,True,-0.00011,-0.00129,0.00101,-0.00024,-0.00199,0.00169,-0.00015,-0.00112,0.00077,0.00023,-0.0013,0.00184
+shape_complexity_target,Shape Complexity,insufficient evidence to remove,True,True,,True,True,0.00022,-0.00048,0.0008,-0.00068,-0.00356,0.00227,0.00037,-0.00023,0.00092,-0.00073,-0.00338,0.00201
+shape_complexity_delta,Shape Complexity,insufficient evidence to remove,True,True,,True,True,0.0006,-3e-05,0.00124,-0.00124,-0.0035,0.00094,0.00049,-6e-05,0.00104,-0.00036,-0.0025,0.00163
+has_parallel_sibling_ref,Parallel Sibling,redundant as a set,False,False,10,True,True,0.00018,-0.00062,0.00082,-0.00256,-0.00459,-0.00055,0.00019,-0.00052,0.00077,-0.00247,-0.00439,-0.00055
+parallel_fraction_ref,Parallel Sibling,insufficient evidence to remove,True,True,10,True,True,0.00086,0.00013,0.00162,-0.00243,-0.00412,-0.00074,0.00075,5e-05,0.00143,-0.0015,-0.00378,0.00105
+offset_vs_half_corridor_ratio,Parallel Sibling,insufficient evidence to remove,True,True,,False,False,-0.00059,-0.00167,0.0004,0.00027,-0.00298,0.00338,-0.00045,-0.00139,0.00039,0.00036,-0.00255,0.00323
+offset_over_expected_halfwidth,Parallel Sibling,redundant as a set,False,False,4,True,True,0.00118,-0.00045,0.00331,-0.00415,-0.00778,-0.00053,0.00097,-0.00036,0.00273,-0.00345,-0.00725,0.00015
+likely_representation_mismatch,Parallel Sibling,insufficient evidence to remove,True,True,,True,True,-0.0001,-0.00064,0.00035,-0.00019,-0.00239,0.00206,-0.00018,-0.00067,0.00027,0.00017,-0.00203,0.00238
+crossing_angle_min_ref,Crossing Angle,insufficient evidence to remove,True,True,,False,False,0.00089,-0.00088,0.00294,0.00278,-0.00297,0.01045,0.0007,-0.00068,0.00239,0.00286,-0.00202,0.00929
+transverse_neighbor_fraction_ref,Crossing Angle,insufficient evidence to remove,True,True,,False,True,0.00112,2e-05,0.00263,0.00056,-0.00267,0.00395,0.00098,0.0,0.00225,-1e-05,-0.00279,0.00296
+crossing_angle_min_target,Crossing Angle,insufficient evidence to remove,True,True,,True,True,0.00119,0.0002,0.00232,-0.0049,-0.01055,-0.00097,0.00117,0.00033,0.00207,-0.00426,-0.00914,-0.00091
+transverse_neighbor_fraction_target,Crossing Angle,insufficient evidence to remove,True,True,,False,False,-0.00142,-0.00325,0.00011,0.00136,-0.00128,0.00416,-0.00114,-0.00274,0.00022,0.00097,-0.00178,0.00348
+post_node_continuation_m,Intersection Overlap,insufficient evidence to remove,True,True,,True,True,0.00124,-0.00034,0.00287,-0.00039,-0.0032,0.0023,0.00121,-0.00013,0.00258,-0.00101,-0.00417,0.00206
+endpoint_heading_divergence,Intersection Overlap,insufficient evidence to remove,True,True,,False,False,-0.00114,-0.00293,0.00031,-0.00016,-0.00263,0.00232,-0.00106,-0.00249,0.00019,0.00019,-0.00241,0.00292

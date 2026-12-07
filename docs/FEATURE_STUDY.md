@@ -17,6 +17,61 @@
 
 **Principle (Brad's caution):** drop a feature only on positive evidence that it doesn't help, on the human-label development regions and every reportable slice, *after* its inputs are verified present and correct. If the evidence is inconclusive, keep it ("insufficient evidence to remove", which is not the same as demonstrated benefit), or MOVE it if it needs network context. Conclusions are scoped to models trained on human labels.
 
+## Results and recommendation (2026-12-07)
+
+**Keep the 83 features in production for now** (Brad, 2026-12-07). 16 of them can be left out together with no measurable loss, but leaving them out gains little, and the planned holdout read is too small to confirm it. The holdout models were never run, so every result here is **exploratory**.
+
+Files: [`research/feature_study_2026-12/`](../research/feature_study_2026-12/README.md). Δ is always reduced − full; brackets are 95% CIs.
+
+**Per-feature verdicts** ([`features.csv`](../research/feature_study_2026-12/features.csv)):
+
+| Verdict | Features | Meaning |
+|---|---|---|
+| KEEP | 1 | `class_similarity`: removing it is clearly worse in both schemes |
+| redundant as a set | 16 | can be left out together; not a DROP, because there's no positive reason to remove them |
+| insufficient evidence to remove | 65 | kept. Network-context features here would be MOVE once a network stage exists |
+| untestable here | 1 | `route_prefix_match` is missing on every labelled pair |
+| DROP, REVIVE | 0 | no revived feature helps with a CI that excludes 0 |
+
+**How the screen went:**
+- 60 features are individually non-inferior on removal in both the region and dataset schemes. That is mostly redundancy: the features fall into 10 duplicate groups covering 35 features.
+- **Most "better when removed" results were noise.** The first screen shared one unlucky 5-seed F0 run. After rescoring against 35 F0 fits, 16 removals still looked better; on fresh seeds only 5 did, with tiny effects.
+- A 5-seed run has a logloss SD of about 0.002 from training randomness alone, against a margin of 0.003. Later comparisons use 20 seeds, except where noted.
+
+**The 67-feature set against 83:**
+
+| Check | Result |
+|---|---|
+| Development labels, road datasets (2,872) | ΔAUC +0.0005 [−0.0015, 0.0033], Δlogloss −0.0038 [−0.0084, 0.0008] |
+| Same, 133 questionable labels removed or flipped | F1 changes by 0.002 at most. AUC passes; logloss is inconclusive, with point estimates inside the margin |
+| Stitched output, 12 road datasets, 204 curated labels (5 seeds) | edge F1 −0.0025 [−0.0093, 0.0054]; exact match −0.015 [−0.030, 0.001] |
+| OSM drift, 60 areas in 40 countries, 148 days | passes for split/merge, geometry edits and new ways beside existing ones |
+| 55 audited redrawn roads | both find all 55 |
+| Bike (83 pairs, one region) | logloss +0.021; too small to judge |
+
+- Survivors in each duplicate group were chosen on the same development labels, so these estimates are optimistic.
+- The questionable labels account for much of the logloss gain, so the claim is "as good", not "better".
+
+**Why the holdout wasn't read:**
+- The margins are tight enough: a change the size of either goes with about 0.15 pp of F1, against the 0.5 pp ceiling.
+- **Power is too low.** At those margins a 7-region read passes 56% of the time if the gain is as large as on development, and 3% if the sets are truly equal. The plan asks for 80%.
+- F3fb equals F0, because nothing is revived, so the fallback test is empty.
+- The holdout is kept for a later model that also changes the training data.
+
+**Deviations from the plan:**
+- Two stage-0 descriptive checks read holdout labels in aggregate (an end-only-match count, and by-label summaries of the revived features). No model was fitted to or scored on them, and the numbers aren't used. Any later registration must disclose this.
+- F1 and F2 weren't run in stage 3, and neither were the synthetic suite or the open full-vs-clip checks. They no longer affect this decision, but **0.6 (pair-local only) still needs F1**.
+- `junction_angle_similarity` wasn't revived, because its code was never committed. The revived pool is 10 features.
+
+**What would help more than pruning:**
+- **Training data.** In a scratch test, 1,287 automatically labelled OSM-drift examples cut wrong accepts on new vehicle ways beside existing ones from 7.4% to 4.9% in unseen countries. They also lowered confidence on redrawn roads (54 of 55 found instead of 55), which met the harm rule written beforehand. So it's on hold until there is a larger, fresh audited set.
+- **Boston's confidence-drop prune (0.96)** was tuned on an older model. With models that never saw Boston labels, it leaves edge F1 unchanged (0.876 with, 0.875 without) and raises unmatched streets from 1.6% to 3.5%. Check it on the shipped model.
+
+**Open questions for Brad:**
+- Does `match` include the next block of the same street, touching end to end with no overlap? 120 of 2,389 development match labels (5.0%) look like that.
+- Re-verifying the parked labels, and labelling new regions for a true confirmation.
+- Durable snapshot hosting.
+
 ## Progress
 
 Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, input fixes and the S1 baseline; M3 stages 0–2; M4 the recommendation.
@@ -200,7 +255,7 @@ Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, 
 A feature that fails is FIXed and re-run. Invariance sensitivity triggers a FIX attempt. It becomes a DROP reason only if no fix works and the value comes from digitisation artefacts.
 
 **Stage 1: screen, every feature and every group** (development H only):
-- Drop-one for each of the 83 current and 11 revived features, and drop-group for each of the 17 categories and the revived groups.
+- Drop-one for each of the 83 current features, add-one for the 10 revived ones, and drop-group for each of the 17 categories and the revived groups.
 - Leave-one-region-out and leave-one-dataset-out.
 - **Redundancy clusters** come from training-fold Spearman correlation **plus** mutual information **plus** missingness patterns, across categories.
   - Within a cluster, drop-one is uninformative, so the cluster gets a group drop and a "keep-best-one" variant.
@@ -264,9 +319,9 @@ Parked pairs are reported descriptively. Development numbers are development evi
 4. **Migration to S1** (✅ #501, audited); input fixes (#493, #499, #500); then the FEATURE_VERSION bump, the S1 backfill, the F0 refit/reship and the H baseline **(M2)**.
 5. ✅ **O pilot** (3 cities): finding: circular, so not used for verdicts. Revision 2 of this plan, with the holdout frozen.
 6. **S suite** (calibrated on development H) and **side-car revived features**; harness: development/holdout split, macro-by-region, slices, label-noise sensitivity.
-7. **Stages 0–2** **(M3)**. Results go to `research/feature_study_2026-12/`.
-8. **Stage 3** plus the stitch-gate checks, δ justification and power simulation; then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
-9. **Recommendation** (results section here), and the F3 branch ready for a reship decision.
+7. ✅ **Stages 0–2** **(M3)**, except the synthetic suite and the open clip checks. Results go to `research/feature_study_2026-12/`.
+8. **Stage 3** (✅ F0 vs F3; F1 and F2 not run; stage 4 not run, see Results) plus the stitch-gate checks, δ justification and power simulation; then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
+9. ✅ **Recommendation** (Results, above): keep 83 for now, so there is no F3 branch.
 
 Push notifications to Brad: M2 (S1 baseline), M3 (stages 0–2 done), the stage-4 registration, M4 (recommendation), and whenever blocked.
 
