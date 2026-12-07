@@ -317,6 +317,14 @@ TypeSafe's `jev-1.13` "System One" decision model (via OpenRouter's alpha decisi
 
 ---
 
+## Ten removed features, retested (2026-12-07)
+
+The feature study added these back to the 83-feature model, one at a time and in bundles, on 20 development regions: `length_ratio`, `centroid_distance_m`, `overlap_ratio`, `oneway_match`, `speed_limit_similarity`, `same_traffic_tier`, `tier_incompatible`, `projection_distance_m`, `cardinal_direction_mismatch`, `alignment_at_intersection`.
+
+**None helps with a CI that excludes 0**, alone or together. The traffic-tier pair has the best point estimate (AUC +0.0017, logloss −0.003). Numbers: [`revived.csv`](../research/feature_study_2026-12/revived.csv); limits: [`FEATURE_STUDY.md`](FEATURE_STUDY.md#results-and-recommendation-2026-12-07).
+
+---
+
 ## Template for Future Entries
 
 ### Feature Name (Removed/Parked YYYY-MM-DD)
