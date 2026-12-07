@@ -12,7 +12,8 @@ from crosswalk.labeling.label_store import LabelStore
 from crosswalk.labeling.osm_drift import load_osm_drift_examples, osm_drift_path
 from crosswalk.matching.ml import MLMatcher
 
-from .test_model_holdout import FAST_XGB, _make_labels_dir
+from .test_model_holdout import DATASETS, FAST_XGB, _make_labels_dir
+from .test_train_eval_integrity import _make_labels_dir as make_agent_labels_dir
 
 REPO_LABELS = Path(__file__).parents[2] / "labels"
 
@@ -97,6 +98,56 @@ def test_examples_sharing_a_holdout_segment_leave_the_reporting_model_only(label
     meta = matcher.training_metadata
     assert 0 < meta["counts"]["osm_drift_train"] < 40
     assert meta["refit"]["counts"]["osm_drift"] == 40
+
+
+def test_reporting_model_calibrates_on_examples_but_scores_f1_on_humans(labels_dir, monkeypatch):
+    examples = write_osm_examples(labels_dir)
+    cv_f1_sizes, calibrations = [], []
+    real_f1, real_iso = ml_module.f1_score, ml_module.fit_isotonic_oof
+
+    def f1_spy(y_true, *args, **kwargs):
+        if not calibrations:  # only the CV folds score F1 before the first calibrator
+            cv_f1_sizes.append(len(y_true))
+        return real_f1(y_true, *args, **kwargs)
+
+    def iso_spy(oof, y):
+        calibrations.append(np.asarray(y).copy())
+        return real_iso(oof, y)
+
+    monkeypatch.setattr(ml_module, "f1_score", f1_spy)
+    monkeypatch.setattr(ml_module, "fit_isotonic_oof", iso_spy)
+    matcher, _ = _train(labels_dir, osm_examples=True)
+    n_human = matcher.training_metadata["counts"]["human_train"]
+    assert sum(cv_f1_sizes) == n_human
+    assert len(calibrations[0]) == n_human + 40
+    expected = examples.sort_values(["gers_id", "target_id"])["label"] == "match"
+    assert calibrations[0][n_human:].tolist() == expected.astype(int).tolist()
+
+
+def test_excluding_a_dataset_leaves_out_its_countrys_examples(labels_dir):
+    country = DATASETS[-1].split("_")[0]
+    write_osm_examples(labels_dir, country=[country if i < 15 else "zz" for i in range(40)])
+    matcher, _ = _train(labels_dir, osm_examples=True, exclude_datasets=[DATASETS[-1]])
+    assert matcher.training_metadata["counts"]["osm_drift_train"] == 25
+
+
+def test_examples_keep_full_weight_beside_agent_labels(tmp_path, monkeypatch):
+    xgb = pytest.importorskip("xgboost")
+    labels_dir = make_agent_labels_dir(tmp_path, n_human=40, n_agent=10)
+    write_osm_examples(labels_dir)
+    real_fit, weights = xgb.XGBClassifier.fit, []
+
+    def spy(self, X, y, *args, **kwargs):
+        if kwargs.get("sample_weight") is not None:
+            weights.append(np.asarray(kwargs["sample_weight"]))
+        return real_fit(self, X, y, *args, **kwargs)
+
+    monkeypatch.setattr(xgb.XGBClassifier, "fit", spy)
+    _train(labels_dir, osm_examples=True, agent_weight=0.5, refit_full=True)
+    assert len(weights) == 2  # reporting model and refit
+    for w in weights:
+        assert (w[-40:] == 1.0).all()
+        assert (w == 0.5).sum() == 10
 
 
 def test_loader_excludes_countries_and_rejects_bad_files(labels_dir):

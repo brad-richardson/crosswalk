@@ -157,6 +157,9 @@ class TestModelEvaluation:
                 refit_full=True,
                 seed=int(split.get("random_state", 42)),
                 test_size=float(split.get("test_size", 0.2)),
+                osm_examples=bool(
+                    (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
+                ),
             )
             assert (reference.training_metadata["refit"]["training_data_sha256"]) == (
                 bundled_refit.get("training_data_sha256")

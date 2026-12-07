@@ -4,9 +4,11 @@
 
 **Answer:** yes, at a small cost in confidence. The examples narrowly failed both rules written before their tests. They were adopted anyway, because a wrong match is much worse than a lost one (Brad, 2026-12-07).
 
+**Cost: more missed matches on sidewalks** (6.0% → 8.3% of matches in unseen regions), with no fewer wrong ones. Every example is a vehicle road. See "Human labels by type".
+
 **Open: Boston's prune floor.** This change sets it to 0.94, which was chosen on models that never saw Boston labels. With the models that ship, 0.96 does better on wrong links. See "Shipped models" below.
 
-The examples are in [`labels/auto/osm_drift`](../../labels/auto/osm_drift/README.md). All results are for vehicle roads and the 83-feature model.
+The examples are in [`labels/auto/osm_drift`](../../labels/auto/osm_drift/README.md). All results are for the 83-feature model, and for vehicle roads unless stated.
 
 ## Unseen countries
 
@@ -26,6 +28,22 @@ Two country folds, 20 seeds. Each half is scored by models whose examples came f
 - Human labels, leave-one-region-out, road datasets: AUC +0.0002 [−0.003, 0.003], logloss 0.000 [−0.009, 0.010].
 - Adding the audited pairs to training as well made no real difference.
 - Redrawn roads were judged blind, by eye, by one auditor (Claude, not a person). 25 of 216 were unclear and are left out.
+
+## Human labels by type
+
+Leave-one-region-out on the feature study's development labels, cutoff 0.5, mean of 20 seeds, without examples from the held-out country. Added after review, with no rule written beforehand.
+
+| Human labels, unseen regions | Missed matches | Wrong matches |
+|---|---|---|
+| Roads (2,872 pairs, 1,681 matches) | 124.5 → 137.6 | 205.9 → 201.3 |
+| Sidewalks and footpaths (957 pairs, 563 matches) | **34.0 → 47.0** | 47.0 → 46.4 |
+| Trails (138 pairs, 107 matches) | 6.5 → 9.0 | 6.9 → 4.9 |
+| Boston bike network (83 pairs, 38 matches) | 0.8 → 1.3 | 12.2 → 11.9 |
+
+- **Sidewalks:** +13.6 missed per 1,000 pairs [5.7, 23.3], worse with all 20 seeds. More than half of it is Philadelphia. Only 5 regions, so the CI is rough.
+- **Roads:** +4.5 missed per 1,000 pairs [−0.6, 11.9] and −1.6 wrong [−6.4, 1.4]; neither is clear.
+- The clear gain is on OSM changes, not on these human-labelled local datasets.
+- Seattle sidewalks' prune floor (0.90) hasn't been rechecked, because Seattle is in the unread holdout. It may now drop more correct links.
 
 ## Stitched output, models that never saw the city
 

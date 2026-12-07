@@ -13,7 +13,7 @@ For usage instructions, see [README.md](../README.md). For development workflow,
 - **Features**: 83 features across 17 categories (defined in `src/crosswalk/config.py::FEATURE_COLUMNS`)
 - **Production location**: bundled `src/crosswalk/_model/matcher_model_combined.joblib`
 - **Local training output**: `data/models/matcher_model_combined.joblib`
-- **Training**: `crosswalk train` (trains on all labeled data in `labels/`)
+- **Training**: `crosswalk train` (trains on the human labels plus the automatic examples in `labels/auto/osm_drift`)
 - **Parallelization**: Uses `ProcessPoolExecutor` with worker initialization for feature computation
 - **Auto Model Selection**: the advisory labeling workflow can use a local geometry-only model for datasets with low name coverage (< 50%)
 
@@ -190,14 +190,16 @@ deploy (calibrated model, `PYTHONHASHSEED=0`):
 | us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
 | us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
 
-Boston's floor is now **0.94**. The bundled model also trains on automatic OSM-drift
+The table describes the model shipped at the time. Boston's floor is now **0.94**, picked on
+the labels it was scored on; the gate command wasn't rerun. The bundled model also trains on automatic OSM-drift
 examples, which shift confidences down, so 0.96 would drop more correct links. Numbers:
 [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
 
 Seattle's lower-confidence sidewalks over-prune at 0.96 (filtered F1 regresses to
 0.848, below keep-all); 0.90 is its F1/exact-maximizing point, which is why it
-carries its own allowlist floor. Both shipped datasets were tuned via the #284
-sweep recipe. Adding a new dataset to the allowlist requires the same per-dataset
+carries its own allowlist floor. It hasn't been rechecked with the OSM-drift examples,
+because Seattle is in the feature study's unread holdout. Both datasets were first tuned
+via the #284 sweep recipe. Adding a new dataset to the allowlist requires the same per-dataset
 tuning first (see SCALING_ROADMAP M2) — datasets are never pruned on an untuned
 inherited default.
 

@@ -1051,12 +1051,15 @@ class MatcherSettings(BaseSettings):
     # datasets. Tune a new dataset via the #284 sweep recipe (see SCALING_ROADMAP
     # M2) BEFORE adding its floor to the allowlist.
     #
-    # Shipped allowlist (validated under the #271 stitch gate):
+    # Shipped allowlist (both first validated under the #271 stitch gate):
     #   us_boston_streets    0.94  (0.96 until 2026-12-07; lowered with the OSM-drift
     #                               training examples, which shift confidences down.
+    #                               Picked on the labels it was scored on, and the gate
+    #                               command wasn't rerun:
     #                               research/osm_drift_examples_2026-12/README.md)
     #   us_seattle_sidewalks 0.90  (27-label slice: 0.8665 -> 0.8913, 0.40 -> 0.50;
-    #                               0.96 regresses this set below keep-all)
+    #                               0.96 regresses this set below keep-all; not
+    #                               rechecked since the OSM-drift examples)
     # Set an allowlist value <= 0 to keep a dataset explicitly disabled.
     #
     # CALIBRATED-ONLY OPERATING POINTS. Every validated floor was tuned on
