@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 # Keep these in sync with crosswalk.config (enforced by the parity test).
-SLIVER_SPAN_THRESHOLD = 0.10  # fraction of segment length (dimensionless)
+SLIVER_SPAN_THRESHOLD = 0.50  # fraction of segment length (dimensionless)
 SLIVER_ABS_OVERLAP_M = 5.0  # absolute overlap floor (meters)
 
 _EARTH_RADIUS_M = 6371008.8  # mean Earth radius (IUGG)

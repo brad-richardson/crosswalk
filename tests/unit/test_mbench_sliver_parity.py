@@ -31,9 +31,9 @@ def test_thresholds_match():
     assert mbench_sliver.SLIVER_ABS_OVERLAP_M == matcher_config.SLIVER_ABS_OVERLAP_M
 
 
-# Representative inputs including the boundary values (0.10 span, 5 m overlap),
+# Representative inputs including the boundary values (0.50 span, 5 m overlap),
 # missing (None) fracs/lengths, and NaN.
-_FRACS = [None, 0.0, 0.02, 0.05, 0.099, 0.10, 0.11, 0.5, 1.0, float("nan")]
+_FRACS = [None, 0.0, 0.02, 0.05, 0.10, 0.20, 0.499, 0.50, 0.51, 1.0, float("nan")]
 _LENS = [None, 0.0, 1.0, 4.9, 5.0, 50.0, 200.0, 2000.0, float("nan")]
 
 

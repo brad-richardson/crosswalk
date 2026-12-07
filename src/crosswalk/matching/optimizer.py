@@ -1388,12 +1388,11 @@ def _expand_greedy_matches(
 # genuine-but-contested N:1 fans it cannot geometrically distinguish from a true
 # over-merge: those keep their real edge (as REVIEW), never losing coverage.
 #
-# The trigger is deliberately narrower than loosening ``SLIVER_SPAN_THRESHOLD``
-# (config.py documents that as rejected: it risks dropping legitimate short
-# matches). The span test only fires for edges that are ALSO contested — a rival
-# edge sharing the same ref or target scores strictly higher — so an edge with no
-# competing claim (the case the existing sliver / confidence machinery already
-# governs) is never touched. And using max(ref_span, tgt_span) rather than min
+# This covers overlaps of 5 m and more, which the sliver rule never drops, so the
+# trigger is deliberately narrow. The span test only fires for edges that are ALSO
+# contested — a rival edge sharing the same ref or target scores strictly higher —
+# so an edge with no competing claim (the case the existing sliver / confidence
+# machinery already governs) is never touched. And using max(ref_span, tgt_span) rather than min
 # keeps every genuine asymmetric-coverage match (one side's span near 1.0 — e.g.
 # a short ref fully consumed by a long target) exempt, no matter how small its
 # OTHER side's span is.

@@ -3003,14 +3003,14 @@ def _line_of_length_m(length_m, lat=42.36, lon=-71.06):
 class TestSliverConfigRule:
     """The centralized numeric hybrid rule in ``crosswalk.config.is_sliver_edge``.
 
-    Sliver iff BOTH: max(ref_span, tgt_span) < 0.10 (fraction gate) AND
+    Sliver iff BOTH: max(ref_span, tgt_span) < 0.50 (fraction gate) AND
     max(ref_span*ref_len, tgt_span*tgt_len) < 5.0 m (absolute-overlap gate).
     """
 
     def test_threshold_values(self):
         from crosswalk.config import SLIVER_ABS_OVERLAP_M, SLIVER_SPAN_THRESHOLD
 
-        assert SLIVER_SPAN_THRESHOLD == 0.10
+        assert SLIVER_SPAN_THRESHOLD == 0.50
         assert SLIVER_ABS_OVERLAP_M == 5.0
 
     def test_tiny_overlap_short_segments_is_sliver(self):
@@ -3024,23 +3024,24 @@ class TestSliverConfigRule:
         from crosswalk.config import is_sliver_edge
 
         # 9% of a 2 km ref = 180 m of real road. Passes the fraction gate
-        # (0.09 < 0.10) but the 180 m absolute overlap is far above 5 m, so the
+        # (0.09 < 0.50) but the 180 m absolute overlap is far above 5 m, so the
         # hybrid rule keeps it as a SUBSTANTIVE edge (the key fix over frac-only).
         assert not is_sliver_edge(0.09, 0.05, 2000.0, 50.0)
 
     def test_short_stub_large_fraction_not_sliver_residual_limit(self):
         from crosswalk.config import is_sliver_edge
 
-        # 0.6 m of a 4 m stub = 15% span. Only 0.6 m physically overlaps, yet the
-        # AND rule requires the fraction gate and 0.15 is NOT < 0.10, so this is
+        # 2.4 m of a 4 m stub = 60% span. Only 2.4 m physically overlaps, yet the
+        # AND rule requires the fraction gate and 0.60 is NOT < 0.50, so this is
         # (documented) NOT a sliver -- the residual limitation of the AND rule.
-        assert not is_sliver_edge(0.15, 0.15, 4.0, 4.0)
+        assert not is_sliver_edge(0.60, 0.60, 4.0, 4.0)
 
-    def test_boundary_010_not_sliver(self):
+    def test_boundary_050_not_sliver(self):
         from crosswalk.config import is_sliver_edge
 
         # Fraction exactly at threshold: strict < excludes it regardless of length.
-        assert not is_sliver_edge(0.10, 0.10, 1.0, 1.0)
+        assert is_sliver_edge(0.499, 0.499, 1.0, 1.0)
+        assert not is_sliver_edge(0.50, 0.50, 1.0, 1.0)
 
     def test_uses_max_not_min_fraction(self):
         from crosswalk.config import is_sliver_edge
@@ -3187,20 +3188,28 @@ class TestSliverOverlapAndBorderline:
         assert edge_is_borderline(edge, ref_lens, tgt_lens)
         assert edge_sliver_tag(edge, ref_lens, tgt_lens) == "BORDERLINE"
 
-    def test_borderline_just_above_span_threshold(self):
-        # Span 0.12 (> 0.10 sliver gate, < 0.15 band) with short segments -> BORDERLINE.
-        from crosswalk.matching.sliver import edge_is_borderline, edge_is_sliver
+    def test_borderline_band_does_not_scale_with_sliver_threshold(self):
+        # The band has no meter limit, so it stays at 15%: under that a long overlap
+        # is BORDERLINE, above it the edge is untagged.
+        from crosswalk.matching.sliver import edge_sliver_tag, group_segment_lengths_m
 
         group = {
-            "ref_geometries": {"r": _line_of_length_m(30.0)},
-            "target_geometries": {"t": _line_of_length_m(30.0)},
+            "ref_geometries": {"r": _line_of_length_m(100.0)},
+            "target_geometries": {"t": _line_of_length_m(100.0)},
         }
-        from crosswalk.matching.sliver import group_segment_lengths_m
+        lens = group_segment_lengths_m(group)
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.12, 0.0, 0.12), *lens) == "BORDERLINE"
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.18, 0.0, 0.18), *lens) is None
 
-        ref_lens, tgt_lens = group_segment_lengths_m(group)
-        edge = _frac_edge("r", "t", 0.0, 0.12, 0.0, 0.12)
-        assert not edge_is_sliver(edge, ref_lens, tgt_lens)
-        assert edge_is_borderline(edge, ref_lens, tgt_lens)
+    def test_short_overlap_under_half_is_tagged_sliver(self):
+        from crosswalk.matching.sliver import edge_sliver_tag, group_segment_lengths_m
+
+        group = {
+            "ref_geometries": {"r": _line_of_length_m(10.0)},
+            "target_geometries": {"t": _line_of_length_m(10.0)},
+        }
+        lens = group_segment_lengths_m(group)
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.45, 0.0, 0.45), *lens) == "SLIVER"
 
     def test_sliver_is_never_also_borderline(self):
         from crosswalk.matching.sliver import (

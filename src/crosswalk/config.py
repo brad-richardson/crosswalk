@@ -111,17 +111,23 @@ OPTIMIZER_ALIGNMENT_RESCUE_MAX_ENDPOINT_GAP_M = 25.0
 #
 # The two tests are AND-ed. This means the fraction test is a NECESSARY gate, so
 # there is a residual limitation the hybrid rule does NOT catch: a very short
-# stub with a LARGE coverage fraction but tiny absolute overlap (e.g. 0.6 m of a
-# 4 m stub = 15% span) passes the fraction gate (0.15 is not < 0.10) and is
-# therefore classified as NOT a sliver even though only 0.6 m physically
+# stub with a LARGE coverage fraction but tiny absolute overlap (e.g. 2.4 m of a
+# 4 m stub = 60% span) fails the fraction gate (0.60 is not < 0.50) and is
+# therefore classified as NOT a sliver even though only 2.4 m physically
 # overlaps. Catching that case would require an OR / absolute-only rule, which
 # was rejected here because it risks dropping legitimate short-segment matches.
+#
+# The fraction was 0.10 until 2026-12, set from audited Boston groups. It is 0.50
+# because Brad re-reviewed the 67 road pairs labelled match with under 5 m of
+# overlap and 10-50% coverage: 59 were no_match, 6 unsure and 2 match. Many are
+# pieces inside a junction that the other network doesn't draw. See
+# research/sliver_span_2026-12/README.md.
 #
 # Edges with missing/unknown alignment fractions default to a full [0,1] span
 # (1.0) and edges with missing/unknown lengths default to +inf meters, so an
 # unmeasurable edge is NEVER classified as a sliver (we never drop what we
 # cannot measure).
-SLIVER_SPAN_THRESHOLD = 0.10  # fraction of segment length (dimensionless)
+SLIVER_SPAN_THRESHOLD = 0.50  # fraction of segment length (dimensionless)
 SLIVER_ABS_OVERLAP_M = 5.0  # absolute overlap floor (meters)
 
 # DISPLAY-ONLY near-sliver band. Not consumed by the optimizer or any label
@@ -129,15 +135,13 @@ SLIVER_ABS_OVERLAP_M = 5.0  # absolute overlap floor (meters)
 # does NOT tag but which sit in the same junction-kiss regime the panel argues
 # over. An edge is BORDERLINE (see crosswalk.matching.sliver.edge_is_borderline)
 # when it is NOT a sliver yet its larger coverage fraction is still below this
-# band. The band (1.5x the sliver span threshold) captures two cases:
-#   1. Edges that fail the sliver test ONLY on the 5 m absolute floor — a tiny
-#      span fraction (< SLIVER_SPAN_THRESHOLD) that maps to >= 5 m on a long
-#      urban segment (e.g. 2.9% of a 200 m ref). These are exactly the edges the
-#      strict rule leaves untagged on dense datasets.
-#   2. Edges sitting just above the fraction threshold
-#      (SLIVER_SPAN_THRESHOLD <= max span frac < this band) — "near the
-#      boundary" — where inclusion/exclusion is genuinely contested.
-SLIVER_BORDERLINE_SPAN_THRESHOLD = 1.5 * SLIVER_SPAN_THRESHOLD  # 0.15
+# band. These are edges that fail the sliver test ONLY on the 5 m absolute floor:
+# a tiny span fraction that maps to >= 5 m on a long urban segment (e.g. 2.9% of a
+# 200 m ref), which the strict rule leaves untagged on dense datasets.
+#
+# Deliberately a fixed value, not a multiple of SLIVER_SPAN_THRESHOLD: the band has
+# no meter limit, so scaling it would tag long, real overlaps (25% of a 1.5 km ref).
+SLIVER_BORDERLINE_SPAN_THRESHOLD = 0.15
 
 
 def _sliver_frac(value: float | None, default: float) -> float:
