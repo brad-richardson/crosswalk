@@ -4,9 +4,9 @@
 
 **Answer:** yes, at a small cost in confidence. The examples narrowly failed both rules written before their tests. They were adopted anyway, because a wrong match is much worse than a lost one (Brad, 2026-12-07).
 
-**Cost: more missed matches on sidewalks** (6.0% → 8.3% of matches in unseen regions), with no fewer wrong ones. Every example is a vehicle road. See "Human labels by type".
+**Cost: more missed matches on sidewalks** (6.0% → 8.3% of matches in unseen regions), with no fewer wrong ones. Every example is a vehicle road. Brad accepted this for now. See "Human labels by type".
 
-**Open: Boston's prune floor.** This change sets it to 0.94, which was chosen on models that never saw Boston labels. With the models that ship, 0.96 does better on wrong links. See "Shipped models" below.
+**Boston's prune floor stays at 0.96.** 0.94 looked better on models that never saw Boston labels, but with the models that ship, 0.96 makes fewer wrong links. See "Shipped models" below.
 
 The examples are in [`labels/auto/osm_drift`](../../labels/auto/osm_drift/README.md). All results are for the 83-feature model, and for vehicle roads unless stated.
 
@@ -71,13 +71,15 @@ Old and new bundled model. Both trained on the human labels of these cities, so 
 | Error on geometry edits (7,698) | 143 | 107 |
 | Redrawn roads missed (146) | 2 | 3 |
 | Human holdout, reporting model (1,012): production F1 | 0.924 | 0.919 |
-| 12 cities: wrong links, Boston at 0.94 | 117 | 119 |
-| 12 cities: curated links found, Boston at 0.94 | 88.9% | 89.6% |
-| 12 cities: edge F1, change | | +0.001 [−0.009, 0.011] |
+| 12 cities: wrong links | 117 | 89 |
+| 12 cities: curated links found | 88.9% | 87.7% |
+| 12 cities: human match pairs found (500) | 89.6% | 87.6% |
+| 12 cities: edge F1, change | | +0.002 [−0.010, 0.013] |
 
 - The OSM rows use the same 60 areas as the examples, so the unseen-country table is the fairer estimate.
+- The drop in wrong links is all in Boston (106 → 78). The other 11 cities have 11 before and after.
 - Tunis gets worse (edge F1 0.903 → 0.833, 16 labels). Hong Kong, Singapore and Fort Collins get better.
-- More targets stay unmatched in 11 of the 12 cities, by at most 1.4 points. Boston at 0.94 is the exception.
+- More targets stay unmatched in all 12 cities, by at most 1.4 points.
 
 **Boston's floor**, retrained with 5 seeds per recipe (seed 42 is the bundled model):
 
@@ -90,7 +92,7 @@ Old and new bundled model. Both trained on the human labels of these cities, so 
 | Human match pairs found | 89.7% | 90.3% | 86.6% |
 | Edge F1, change | | +0.003 [−0.003, 0.009] | +0.001 [−0.008, 0.011] |
 
-With wrong matches first, 0.96 is the better setting for the shipped model. Both settings clear the stitch gate's floors (F1 0.83, exact 0.50).
+With wrong matches first, 0.96 is the better setting for the shipped model, so it stays (Brad, 2026-12-07). Both settings clear the stitch gate's floors (F1 0.83, exact 0.50).
 
 ## Files
 

@@ -1051,11 +1051,10 @@ class MatcherSettings(BaseSettings):
     # datasets. Tune a new dataset via the #284 sweep recipe (see SCALING_ROADMAP
     # M2) BEFORE adding its floor to the allowlist.
     #
-    # Shipped allowlist (both first validated under the #271 stitch gate):
-    #   us_boston_streets    0.94  (0.96 until 2026-12-07; lowered with the OSM-drift
-    #                               training examples, which shift confidences down.
-    #                               Picked on the labels it was scored on, and the gate
-    #                               command wasn't rerun:
+    # Shipped allowlist (validated under the #271 stitch gate):
+    #   us_boston_streets    0.96  (117-label clean slice: filtered edge-F1
+    #                               0.8671 -> 0.8790, group exact 0.5093 -> 0.5833;
+    #                               rechecked with the OSM-drift examples 2026-12-07,
     #                               research/osm_drift_examples_2026-12/README.md)
     #   us_seattle_sidewalks 0.90  (27-label slice: 0.8665 -> 0.8913, 0.40 -> 0.50;
     #                               0.96 regresses this set below keep-all; not
@@ -1084,7 +1083,7 @@ class MatcherSettings(BaseSettings):
         "there are never pruned. When False, the prune is off for every dataset.",
     )
     resolver_prune_overrides: dict[str, float] = Field(
-        default_factory=lambda: {"us_boston_streets": 0.94, "us_seattle_sidewalks": 0.90},
+        default_factory=lambda: {"us_boston_streets": 0.96, "us_seattle_sidewalks": 0.90},
         description="Allowlist of per-dataset confidence-drop prune thresholds, keyed "
         "by DATASET IDENTITY — the dataset name passed to the runner (``crosswalk "
         "stitch`` dataset argument / factory pair name), NEVER derived from the "

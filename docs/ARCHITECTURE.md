@@ -109,7 +109,7 @@ when `enable_calibration` is True. There is no consumer left on raw scores:
 | ML scorer decision (`predict_batch`) | `scoring_match_threshold` 0.5, `scoring_review_threshold` 0.1 | `predict()` | Calibrated |
 | Optimizer candidate floor (`find_match_components`) | `min_confidence` (0.1 from runner) | `MatchResult.confidence` | Calibrated |
 | Optimizer grouping glue prune | calibrated image of raw 0.5 under the active model's calibrator (**0.571** for the bundled model since 2026-12-07; `optimizer_glue_min_confidence` overrides) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
-| Resolver confidence-drop prune (post-optimizer, group edges) | per-dataset **allowlist** `resolver_prune_overrides` (Boston streets 0.94, Seattle sidewalks 0.90); `resolver_prune_enabled` master switch; datasets absent from the map are NOT pruned | `MatchResult.confidence` | Calibrated |
+| Resolver confidence-drop prune (post-optimizer, group edges) | per-dataset **allowlist** `resolver_prune_overrides` (Boston streets 0.96, Seattle sidewalks 0.90); `resolver_prune_enabled` master switch; datasets absent from the map are NOT pruned | `MatchResult.confidence` | Calibrated |
 | Optimizer 1:N group decision | `optimizer_review_threshold` 0.5 (avg conf) | `MatchResult.confidence` | Calibrated |
 | Labeling UI review band | `optimizer_match_threshold` 0.75 / `optimizer_review_threshold` 0.5 | `predict()` | Calibrated |
 | Bridge output filter (`generate_bridge_file`) | `bridge_min_confidence` 0.5 | `MatchResult.confidence` | Calibrated |
@@ -186,14 +186,14 @@ deploy (calibrated model, `PYTHONHASHSEED=0`):
 | Dataset | Threshold | filtered edge-F1 | group exact | gate |
 |---------|-----------|------------------|-------------|------|
 | us_boston_streets (117 labels) | prune OFF | 0.8671 | 0.5093 | PASS |
-| us_boston_streets | **0.96** (allowlisted until 2026-12-07) | **0.8790** | **0.5833** | PASS |
+| us_boston_streets | **0.96** (allowlisted) | **0.8790** | **0.5833** | PASS |
 | us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
 | us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
 
-The table describes the model shipped at the time. Boston's floor is now **0.94**, picked on
-the labels it was scored on; the gate command wasn't rerun. The bundled model also trains on automatic OSM-drift
-examples, which shift confidences down, so 0.96 would drop more correct links. Numbers:
-[`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
+The table describes the model shipped at the time. The bundled model now also trains on
+automatic OSM-drift examples, which shift confidences down. With it, Boston's 0.96 drops more
+wrong links and some more correct ones. 0.94 was tried and not adopted, because wrong matches
+matter more than lost ones. Numbers: [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
 
 Seattle's lower-confidence sidewalks over-prune at 0.96 (filtered F1 regresses to
 0.848, below keep-all); 0.90 is its F1/exact-maximizing point, which is why it
