@@ -94,6 +94,7 @@ When adding a new ML feature (e.g., a new similarity metric), update ALL of thes
 - `labels/features/dataset=*/data.parquet` - Computed features (keyed by gers_id, target_id)
 - `labels/data/dataset=*/data.parquet` - Raw pair data (geometries, attributes)
 - `labels/stitching/dataset=*/data.csv` - Curated M:N group edge selections
+- `labels/auto/osm_drift/data.parquet` - Automatic OSM-drift examples with their features: training rows only, rebuilt by hand after a `FEATURE_VERSION` bump ([README](../labels/auto/osm_drift/README.md))
 
 Features are stored separately from labels via `FeatureStore` (in `labeling/feature_store.py`).
 At training time, `LabelStore.load_all()` joins labels with features automatically.

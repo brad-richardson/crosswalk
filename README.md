@@ -394,7 +394,8 @@ labels/                 # Normalized training labels
 │   ├── agent/          #   Agent labels (metadata CSV)
 │   ├── features/       #   Computed features (Parquet)
 │   ├── data/           #   Raw pair data & geometries (Parquet)
-│   └── stitching/      #   Curated M:N group edge selections (CSV)
+│   ├── stitching/      #   Curated M:N group edge selections (CSV)
+│   └── auto/           #   Automatic training examples, not human labels (Parquet)
 docs/                   # Architecture docs, dataset ingestion guide, benchmarks
 research/               # Point-in-time research documents
 ```

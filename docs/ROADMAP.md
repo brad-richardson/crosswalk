@@ -180,3 +180,7 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - The move to pair-local features (0.6) is still the plan and still gated. It wasn't tested here.
   - Vehicle roads come before sidewalks, cycleways and paths. Rail and ferry are out of scope for now.
   - Next: OSM-drift training examples, which first need a larger audited set of redrawn roads.
+- 2026-12-07: **a wrong match is much worse than a lost one** (Brad: they prefer ID churn over incorrect matching). Judge models, training data and thresholds on wrong matches first.
+- 2026-12-07: **the 83-feature model also trains on 1,287 automatic OSM-drift examples**, and Boston's prune floor goes from 0.96 to 0.94 ([results](../research/osm_drift_examples_2026-12/README.md)). This is a first slice of 2.2.
+  - The examples narrowly failed both rules written before their tests. Brad chose to go ahead, given the priority above.
+  - The Spark model is unchanged; the examples haven't been tested with its 34 features.

@@ -76,8 +76,8 @@ Files: [`research/feature_study_2026-12/`](../research/feature_study_2026-12/REA
 - `junction_angle_similarity` wasn't revived, because its code was never committed. The revived pool is 10 features.
 
 **What would help more than pruning:**
-- **Training data.** In a scratch test with the 67-feature set, 1,287 automatically labelled OSM-drift examples cut wrong accepts on new vehicle ways beside existing ones from 7.4% to 4.9% in unseen countries. They also lowered confidence on redrawn roads (54 of 55 found instead of 55), which met the harm rule written before scoring. One pair is 79% of that loss, but it remains without it. So it's on hold until there is a larger, fresh audited set.
-- **Boston's confidence-drop prune (0.96)** was tuned on an older model. With models that never saw Boston labels, it leaves edge F1 unchanged (0.876 with, 0.875 without) and raises unmatched streets from 1.6% to 3.5%. Check it on the shipped model.
+- **Training data.** In a scratch test with the 67-feature set, 1,287 automatically labelled OSM-drift examples cut wrong accepts on new vehicle ways beside existing ones from 7.4% to 4.9% in unseen countries. They also lowered confidence on redrawn roads (54 of 55 found instead of 55), which met the harm rule written before scoring. One pair is 79% of that loss, but it remains without it. So it was put on hold for a larger, fresh audited set. **Update, same day:** tested with 83 features and adopted; see [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
+- **Boston's confidence-drop prune (0.96)** was tuned on an older model. With models that never saw Boston labels, it leaves edge F1 unchanged (0.876 with, 0.875 without) and raises unmatched streets from 1.6% to 3.5%. **Update, same day:** it does cut wrong links, from 11.9% to 7.6% of links on labelled streets. Wrong matches matter more than lost ones (Brad), so it stays, at 0.94.
 
 **Open questions for Brad:**
 - Does `match` include the next block of the same street, touching end to end with no overlap? 120 of 2,389 development match labels (5.0%) look like that.
