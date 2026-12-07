@@ -67,6 +67,34 @@ def holdout() -> dict:
     return json.loads((STUDY / "holdout.json").read_text())
 
 
+DEV_DATASETS = {
+    "au_melbourne_roads",
+    "au_sydney_roads",
+    "br_sao_paulo_roads",
+    "ca_toronto_roads",
+    "fi_helsinki_roads",
+    "gb_london_roads",
+    "hk_hongkong_roads",
+    "in_mumbai_streets",
+    "ke_kisumu_roads",
+    "nl_amsterdam_roads",
+    "sg_singapore_footpaths",
+    "sg_singapore_roads",
+    "tn_tunis_ml_roads",
+    "us_austin_sidewalks",
+    "us_boston_bike_network",
+    "us_boston_sidewalks",
+    "us_boston_streets",
+    "us_fort_collins_sidewalks",
+    "us_fort_collins_streets",
+    "us_montana_helena",
+    "us_philadelphia_sidewalks",
+    "us_usfs_flathead",
+    "us_usfs_lolo",
+    "us_utah_slc_roads",
+}
+
+
 def region_of(ds: str, ho: dict) -> str:
     for region, members in ho["regions"].items():
         if ds in members:
@@ -82,7 +110,7 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def holdout_keys(ho: dict) -> set[tuple[str, str, str]]:
+def check_freeze(ho: dict) -> None:
     """The frozen holdout keys; every frozen row must still exist with its frozen label."""
     path = STUDY / ho["label_keys"]["file"]
     if _sha256(path) != ho["label_keys"]["sha256"]:
@@ -93,7 +121,6 @@ def holdout_keys(ho: dict) -> set[tuple[str, str, str]]:
         j = sub.merge(cur, on=["gers_id", "target_id"], how="left", suffixes=("", "_now"))
         if (j["label"] != j["label_now"]).any():
             raise RuntimeError(f"{ds}: a frozen holdout label is missing or changed")
-    return set(zip(frozen["dataset"], frozen["gers_id"], frozen["target_id"], strict=True))
 
 
 def check_markers(datasets: set[str]) -> dict:
@@ -110,31 +137,28 @@ def check_markers(datasets: set[str]) -> dict:
     return out
 
 
-def load(include_holdout: bool = False, sidecar: bool = False) -> dict:
-    """Labels joined to S1 features. Holdout rows only when include_holdout (stage 4).
+def load(sidecar: bool = False) -> dict:
+    """Development labels joined to S1 features.
 
+    The holdout can't be loaded here: the stage-4 read gets its own script, with a registration.
+    A dataset outside DEV_DATASETS and the holdout is an error, because a new dataset in a
+    holdout city would otherwise enter development.
     sidecar=True adds the 10 revived features from STUDY_SIDECAR, which isn't in the repo.
     """
     ho = holdout()
     hold = {d for members in ho["regions"].values() for d in members}
-    frozen = holdout_keys(ho)
+    check_freeze(ho)
 
-    df = LabelStore.load_all(LABELS, skip_errors=False)
+    df = LabelStore.load_all(LABELS, skip_errors=False, exclude_datasets=hold)
     df = df[df["label"].isin({"match", "no_match"})].copy()
     df["dataset"] = df["dataset"].astype(str)
+    unknown = set(df["dataset"]) - DEV_DATASETS
+    if unknown:
+        raise RuntimeError(f"not a development dataset, check for holdout overlap: {unknown}")
     markers = check_markers(set(df["dataset"]))
     fv = set(df["feature_version"].astype(str))
     if fv != {FEATURE_VERSION}:
         raise RuntimeError(f"feature_version mix: {fv}")
-    is_hold = df["dataset"].isin(hold)
-    if include_holdout:
-        # Stage 4 reads only the frozen rows; later labels in holdout datasets are dropped.
-        k = list(
-            zip(df["dataset"], df["gers_id"].astype(str), df["target_id"].astype(str), strict=True)
-        )
-        df = df[~is_hold | np.array([x in frozen for x in k])]
-    else:
-        df = df[~is_hold]
     df = df.reset_index(drop=True)
 
     m = MLMatcher()
@@ -155,7 +179,6 @@ def load(include_holdout: bool = False, sidecar: bool = False) -> dict:
         names += REVIVED
     meta = df[["gers_id", "target_id", "dataset", "label"]].copy()
     meta["region"] = [region_of(d, ho) for d in meta["dataset"]]
-    meta["holdout"] = meta["dataset"].isin(hold)
     meta["seg_group"] = create_segment_groups(df).to_numpy()
     return {
         "df": meta,

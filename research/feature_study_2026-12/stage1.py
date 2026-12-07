@@ -7,6 +7,7 @@ Those deltas share one 5-seed F0 run; features.csv is rescored against 35 F0 fit
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import time
@@ -33,8 +34,7 @@ def sets() -> dict[str, list[str]]:
 
 
 def main() -> None:
-    data = H.load(include_holdout=False)
-    assert not data["df"]["holdout"].any()
+    data = H.load()
     info = {
         "n": int(len(data["y"])),
         "n_pos": int(data["y"].sum()),
@@ -43,7 +43,14 @@ def main() -> None:
         "feature_version": H.FEATURE_VERSION,
         "markers": data["markers"],
     }
-    (OUT / "data_info.json").write_text(json.dumps(info, indent=2))
+    # Cached predictions are only valid for the same labels, features, seeds and parameters.
+    data_hash = hashlib.sha256(data["X"].tobytes() + data["y"].tobytes()).hexdigest()
+    info |= {"seeds": list(H.SEEDS), "params": H._params(0, 1.0), "data_sha256": data_hash}
+    path = OUT / "data_info.json"
+    text = json.dumps(info, indent=2, default=str)
+    if path.exists() and path.read_text() != text:
+        raise SystemExit(f"{OUT} holds predictions from other inputs; use a new folder")
+    path.write_text(text)
     print({k: v for k, v in info.items() if k != "markers"}, flush=True)
     all_sets = sets()
     names = [n for n in all_sets if ONLY is None or n in ONLY or n == "F0"]
@@ -67,7 +74,7 @@ def main() -> None:
             rows.append({"set": name, "n_features": len(all_sets[name]),
                          **{k: v for k, v in c.items() if k != "per_unit"},
                          **{f"pooled_{k}": v for k, v in H.pooled(data, P[name]).items()}})  # fmt: skip
-        pd.DataFrame(rows).to_parquet(OUT / f"stage1_{scheme}.parquet")
+        pd.DataFrame(rows).to_parquet(OUT / f"stage1_{scheme}{'_partial' if ONLY else ''}.parquet")
         base = H.per_region(data, P["F0"], by)
         base.to_csv(OUT / f"F0_{scheme}_per_unit.csv")
         print(f"{scheme} F0 pooled {H.pooled(data, P['F0'])}", flush=True)

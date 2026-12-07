@@ -19,7 +19,7 @@
 
 ## Results and recommendation (2026-12-07)
 
-**Keep the 83 features in production for now** (Brad, 2026-12-07). 16 of them can be left out together with no measurable loss, but leaving them out gains little, and the planned holdout read is too small to confirm it. The holdout models were never run, so every result here is **exploratory**.
+**Keep the 83 features in production for now** (Brad, 2026-12-07). 16 of them can be left out together without a loss beyond the margins on roads; sidewalks are inconclusive. But leaving them out gains little, and the planned holdout read is too small to confirm it. No model from this study was scored on the holdout, so every result here is **exploratory**.
 
 Files: [`research/feature_study_2026-12/`](../research/feature_study_2026-12/README.md). Δ is always reduced − full; brackets are 95% CIs.
 
@@ -28,43 +28,55 @@ Files: [`research/feature_study_2026-12/`](../research/feature_study_2026-12/REA
 | Verdict | Features | Meaning |
 |---|---|---|
 | KEEP | 1 | `class_similarity`: removing it is clearly worse in both schemes |
-| redundant as a set | 16 | can be left out together; not a DROP, because there's no positive reason to remove them |
-| insufficient evidence to remove | 65 | kept. Network-context features here would be MOVE once a network stage exists |
-| untestable here | 1 | `route_prefix_match` is missing on every labelled pair |
-| DROP, REVIVE | 0 | no revived feature helps with a CI that excludes 0 |
+| insufficient evidence to remove | 82 | kept |
+| DROP | 0 | no removal has a strong enough reason |
+| REVIVE | 0 | no revived feature helps with a CI that excludes 0 ([`revived.csv`](../research/feature_study_2026-12/revived.csv)) |
+
+- **16 of the 82 are redundant as a set:** the ones outside the 67-feature list (`in_67` is false). Two of them, `degree_match_score` and `has_parallel_sibling_ref`, were slightly better when removed on fresh seeds too. That is a weak reason: the tests aren't adjusted for 16 comparisons and use the same regions.
+- `route_prefix_match` can't be tested here, because it's missing on every labelled pair.
+- **MOVE isn't assigned.** The plan gives it to inconclusive network-context features, but the pair-local/network split was never recorded per feature. That has to come first in 0.6.
 
 **How the screen went:**
-- 60 features are individually non-inferior on removal in both the region and dataset schemes. That is mostly redundancy: the features fall into 10 duplicate groups covering 35 features.
+- 60 features are individually non-inferior on removal in both the region and dataset schemes. Part of that is redundancy: 35 features fall into 10 duplicate groups.
 - **Most "better when removed" results were noise.** The first screen shared one unlucky 5-seed F0 run. After rescoring against 35 F0 fits, 16 removals still looked better; on fresh seeds only 5 did, with tiny effects.
-- A 5-seed run has a logloss SD of about 0.002 from training randomness alone, against a margin of 0.003. Later comparisons use 20 seeds, except where noted.
+- A 5-seed run has a logloss SD of about 0.002 from training randomness alone, against a margin of 0.003. The set comparisons below use 20 seeds unless noted. The fresh-seed replication used 10, and the duplicate-group runs 5.
 
-**The 67-feature set against 83:**
+**The 67-feature set against 83.** It keeps one to three features from each of 8 duplicate groups. A 64-feature set, with exactly one from each, gives similar results.
 
 | Check | Result |
 |---|---|
-| Development labels, road datasets (2,872) | ΔAUC +0.0005 [−0.0015, 0.0033], Δlogloss −0.0038 [−0.0084, 0.0008] |
-| Same, 133 questionable labels removed or flipped | F1 changes by 0.002 at most. AUC passes; logloss is inconclusive, with point estimates inside the margin |
-| Stitched output, 12 road datasets, 204 curated labels (5 seeds) | edge F1 −0.0025 [−0.0093, 0.0054]; exact match −0.015 [−0.030, 0.001] |
-| OSM drift, 60 areas in 40 countries, 148 days | passes for split/merge, geometry edits and new ways beside existing ones |
-| 55 audited redrawn roads | both find all 55 |
+| Development labels, all 20 regions (4,050), the plan's primary metric | ΔAUC +0.0029 [−0.0007, 0.0075], Δlogloss −0.0076 [−0.0146, −0.0015]: passes. Much of it comes from trails (138 pairs) |
+| Sidewalks (957 pairs, 5 regions) | ΔAUC −0.0009 [−0.0054, 0.0036]: **inconclusive** at the −0.004 slice margin. Δlogloss passes |
+| Road datasets (2,872) | ΔAUC +0.0005 [−0.0015, 0.0033], Δlogloss −0.0038 [−0.0084, 0.0008] |
+| Road datasets, questionable labels removed or flipped (76 here, 133 overall) | F1 changes by 0.002 at most. AUC passes; logloss is inconclusive, with point estimates inside the margin |
+| Stitched output, 12 road datasets, 204 curated labels (5 seeds) | edge F1 −0.0025 [−0.0093, 0.0054]: passes its rule (lower bound above −0.02). Exact match −0.015 [−0.030, 0.001]. Curated edges found 85.6% → 84.0% |
+| OSM drift, 60 areas in 40 countries, 148 days | inside the margins for split/merge, geometry edits and new ways beside existing ones. Geometry edits are measurably worse: Δlogloss +0.0014 [0.0002, 0.0027], with no more errors |
+| Audited new roads (55 redrawn, 89 not a match) | both find all 55; wrong accepts 6 (83) and 7 (67) |
 | Bike (83 pairs, one region) | logloss +0.021; too small to judge |
 
+- **The stitched loss is in Boston** (118 of the 204 labels): curated edges found 82.9% → 80.5%, against 90.2% for both sets in the other 11 datasets. It goes away with Boston's 0.96 prune off (89.2% and 89.1%). With it on, two of five 67-feature models sit exactly on the gate's 0.50 exact-match floor.
+- Matched length, without one very large Hong Kong group: precision 0.896 → 0.889, recall 0.959 → 0.945.
 - Survivors in each duplicate group were chosen on the same development labels, so these estimates are optimistic.
 - The questionable labels account for much of the logloss gain, so the claim is "as good", not "better".
 
 **Why the holdout wasn't read:**
 - The margins are tight enough: a change the size of either goes with about 0.15 pp of F1, against the 0.5 pp ceiling.
 - **Power is too low.** At those margins a 7-region read passes 56% of the time if the gain is as large as on development, and 3% if the sets are truly equal. The plan asks for 80%.
-- F3fb equals F0, because nothing is revived, so the fallback test is empty.
+- The fallback F3fb equals F0, because nothing is revived, so its test is empty.
 - The holdout is kept for a later model that also changes the training data.
 
 **Deviations from the plan:**
 - Two stage-0 descriptive checks read holdout labels in aggregate (an end-only-match count, and by-label summaries of the revived features). No model was fitted to or scored on them, and the numbers aren't used. Any later registration must disclose this.
-- F1 and F2 weren't run in stage 3, and neither were the synthetic suite or the open full-vs-clip checks. They no longer affect this decision, but **0.6 (pair-local only) still needs F1**.
+- **The 67 set isn't the plan's F3.** It comes from keep-one choices within duplicate groups plus a cautious margin, not from backward elimination of DROP features. With no DROP and no REVIVE, the plan's F3 is F0.
+- Every set used the shipped hyperparameters; there was no nested tuning per set.
+- Revived features were only added to F0, by region, with 5 seeds, against the unlucky F0 run. That run favours additions, so "none helps" should hold.
+- The re-id heading check ran after stage 1 had started. All six variants gave the shipped statuses.
+- Helsinki's stitch run was cropped to 300 m around labels instead of 2 km, for memory.
+- F1 and F2 weren't run in stage 3, and neither were the Spark parity check, the synthetic suite or the open full-vs-clip checks. They no longer affect this decision, but **0.6 (pair-local only) still needs F1**.
 - `junction_angle_similarity` wasn't revived, because its code was never committed. The revived pool is 10 features.
 
 **What would help more than pruning:**
-- **Training data.** In a scratch test, 1,287 automatically labelled OSM-drift examples cut wrong accepts on new vehicle ways beside existing ones from 7.4% to 4.9% in unseen countries. They also lowered confidence on redrawn roads (54 of 55 found instead of 55), which met the harm rule written beforehand. So it's on hold until there is a larger, fresh audited set.
+- **Training data.** In a scratch test with the 67-feature set, 1,287 automatically labelled OSM-drift examples cut wrong accepts on new vehicle ways beside existing ones from 7.4% to 4.9% in unseen countries. They also lowered confidence on redrawn roads (54 of 55 found instead of 55), which met the harm rule written before scoring. One pair is 79% of that loss, but it remains without it. So it's on hold until there is a larger, fresh audited set.
 - **Boston's confidence-drop prune (0.96)** was tuned on an older model. With models that never saw Boston labels, it leaves edge F1 unchanged (0.876 with, 0.875 without) and raises unmatched streets from 1.6% to 3.5%. Check it on the shipped model.
 
 **Open questions for Brad:**
@@ -157,7 +169,7 @@ Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, 
   - As first written, it would have parked 454 additional carries. The competitors were crosswalks crossing roads and sidewalks 3–4 m beside streets: distinct features, not switches. A carried id is its own identity evidence.
 - **Interval and orientation:** the aligned interval and `is_reversed` must still agree, else re-verify.
 - **re-id:** a single unambiguous successor (Hausdorff ≤ 2 m, length within 5%, no second candidate within 2× that distance). The unique-correspondence check applies here, with competitors limited to near-parallel ones (heading within 20°).
-  - **Provisional:** the 20° threshold uses whole-segment headings. Still to do before stage 1: compare competitors on the old ref's corresponding interval, with local tangents modulo 180°, and check sensitivity at 10° and 30°. Only 3 pairs re-id today, so the counts barely move; holdout membership is by dataset, so it can't shift.
+  - The 20° threshold was checked on 2026-12-06: 10°, 20° and 30°, with whole-segment headings and with local tangents modulo 180°, all give the same statuses.
 - **park:** everything else. That covers geometry moved over 5 m, splits and merges, ambiguous cases and failed checks.
 - Attribute-only changes carry, but they're **audited** (below), because a new subclass can change sidewalk or carriageway interpretation.
 
@@ -230,7 +242,7 @@ Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, 
 **Pool:**
 - the 83 current features;
 - **revived P:** length_ratio, centroid_distance_m, overlap_ratio, oneway_match, speed_limit_similarity, same_traffic_tier/tier_incompatible, projection_distance_m, cardinal_direction_mismatch;
-- **revived N:** junction_angle_similarity, alignment_at_intersection.
+- **revived N:** alignment_at_intersection. (junction_angle_similarity was planned, but its code was never committed.)
 - Computed as a side-car table keyed by (pair, snapshot), hashed.
 - Deferred: the new pair-local crossing proxy (only if stage 3 shows that F1 loses the crossing value) and spectral embedding.
 
@@ -319,8 +331,8 @@ Parked pairs are reported descriptively. Development numbers are development evi
 4. **Migration to S1** (✅ #501, audited); input fixes (#493, #499, #500); then the FEATURE_VERSION bump, the S1 backfill, the F0 refit/reship and the H baseline **(M2)**.
 5. ✅ **O pilot** (3 cities): finding: circular, so not used for verdicts. Revision 2 of this plan, with the holdout frozen.
 6. **S suite** (calibrated on development H) and **side-car revived features**; harness: development/holdout split, macro-by-region, slices, label-noise sensitivity.
-7. ✅ **Stages 0–2** **(M3)**, except the synthetic suite and the open clip checks. Results go to `research/feature_study_2026-12/`.
-8. **Stage 3** (✅ F0 vs F3; F1 and F2 not run; stage 4 not run, see Results) plus the stitch-gate checks, δ justification and power simulation; then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
+7. ✅ **Stages 0–2** **(M3)**, except Spark parity, the synthetic suite and the open clip checks. Results go to `research/feature_study_2026-12/`.
+8. **Stage 3** (✅ 83 vs 67 features; F1 and F2 not run; stage 4 not run, see Results) plus the stitch-gate checks, δ justification and power simulation; then the **stage-4 registration**, then the **stage-4 read** **(M4)**.
 9. ✅ **Recommendation** (Results, above): keep 83 for now, so there is no F3 branch.
 
 Push notifications to Brad: M2 (S1 baseline), M3 (stages 0–2 done), the stage-4 registration, M4 (recommendation), and whenever blocked.
@@ -395,7 +407,7 @@ Also added (not from review): S0 as a reproduction check, and S0↔S1 feature st
    - same-id carries only *flag* near-parallel neighbours;
    - the uniqueness check gates re-ids, against near-parallel competitors;
    - the audit covered all labelled flagged carries, all re-ids and 300 random carries.
-   - Still to do: compare competitors on the old ref's corresponding interval using local tangents modulo 180°. The 20° threshold is provisional, with 10°/30° sensitivity checked before stage 1.
+   - The 20° threshold was provisional here; the later check changed no status (D3).
 6. **Partial-interval rule:** kept for O diagnostics only, with independent reference intervals, interval precision and recall, supported metres and segment share, sensitivity at 0.5 / 0.8 / 0.95, and audit by type.
 7. **Any O interpretation needs an audit first:** 100 positives and 100 near negatives per city, with a Wilson lower bound ≥ 90%.
 8. **O-hist:** deferred; a 100-case audited pilot only for a specific robustness question.
