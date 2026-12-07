@@ -3129,10 +3129,9 @@ class TestSliverOverlapAndBorderline:
 
     BORDERLINE (pack display only, never consumed by the optimizer or label
     gates): an edge that is NOT a strict sliver yet whose larger coverage
-    fraction is below ``SLIVER_BORDERLINE_SPAN_THRESHOLD`` (1.5x the sliver span
-    threshold). Captures the junction-kiss edges the strict rule leaves untagged
-    on long urban segments (fail the sliver test only on the 5 m absolute floor)
-    plus those sitting just above the span threshold.
+    fraction is below ``SLIVER_BORDERLINE_SPAN_THRESHOLD`` (15%). Captures the
+    junction-kiss edges the strict rule leaves untagged on long urban segments
+    (fail the sliver test only on the 5 m absolute floor).
     """
 
     def test_overlap_m_single_definition(self):
@@ -3727,7 +3726,7 @@ class TestStitchingSliverExclusion:
 
     def _batch(self):
         # 2x2 group where the diagonal is substantive and the off-diagonal is a
-        # pair of junction slivers (max span 0.04-0.05 << 0.10, and with ~50 m
+        # pair of junction slivers (max span 0.04-0.05 << 0.50, and with ~50 m
         # segments the absolute overlap is <5 m so the hybrid rule flags them).
         return {
             "dataset_id": self.DATASET,
