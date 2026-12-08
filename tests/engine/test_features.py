@@ -4,9 +4,14 @@ tests/test_spark_feature_expansion.py compares it with the training features on 
 """
 
 import numpy as np
+import pandas as pd
+import pyarrow as pa
 import pytest
+import shapely
 from crosswalk_engine.contract import FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features
+from crosswalk_engine.geometry import compute_sinuosity
+from crosswalk_engine.names import extract_name_variants
 from shapely import LineString, MultiLineString, Point
 
 STREET = LineString([(0, 0), (60, 0), (100, 0)])
@@ -86,3 +91,46 @@ def test_elevation_is_ignored():
         compute_features(Roads([raised]), Roads([STREET])).matrix,
         compute_features(Roads([BENT]), Roads([STREET])).matrix,
     )
+
+
+def test_pandas_and_arrow_columns_are_read_by_position():
+    names = ["Main Street", "Oak Road", "Elm Avenue"]
+    classes = ["residential", "footway", "motorway"]
+    subclasses = [None, "sidewalk", None]
+    lines = [STREET, BENT, STREET]
+    expected = compute_features(
+        Roads(lines, names, classes, subclasses), Roads(lines, names, classes, subclasses)
+    ).matrix
+    table = pd.DataFrame(
+        {"line": lines, "name": names, "class": classes, "subclass": subclasses}, index=[2, 0, 1]
+    )
+    roads = Roads(table["line"], table["name"], table["class"], table["subclass"])
+    np.testing.assert_array_equal(compute_features(roads, roads).matrix, expected)
+    roads = Roads(lines, pa.array(names), pa.array(classes), pa.array(subclasses))
+    np.testing.assert_array_equal(compute_features(roads, roads).matrix, expected)
+
+
+def test_subclasses_are_compared():
+    def similarity(ref_subclass, target_subclass):
+        ref = Roads([STREET], classes=["footway"], subclasses=[ref_subclass])
+        target = Roads([STREET], classes=["footway"], subclasses=[target_subclass])
+        return _row(ref, target)["class_similarity"]
+
+    assert similarity("sidewalk", "sidewalk") == 1.0
+    assert similarity("sidewalk", "crosswalk") == 0.85
+    assert similarity("sidewalk", None) == 0.9
+
+
+@pytest.mark.parametrize("gap", [{"primary": np.nan}, {"primary": None, "rules": np.nan}, np.nan])
+def test_gaps_in_names_count_as_missing(gap):
+    row = _row(Roads([STREET], [gap]), Roads([STREET], ["Main St"]))
+    assert (row["has_name_ref"], row["has_name_target"]) == (0.0, 1.0)
+
+
+def test_malformed_rules_do_not_hide_the_primary_name():
+    assert extract_name_variants({"primary": "Main Street", "rules": np.nan}) == ["Main Street"]
+
+
+def test_sinuosity_ignores_elevation():
+    climbing = LineString([(0, 0, 0), (50, 20, 40), (100, 0, 80)])
+    assert compute_sinuosity(climbing) == compute_sinuosity(shapely.force_2d(climbing))

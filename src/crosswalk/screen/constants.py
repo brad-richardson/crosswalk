@@ -16,7 +16,7 @@ MIN_LANDCOVER_AREA_M2 = 50.0  # Small patches
 # BUFFER DISTANCES BY TRAVEL MODE (meters)
 # =============================================================================
 # Roads must not intersect buffered polygons. Larger buffers = stricter checks.
-# Travel modes: "vehicle", "bicycle", "pedestrian" (from features.semantic)
+# Travel modes: "vehicle", "bicycle", "pedestrian" (from crosswalk_engine.road_classes)
 
 # Water bodies - roads shouldn't be at water's edge
 WATER_BUFFER_M: dict[str, float] = {

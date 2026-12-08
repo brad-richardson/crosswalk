@@ -156,7 +156,9 @@ def extract_name_variants(names: Any) -> list[str]:
     else:
         translated = []
     rules = names.get("rules")
-    ruled = [r.get("value") for r in (() if rules is None else rules) if isinstance(r, Mapping)]
+    if not isinstance(rules, Iterable) or isinstance(rules, str):
+        rules = ()
+    ruled = [rule.get("value") for rule in rules if isinstance(rule, Mapping)]
 
     variants: dict[str, str] = {}
     for value in [names.get("primary"), *translated, *ruled]:

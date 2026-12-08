@@ -5,7 +5,7 @@ Every feature depends only on the two roads in a pair, so pairs can be split acr
 in any way. Coordinates must be in metres (a local projection such as UTM), never degrees.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,7 +42,7 @@ FULL_COVERAGE = 0.995
 
 @dataclass(frozen=True)
 class Roads:
-    """One side of the pairs, one entry per pair.
+    """One side of the pairs, one entry per pair: lists, NumPy arrays, or pandas or Arrow columns.
 
     ``names`` holds Overture ``names`` structs, plain strings or None. ``classes`` and
     ``subclasses`` hold Overture road classes and subclasses, or None.
@@ -84,6 +84,8 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
         raise ValueError("ref and target need the same number of lines")
     matrix = np.full((n, len(FEATURE_NAMES)), np.nan)
     alignments: list[AlignmentResult | None] = [None] * n
+    ref_names, ref_classes, ref_subclasses = _to_lists(ref)
+    target_names, target_classes, target_subclasses = _to_lists(target)
     ref_lines, target_lines = _to_line_array(ref.lines), _to_line_array(target.lines)
     usable = np.flatnonzero(_is_usable(ref_lines) & _is_usable(target_lines))
     if not len(usable):
@@ -103,7 +105,7 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
     offsets = compute_perpendicular_offset_batch(target_parts, ref_parts)
     for k, i in enumerate(usable):
         alignment, ref_part, target_part = alignments[i], ref_parts[k], target_parts[k]
-        ref_class, target_class = _get(ref.classes, i), _get(target.classes, i)
+        ref_class, target_class = ref_classes[i], target_classes[i]
         hausdorff_mean, hausdorff_p95 = compute_hausdorff_stats(ref_part, target_part)
         half_width = (
             get_expected_half_width(ref_class) + get_expected_half_width(target_class)
@@ -118,7 +120,7 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
             "collinear_gap_ratio": compute_collinear_gap_ratio(ref_part, target_part),
             "edge_distance_rmse_m": _cap(compute_edge_distance_rmse(ref_part, target_part)),
             "class_similarity": compute_class_similarity(
-                ref_class, target_class, _get(ref.subclasses, i), _get(target.subclasses, i)
+                ref_class, target_class, ref_subclasses[i], target_subclasses[i]
             ),
             "lateral_offset_m": _cap(offsets.mean[k]),
             "lateral_offset_iqr_m": _cap(offsets.iqr[k]),
@@ -133,7 +135,7 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
         }
         row |= compute_coverage_features(alignment)
         row |= compute_intersection_overlap_features(ref_lines[i], target_lines[i], alignment)
-        row |= _compute_name_features(_get(ref.names, i), _get(target.names, i))
+        row |= _compute_name_features(ref_names[i], target_names[i])
         matrix[i] = [row[name] for name in FEATURE_NAMES]
     return PairFeatures(alignments, matrix)
 
@@ -167,7 +169,12 @@ def _compute_name_features(ref_names: Any, target_names: Any) -> dict[str, float
 
 
 def _to_names_struct(names: Any) -> Any:
-    return {"primary": names} if isinstance(names, str) else names
+    if isinstance(names, str):
+        return {"primary": names}
+    # Tables with gaps hold NaN where a name is missing.
+    if isinstance(names, Mapping) and not isinstance(names.get("primary"), str):
+        return {**names, "primary": None}
+    return names
 
 
 def _to_line_array(lines: Sequence[LineString | None]) -> np.ndarray:
@@ -183,8 +190,17 @@ def _is_usable(lines: np.ndarray) -> np.ndarray:
     return is_line & np.isfinite(length) & (length > 0)
 
 
-def _get(column: Sequence[Any] | None, i: int) -> Any:
-    return None if column is None else column[i]
+def _to_lists(roads: Roads) -> list[list[Any]]:
+    """Return names, classes and subclasses by position, whatever a pandas index says."""
+    lists = []
+    for column in (roads.names, roads.classes, roads.subclasses):
+        if column is None:
+            lists.append([None] * len(roads.lines))
+        elif hasattr(column, "to_pylist"):  # Arrow
+            lists.append(column.to_pylist())
+        else:
+            lists.append(list(column))
+    return lists
 
 
 def _cap(distance: float) -> float:
