@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString
 
 from ..config import (
+    CLASS_COLUMN,
     DEFAULT_SNAP_TOLERANCE_M,
     MAX_ALIGNMENT_OVERLAP_M,
     NAMES_COLUMN,
@@ -93,6 +94,14 @@ def _name_lookup(gdf: gpd.GeoDataFrame, id_column: str) -> dict[Any, Any]:
     return dict(zip(keys, gdf[NAMES_COLUMN]))
 
 
+def _class_lookup(gdf: gpd.GeoDataFrame, id_column: str) -> dict[Any, Any]:
+    """Build an id -> road class lookup from ``CLASS_COLUMN`` (empty if absent)."""
+    if CLASS_COLUMN not in gdf.columns:
+        return {}
+    keys = gdf[id_column] if id_column in gdf.columns else gdf.index
+    return dict(zip(keys, gdf[CLASS_COLUMN]))
+
+
 def compute_sliver_candidate_edges(
     results: list[MatchResult],
     reference: gpd.GeoDataFrame,
@@ -110,7 +119,14 @@ def compute_sliver_candidate_edges(
     ref_geoms = _geom_lookup(reference, ref_id_column)
     target_geoms = _geom_lookup(target, target_id_column)
     metric = not (reference.crs is not None and reference.crs.is_geographic)
-    return sliver_edges_for_match_results(results, ref_geoms, target_geoms, metric=metric)
+    return sliver_edges_for_match_results(
+        results,
+        ref_geoms,
+        target_geoms,
+        metric=metric,
+        ref_classes=_class_lookup(reference, ref_id_column),
+        target_classes=_class_lookup(target, target_id_column),
+    )
 
 
 def compute_group_id(ref_ids: set, target_ids: set) -> str:
@@ -1972,7 +1988,14 @@ def optimize_matches_with_grouping(
     # into assignments — they only remain visible as ordinary in-group
     # candidates when both endpoints land in the same component anyway.
     metric = not (reference.crs is not None and reference.crs.is_geographic)
-    sliver_edges = sliver_edges_for_match_results(results, ref_geoms, target_geoms, metric=metric)
+    sliver_edges = sliver_edges_for_match_results(
+        results,
+        ref_geoms,
+        target_geoms,
+        metric=metric,
+        ref_classes=_class_lookup(reference, ref_id_column),
+        target_classes=_class_lookup(target, target_id_column),
+    )
     if sliver_edges:
         logger.info(f"  Classified {len(sliver_edges)} candidate edges as junction slivers")
 

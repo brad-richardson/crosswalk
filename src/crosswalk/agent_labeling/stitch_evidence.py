@@ -39,11 +39,17 @@ from shapely.geometry import LineString, MultiLineString
 from shapely.geometry import shape as shape_from_geojson
 from shapely.ops import nearest_points
 
-from ..config import SLIVER_ABS_OVERLAP_M, SLIVER_SPAN_THRESHOLD, settings
+from ..config import (
+    SLIVER_ABS_OVERLAP_M,
+    SLIVER_FOOT_BIKE_SPAN_THRESHOLD,
+    SLIVER_SPAN_THRESHOLD,
+    settings,
+)
 from ..features.coincidence import compute_same_side_coincidence_context
 from ..matching.sliver import (
     edge_overlap_m,
     edge_sliver_tag,
+    group_segment_classes,
     group_segment_lengths_m,
 )
 from ..matching.stitch_options import build_stitch_options
@@ -701,6 +707,7 @@ def build_metadata(
     # Slivers are ANNOTATED here, never silently dropped: an option may legitimately
     # exclude one, and the agent should be able to see which edges are artifacts.
     ref_lens, tgt_lens = group_segment_lengths_m(group)
+    seg_classes = group_segment_classes(group)
 
     options_meta = []
     for opt in options_ctx["options"]:
@@ -709,7 +716,7 @@ def build_metadata(
         borderline_edge_count = 0
         for e in opt["edges"]:
             rid, tid = e["ref_id"], e["target_id"]
-            tag = edge_sliver_tag(e, ref_lens, tgt_lens)
+            tag = edge_sliver_tag(e, ref_lens, tgt_lens, *seg_classes)
             is_sliver = tag == "SLIVER"
             sliver_edge_count += int(is_sliver)
             borderline_edge_count += int(tag == "BORDERLINE")
@@ -997,6 +1004,7 @@ def _render_junction_zooms(
     edges no option displays (which would be unreferenced files in the pack).
     """
     ref_lens, tgt_lens = group_segment_lengths_m(group)
+    seg_classes = group_segment_classes(group)
     ref_labels, target_labels = _seg_labels(group)
     ref_lines = dict(_iter_lines(group.get("ref_geometries", {})))
     tgt_lines = dict(_iter_lines(group.get("target_geometries", {})))
@@ -1010,7 +1018,7 @@ def _render_junction_zooms(
         seen.add(key)
         if allowed_keys is not None and key not in allowed_keys:
             continue
-        tag = edge_sliver_tag(e, ref_lens, tgt_lens)
+        tag = edge_sliver_tag(e, ref_lens, tgt_lens, *seg_classes)
         if tag is None:
             continue
         priority = 0 if tag == "SLIVER" else 1
@@ -1088,6 +1096,10 @@ def build_prompt(group_dir: Path, metadata: dict, options_ctx: dict) -> str:
         "  both aligned spans cover less than "
         f"{SLIVER_SPAN_THRESHOLD:.0%} of their segments and the absolute overlap is under "
         f"{SLIVER_ABS_OVERLAP_M:g}m."
+    )
+    lines.append(
+        f"  When both segments are foot or cycle ways, the {SLIVER_SPAN_THRESHOLD:.0%} is "
+        f"{SLIVER_FOOT_BIKE_SPAN_THRESHOLD:.0%}."
     )
     lines.append("  Exclude an endpoint clip or different continuation, but do not reject a")
     lines.append("  same-direction, same-role, corridor-supported edge solely because of the tag.")

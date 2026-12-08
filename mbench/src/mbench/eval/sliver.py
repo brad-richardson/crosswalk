@@ -16,6 +16,7 @@ typically where a road end clips the side of another road at an intersection.
 The HYBRID rule (both conditions must hold):
 
   1. FRACTION test: ``max(ref_span_frac, tgt_span_frac) < SLIVER_SPAN_THRESHOLD``
+     (``SLIVER_FOOT_BIKE_SPAN_THRESHOLD`` when both lines are foot or cycle ways)
   2. ABSOLUTE test: ``max(ref_span_frac*ref_len_m, tgt_span_frac*tgt_len_m)
                        < SLIVER_ABS_OVERLAP_M``
 
@@ -30,7 +31,11 @@ import math
 
 # Keep these in sync with crosswalk.config (enforced by the parity test).
 SLIVER_SPAN_THRESHOLD = 0.50  # fraction of segment length (dimensionless)
+SLIVER_FOOT_BIKE_SPAN_THRESHOLD = 0.10  # same, when both lines are foot/cycle ways
 SLIVER_ABS_OVERLAP_M = 5.0  # absolute overlap floor (meters)
+SLIVER_FOOT_BIKE_CLASSES = frozenset(
+    {"footway", "sidewalk", "path", "pedestrian", "steps", "crossing", "cycleway"}
+)
 
 _EARTH_RADIUS_M = 6371008.8  # mean Earth radius (IUGG)
 
@@ -61,11 +66,18 @@ def _sliver_len(value: float | None) -> float:
     return v
 
 
+def _is_foot_bike_class(value: object) -> bool:
+    """True for a foot or cycle way class; False for anything else or missing/NaN."""
+    return isinstance(value, str) and value.strip().lower() in SLIVER_FOOT_BIKE_CLASSES
+
+
 def is_sliver_edge(
     ref_span_frac: float | None,
     tgt_span_frac: float | None,
     ref_len_m: float | None = None,
     tgt_len_m: float | None = None,
+    ref_class: object = None,
+    tgt_class: object = None,
 ) -> bool:
     """Classify a candidate edge as a junction sliver using the hybrid rule.
 
@@ -76,7 +88,9 @@ def is_sliver_edge(
     rl = _sliver_len(ref_len_m)
     tl = _sliver_len(tgt_len_m)
 
-    frac_test = max(rf, tf) < SLIVER_SPAN_THRESHOLD
+    both_foot_bike = _is_foot_bike_class(ref_class) and _is_foot_bike_class(tgt_class)
+    limit = SLIVER_FOOT_BIKE_SPAN_THRESHOLD if both_foot_bike else SLIVER_SPAN_THRESHOLD
+    frac_test = max(rf, tf) < limit
     abs_overlap = max(rf * rl, tf * tl)
     abs_test = abs_overlap < SLIVER_ABS_OVERLAP_M
     return frac_test and abs_test
@@ -139,11 +153,21 @@ def group_sliver_edges(group: dict) -> frozenset[tuple[str, str]]:
         if length is not None:
             tgt_lens[str(sid)] = length
 
+    ref_classes = {str(k): v for k, v in (group.get("ref_classes") or {}).items()}
+    tgt_classes = {str(k): v for k, v in (group.get("target_classes") or {}).items()}
+
     slivers: set[tuple[str, str]] = set()
     for e in group.get("edges") or []:
         ref_span, tgt_span = _edge_span_fracs(e)
         ref_id = str(e.get("ref_id"))
         tgt_id = str(e.get("target_id"))
-        if is_sliver_edge(ref_span, tgt_span, ref_lens.get(ref_id), tgt_lens.get(tgt_id)):
+        if is_sliver_edge(
+            ref_span,
+            tgt_span,
+            ref_lens.get(ref_id),
+            tgt_lens.get(tgt_id),
+            ref_classes.get(ref_id),
+            tgt_classes.get(tgt_id),
+        ):
             slivers.add((ref_id, tgt_id))
     return frozenset(slivers)

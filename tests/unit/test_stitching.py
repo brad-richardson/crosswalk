@@ -5,6 +5,7 @@ compute_group_id, and stitching label data integrity.
 """
 
 import json
+import math
 
 import pandas as pd
 import pytest
@@ -3068,6 +3069,23 @@ class TestSliverConfigRule:
         # -> never drop what we cannot measure.
         assert not is_sliver_edge(0.001, 0.001)
 
+    def test_foot_and_cycle_ways_keep_the_lower_limit(self):
+        from crosswalk.config import SLIVER_FOOT_BIKE_SPAN_THRESHOLD, is_sliver_edge
+
+        assert SLIVER_FOOT_BIKE_SPAN_THRESHOLD == 0.10
+        assert not is_sliver_edge(0.10, 0.10, 8.0, 8.0, "footway", "cycleway")
+        assert is_sliver_edge(0.099, 0.099, 8.0, 8.0, "footway", "cycleway")
+        # A road, an unknown class or a missing one on either side: the 50% limit.
+        for other in ("residential", "unknown", "", None, math.nan):
+            assert is_sliver_edge(0.30, 0.30, 8.0, 8.0, "footway", other)
+            assert is_sliver_edge(0.30, 0.30, 8.0, 8.0, other, "footway")
+
+    def test_foot_bike_classes_match_the_panel_modes(self):
+        from crosswalk.agent_labeling.stitch_runner import CYCLEWAY_CLASSES, PEDESTRIAN_CLASSES
+        from crosswalk.config import SLIVER_FOOT_BIKE_CLASSES
+
+        assert SLIVER_FOOT_BIKE_CLASSES == PEDESTRIAN_CLASSES | CYCLEWAY_CLASSES
+
 
 class TestSliverGroupHelpers:
     """Group/edge-dict helpers in ``crosswalk.matching.sliver``."""
@@ -3078,6 +3096,24 @@ class TestSliverGroupHelpers:
         edge = {"gers_end_frac": None, "local_start_frac": None}
         assert edge_span_fracs(edge) == (1.0, 1.0)
         assert not edge_is_sliver(edge)
+
+    @pytest.mark.parametrize(("cls", "sliver"), [("footway", False), ("residential", True)])
+    def test_review_page_and_panel_read_the_group_classes(self, cls, sliver, tmp_path):
+        from crosswalk.agent_labeling.stitch_evidence import _render_junction_zooms
+        from crosswalk.web.routes.stitching import _annotate_candidate_edges
+
+        line = {"type": "LineString", "coordinates": [[0.0, 0.0], [0.0001, 0.0]]}  # about 11 m
+        group = {
+            "ref_ids": ["r"],
+            "target_ids": ["t"],
+            "edges": [_frac_edge("r", "t", 0.0, 0.3, 0.0, 0.3)],
+            "ref_geometries": {"r": line},
+            "target_geometries": {"t": line},
+            "ref_classes": {"r": cls},
+            "target_classes": {"t": "path"},
+        }
+        assert _annotate_candidate_edges(group)[0]["is_sliver"] is sliver
+        assert bool(_render_junction_zooms(group, tmp_path)) is sliver
 
     def test_edge_is_sliver_with_group_lengths(self):
         from crosswalk.matching.sliver import edge_is_sliver, group_segment_lengths_m

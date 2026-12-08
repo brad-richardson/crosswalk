@@ -33,6 +33,7 @@ from ...matching.alternatives import _shorten_id
 from ...matching.sliver import (
     annotate_group_sliver_flags,
     edge_is_sliver,
+    group_segment_classes,
     group_segment_lengths_m,
 )
 from ...matching.stitch_options import build_stitch_options as _build_stitch_options
@@ -274,10 +275,11 @@ def _annotate_candidate_edges(group: dict) -> list[dict]:
     baked-in flag.
     """
     ref_lens, tgt_lens = group_segment_lengths_m(group)
+    ref_classes, tgt_classes = group_segment_classes(group)
     out: list[dict] = []
     for e in _group_candidate_edges(group):
         ce = dict(e)
-        ce["is_sliver"] = edge_is_sliver(e, ref_lens, tgt_lens)
+        ce["is_sliver"] = edge_is_sliver(e, ref_lens, tgt_lens, ref_classes, tgt_classes)
         out.append(ce)
     return out
 

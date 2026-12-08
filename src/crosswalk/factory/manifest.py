@@ -90,6 +90,7 @@ def settings_snapshot() -> dict[str, Any]:
         OPTIMIZER_ALIGNMENT_RESCUE_MAX_GAP_M,
         OPTIMIZER_VERSION,
         SLIVER_ABS_OVERLAP_M,
+        SLIVER_FOOT_BIKE_SPAN_THRESHOLD,
         SLIVER_SPAN_THRESHOLD,
     )
 
@@ -129,6 +130,7 @@ def settings_snapshot() -> dict[str, Any]:
         ),
         "optimizer_max_alignment_overlap_m": MAX_ALIGNMENT_OVERLAP_M,
         "optimizer_sliver_span_threshold": SLIVER_SPAN_THRESHOLD,
+        "optimizer_sliver_foot_bike_span_threshold": SLIVER_FOOT_BIKE_SPAN_THRESHOLD,
         "optimizer_sliver_abs_overlap_m": SLIVER_ABS_OVERLAP_M,
         "stitch_export_max_assignment_components": settings.stitch_export_max_assignment_components,
         "stitch_export_soft_max_edges": settings.stitch_export_soft_max_edges,
