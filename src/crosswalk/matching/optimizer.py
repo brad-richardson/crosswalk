@@ -19,6 +19,7 @@ from typing import Any
 
 import geopandas as gpd
 import numpy as np
+from crosswalk_engine.names import extract_name_variants
 from loguru import logger
 from scipy.spatial import cKDTree
 from shapely import LineString
@@ -33,7 +34,6 @@ from ..config import (
     settings,
     sliver_overlap_m,
 )
-from ..features.semantic import _extract_all_name_variants
 from .sliver import sliver_edges_for_match_results
 from .types import MatchDecision, MatchResult, MatchType
 
@@ -475,7 +475,7 @@ def _normalized_names(name: Any) -> set[str]:
         # ordinary dict-key traversal silently loses the former.
         values = {
             value.strip().lower()
-            for value in _extract_all_name_variants(name)
+            for value in extract_name_variants(name)
             if isinstance(value, str) and value.strip()
         }
         # Retain compatibility with the small generic name/value dicts accepted
@@ -540,7 +540,7 @@ def _normalized_names_for_range(
         if matched.intersection(primary_names):
             matched.update(
                 value.strip().lower()
-                for value in _extract_all_name_variants({"common": name.get("common")})
+                for value in extract_name_variants({"common": name.get("common")})
                 if isinstance(value, str) and value.strip()
             )
         return matched

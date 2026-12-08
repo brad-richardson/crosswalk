@@ -39,71 +39,25 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-import shapely
+from crosswalk_engine.geometry import (
+    compute_perpendicular_offset,
+    compute_perpendicular_offset_batch,
+)
 from loguru import logger
-from shapely import LineString, STRtree, line_interpolate_point
-from shapely import distance as shapely_distance
+from shapely import LineString, STRtree
 
 from ..config import (
-    DEFAULT_EXPECTED_HALF_WIDTH_M,
     DEFAULT_SNAP_TOLERANCE_M,
-    EXPECTED_HALF_WIDTH_BY_CLASS_M,
     PARALLEL_SIBLING_MAX_OFFSET_M,
     PARALLEL_SIBLING_MIN_OFFSET_M,
     PARALLEL_SIBLING_UNNAMED_MIN_LENGTH_RATIO,
     PARALLEL_SIBLING_UNNAMED_MIN_PARALLEL_FRACTION,
 )
-from ._exact_stats import percentile_sorted
 from ._jit_helpers import (
     compute_endpoint_proximity_numba,
     compute_local_parallel_alignment_numba,
     compute_parallel_alignment_numba,
 )
-
-
-def _offset_stats(
-    offsets: np.ndarray,
-    return_percentile: float | None = None,
-) -> tuple[float, float, float, float]:
-    """Compute (mean, iqr, p95, pN) offset statistics for one pair.
-
-    Replaces three ``np.percentile`` calls (~50 µs of pure-Python machinery
-    each) with one ``np.sort`` plus exact scalar interpolation
-    (``percentile_sorted``, bitwise-equal to ``np.percentile``'s linear
-    method). ``np.mean`` is kept as-is: its pairwise summation is not
-    trivially reproducible, and it is already cheap.
-
-    pN is ``inf`` when ``return_percentile`` is None.
-    """
-    mean_offset = float(np.mean(offsets))
-    sorted_offsets = np.sort(offsets)
-    if np.isnan(sorted_offsets[-1]):
-        # NaNs present (sort places them last): preserve np.percentile's
-        # NaN propagation exactly rather than interpolating around them.
-        p25, p75 = np.percentile(offsets, [25, 75])
-        offset_iqr = float(p75 - p25)
-        offset_p95 = float(np.percentile(offsets, 95))
-        offset_pn = (
-            float(np.percentile(offsets, return_percentile))
-            if return_percentile is not None
-            else float("inf")
-        )
-        return mean_offset, offset_iqr, offset_p95, offset_pn
-
-    # percentile_sorted contract: 1-D float64, finite (shapely.distance yields
-    # finite floats), NaN handled by the fallback above, q < 100 — the regime
-    # where the replica is bitwise-equal to np.percentile (it diverges for
-    # +inf inputs at q=100 and for float32; keep those unreachable).
-    p25 = percentile_sorted(sorted_offsets, 25.0)
-    p75 = percentile_sorted(sorted_offsets, 75.0)
-    offset_iqr = float(p75 - p25)
-    offset_p95 = percentile_sorted(sorted_offsets, 95.0)
-    offset_pn = (
-        percentile_sorted(sorted_offsets, float(return_percentile))
-        if return_percentile is not None
-        else float("inf")
-    )
-    return mean_offset, offset_iqr, offset_p95, offset_pn
 
 
 class ParallelSiblingResult(NamedTuple):
@@ -185,8 +139,7 @@ def _precompute_context_arrays(
       compute_crossing_angle_features
     """
     import shapely as shapely_mod
-
-    from .semantic import get_traffic_tier
+    from crosswalk_engine.road_classes import get_traffic_tier
 
     geom_arr = np.empty(len(geometries), dtype=object)
     geom_arr[:] = geometries
@@ -319,175 +272,6 @@ class RelationalFeatures(NamedTuple):
     parallel_alignment: float
     """How parallel the segment is to anchor (0-1).
     Based on heading difference: 1.0 = parallel, 0.0 = perpendicular."""
-
-
-def compute_perpendicular_offset(
-    target_geom: LineString,
-    anchor_geom: LineString,
-    sample_interval: float = 5.0,
-    return_percentile: float | None = None,
-) -> tuple[float, float, float] | tuple[float, float, float, float]:
-    """Compute perpendicular offset from target to anchor line.
-
-    Samples points along the target line and measures perpendicular
-    distance to the anchor. Returns mean offset, IQR (interquartile range),
-    and 95th percentile for robust outlier handling.
-
-    Uses Shapely's vectorized functions for efficient batch computation.
-
-    IMPORTANT: Geometries MUST be in a projected CRS (meters).
-    Results will be incorrect if geometries are in geographic CRS (degrees).
-
-    Args:
-        target_geom: Target geometry (sidewalk, bike lane) in projected CRS
-        anchor_geom: Anchor geometry (road centerline) in projected CRS
-        sample_interval: Distance between sample points (meters)
-        return_percentile: If provided, also return this percentile (e.g., 10 for p10)
-            which is useful for diverging carriageways where lower percentiles
-            capture the offset of the parallel portion rather than the diverging ends.
-
-    Returns:
-        If return_percentile is None:
-            Tuple of (mean_offset, offset_iqr, offset_p95)
-        If return_percentile is provided:
-            Tuple of (mean_offset, offset_iqr, offset_p95, offset_pN)
-
-        - mean_offset: Mean perpendicular distance (meters)
-        - offset_iqr: Interquartile range (p75 - p25), robust to outliers
-        - offset_p95: 95th percentile of offsets
-        - offset_pN: Nth percentile of offsets (only if return_percentile provided)
-
-    Example:
-        A sidewalk 3m from a road with consistent offset:
-        >>> offset, iqr, p95 = compute_perpendicular_offset(sidewalk, road)
-        >>> print(f"Offset: {offset:.1f}m, IQR: {iqr:.2f}m, P95: {p95:.2f}m")
-        Offset: 3.0m, IQR: 0.20m, P95: 3.5m
-    """
-    if target_geom.is_empty or anchor_geom.is_empty:
-        if return_percentile is not None:
-            return float("inf"), float("inf"), float("inf"), float("inf")
-        return float("inf"), float("inf"), float("inf")
-
-    # Sample points along target using vectorized interpolation
-    n_samples = max(3, int(target_geom.length / sample_interval))
-    distances_along = np.linspace(0, target_geom.length, n_samples)
-
-    # Vectorized point creation using absolute distances (matches original behavior)
-    points = line_interpolate_point(target_geom, distances_along, normalized=False)
-
-    # Vectorized distance computation - all points to anchor line
-    offsets = shapely_distance(points, anchor_geom)
-
-    mean_offset, offset_iqr, offset_p95, offset_pN = _offset_stats(offsets, return_percentile)
-
-    if return_percentile is not None:
-        return mean_offset, offset_iqr, offset_p95, offset_pN
-
-    return mean_offset, offset_iqr, offset_p95
-
-
-def compute_perpendicular_offset_batch(
-    target_geoms: np.ndarray,
-    anchor_geoms: np.ndarray,
-    sample_interval: float = 5.0,
-    return_percentile: float | None = None,
-) -> (
-    tuple[np.ndarray, np.ndarray, np.ndarray]
-    | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-):
-    """Batch perpendicular offset for multiple pairs.
-
-    Concatenates sample points across all pairs into single vectorized
-    line_interpolate_point and distance calls, reducing Python dispatch
-    overhead from O(N) to O(1).
-
-    Args:
-        target_geoms: Array of target geometries (shape N).
-        anchor_geoms: Array of anchor geometries (shape N).
-        sample_interval: Distance between sample points (meters).
-        return_percentile: If provided, also return this percentile (e.g., 25
-            for p25) as a 4th array. Mirrors compute_perpendicular_offset's
-            single-pair option, which sibling detection relies on to capture
-            the parallel portion's offset for diverging carriageways.
-
-    Returns:
-        If return_percentile is None:
-            Tuple of (mean_offsets, iqr_offsets, p95_offsets), each shape (N,).
-        If return_percentile is provided:
-            Tuple of (mean_offsets, iqr_offsets, p95_offsets, pN_offsets).
-        Invalid pairs (empty/None geometries) get inf values.
-    """
-    N = len(target_geoms)
-    mean_offsets = np.full(N, float("inf"))
-    iqr_offsets = np.full(N, float("inf"))
-    p95_offsets = np.full(N, float("inf"))
-    pN_offsets = np.full(N, float("inf"))
-
-    if N == 0:
-        if return_percentile is not None:
-            return mean_offsets, iqr_offsets, p95_offsets, pN_offsets
-        return mean_offsets, iqr_offsets, p95_offsets
-
-    # Determine valid pairs first. Vectorized: shapely.is_missing handles None
-    # entries and shapely.is_empty returns False for None, so the combined mask
-    # is identical to the previous per-element Python loop
-    # (t is not None and a is not None and not is_empty(t) and not is_empty(a)).
-    valid_mask = ~(
-        shapely.is_missing(target_geoms)
-        | shapely.is_missing(anchor_geoms)
-        | shapely.is_empty(target_geoms)
-        | shapely.is_empty(anchor_geoms)
-    )
-
-    if not valid_mask.any():
-        if return_percentile is not None:
-            return mean_offsets, iqr_offsets, p95_offsets, pN_offsets
-        return mean_offsets, iqr_offsets, p95_offsets
-
-    valid_indices = np.where(valid_mask)[0]
-    valid_lengths = shapely.length(target_geoms[valid_indices])
-    n_samples_per = np.maximum(3, (valid_lengths / sample_interval).astype(int))
-
-    # Boundaries for splitting results back per pair
-    boundaries = np.empty(len(valid_indices) + 1, dtype=int)
-    boundaries[0] = 0
-    np.cumsum(n_samples_per, out=boundaries[1:])
-    total_points = int(boundaries[-1])
-
-    # Build repeated geometry arrays using np.repeat (avoids Python loop)
-    valid_targets = target_geoms[valid_indices]
-    valid_anchors = anchor_geoms[valid_indices]
-    repeated_targets = np.repeat(valid_targets, n_samples_per)
-    repeated_anchors = np.repeat(valid_anchors, n_samples_per)
-
-    # Build distance array — each pair needs linspace(0, length, n_samples).
-    # Construct normalized fractions [0..1] per pair, then scale by length.
-    all_distances = np.empty(total_points)
-    for j in range(len(valid_indices)):
-        start = boundaries[j]
-        end = boundaries[j + 1]
-        ns = n_samples_per[j]
-        all_distances[start:end] = np.linspace(0, valid_lengths[j], ns)
-
-    # Two vectorized Shapely calls for all points across all pairs
-    all_points = line_interpolate_point(repeated_targets, all_distances, normalized=False)
-    all_dists = shapely_distance(all_points, repeated_anchors)
-
-    # Split by pair and compute per-pair statistics
-    for j, vi in enumerate(valid_indices):
-        start = boundaries[j]
-        end = boundaries[j + 1]
-        offsets = all_dists[start:end]
-
-        mean_offsets[vi], iqr_offsets[vi], p95_offsets[vi], pn = _offset_stats(
-            offsets, return_percentile
-        )
-        if return_percentile is not None:
-            pN_offsets[vi] = pn
-
-    if return_percentile is not None:
-        return mean_offsets, iqr_offsets, p95_offsets, pN_offsets
-    return mean_offsets, iqr_offsets, p95_offsets
 
 
 def compute_parallel_alignment(
@@ -790,21 +574,6 @@ def classes_compatible(class_a: str | None, class_b: str | None, max_tier_diff: 
     tier_b = _CLASS_HIERARCHY.get(class_b.lower(), 5)
 
     return abs(tier_a - tier_b) <= max_tier_diff
-
-
-def get_expected_half_width(road_class: str | None) -> float:
-    """Get expected half-width for a road class.
-
-    Args:
-        road_class: Road class (e.g., "motorway", "residential")
-
-    Returns:
-        Expected half-width in meters
-    """
-    if not road_class or not isinstance(road_class, str):
-        return DEFAULT_EXPECTED_HALF_WIDTH_M
-
-    return EXPECTED_HALF_WIDTH_BY_CLASS_M.get(road_class.lower(), DEFAULT_EXPECTED_HALF_WIDTH_M)
 
 
 def _normalize_road_class(road_class: str | None) -> str | None:

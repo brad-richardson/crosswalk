@@ -3,7 +3,7 @@
 Uses the existing TRAFFIC_TIERS from features.semantic for consistency.
 """
 
-from crosswalk.features.semantic import get_traffic_tier
+from crosswalk_engine.road_classes import get_traffic_tier
 
 # Default travel mode when road class is unknown or unmapped
 DEFAULT_TRAVEL_MODE = "vehicle"

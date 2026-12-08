@@ -32,13 +32,11 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
+from crosswalk_engine.alignment import linestring_alignment
 from shapely.geometry import LineString, shape
 from shapely.ops import transform
 
-from crosswalk.features.alignment import (
-    _create_local_equidistant_crs,
-    linestring_alignment,
-)
+from crosswalk.features.alignment import _create_local_equidistant_crs
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "alignment_truncation_701d491e.json"
 

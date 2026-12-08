@@ -22,7 +22,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS, MAX_DISTANCE_METERS
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
+
+from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS
 
 # Boundary/default values that indicate a feature may not have been computed meaningfully
 BOUNDARY_VALUES = {

@@ -15,9 +15,10 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 from shapely.geometry import LineString
 
-from crosswalk.config import FEATURE_COLUMNS, MAX_DISTANCE_METERS
+from crosswalk.config import FEATURE_COLUMNS
 
 
 class TestPrecomputedFeaturePassthrough:
@@ -217,7 +218,8 @@ class TestAlignmentAwareGraphletComputation:
         self, mid_junction_network, alignment_fracs, description
     ):
         """Graphlet similarity should be valid for various alignment fractions."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import (
             compute_graphlet_similarity,
             precompute_graphlet_features,
@@ -243,7 +245,8 @@ class TestAlignmentAwareGraphletComputation:
 
     def test_reversed_direction_handled(self):
         """Reversed alignment direction should compute correctly."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import (
             compute_graphlet_similarity,
             precompute_graphlet_features,

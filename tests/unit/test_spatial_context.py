@@ -1706,7 +1706,8 @@ class TestEndpointProximityContinuity:
     """
 
     def test_proximity_beyond_radius_is_continuous_not_sentinel(self):
-        from crosswalk.config import MAX_DISTANCE_METERS
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS
+
         from crosswalk.features.spatial_context import (
             SpatialContextIndex,
             compute_aligned_endpoint_features,
@@ -2010,7 +2011,7 @@ class TestAlignedEndpointFeaturesBatch:
 
     def test_batch_empty_endpoint_index(self):
         """Empty endpoint index should return defaults for all pairs."""
-        from crosswalk.config import MAX_DISTANCE_METERS
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 
         empty_ctx = SpatialContextIndex()
         geom = LineString([(0, 0), (100, 0)])

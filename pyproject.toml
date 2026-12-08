@@ -112,10 +112,11 @@ build-backend = "hatchling.build"
 # whole repo (labels/, research/, mbench/, ~11 MB) into the tarball. Patterns are
 # anchored ('/...') so nested files like mbench/pyproject.toml don't leak in.
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/README.md", "/pyproject.toml"]
+include = ["/src", "/engine/crosswalk_engine", "/README.md", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/crosswalk"]
+# crosswalk_engine ships inside this wheel until it has its own PyPI project.
+packages = ["src/crosswalk", "engine/crosswalk_engine"]
 # Ship the pretrained models in the wheel so `pip install crosswalk-py` can stitch
 # with zero training (lockstep with FEATURE_VERSION enforced by
 # tests/unit/test_shipped_model.py), and Spark consumers can import the
@@ -138,7 +139,7 @@ ignore = ["E501", "B008", "E402", "B905", "SIM102", "SIM108"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "engine"]
 # --dist loadscope keeps a test group on one xdist worker so class- and
 # module-scoped fixtures run ONCE, not once per worker. Without it, expensive
 # fixtures (model training in test_export_spark_model.py, the LOO sweep in

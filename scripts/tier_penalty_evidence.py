@@ -34,12 +34,7 @@ import glob
 
 import pandas as pd
 import pyarrow.parquet as pq
-
-from crosswalk.features.semantic import (
-    ROAD_CLASS_HIERARCHY,
-    TIER_PENALTIES,
-    get_traffic_tier,
-)
+from crosswalk_engine.road_classes import ROAD_CLASS_HIERARCHY, TIER_PENALTIES, get_traffic_tier
 
 RAW = "data/raw"
 

@@ -1041,7 +1041,7 @@ def _generate_batch_from_label_store(
     Returns:
         List of CandidatePairView objects for the specified pairs
     """
-    from ..features.alignment import create_subline
+    from crosswalk_engine.alignment import create_subline
 
     feature_store = FeatureStore(dataset_id)
     data_store = DataStore(dataset_id)

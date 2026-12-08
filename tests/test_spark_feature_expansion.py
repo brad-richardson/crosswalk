@@ -44,26 +44,22 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
-from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS, SPARK_PORTABLE_FEATURES
-from crosswalk.features.alignment import (
+from crosswalk_engine.alignment import (
     compute_coverage_features,
     create_subline,
     linestring_alignment,
 )
-from crosswalk.features.compute import compute_pair_features
-from crosswalk.features.geometric import (
-    compute_angle_histogram_similarity,
+from crosswalk_engine.geometry import (
     compute_heading_consistency,
     compute_shape_complexity,
     compute_sinuosity,
-    compute_vertex_density,
 )
-from crosswalk.features.semantic import (
-    compute_name_similarity,
-    compute_route_prefix_match,
-    resolve_best_name_variant,
-)
+from crosswalk_engine.names import compute_name_similarity, resolve_best_name_variant
+
+from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS, SPARK_PORTABLE_FEATURES
+from crosswalk.features.compute import compute_pair_features
+from crosswalk.features.geometric import compute_angle_histogram_similarity, compute_vertex_density
+from crosswalk.features.semantic import compute_route_prefix_match
 
 # Mirrors compute_pair_features(): below this coverage the aligned sub-portion is
 # extracted, at or above it the full geometry is reused (identical result, no

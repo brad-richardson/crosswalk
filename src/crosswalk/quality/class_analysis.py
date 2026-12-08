@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from crosswalk_engine.road_classes import get_traffic_tier
 from loguru import logger
 
-from ..features.semantic import display_name, get_traffic_tier
+from ..features.semantic import display_name
 from ..labeling.data_store import DataStore
 from ..labeling.label_store import DEFAULT_LABELS_DIR
 

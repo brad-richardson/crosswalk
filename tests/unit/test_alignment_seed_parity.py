@@ -1,15 +1,15 @@
 """Parity tests for the alignment seed-projection performance refactor.
 
 The refactor (linestring_alignment split into a thin wrapper over
-``_linestring_alignment_prepared`` with per-segment caching in the batch workers)
+``align_prepared_lines`` with per-segment caching in the batch workers)
 keeps the seeds bit-identical to the original GEOS computation while removing
 per-pair overhead:
 
-* Coordinate extraction (``_prepare_line_data``) is cached per unique segment in
+* Coordinate extraction (``prepare_line_data``) is cached per unique segment in
   the batch workers.
 * The three per-pair ``reference.project(Point(...))`` calls and one
   ``target.interpolate(0.5)`` are replaced with a cached-per-target seed-point
-  array (``_target_seed_points``, midpoint via ``shapely.line_interpolate_point``)
+  array (``build_target_seed_points``, midpoint via ``shapely.line_interpolate_point``)
   plus a single batched ``shapely.line_locate_point`` per pair. These vectorized
   Shapely calls hit the identical GEOS kernel as ``.interpolate``/``.project`` and
   return bit-identical values.
@@ -26,25 +26,22 @@ seed perturbations).
 
 import numpy as np
 import pytest
-from shapely.geometry import LineString, Point
-
-from crosswalk.config import (
-    DIVERGENCE_DISTANCE_MULTIPLIER,
-    DIVERGENCE_MIN_DISTANCE_M,
-    DIVERGENCE_PARALLELNESS_THRESHOLD,
-)
-from crosswalk.features.alignment import (
+from crosswalk_engine.alignment import (
     _ENDPOINT_SEED_THRESHOLD,
     _MIN_GRID_SAMPLES,
     _SEED_BUFFER_FRACTION,
+    DIVERGENCE_DISTANCE_MULTIPLIER,
+    DIVERGENCE_MIN_DISTANCE_M,
+    DIVERGENCE_PARALLELNESS_THRESHOLD,
     AlignmentResult,
     _detect_divergence_endpoints,
     _find_best_alignment_numba,
     _get_score_numba,
-    _prepare_line_data,
     _tighten_junction_overlap,
     linestring_alignment,
+    prepare_line_data,
 )
+from shapely.geometry import LineString, Point
 
 
 def _old_linestring_alignment(
@@ -60,8 +57,8 @@ def _old_linestring_alignment(
     by the refactor), so any difference between this and the new implementation
     is attributable solely to the seed-projection change under test.
     """
-    ref_coords, ref_distances, ref_length = _prepare_line_data(reference)
-    target_coords, target_distances, target_length = _prepare_line_data(target)
+    ref_coords, ref_distances, ref_length = prepare_line_data(reference)
+    target_coords, target_distances, target_length = prepare_line_data(target)
 
     if ref_length == 0 or target_length == 0:
         return AlignmentResult(0.0, 1.0, 0.0, 1.0)

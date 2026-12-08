@@ -2,20 +2,22 @@
 
 import numpy as np
 import pytest
+from crosswalk_engine.alignment import (
+    AlignmentResult,
+    _interpolate_along_line,
+    _nearest_frac_on_line,
+    compute_coverage_features,
+    create_subline,
+    linestring_alignment,
+    prepare_line_data,
+)
 from shapely.geometry import LineString, Point
 
 from crosswalk.features.alignment import (
-    AlignmentResult,
     _compute_centroid,
     _create_local_equidistant_crs,
-    _interpolate_along_line,
     _is_geographic,
-    _nearest_frac_on_line,
-    _prepare_line_data,
-    compute_coverage_features,
-    create_subline,
     geodetic_length,
-    linestring_alignment,
     walk_distance,
     walk_parallelness,
 )
@@ -28,7 +30,7 @@ class TestInterpolateAlongLine:
     def simple_line_data(self):
         """Simple 3-point line: (0,0) -> (10,0) -> (10,10) with total length 20."""
         line = LineString([(0, 0), (10, 0), (10, 10)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
         return coords, distances, total_length
 
     @pytest.mark.parametrize(
@@ -533,12 +535,12 @@ class TestAlignmentResult:
 
 
 class TestPrepareLineData:
-    """Tests for _prepare_line_data helper."""
+    """Tests for prepare_line_data helper."""
 
     def test_simple_line(self):
         """Test data preparation for simple line."""
         line = LineString([(0, 0), (100, 0)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert coords.shape == (2, 2)
         assert len(distances) == 2
@@ -550,7 +552,7 @@ class TestPrepareLineData:
         """Test data preparation for multi-segment line."""
         # L-shaped line: 100m right, then 50m up
         line = LineString([(0, 0), (100, 0), (100, 50)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert coords.shape == (3, 2)
         assert len(distances) == 3
@@ -562,7 +564,7 @@ class TestPrepareLineData:
     def test_diagonal_line(self):
         """Test data preparation for diagonal line."""
         line = LineString([(0, 0), (30, 40)])  # 3-4-5 triangle scaled by 10
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert total_length == pytest.approx(50.0)  # sqrt(30^2 + 40^2) = 50
 

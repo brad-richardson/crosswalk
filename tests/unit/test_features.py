@@ -4,26 +4,23 @@ import math
 
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import compute_buffer_iou_batch, compute_collinear_gap_ratio
+from crosswalk_engine.names import (
+    _get_text_scripts,
+    _has_non_latin_alpha,
+    _names_are_cross_script,
+    compute_name_similarity,
+    resolve_best_name_variant,
+)
+from crosswalk_engine.road_classes import compute_class_similarity, get_traffic_tier
 from shapely import LineString
 
 from crosswalk.features.geometric import (
     _buffer_iou_from_buffers,
-    compute_buffer_iou_batch,
-    compute_collinear_gap_ratio,
     compute_geometric_features,
     compute_segment_heading,
 )
-from crosswalk.features.semantic import (
-    _get_text_scripts,
-    _has_non_latin_alpha,
-    _names_are_cross_script,
-    compute_class_similarity,
-    compute_name_similarity,
-    get_class_info,
-    get_traffic_tier,
-    names_likely_same_road,
-    resolve_best_name_variant,
-)
+from crosswalk.features.semantic import get_class_info, names_likely_same_road
 
 
 class TestGeometricFeatures:
@@ -594,7 +591,7 @@ class TestBilateralResolution:
 
 
 class TestExtractAllNameVariants:
-    """Tests for _extract_all_name_variants covering the full Overture Names schema.
+    """Tests for extract_name_variants covering the full Overture Names schema.
 
     Overture Names schema has three sources of name strings:
     - primary: Single default name string
@@ -604,9 +601,9 @@ class TestExtractAllNameVariants:
 
     @pytest.fixture(autouse=True)
     def _import(self):
-        from crosswalk.features.semantic import _extract_all_name_variants
+        from crosswalk_engine.names import extract_name_variants
 
-        self.extract = _extract_all_name_variants
+        self.extract = extract_name_variants
 
     # -- Invalid / empty inputs --
 
@@ -1177,7 +1174,8 @@ class TestComputePairFeaturesWithAlignment:
 
     def test_compute_pair_features_includes_coverage_features(self):
         """compute_pair_features should include coverage features when alignment provided."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 
@@ -1243,7 +1241,8 @@ class TestComputePairFeaturesWithAlignment:
 
     def test_compute_pair_features_uses_sublines_with_alignment(self):
         """With alignment, similarity features should be computed on sublines."""
-        from crosswalk.features.alignment import linestring_alignment
+        from crosswalk_engine.alignment import linestring_alignment
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 
@@ -1284,8 +1283,9 @@ class TestComputePairFeaturesWithAlignment:
 
     def test_all_feature_columns_present(self):
         """compute_pair_features should return all expected feature columns."""
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.config import FEATURE_COLUMNS
-        from crosswalk.features.alignment import AlignmentResult
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 
@@ -1319,7 +1319,8 @@ class TestComputePairFeaturesWithAlignment:
         Regression test: A target that extends beyond the reference should not
         inflate the lateral offset. Only the overlapping portion should be measured.
         """
-        from crosswalk.features.alignment import linestring_alignment
+        from crosswalk_engine.alignment import linestring_alignment
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 
@@ -1447,7 +1448,8 @@ class TestEndpointProximityInfCapping:
 
     def test_inf_endpoint_proximity_capped(self):
         """Inf values from endpoint computation should be capped to MAX_DISTANCE_METERS."""
-        from crosswalk.config import MAX_DISTANCE_METERS
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_TOPOLOGY_FEATURES
 
@@ -1599,7 +1601,7 @@ class TestEdgeDistanceRmse:
 
     def test_identical_lines(self):
         """Identical lines should have RMSE of 0."""
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         line = LineString([(0, 0), (100, 0)])
         result = compute_edge_distance_rmse(line, line)
@@ -1607,7 +1609,7 @@ class TestEdgeDistanceRmse:
 
     def test_parallel_lines_offset(self):
         """Parallel lines with constant offset should have RMSE equal to offset."""
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         line_a = LineString([(0, 0), (100, 0)])
         line_b = LineString([(0, 5), (100, 5)])  # 5m offset
@@ -1617,7 +1619,7 @@ class TestEdgeDistanceRmse:
 
     def test_diverging_lines(self):
         """Diverging lines should have higher RMSE than parallel lines."""
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         line_a = LineString([(0, 0), (100, 0)])
         # Starts at same point, ends 20m away
@@ -1634,8 +1636,7 @@ class TestEdgeDistanceRmse:
 
     def test_empty_line_returns_max_distance(self):
         """Empty lines should return MAX_DISTANCE_METERS."""
-        from crosswalk.config import MAX_DISTANCE_METERS
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS, compute_edge_distance_rmse
 
         empty = LineString()
         normal = LineString([(0, 0), (100, 0)])
@@ -1645,7 +1646,7 @@ class TestEdgeDistanceRmse:
 
     def test_different_lengths(self):
         """Should handle lines of different lengths."""
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         line_a = LineString([(0, 0), (100, 0)])  # 100m
         line_b = LineString([(0, 3), (50, 3)])  # 50m, 3m offset
@@ -1659,7 +1660,7 @@ class TestEdgeDistanceRmse:
 
         This is a key advantage over mean_hausdorff_distance which samples at vertices.
         """
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         # Low density line (2 vertices)
         line_a_low = LineString([(0, 0), (100, 0)])
@@ -1679,7 +1680,7 @@ class TestEdgeDistanceRmse:
 
     def test_custom_sample_interval(self):
         """Should work with custom sample interval."""
-        from crosswalk.features.geometric import compute_edge_distance_rmse
+        from crosswalk_engine.geometry import compute_edge_distance_rmse
 
         line_a = LineString([(0, 0), (100, 0)])
         line_b = LineString([(0, 5), (100, 5)])
@@ -1801,17 +1802,17 @@ class TestSemanticAuditRegressions:
 
     def test_leading_st_normalizes_to_saint(self):
         """Leading 'St' means Saint, not Street: 'St Louis' vs 'Saint Louis'."""
-        from crosswalk.features.semantic import _normalize_street_name
+        from crosswalk_engine.names import normalize_street_name
 
-        assert _normalize_street_name("St Louis Ave") == "saint louis avenue"
-        assert _normalize_street_name("St. Charles Ave") == "saint charles avenue"
+        assert normalize_street_name("St Louis Ave") == "saint louis avenue"
+        assert normalize_street_name("St. Charles Ave") == "saint charles avenue"
         # Non-leading 'St' is still Street
-        assert _normalize_street_name("Main St") == "main street"
+        assert normalize_street_name("Main St") == "main street"
 
     def test_normalize_pruned_abbreviations_preserve_behavior(self):
         """Pruning dot-suffixed abbreviation keys must not change any output.
 
-        `_normalize_street_name` strips "." before the abbreviation-expansion
+        `normalize_street_name` strips "." before the abbreviation-expansion
         loop, so keys like " st. " can never fire. The hot loop was optimized to
         iterate only over `_EXPANDABLE_ABBREVIATIONS` (dot-keys removed). This
         test pins that the pruning is behavior-preserving by re-deriving the
@@ -1821,10 +1822,7 @@ class TestSemanticAuditRegressions:
         """
         import unicodedata
 
-        from crosswalk.features.semantic import (
-            STREET_ABBREVIATIONS,
-            _normalize_street_name,
-        )
+        from crosswalk_engine.names import STREET_ABBREVIATIONS, normalize_street_name
 
         def reference_full_dict(name):
             """Original implementation using the full (unpruned) abbrev dict."""
@@ -1864,14 +1862,11 @@ class TestSemanticAuditRegressions:
             "st st st",
         ]
         for name in corpus:
-            assert _normalize_street_name(name) == reference_full_dict(name), name
+            assert normalize_street_name(name) == reference_full_dict(name), name
 
     def test_ordinal_numbers_are_not_route_numbers(self):
         """'5th Avenue' vs '5th Street' must not score numeric_match = 1.0."""
-        from crosswalk.features.semantic import (
-            compute_name_numeric_match,
-            extract_numeric_suffix,
-        )
+        from crosswalk_engine.names import compute_name_numeric_match, extract_numeric_suffix
 
         assert extract_numeric_suffix("5th Avenue") is None
         assert extract_numeric_suffix("42nd Street") is None
@@ -2272,7 +2267,8 @@ class TestAlignedLengthM:
     )
     def test_aligned_length_computation(self, ref_length, start_frac, end_frac, expected):
         """aligned_length_m = ref_length * (end_frac - start_frac)."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 
@@ -2320,7 +2316,8 @@ class TestAlignedLengthM:
 
     def test_uses_ref_geom_length_not_subline(self):
         """Uses original ref geometry length, not subline (exact, no extraction error)."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import compute_pair_features
         from tests.conftest import MOCK_ENDPOINT_FEATURES, MOCK_TOPOLOGY_FEATURES
 

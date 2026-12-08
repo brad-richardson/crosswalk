@@ -5,14 +5,13 @@ import math
 import geopandas as gpd
 import numpy as np
 import pytest
-from shapely import LineString
-
-from crosswalk.features.relational import (
-    compute_endpoint_proximity,
-    compute_parallel_alignment,
+from crosswalk_engine.geometry import (
     compute_perpendicular_offset,
     compute_perpendicular_offset_batch,
 )
+from shapely import LineString
+
+from crosswalk.features.relational import compute_endpoint_proximity, compute_parallel_alignment
 from crosswalk.features.spatial_context import (
     AnchorRoadMatcher,
     SpatialContextIndex,
@@ -74,7 +73,7 @@ class TestRelationalFeatures:
         assert offset_full > 50, "Full geometry should have large offset"
 
         # With aligned sublines (only overlapping portion), offset should be ~3m
-        from crosswalk.features.alignment import create_subline, linestring_alignment
+        from crosswalk_engine.alignment import create_subline, linestring_alignment
 
         alignment = linestring_alignment(reference, target)
         target_subline = create_subline(
@@ -842,7 +841,7 @@ class TestParallelSiblingDetection:
 
     def test_get_expected_half_width(self):
         """Expected half-width lookup by road class."""
-        from crosswalk.features.relational import get_expected_half_width
+        from crosswalk_engine.road_classes import get_expected_half_width
 
         # Known classes
         assert get_expected_half_width("motorway") == 14.0

@@ -5,12 +5,12 @@ tracking provenance and handling overlap conflicts with priority-based resolutio
 """
 
 import geopandas as gpd
+from crosswalk_engine.alignment import create_subline
 from loguru import logger
 from shapely import LineString
 from shapely.strtree import STRtree
 
 from ..config import ALIGNMENT_FULL_TOLERANCE, settings
-from ..features.alignment import create_subline
 from ..features.geometric import compute_buffer_iou as _compute_buffer_iou
 from .provenance import DroppedSegment, EdgeSource, TargetInput
 

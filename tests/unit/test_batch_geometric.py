@@ -7,13 +7,10 @@ Validates numerical equivalence between the vectorized batch path
 
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import BatchGeometricResult, compute_geometric_features_batch
 from shapely.geometry import LineString
 
-from crosswalk.features.geometric import (
-    BatchGeometricResult,
-    compute_geometric_features,
-    compute_geometric_features_batch,
-)
+from crosswalk.features.geometric import compute_geometric_features
 
 
 def _make_line(coords):

@@ -6,26 +6,28 @@ collinear gap ratio computation with pre-extracted coordinates.
 
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import (
+    compute_collinear_gap_ratio,
+    compute_hausdorff_stats,
+    compute_shape_complexity,
+    compute_sinuosity,
+)
+from crosswalk_engine.kernels import (
+    angle_diff_numba,
+    collinear_gap_ratio_numba,
+    compute_heading_consistency_numba,
+    compute_heading_numba,
+    compute_shape_complexity_numba,
+)
 from shapely import LineString
 
 from crosswalk.features._jit_helpers import (
-    angle_diff_numba,
-    collinear_gap_ratio_numba,
     compute_crossing_angle_stats_numba,
     compute_endpoint_proximity_numba,
-    compute_heading_consistency_numba,
-    compute_heading_numba,
     compute_parallel_alignment_numba,
-    compute_shape_complexity_numba,
     query_nearby_endpoints_numba,
 )
-from crosswalk.features.geometric import (
-    _compute_hausdorff_stats,
-    compute_collinear_gap_ratio,
-    compute_shape_complexity,
-    compute_sinuosity,
-    compute_vertex_density,
-)
+from crosswalk.features.geometric import compute_vertex_density
 from crosswalk.features.relational import compute_endpoint_proximity, compute_parallel_alignment
 
 
@@ -461,7 +463,7 @@ class TestComputeHeadingConsistencyNumba:
 
 
 class TestHausdorffStatsOptionalCoords:
-    """Tests for _compute_hausdorff_stats with optional coords parameter."""
+    """Tests for compute_hausdorff_stats with optional coords parameter."""
 
     def test_with_pre_extracted_coords(self):
         """Should work with pre-extracted coordinates."""
@@ -470,7 +472,7 @@ class TestHausdorffStatsOptionalCoords:
         coords_a = np.array(line_a.coords)
         coords_b = np.array(line_b.coords)
 
-        mean_dist, p95_dist = _compute_hausdorff_stats(
+        mean_dist, p95_dist = compute_hausdorff_stats(
             line_a, line_b, coords_a=coords_a, coords_b=coords_b
         )
         assert mean_dist == pytest.approx(5.0)
@@ -482,12 +484,12 @@ class TestHausdorffStatsOptionalCoords:
         line_b = LineString([(0, 20), (50, 30), (100, 20)])
 
         # Auto-extraction (no coords passed)
-        mean_auto, p95_auto = _compute_hausdorff_stats(line_a, line_b)
+        mean_auto, p95_auto = compute_hausdorff_stats(line_a, line_b)
 
         # Pre-extracted
         coords_a = np.array(line_a.coords)
         coords_b = np.array(line_b.coords)
-        mean_pre, p95_pre = _compute_hausdorff_stats(
+        mean_pre, p95_pre = compute_hausdorff_stats(
             line_a, line_b, coords_a=coords_a, coords_b=coords_b
         )
 
@@ -501,7 +503,7 @@ class TestHausdorffStatsOptionalCoords:
         coords_a = np.array(line_a.coords)
 
         # Only coords_a provided
-        mean_dist, p95_dist = _compute_hausdorff_stats(line_a, line_b, coords_a=coords_a)
+        mean_dist, p95_dist = compute_hausdorff_stats(line_a, line_b, coords_a=coords_a)
         assert mean_dist == pytest.approx(10.0)
         assert p95_dist == pytest.approx(10.0)
 

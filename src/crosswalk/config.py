@@ -7,10 +7,6 @@ from pathlib import Path
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
 
-# Maximum distance value for features (used instead of infinity to avoid XGBoost issues)
-# 10km represents "very far" for road segment matching
-MAX_DISTANCE_METERS = 10000.0
-
 # Metric averaging mode for binary classification evaluation
 # "binary" reports precision/recall/F1 for the positive class (match=1),
 # giving distinct, actionable metrics. "weighted" makes F1 ≈ accuracy.
@@ -60,16 +56,6 @@ MIN_STITCHING_LABELS_PER_DATASET = 15
 # and the typical GPS/digitization error budget.
 OVERTURE_ANCHOR_TOLERANCE_M = 5.0
 
-# Alignment divergence detection thresholds
-# Used to truncate alignment at points where roads diverge significantly
-DIVERGENCE_DISTANCE_MULTIPLIER = 3.0  # Multiple of buffer_distance for distance threshold
-DIVERGENCE_MIN_DISTANCE_M = 20.0  # Minimum absolute distance threshold (meters)
-DIVERGENCE_PARALLELNESS_THRESHOLD = 0.5  # dot2 < this = diverging (>45 degrees)
-
-# Junction overlap sanity check: when two segments meet at a junction, the
-# alignment can report a small spurious overlap near the shared endpoint.
-# Re-derive fractions via endpoint projection for overlaps shorter than this.
-JUNCTION_MAX_OVERLAP_M = 20.0
 
 # Maximum accepted overlap (meters) for alignment-based grouping and conflict detection.
 # Two matches overlapping by more than this on the shared segment are considered incompatible.
@@ -271,35 +257,6 @@ PARALLEL_SIBLING_MIN_ALIGNMENT = 0.9  # Minimum parallel alignment score (0-1)
 PARALLEL_SIBLING_UNNAMED_MIN_PARALLEL_FRACTION = 0.6  # Fraction parallel (0-1)
 PARALLEL_SIBLING_UNNAMED_MIN_LENGTH_RATIO = 0.5  # min(len)/max(len) extent match
 
-# Expected half-width by road class (meters)
-# Derived from OSM wiki/taginfo typical paved widths
-# Used to normalize lateral offset by road type
-#
-# Source data (typical paved width):
-#   motorway:    22-35m (4-8 lanes, almost always dual carriageway)
-#   trunk:       14-25m (2-6 lanes, often divided)
-#   primary:     10-20m (2-4 lanes, mix of divided/undivided)
-#   secondary:   8-15m  (2-3 lanes, mostly undivided)
-#   tertiary:    7-12m  (2 lanes, rarely divided)
-#   residential: 5-9m   (1-2 lanes, centerline dominant)
-#   service:     3-6m   (1 lane, alleys/driveways)
-#
-EXPECTED_HALF_WIDTH_BY_CLASS_M: dict[str, float] = {
-    "motorway": 14.0,  # (22+35)/2 / 2 ≈ 14m
-    "trunk": 10.0,  # (14+25)/2 / 2 ≈ 10m
-    "primary": 7.5,  # (10+20)/2 / 2 = 7.5m
-    "secondary": 5.75,  # (8+15)/2 / 2 ≈ 5.75m
-    "tertiary": 4.75,  # (7+12)/2 / 2 ≈ 4.75m
-    "residential": 3.5,  # (5+9)/2 / 2 = 3.5m
-    "service": 2.25,  # (3+6)/2 / 2 = 2.25m
-    "unclassified": 4.0,  # Default, similar to tertiary
-    "living_street": 3.0,  # Narrow, pedestrian priority
-    "pedestrian": 2.0,  # Pedestrian-only
-    "track": 3.0,  # Unpaved/agricultural
-    "path": 1.5,  # Footpaths
-    "cycleway": 2.0,  # Bike paths
-}
-DEFAULT_EXPECTED_HALF_WIDTH_M = 4.0  # Fallback for unknown classes
 
 # Standardized column names for parquet files (Overture format)
 # The fetch step transforms source columns (e.g., "name_1", "road_classification")

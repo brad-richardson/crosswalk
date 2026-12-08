@@ -813,7 +813,7 @@ class TestMatchLabelFeatureQuality:
         Error features have hausdorff=10000, buffer_iou=0,
         indicating a computation failure that returned all defaults.
         """
-        from crosswalk.config import MAX_DISTANCE_METERS
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 
         df = match_features_df
         error_mask = (
@@ -853,7 +853,7 @@ class TestMatchLabelFeatureQuality:
 
     def test_match_labels_hausdorff_reasonable(self, match_features_df):
         """Match labels should not have hausdorff at error default (10000m)."""
-        from crosswalk.config import MAX_DISTANCE_METERS
+        from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 
         df = match_features_df
         bad = df[df["hausdorff_distance_m"] >= MAX_DISTANCE_METERS]

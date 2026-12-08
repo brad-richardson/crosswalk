@@ -10,25 +10,24 @@ import time
 
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import (
+    compute_collinear_gap_ratio,
+    compute_hausdorff_stats,
+    compute_heading_consistency,
+    compute_perpendicular_offset,
+    compute_shape_complexity,
+    compute_sinuosity,
+)
 from shapely import LineString
 
 from crosswalk.features.geometric import (
     _buffer_iou,
     _buffer_iou_from_buffers,
-    _compute_hausdorff_stats,
     clear_buffer_cache,
-    compute_collinear_gap_ratio,
     compute_geometric_features,
-    compute_heading_consistency,
-    compute_shape_complexity,
-    compute_sinuosity,
     compute_vertex_density,
 )
-from crosswalk.features.relational import (
-    compute_endpoint_proximity,
-    compute_parallel_alignment,
-    compute_perpendicular_offset,
-)
+from crosswalk.features.relational import compute_endpoint_proximity, compute_parallel_alignment
 
 # Number of synthetic lines to generate
 N_LINES = 5000
@@ -203,7 +202,7 @@ class TestFeatureComputationPerformance:
         multiple candidate pairs. The batch path uses vectorized Shapely 2.0
         operations to avoid per-pair Python dispatch overhead.
         """
-        from crosswalk.features.geometric import compute_geometric_features_batch
+        from crosswalk_engine.geometry import compute_geometric_features_batch
 
         # Create pairs where the same geometries appear multiple times
         n_base_lines = 100
@@ -403,7 +402,7 @@ class TestFeatureComputationPerformance:
         print(f"  Savings when reusing: {savings:.2f} µs/line")
 
     def test_hausdorff_stats_with_pre_extracted_coords(self, synthetic_lines):
-        """Benchmark _compute_hausdorff_stats with vs without pre-extracted coords."""
+        """Benchmark compute_hausdorff_stats with vs without pre-extracted coords."""
         n_pairs = min(N_PAIRS, 5000)  # Use fewer pairs for this test
         pairs = [
             (
@@ -416,7 +415,7 @@ class TestFeatureComputationPerformance:
         # Without pre-extracted coords
         start = time.perf_counter()
         for line_a, line_b in pairs:
-            _compute_hausdorff_stats(line_a, line_b)
+            compute_hausdorff_stats(line_a, line_b)
         elapsed_auto = time.perf_counter() - start
         per_pair_auto_us = (elapsed_auto / n_pairs) * 1_000_000
 
@@ -425,7 +424,7 @@ class TestFeatureComputationPerformance:
         start = time.perf_counter()
         for i, (line_a, line_b) in enumerate(pairs):
             coords_a, coords_b = coords_pairs[i]
-            _compute_hausdorff_stats(line_a, line_b, coords_a=coords_a, coords_b=coords_b)
+            compute_hausdorff_stats(line_a, line_b, coords_a=coords_a, coords_b=coords_b)
         elapsed_reuse = time.perf_counter() - start
         per_pair_reuse_us = (elapsed_reuse / n_pairs) * 1_000_000
 
