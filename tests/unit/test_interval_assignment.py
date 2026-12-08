@@ -85,16 +85,12 @@ def test_parallel_target_lines_both_link():
     assert pick(candidates, reference, target) == {("r", "north"), ("r", "south")}
 
 
-def test_targets_that_share_a_small_part_of_a_reference_line_compete():
-    reference = network({"r": ("primary", [(0, 0), (100, 0)])})
-    target = network(
-        {"long": ("primary", [(0, 1), (90, 1)]), "other": ("primary", [(70, 2), (120, 2)])}
-    )
-    candidates = [
-        candidate("r", "long", 0.9, ref_span=(0, 0.9)),
-        candidate("r", "other", 0.9, ref_span=(0.7, 1), target_span=(0, 0.6)),
-    ]
-    assert pick(candidates, reference, target) == {("r", "long")}
+def test_parallel_target_lines_split_at_different_points_all_link():
+    reference = network({"r": ("primary", [(0, 0), (200, 0)])})
+    spans = {"n1": (0, 60, 4), "n2": (60, 200, 4), "s1": (0, 100, -4), "s2": (100, 200, -4)}
+    target = network({k: ("primary", [(a, y), (b, y)]) for k, (a, b, y) in spans.items()})
+    candidates = [candidate("r", k, 0.9, (a / 200, b / 200)) for k, (a, b, _) in spans.items()]
+    assert pick(candidates, reference, target) == {("r", k) for k in spans}
 
 
 @pytest.mark.parametrize(
@@ -112,19 +108,23 @@ def test_centreline_links_to_both_one_way_carriageways(north, south, expected):
     assert len(pick(candidates, reference, STREET)) == expected
 
 
-def test_street_never_falls_back_to_a_sidewalk():
+@pytest.mark.parametrize(
+    ("street", "road_confidence", "expected"),
+    [
+        ("residential", 0.6, "road"),
+        ("unknown", 0.6, "walk"),
+        (None, 0.6, "walk"),
+        ("unknown", 0.94, "road"),
+        ("sidewalk", 0.94, "walk"),
+    ],
+)
+def test_street_with_a_road_never_links_to_a_sidewalk(street, road_confidence, expected):
     reference = network(
-        {"road": ("tertiary", [(0, 4), (200, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
+        {"road": ("tertiary", [(0, 4), (100, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
     )
-    target = network(
-        {"t": ("residential", [(0, 0), (100, 0)]), "rival": ("residential", [(40, 5), (300, 5)])}
-    )
-    candidates = [
-        candidate("walk", "t", 0.9),
-        candidate("road", "t", 0.6, ref_span=(0, 0.5)),
-        candidate("road", "rival", 0.95, ref_span=(0.2, 1), target_span=(0, 0.6)),
-    ]
-    assert pick(candidates, reference, target) == {("road", "rival")}
+    target = network({"t": (street, [(0, 0), (100, 0)])})
+    candidates = [candidate("walk", "t", 0.95), candidate("road", "t", road_confidence)]
+    assert pick(candidates, reference, target) == {(expected, "t")}
 
 
 def test_street_links_to_a_footway_that_is_the_only_way_there():
@@ -168,6 +168,38 @@ def test_low_missing_and_repeated_confidences():
         target_id_column="id",
     )
     assert [link.confidence for link in links] == [0.8]
+
+
+def test_loop_that_closes_at_the_street_end_is_a_junction():
+    def blocks(x):
+        loop = [(x, 0), (x + 40, 0), (x + 40, 60), (x, 60), (x, 0)]
+        return {"street": ("residential", [(x - 100, 0), (x, 0)]), "loop": ("residential", loop)}
+
+    candidates = [candidate("street", "loop", 0.9, (0.92, 1), (0, 8 / 200))]
+    assert pick(candidates, network(blocks(8)), network(blocks(0))) == set()
+
+
+def test_missing_fractions_mean_the_whole_line():
+    reference = network({"r": ("residential", [(0, 1), (100, 1)])})
+    for missing in (None, np.nan):
+        whole = candidate("r", "t", 0.9, (missing, missing), (missing, missing))
+        assert pick([whole], reference, STREET) == {("r", "t")}
+
+
+def test_unknown_id_is_an_error():
+    with pytest.raises(ValueError, match="aren't in the network"):
+        pick([candidate("gone", "t", 0.9)], STREET, STREET)
+
+
+def test_every_link_is_a_match(monkeypatch):
+    monkeypatch.setattr(settings, "optimizer_review_threshold", 0.7)
+    reference = network(
+        {"a": ("residential", [(0, 1), (50, 1)]), "b": ("residential", [(50, 1), (100, 1)])}
+    )
+    spans = {"a": (0, 0.5), "b": (0.5, 1)}
+    candidates = [candidate(k, "t", 0.6, target_span=span) for k, span in spans.items()]
+    links = assign_links_by_interval(candidates, reference, STREET, target_id_column="id")
+    assert [link.decision for link in links] == [MatchDecision.MATCH] * 2
 
 
 def test_input_results_are_not_changed():

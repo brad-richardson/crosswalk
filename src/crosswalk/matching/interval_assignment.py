@@ -7,12 +7,12 @@ An alternative to ``optimizer.optimize_matches_with_grouping``, used when
 2. Dropped: an overlap that exists only because both networks show the same
    junction a few metres apart (rule MI-3).
 3. Dropped: a foot or cycle way for a street that also has a road candidate on
-   the same stretch. Otherwise a street that loses its road to another line
-   would fall back to the sidewalk.
-4. Two links compete when they cover the same stretch of one line, except:
-   - two target lines that run along the same stretch of a reference line;
-   - two one-way lines in opposite directions, on either side of a line that
-     isn't one-way (one centreline for two carriageways, rule MI-2).
+   the same stretch. If the target's class is unknown, the road must be about as
+   likely.
+4. Two links compete when they cover the same stretch of one target line, unless
+   they are two one-way lines in opposite directions on either side of it (one
+   centreline for two carriageways, rule MI-2). Links of different target lines
+   never compete: parallel target lines may all link to one reference line.
 5. Among competing links, keep the set with the largest sum of aligned metres
    times confidence above 0.5. Solved exactly for each connected group.
 """
@@ -54,6 +54,11 @@ JUNCTION_MIN_ARMS = 3
 JUNCTION_SNAP_M = 0.6  # line ends this close meet
 END_TOLERANCE_M = 1.5  # an overlap this close to a line's end reaches it
 
+# Rule 3 when the target's class doesn't say whether it is a street: how much less
+# likely the road may be.
+UNKNOWN_CLASS_MARGIN = 0.05
+UNKNOWN_CLASSES = frozenset({"", "none", "nan", "unknown", "trail"})
+
 FOOT_BIKE_CLASSES = SLIVER_FOOT_BIKE_CLASSES | {"bridleway"}
 NOT_A_STREET = FOOT_BIKE_CLASSES | {"service", "track"}  # these don't make a junction
 
@@ -88,6 +93,9 @@ def _make_side(
 ) -> _Side:
     keys = frame[id_column] if id_column in frame.columns else frame.index
     row_of = dict(zip(keys, range(len(frame)), strict=True))
+    missing = [i for i in ids if i not in row_of]
+    if missing:
+        raise ValueError(f"{len(missing)} candidates aren't in the network, e.g. {missing[0]}")
     row = np.array([row_of[i] for i in ids], dtype=int)
     lines = frame.geometry.to_numpy()
     classes = (
@@ -96,7 +104,8 @@ def _make_side(
         else np.full(len(frame), "", dtype=object)
     )
     length = shapely.length(lines)[row]
-    spans = np.array([(0.0 if a is None else a, 1.0 if b is None else b) for a, b in fractions])
+    spans = np.array(fractions, dtype=float)  # None becomes NaN
+    spans = np.where(np.isnan(spans), [0.0, 1.0], spans)
     low, high = spans.min(axis=1), spans.max(axis=1)
     oneway = np.zeros(len(row), dtype=int)
     if ONEWAY_LR_COLUMN in frame.columns:
@@ -115,7 +124,8 @@ def _line_ends(lines: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _find_junctions(side: _Side) -> np.ndarray:
     """Coordinates of street ends where at least three street arms meet.
 
-    A line that ends at the point is one arm, a line that passes through is two.
+    A line that ends at the point is one arm. A line that passes through, or a
+    loop that closes there, is two.
     """
     streets = side.lines[~np.isin(side.classes, list(NOT_A_STREET))]
     if len(streets) == 0:
@@ -126,9 +136,8 @@ def _find_junctions(side: _Side) -> np.ndarray:
     to_end = np.minimum(
         shapely.distance(ends[at], first[line]), shapely.distance(ends[at], last[line])
     )
-    arms = np.bincount(
-        at, weights=np.where(to_end <= JUNCTION_SNAP_M * 1.5, 1, 2), minlength=len(ends)
-    )
+    one_arm = (to_end <= JUNCTION_SNAP_M * 1.5) & ~shapely.is_closed(streets)[line]
+    arms = np.bincount(at, weights=np.where(one_arm, 1, 2), minlength=len(ends))
     return np.unique(shapely.get_coordinates(ends[arms >= JUNCTION_MIN_ARMS]).round(1), axis=0)
 
 
@@ -139,7 +148,7 @@ def _find_shifted_junctions(ref: _Side, target: _Side, same_way: np.ndarray) -> 
     street would remove it. Both ends are junctions, and each is the other
     network's nearest one.
     """
-    short = (np.minimum(ref.overlap, target.overlap) < JUNCTION_OVERLAP_MAX_M) & (
+    short = (np.maximum(ref.overlap, target.overlap) < JUNCTION_OVERLAP_MAX_M) & (
         np.maximum(ref.fraction, target.fraction) < JUNCTION_OVERLAP_MAX_FRACTION
     )
     at_start, at_end = (
@@ -185,14 +194,16 @@ def _pairs_on_one_line(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return a, b, np.minimum(side.end[a], side.end[b]) - np.maximum(side.start[a], side.start[b])
 
 
-def _find_sidewalk_fallbacks(ref: _Side, target: _Side) -> np.ndarray:
+def _find_sidewalk_fallbacks(ref: _Side, target: _Side, confidence: np.ndarray) -> np.ndarray:
     """Foot and cycle ways offered to a street that has a road on the same stretch."""
+    unknown = np.isin(target.classes[target.row], list(UNKNOWN_CLASSES))
     foot = np.isin(ref.classes[ref.row], list(FOOT_BIKE_CLASSES))
     street = ~np.isin(target.classes[target.row], list(FOOT_BIKE_CLASSES))
     found = np.zeros(len(foot), dtype=bool)
     a, b, shared = _pairs_on_one_line(target)
     for way, road in ((a, b), (b, a)):
         hit = foot[way] & street[way] & ~foot[road] & (shared >= 0.5 * target.overlap[way])
+        hit &= ~unknown[way] | (confidence[road] >= confidence[way] - UNKNOWN_CLASS_MARGIN)
         found[way[hit]] = True
     return found
 
@@ -203,50 +214,35 @@ def _directions(line: np.ndarray, middle: np.ndarray, reach: np.ndarray) -> np.n
     return shapely.get_coordinates(ahead) - shapely.get_coordinates(behind)
 
 
-def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    return a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
-
-
-def _compare_lines(ref: _Side, target: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Whether the lines run the same way, and on which side of each the other is."""
-    lines = {"ref": ref.lines[ref.row], "target": target.lines[target.row]}
-    middle = {"ref": (ref.start + ref.end) / 2, "target": (target.start + target.end) / 2}
+def _compare_lines(ref: _Side, target: _Side) -> tuple[np.ndarray, np.ndarray]:
+    """Whether the lines run the same way, and on which side of the target the reference is."""
+    ref_lines, target_lines = ref.lines[ref.row], target.lines[target.row]
+    middle = (target.start + target.end) / 2
     reach = np.maximum(target.overlap / 4, 1)
-    heading = {k: _directions(lines[k], middle[k], reach) for k in lines}
-
-    def side_of(line: str, other: str) -> np.ndarray:
-        point = shapely.line_interpolate_point(lines[line], middle[line])
-        near = shapely.line_interpolate_point(
-            lines[other], shapely.line_locate_point(lines[other], point)
-        )
-        offset = shapely.get_coordinates(near) - shapely.get_coordinates(point)
-        return np.sign(_cross(heading[line], offset))
-
-    along = (heading["ref"] * heading["target"]).sum(axis=1) >= 0
-    return along, side_of("ref", "target"), side_of("target", "ref")
+    heading = _directions(target_lines, middle, reach)
+    ref_heading = _directions(ref_lines, (ref.start + ref.end) / 2, reach)
+    point = shapely.line_interpolate_point(target_lines, middle)
+    near = shapely.line_interpolate_point(ref_lines, shapely.line_locate_point(ref_lines, point))
+    offset = shapely.get_coordinates(near) - shapely.get_coordinates(point)
+    side = np.sign(heading[:, 0] * offset[:, 1] - heading[:, 1] * offset[:, 0])
+    return (heading * ref_heading).sum(axis=1) >= 0, side
 
 
 def _find_conflicts(ref: _Side, target: _Side) -> np.ndarray:
     """Pairs of candidates that can't both be links."""
-    same_way, side_of_ref, side_of_target = _compare_lines(ref, target)
-    direction = np.where(same_way, 1, -1)
-    found = []
-    for line, other, side in ((ref, target, side_of_ref), (target, ref, side_of_target)):
-        a, b, shared = _pairs_on_one_line(line)
-        shorter = np.minimum(line.overlap[a], line.overlap[b])
-        compete = shared > np.minimum(SHARED_MAX_M, SHARED_MAX_FRACTION * shorter)
-        travel = other.oneway * direction
-        carriageways = (
-            (line.oneway[a] == 0)
-            & (line.oneway[b] == 0)
-            & (travel[a] * travel[b] < 0)
-            & (side[a] * side[b] < 0)
-        )
-        compete &= ~carriageways
-        if line is ref:  # target lines side by side along the same stretch all link
-            compete &= shared < 0.5 * np.maximum(line.overlap[a], line.overlap[b])
-        found.append(np.stack([a[compete], b[compete]], axis=1))
-    return np.unique(np.concatenate(found), axis=0)
+    same_way, side = _compare_lines(ref, target)
+    travel = ref.oneway * np.where(same_way, 1, -1)
+    a, b, shared = _pairs_on_one_line(target)
+    shorter = np.minimum(target.overlap[a], target.overlap[b])
+    compete = shared > np.minimum(SHARED_MAX_M, SHARED_MAX_FRACTION * shorter)
+    carriageways = (
+        (target.oneway[a] == 0)
+        & (target.oneway[b] == 0)
+        & (travel[a] * travel[b] < 0)
+        & (side[a] * side[b] < 0)
+    )
+    compete &= ~carriageways
+    return np.stack([a[compete], b[compete]], axis=1)
 
 
 def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
@@ -285,7 +281,7 @@ def _tag_groups(links: list[MatchResult]) -> list[MatchResult]:
     label = connected_components(graph, directed=False)[1][a]
     groups: dict[int, list[MatchResult]] = {}
     for i, link in zip(label, links, strict=True):
-        groups.setdefault(i, []).append(replace(link, decision=MatchDecision.MATCH))
+        groups.setdefault(i, []).append(link)
     tagged = []
     for group in groups.values():
         if len(group) == 1:
@@ -295,7 +291,7 @@ def _tag_groups(links: list[MatchResult]) -> list[MatchResult]:
         one_target = len({link.target_id for link in group}) == 1
         kind = MatchType.ONE_TO_N if one_ref else MatchType.N_TO_ONE if one_target else None
         tagged += _create_group_results(group, kind or MatchType.M_TO_N)
-    return tagged
+    return [replace(link, decision=MatchDecision.MATCH) for link in tagged]
 
 
 def assign_links_by_interval(
@@ -347,10 +343,10 @@ def assign_links_by_interval(
     )
     shifted = _find_shifted_junctions(ref, tgt, _compare_lines(ref, tgt)[0])
     ref, tgt = ref.take(~shifted), tgt.take(~shifted)
-    fallback = _find_sidewalk_fallbacks(ref, tgt)
-    ref, tgt = ref.take(~fallback), tgt.take(~fallback)
+    confidence = np.array([link.confidence for link in links])[~shifted]
+    fallback = _find_sidewalk_fallbacks(ref, tgt, confidence)
+    ref, tgt, confidence = ref.take(~fallback), tgt.take(~fallback), confidence[~fallback]
     kept = np.flatnonzero(~shifted)[~fallback]
-    confidence = np.array([links[i].confidence for i in kept])
     metres = np.minimum(ref.overlap, tgt.overlap).clip(0.5)
     chosen = _choose(metres * (confidence - MIN_CONFIDENCE + 1e-6), _find_conflicts(ref, tgt))
     logger.info(

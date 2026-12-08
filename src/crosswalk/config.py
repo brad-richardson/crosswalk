@@ -727,7 +727,7 @@ class MatcherSettings(BaseSettings):
         default="grouping",
         description="'grouping' builds M:N groups and then prunes them "
         "(matching/optimizer.py). 'interval' gives each stretch of road its best link "
-        "(matching/interval_assignment.py) and uses no prune or other optimizer threshold.",
+        "(matching/interval_assignment.py): confidence at least 0.5, no prune, no review rows.",
     )
 
     # Corridor-aware grouping (group-splitting design).
