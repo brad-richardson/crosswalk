@@ -13,7 +13,8 @@ segment:
 =====================================  =====================================================
 
 The output has the same rows in the same order. Every value but the ids is missing for a pair
-that can't be compared, because a line is missing, broken, empty or not a LineString:
+that can't be compared, because a line is missing, broken, empty, of zero length or not a
+LineString:
 
 =====================================  =====================================================
 ``id``, ``base_id``                    As in the input
@@ -37,7 +38,11 @@ from .projection import project_pairs_to_metres
 
 
 def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
-    """Return the match probability and the overlap for each pair of roads."""
+    """Return the match probability and the overlap for each pair of roads.
+
+    Raises:
+        ValueError: If any coordinate isn't a longitude and latitude in degrees.
+    """
     target_lines = _read_lines(pairs["geometry"])
     ref_lines = _read_lines(pairs["base_geometry"])
     ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
@@ -71,10 +76,11 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
-    """Parse WKB. Anything but a LineString becomes None."""
-    lines = shapely.from_wkb(wkb.to_numpy(dtype=object, na_value=None), on_invalid="ignore")
-    lines[shapely.get_type_id(lines) != shapely.GeometryType.LINESTRING] = None
-    return lines
+    """Parse WKB, with None for anything unreadable."""
+    values = wkb.to_numpy(dtype=object, na_value=None)
+    # Spark's toPandas returns bytearrays when Arrow is off.
+    values = [bytes(value) if isinstance(value, bytearray) else value for value in values]
+    return shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
 
 
 def _build_roads(pairs: pd.DataFrame, lines: np.ndarray, prefix: str) -> Roads:

@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import shapely
 from crosswalk_engine.contract import FEATURE_NAMES
-from crosswalk_engine.features import Roads, compute_features
+from crosswalk_engine.features import PairFeatures, Roads, compute_features
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
@@ -26,6 +26,7 @@ from shapely.ops import substring
 
 from crosswalk.spark import spark_manifest, spark_model_json
 
+DRAWS = 600
 OUTPUT = Path(__file__).parents[1] / "engine" / "examples" / "scored_pairs.json"
 
 PLACES = {
@@ -58,14 +59,17 @@ NAMES = [
     ({"primary": "中央大街", "common": {"en": "Central Street"}}, "Central St"),
     ("Rue de l'Église", "Rue de l'Eglise"),
 ]
+# Class and subclass of the segment, then of the road.
 CLASSES = [
-    ("residential", "residential"),
-    ("primary", "secondary"),
-    ("motorway", "motorway"),
-    ("residential", "footway"),
-    ("secondary", "cycleway"),
-    ("service", None),
-    ("tertiary", "unclassified"),
+    ("residential", None, "residential", None),
+    ("primary", None, "secondary", None),
+    ("motorway", None, "motorway", None),
+    ("residential", None, "footway", "sidewalk"),
+    ("footway", "sidewalk", "footway", "crosswalk"),
+    ("service", "driveway", "service", "alley"),
+    ("secondary", None, "cycleway", None),
+    ("service", None, None, None),
+    ("tertiary", None, "unclassified", None),
 ]
 
 
@@ -74,7 +78,8 @@ def make_relations(line: LineString, rng: random.Random) -> dict[str, LineString
     near, far = rng.uniform(0.5, 3), rng.uniform(9, 18)
     cut = rng.uniform(0.35, 0.65)
     (x0, y0), (x1, y1) = line.coords[-2], line.coords[-1]
-    onward = LineString([(x1, y1), (2.1 * x1 - 1.1 * x0, 2.1 * y1 - 1.1 * y0)])
+    gap = 2 / math.hypot(x1 - x0, y1 - y0)  # 2 m
+    onward = [(x1 + t * (x1 - x0), y1 + t * (y1 - y0)) for t in (gap, 1.1)]
     wobbly = [
         (x + rng.gauss(0, 1.2), y + rng.gauss(0, 1.2))
         for x, y in line.segmentize(line.length / 9).coords
@@ -85,8 +90,8 @@ def make_relations(line: LineString, rng: random.Random) -> dict[str, LineString
         "reversed": translate(line, -near, near).reverse(),
         "first_part": translate(substring(line, 0, cut, normalized=True), 0, near),
         "last_part_reversed": translate(substring(line, cut, 1, normalized=True), near).reverse(),
-        "carries_on": LineString([*line.coords, onward.coords[-1]]),
-        "next_block": onward,
+        "carries_on": LineString([*line.coords, onward[-1]]),
+        "next_block": LineString(onward),
         "beside": translate(line, far / 2, far),
         "crossing": rotate(line, rng.uniform(50, 90)),
     }
@@ -114,7 +119,7 @@ def build_pairs() -> pd.DataFrame:
             base = rotate(LineString(coords), rng.uniform(0, 360), origin=(0, 0))
             for relation, road in make_relations(base, rng).items():
                 base_names, names = NAMES[rng.randrange(len(NAMES))]
-                base_class, road_class = CLASSES[rng.randrange(len(CLASSES))]
+                base_class, base_subclass, road_class, subclass = rng.choice(CLASSES)
                 rows.append(
                     {
                         "case": f"{place_name}/{shape_name}/{relation}",
@@ -124,12 +129,10 @@ def build_pairs() -> pd.DataFrame:
                         "base_names": base_names,
                         "class": road_class,
                         "base_class": base_class,
-                        "subclass": "sidewalk" if road_class == "footway" else None,
-                        "base_subclass": None,
+                        "subclass": subclass,
+                        "base_subclass": base_subclass,
                     }
                 )
-    # Every other pair keeps the file small, and each shape still meets each relation.
-    rows = [row for i, row in enumerate(rows) if i % 2 == 0]
     for case, wkt in {
         "missing": None,
         "empty": "LINESTRING EMPTY",
@@ -151,22 +154,63 @@ def to_json_value(value):
     return None if value is pd.NA or value != value else value
 
 
+def compute_pairs(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame) -> PairFeatures:
+    """Compute the features of projected lines, with names and classes from ``pairs``."""
+    return compute_features(
+        Roads(ref, *(pairs[f"base_{c}"].to_list() for c in ("names", "class", "subclass"))),
+        Roads(target, *(pairs[c].to_list() for c in ("names", "class", "subclass"))),
+    )
+
+
+def find_stable(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame, model: MatchModel):
+    """Return which pairs keep their answer when coordinates move by about 1e-8 metres.
+
+    Machines round differently, so a close call could fail the check on a correct copy.
+    """
+    rng = np.random.default_rng(20261208)
+
+    def measure(lines_ref, lines_target):
+        result = compute_pairs(lines_ref, lines_target, pairs)
+        overlaps = [
+            (a.dataset_start_frac, a.dataset_end_frac, a.overture_start_frac, a.overture_end_frac)
+            if a
+            else (np.nan,) * 4
+            for a in result.alignments
+        ]
+        return np.column_stack(
+            [model.predict_raw_scores(result.matrix), np.array(overlaps), result.matrix]
+        )
+
+    def shake(lines, size):
+        return shapely.transform(lines, lambda xy: xy + rng.uniform(-size, size, xy.shape))
+
+    expected = measure(ref, target)
+    # A third of what tests/engine/test_examples.py allows, for scores and overlaps, then features.
+    tolerance = np.repeat([3e-7, 3e-5], [5, len(FEATURE_NAMES)])
+    stable = np.ones(len(pairs), dtype=bool)
+    for i in range(DRAWS):
+        size = (2e-9, 2e-8)[i % 2]
+        moved = measure(shake(ref, size), shake(target, size))
+        close = np.isclose(moved, expected, rtol=3e-7, atol=tolerance, equal_nan=True)
+        stable &= close.all(axis=1)
+    return stable | np.isnan(expected).all(axis=1)  # unusable pairs stay
+
+
 def main() -> None:
     """Score the pairs and write them with every intermediate value."""
     model = MatchModel.load(spark_model_json().encode(), spark_manifest())
     inputs = build_pairs()
+    lines = (shapely.from_wkt(inputs[c].to_numpy(object)) for c in ("base_geometry", "geometry"))
+    ref, target = project_pairs_to_metres(*lines)
+    stable = find_stable(ref, target, inputs, model)
+    print(f"{(~stable).sum()} of {len(stable)} pairs depend on rounding and are left out")
+    inputs, ref, target = inputs[stable].reset_index(drop=True), ref[stable], target[stable]
+
     pairs = inputs.drop(columns="case")
     for column in ("geometry", "base_geometry"):
         pairs[column] = shapely.to_wkb(shapely.from_wkt(pairs[column])).astype(object)
     scored = score_pairs(pairs, model)
-    ref, target = (
-        shapely.from_wkb(pairs[column].to_numpy(object)) for column in ("base_geometry", "geometry")
-    )
-    ref, target = project_pairs_to_metres(ref, target)
-    matrix = compute_features(
-        Roads(ref, *(pairs[f"base_{c}"].to_list() for c in ("names", "class", "subclass"))),
-        Roads(target, *(pairs[c].to_list() for c in ("names", "class", "subclass"))),
-    ).matrix
+    matrix = compute_pairs(ref, target, pairs).matrix
     raw_scores = model.predict_raw_scores(matrix)
 
     records = []

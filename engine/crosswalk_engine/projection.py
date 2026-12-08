@@ -14,13 +14,12 @@ def project_pairs_to_metres(
     """Project both lines of each pair to the UTM zone of the reference line's first point.
 
     Choosing the zone per pair keeps results independent of how pairs are split into batches.
-    Lines that cross the antimeridian come out whole.
+    Lines that cross the antimeridian come out whole, and broken ones as None.
 
     Raises:
         ValueError: If any coordinate isn't a longitude and latitude in degrees.
     """
-    _check_degrees(ref_lines)
-    _check_degrees(target_lines)
+    ref_lines, target_lines = _check_lines(ref_lines), _check_lines(target_lines)
     start = shapely.get_point(ref_lines, 0)
     longitude, latitude = shapely.get_x(start), shapely.get_y(start)
     ref_projected, target_projected = np.full((2, len(ref_lines)), None, dtype=object)
@@ -36,10 +35,16 @@ def project_pairs_to_metres(
     return ref_projected, target_projected
 
 
-def _check_degrees(lines: np.ndarray) -> None:
-    coords = np.abs(shapely.get_coordinates(lines))
-    if (coords > (180, 90)).any():
+def _check_lines(lines: np.ndarray) -> np.ndarray:
+    """Return the lines, with None for those that have NaN or infinite coordinates."""
+    coords, line_of_point = shapely.get_coordinates(lines, return_index=True)
+    finite = np.isfinite(coords).all(axis=1)
+    # Rounding can push a point at the antimeridian or a pole just past the limit.
+    if (np.abs(coords[finite]) > (180 + 1e-6, 90 + 1e-6)).any():
         raise ValueError("coordinates must be longitude and latitude in degrees")
+    lines = lines.copy()
+    lines[line_of_point[~finite]] = None
+    return lines
 
 
 def _project(lines: np.ndarray, zone: int) -> np.ndarray:

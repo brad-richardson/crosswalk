@@ -30,7 +30,8 @@ _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float) -> "DataFrame":
     """Pair every road with the segments that come within ``radius_m`` of its bounding box.
 
-    Split roads at the antimeridian first. Otherwise their box spans the globe.
+    Split lines that cross the antimeridian first, in both tables. Otherwise they seem to span
+    the globe. Lines on opposite sides of it are never paired.
     """
     degrees = radius_m / _METRES_PER_DEGREE
     widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")

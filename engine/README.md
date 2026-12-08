@@ -33,8 +33,11 @@ Things to know:
   segment's UTM zone. The functions below `score_pairs` expect metres.
 - **Names** can be plain strings or Overture `names` structs. With structs, the most alike
   pair of names is compared.
-- **Pairs that can't be compared** (a missing, broken, empty or multi-part line) keep their
-  row, with every value missing.
+- **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
+  keep their row, with every value missing. Coordinates that aren't in degrees raise an error.
+- **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
+  call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
+  0.001 in probability, and 1 in 1,000 cross 0.5.
 - **The model must match the code.** Loading fails if the model expects other features, or
   was saved by a newer XGBoost.
 
@@ -55,7 +58,7 @@ Things to know:
 Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
 (`spark_model.json` and `spark_manifest.json`), and `examples/scored_pairs.json`.
 
-The examples are 167 made-up pairs with the expected output, features and raw score. They
+The examples are 171 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian and
 unusable input. `tests/engine/test_examples.py` shows how to check against them.
 

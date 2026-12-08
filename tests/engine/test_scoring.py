@@ -64,10 +64,12 @@ class TestModel:
 
 class TestProjection:
     @pytest.mark.parametrize(
-        "start", [(0, 0), (179.9995, 10), (-179.9999, -40), (25, 71), (25, 83.9), (-70, -79)]
+        "start",
+        [(0, 0), (179.9995, 10), (180, 10), (-179.9999, -40), (25, 71), (25, 83.9), (-70, -79)],
     )
     def test_lengths_are_metres_everywhere(self, start):
-        longitudes = [(start[0] + step + 180) % 360 - 180 for step in (0, 0.001, 0.002)]
+        longitudes = [(start[0] + step + 180) % 360 - 180 for step in (0.001, 0.002)]
+        longitudes = [start[0], *longitudes]
         line = LineString(zip(longitudes, (start[1], start[1], start[1] + 0.001), strict=True))
         projected, _ = project_pairs_to_metres(_lines(line), _lines(line))
         true_length = sum(Geod(ellps="WGS84").line_lengths(*np.array(line.coords).T))
@@ -87,6 +89,21 @@ class TestProjection:
 
 
 class TestScorePairs:
+    def test_ids_and_subclasses_reach_the_right_place(self, model):
+        columns = {"class": "footway", "base_class": "footway", "base_subclass": "sidewalk"}
+        pairs = _pairs([ROAD] * 2, [ROAD] * 2, subclass=["sidewalk", "crosswalk"], **columns)
+        pairs["id"], pairs["base_id"] = ["a", "b"], ["x", "y"]
+        seen = {}
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                MatchModel,
+                "predict_raw_scores",
+                lambda self, m: seen.update(m=m) or np.zeros(len(m)),
+            )
+            result = score_pairs(pairs, model)
+        assert (result["id"].tolist(), result["base_id"].tolist()) == (["a", "b"], ["x", "y"])
+        assert seen["m"][:, FEATURE_NAMES.index("class_similarity")].tolist() == [1.0, 0.85]
+
     def test_overlap_follows_each_lines_own_direction(self, model):
         half = LineString([(0.0005, 0.00001), (0, 0.00001)])
         row = score_pairs(_pairs([half], [ROAD]), model).iloc[0]
@@ -115,6 +132,19 @@ class TestScorePairs:
         result = score_pairs(pairs, model)
         assert result["probability"].isna().tolist() == [True, False, True]
         assert result.drop(columns=["id", "base_id"]).iloc[[0, 2]].isna().all(axis=None)
+
+    def test_one_bad_coordinate_only_affects_its_own_row(self, model):
+        infinite = LineString([(0, 0), (np.inf, 0)])
+        past_180 = LineString([(179.999, 0), (180.0000001, 0)])
+        result = score_pairs(_pairs([infinite, past_180, ROAD], [ROAD, past_180, ROAD]), model)
+        assert result["probability"].isna().tolist() == [True, False, False]
+
+    def test_reads_bytearrays_and_leaves_the_input_alone(self, model):
+        pairs = _pairs([ROAD], [ROAD])
+        expected = score_pairs(pairs, model)
+        pairs["geometry"] = [bytearray(pairs["geometry"][0])]
+        pd.testing.assert_frame_equal(score_pairs(pairs, model), expected)
+        assert isinstance(pairs["geometry"][0], bytearray)
 
     def test_empty_table(self, model):
         result = score_pairs(_pairs([], []), model)

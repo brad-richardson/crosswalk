@@ -197,7 +197,7 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - `engine/crosswalk_engine/` holds alignment and the 34 features of the Spark model. The resolver, the network features and the 83-feature model stay out.
   - It moved without changing any value for 2D lines, so nothing was retrained. Sinuosity now ignores elevation, as it already did for the 2D lines used in training.
   - This replaces the uv workspace with two distributions: the engine ships inside the `crosswalk-py` wheel until someone needs it on PyPI by itself.
-  - It also scores pairs: a table of longitude/latitude pairs in, probabilities and overlaps out, directly or through Spark (1.3, 1.5), with 167 made-up example pairs to check copies against (1.4).
+  - It also scores pairs: a table of longitude/latitude pairs in, probabilities and overlaps out, directly or through Spark (1.3, 1.5), with 171 made-up example pairs to check copies against (1.4).
   - Picking one segment per road, and what to accept, is left to whoever adopts it.
 - 2026-12-08: two follow-ups to the short-link rule were tested and rejected.
   - Shifting lines onto matched junctions before measuring overlap cut human matches found outside Boston from 84.6% to 78.7%, without fewer wrong ones.
