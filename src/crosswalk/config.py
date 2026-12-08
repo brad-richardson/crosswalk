@@ -143,9 +143,10 @@ SLIVER_FOOT_BIKE_CLASSES = frozenset(
 # does NOT tag but which sit in the same junction-kiss regime the panel argues
 # over. An edge is BORDERLINE (see crosswalk.matching.sliver.edge_is_borderline)
 # when it is NOT a sliver yet its larger coverage fraction is still below this
-# band. These are edges that fail the sliver test ONLY on the 5 m absolute floor:
-# a tiny span fraction that maps to >= 5 m on a long urban segment (e.g. 2.9% of a
-# 200 m ref), which the strict rule leaves untagged on dense datasets.
+# band. For roads these are edges that fail the sliver test ONLY on the 5 m absolute
+# floor: a tiny span fraction that maps to >= 5 m on a long urban segment (e.g. 2.9%
+# of a 200 m ref), which the strict rule leaves untagged on dense datasets. Links
+# between two foot/cycle ways can also be here with under 5 m, at 10-15% coverage.
 #
 # Deliberately a fixed value, not a multiple of SLIVER_SPAN_THRESHOLD: the band has
 # no meter limit, so scaling it would tag long, real overlaps (25% of a 1.5 km ref).

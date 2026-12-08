@@ -1098,8 +1098,8 @@ def build_prompt(group_dir: Path, metadata: dict, options_ctx: dict) -> str:
         f"{SLIVER_ABS_OVERLAP_M:g}m."
     )
     lines.append(
-        f"  When both segments are foot or cycle ways, the {SLIVER_SPAN_THRESHOLD:.0%} is "
-        f"{SLIVER_FOOT_BIKE_SPAN_THRESHOLD:.0%}."
+        "  When both segments are foot or cycle ways, the coverage limit is "
+        f"{SLIVER_FOOT_BIKE_SPAN_THRESHOLD:.0%} instead."
     )
     lines.append("  Exclude an endpoint clip or different continuation, but do not reject a")
     lines.append("  same-direction, same-role, corridor-supported edge solely because of the tag.")

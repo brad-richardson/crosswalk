@@ -130,6 +130,15 @@ def test_rejected_edges_persisted_with_selected_false(tmp_path):
         assert "is_bridge" not in e
 
 
+def test_segment_classes_persisted(tmp_path):
+    """The review page, panel and mbench read these to apply the foot/cycle sliver limit."""
+    ref, tgt, results, selected = _scenario()
+    ref["class"], tgt["class"] = ["footway", "path", "residential"], ["cycleway", None]
+    (g,) = _export(tmp_path, results, selected, ref, tgt)
+    assert g["ref_classes"] == {"R1": "footway", "R2": "path"}
+    assert g["target_classes"] == {"T1": "cycleway"}
+
+
 def test_edges_and_gate_fields_invariant_to_rejected_persistence(tmp_path):
     """Toggling stitch_persist_rejected_edges must not perturb `edges` or any
     gate-relevant field — only add/remove the sibling rejected list."""

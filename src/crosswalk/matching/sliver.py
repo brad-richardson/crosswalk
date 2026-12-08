@@ -142,7 +142,8 @@ def edge_is_borderline(
     (:func:`edge_is_sliver`) yet its larger coverage fraction is still below
     ``SLIVER_BORDERLINE_SPAN_THRESHOLD``. This surfaces the junction-kiss edges
     the hybrid rule leaves untagged — those failing the sliver test only on the
-    5 m absolute floor (a tiny span that maps to >= 5 m on a long urban segment).
+    5 m absolute floor (a tiny span that maps to >= 5 m on a long urban segment),
+    plus links between two foot/cycle ways with 10-15% coverage.
     It never overlaps the SLIVER tag (a sliver is never also borderline) and is not consumed by the
     optimizer or any label gate. See ``config.SLIVER_BORDERLINE_SPAN_THRESHOLD``.
     """

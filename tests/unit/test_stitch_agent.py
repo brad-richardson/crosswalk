@@ -1662,6 +1662,23 @@ def test_build_metadata_surfaces_overlap_tag_and_structure():
     assert "tag" not in e1
 
 
+@pytest.mark.parametrize(("cls", "tag"), [("footway", "BORDERLINE"), ("residential", "SLIVER")])
+def test_build_metadata_tag_uses_segment_classes(cls, tag):
+    """12% of two 22 m lines (2.7 m): a sliver, unless both are foot or cycle ways."""
+    g = make_struct_group()
+    line = {"type": "LineString", "coordinates": [[0.0, 0.0], [0.0002, 0.0]]}
+    g["ref_geometries"] = dict.fromkeys(g["ref_geometries"], line)
+    g["target_geometries"] = dict.fromkeys(g["target_geometries"], line)
+    g["ref_classes"] = dict.fromkeys(g["ref_geometries"], cls)
+    g["target_classes"] = dict.fromkeys(g["target_geometries"], "path")
+    for e in g["edges"]:
+        e.update(gers_start_frac=0.0, gers_end_frac=0.12, local_start_frac=0.0, local_end_frac=0.12)
+    meta = build_metadata(g, build_stitch_options(g))
+    edges = [e for o in meta["options"] for e in o["edges"]]
+    assert edges and all(e["tag"] == tag for e in edges)
+    assert all(e["is_sliver"] is (tag == "SLIVER") for e in edges)
+
+
 def test_metadata_and_prompt_surface_aligned_physical_evidence(tmp_path):
     g = make_struct_group()
     physical = {

@@ -186,8 +186,10 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - Cost: more missed matches on sidewalks in unseen regions (34 → 47 of 563), with no fewer wrong ones. Brad accepted this for now.
   - Boston's prune floor stays at 0.96 (Brad): 0.94 finds slightly more links but makes more wrong ones. Seattle sidewalks' floor (0.90) is unchecked.
   - The Spark model is unchanged; the examples haven't been tested with its 34 features.
-- 2026-12-07: **short links are dropped below 50% coverage, not 10%** (Brad, [results](../research/sliver_span_2026-12/README.md)). A link goes only if it is also under 5 m. In vehicle-road cities, human `no_match` pairs in the stitched output fall by about half (by a third with the labels before Brad's review).
-  - Cost: outside Boston, human matches found fall by 1.9 pp. On unreviewed sidewalk labels, about 21 of 509 matches are lost for 1 wrong one removed.
+- 2026-12-08: **short links are dropped below 50% coverage, not 10%, unless both lines are foot or cycle ways** (Brad, [results](../research/sliver_span_2026-12/README.md)). A link goes only if it is also under 5 m. In vehicle-road cities, human `no_match` pairs in the stitched output fall by about half (by a third with the labels before Brad's review).
+  - Cost: outside Boston, human matches found fall by 1.1 pp.
+  - Footpaths, sidewalks and cycleways keep 10%: on sidewalk labels, 50% would lose about 21 of 516 right matches to remove 1 wrong one.
+  - To fix separately: the French winter hiking trails all have an unknown class (a mapping bug), so they get 50%.
   - Links across a divided road, or into a roundabout, stay unmatched when the other network doesn't draw them.
   - An exception for lines with nothing else to match was tested and left out: it mostly keeps those same pieces.
   - Next: test lining up matched junctions before measuring overlap (Brad's alignment idea). A simple local shift gains little.
