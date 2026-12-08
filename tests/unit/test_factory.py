@@ -183,6 +183,7 @@ def test_settings_snapshot_covers_decision_knobs():
         "optimizer_match_threshold",
         "optimizer_review_threshold",
         "optimizer_memory_limit_gb",
+        "link_assignment",
         "optimizer_corridor_aware",
         "optimizer_corridor_max_turn_deg",
         "bridge_min_confidence",

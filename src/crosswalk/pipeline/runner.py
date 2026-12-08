@@ -1973,20 +1973,33 @@ def optimize_and_export(
     # Grouping allows multiple contiguous segments and supports 1:1, 1:N, N:1, and M:N match types
     # This handles different segmentation schemes and overlapping relationships between datasets
     glue_min_confidence = _effective_glue_min_confidence(active_model_path)
-    logger.info(
-        f"Step 4: Optimizing matches with M:N grouping "
-        f"(min_confidence={min_confidence}, glue_min_confidence={glue_min_confidence})..."
-    )
-    optimized = optimize_matches_with_grouping(
-        results,
-        reference=reference,
-        target=target,
-        min_confidence=min_confidence,
-        glue_min_confidence=glue_min_confidence,
-        contiguity_tolerance=DEFAULT_SNAP_TOLERANCE_M,
-        ref_id_column=ref_id_column,
-        target_id_column=target_id_column,
-    )
+    interval = settings.link_assignment == "interval"
+    if interval:
+        from ..matching.interval_assignment import assign_links_by_interval
+
+        logger.info("Step 4: Picking links by interval assignment...")
+        optimized = assign_links_by_interval(
+            results,
+            reference=reference,
+            target=target,
+            ref_id_column=ref_id_column,
+            target_id_column=target_id_column,
+        )
+    else:
+        logger.info(
+            f"Step 4: Optimizing matches with M:N grouping "
+            f"(min_confidence={min_confidence}, glue_min_confidence={glue_min_confidence})..."
+        )
+        optimized = optimize_matches_with_grouping(
+            results,
+            reference=reference,
+            target=target,
+            min_confidence=min_confidence,
+            glue_min_confidence=glue_min_confidence,
+            contiguity_tolerance=DEFAULT_SNAP_TOLERANCE_M,
+            ref_id_column=ref_id_column,
+            target_id_column=target_id_column,
+        )
 
     # Step 4.5 (flag-gated, default OFF): confidence-drop prune of group edges
     # (M2 / resolver Phase 1). Drops selected group edges below an absolute
@@ -2000,7 +2013,9 @@ def optimize_and_export(
     # sidecar attribute every pruned edge to its group so ``n_pruned`` is exact
     # even for pendant edges whose both endpoints leave the surviving group.
     pruned_group_ids: dict[tuple[Any, Any], Any] = {}
-    prune_threshold = _effective_prune_threshold(prune_dataset_key, active_model_path)
+    prune_threshold = (
+        0.0 if interval else _effective_prune_threshold(prune_dataset_key, active_model_path)
+    )
     if prune_threshold > 0:
         from ..matching.optimizer import apply_confidence_drop_prune
 

@@ -118,6 +118,7 @@ def settings_snapshot() -> dict[str, Any]:
         "optimizer_match_threshold": settings.optimizer_match_threshold,
         "optimizer_review_threshold": settings.optimizer_review_threshold,
         "optimizer_memory_limit_gb": settings.optimizer_memory_limit_gb,
+        "link_assignment": settings.link_assignment,
         "optimizer_corridor_aware": settings.optimizer_corridor_aware,
         "optimizer_corridor_max_turn_deg": settings.optimizer_corridor_max_turn_deg,
         "optimizer_glue_min_confidence": settings.optimizer_glue_min_confidence,

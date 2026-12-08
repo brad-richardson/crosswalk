@@ -3,6 +3,7 @@
 import math
 import multiprocessing
 from pathlib import Path
+from typing import Literal
 
 from crosswalk_engine.contract import FEATURE_NAMES
 from pydantic import ConfigDict, Field
@@ -718,6 +719,15 @@ class MatcherSettings(BaseSettings):
         default=8.0,
         description="Memory limit for sparse match optimization in GB. "
         "If estimated memory exceeds this, greedy algorithm is used instead.",
+    )
+
+    # How links are picked from the scored candidates. "interval" is the planned
+    # replacement (docs/ROADMAP.md 3.2), off until the comparison in 3.3 is done.
+    link_assignment: Literal["grouping", "interval"] = Field(
+        default="grouping",
+        description="'grouping' builds M:N groups and then prunes them "
+        "(matching/optimizer.py). 'interval' gives each stretch of road its best link "
+        "(matching/interval_assignment.py) and uses no prune or other optimizer threshold.",
     )
 
     # Corridor-aware grouping (group-splitting design).
