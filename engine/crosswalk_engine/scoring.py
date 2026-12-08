@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+"""Score a table of road pairs.
+
+The input has one row per pair. ``id`` is the road being matched and ``base_id`` the Overture
+segment:
+
+=====================================  =====================================================
+``id``, ``base_id``                    Any identifiers, copied to the output
+``geometry``, ``base_geometry``        LineStrings as WKB, in longitude and latitude
+``names``, ``base_names``              Optional. Strings or Overture ``names`` structs
+``class``, ``base_class``              Optional. Overture road classes
+``subclass``, ``base_subclass``        Optional. Overture road subclasses
+=====================================  =====================================================
+
+The output has the same rows in the same order. Every value but the ids is missing for a pair
+that can't be compared, because a line is missing, broken, empty, of zero length or not a
+LineString:
+
+=====================================  =====================================================
+``id``, ``base_id``                    As in the input
+``probability``                        That the two are the same road, where they overlap
+``start``, ``end``                     The overlap, as fractions (0-1) of the road's length
+``base_start``, ``base_end``           The overlap, as fractions of the segment's length
+``is_reversed``                        Whether the two lines run in opposite directions
+=====================================  =====================================================
+
+Fractions follow each line's own direction, so ``start`` is never above ``end``. When
+``is_reversed`` is true, ``start`` lies beside ``base_end``.
+"""
+
+import numpy as np
+import pandas as pd
+import shapely
+
+from .features import Roads, compute_features
+from .model import MatchModel
+from .projection import project_pairs_to_metres
+
+
+def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
+    """Return the match probability and the overlap for each pair of roads.
+
+    Raises:
+        ValueError: If any coordinate isn't a longitude and latitude in degrees.
+    """
+    target_lines = _read_lines(pairs["geometry"])
+    ref_lines = _read_lines(pairs["base_geometry"])
+    ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
+    result = compute_features(
+        _build_roads(pairs, ref_lines, "base_"), _build_roads(pairs, target_lines, "")
+    )
+    overlaps = np.full((len(pairs), 4), np.nan)
+    is_reversed = pd.array([None] * len(pairs), dtype="boolean")
+    for i, alignment in enumerate(result.alignments):
+        if alignment is not None:
+            overlaps[i] = (
+                alignment.dataset_start_frac,
+                alignment.dataset_end_frac,
+                alignment.overture_start_frac,
+                alignment.overture_end_frac,
+            )
+            is_reversed[i] = alignment.is_reversed
+    return pd.DataFrame(
+        {
+            "id": pairs["id"],
+            "base_id": pairs["base_id"],
+            "probability": model.calibrate(model.predict_raw_scores(result.matrix)),
+            "start": overlaps[:, 0],
+            "end": overlaps[:, 1],
+            "base_start": overlaps[:, 2],
+            "base_end": overlaps[:, 3],
+            "is_reversed": is_reversed,
+        },
+        index=pairs.index,
+    )
+
+
+def _read_lines(wkb: pd.Series) -> np.ndarray:
+    """Parse WKB, with None for anything unreadable."""
+    values = wkb.to_numpy(dtype=object, na_value=None)
+    # Spark's toPandas returns bytearrays when Arrow is off.
+    values = [bytes(value) if isinstance(value, bytearray) else value for value in values]
+    return shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
+
+
+def _build_roads(pairs: pd.DataFrame, lines: np.ndarray, prefix: str) -> Roads:
+    columns = (f"{prefix}{name}" for name in ("names", "class", "subclass"))
+    return Roads(lines, *(pairs[c].to_list() if c in pairs else None for c in columns))

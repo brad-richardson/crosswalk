@@ -35,7 +35,7 @@ uv run crosswalk --help
 
 ## Code map
 
-- **Engine** (`engine/crosswalk_engine/`): alignment and the 34 pair-local features, as a self-contained package meant to be copied into other repos. Its rules are in [`engine/README.md`](engine/README.md); the main one is that it never imports `crosswalk`. Training uses the same functions, so changing a value here needs a `FEATURE_VERSION` bump and a retrain. It ships inside the `crosswalk-py` wheel.
+- **Engine** (`engine/crosswalk_engine/`): alignment, the 34 pair-local features and scoring with the Spark model, as a self-contained package meant to be copied into other repos. Its rules are in [`engine/README.md`](engine/README.md); the main one is that it never imports `crosswalk`. Training uses the same functions, so changing a value here needs a `FEATURE_VERSION` bump and a retrain. It ships inside the `crosswalk-py` wheel.
 - **Matching** (`src/crosswalk/`): `matching/` (ML, optimizer), `features/` (network features, and the 83-feature assembly), `blocking/`, `resolution/`, `resolver/`, `topology/`, `pipeline/`, `utils/` (crs, linear_ref, geometry), `spatial.py`, `spark.py`, `model_export.py`, `_model/` (shipped artifacts), `config.py`, `errors.py`, `provenance.py`, `filenames.py`, `eval_utils.py`.
 - **Lab** (`src/crosswalk/`): `agent_labeling/`, `labeling/`, `factory/`, `web/`, `fetch/`, `datasets/`, `quality/`, `integration/`, `integration_qa/`, `post_integration/`, `screen/`, `classification/`, `validation/`, `cli/`.
 - Matching code still imports lab code in a few places (`matching/ml.py`, `resolver/*`, `pipeline/runner.py`, `blocking/spatial_index.py`). Don't add more.
@@ -51,7 +51,7 @@ uv run crosswalk --help
   - The bundled artifacts must match `FEATURE_VERSION` (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`).
   - Reship (both commands refuse a tree with tracked changes, refit on all labels after measuring the holdout, and record the holdout metrics in the artifact):
     - native model: `uv run crosswalk train --ship` (human labels plus `labels/auto/osm_drift`);
-    - Spark model: `uv run crosswalk export-spark-model --ship` (also regenerates the metrics block of `docs/SPARK_MODEL_CARD.md`).
+    - Spark model: `uv run crosswalk export-spark-model --ship` (also regenerates the metrics block of `docs/SPARK_MODEL_CARD.md`), then `uv run python scripts/build_engine_examples.py`.
   - A shipped model has no holdout of its own, so `crosswalk eval --model` refuses it and prints its recorded holdout metrics.
 
   Reshipping needs Brad (see below).

@@ -1,0 +1,110 @@
+"""The engine's Spark functions give the same answers as calling it directly."""
+
+import json
+from importlib.resources import files
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import shapely
+
+from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: F401
+
+spark_functions = pytest.importorskip("crosswalk_engine.spark")
+
+NAMES = "struct<primary: string, common: map<string, string>>"
+
+
+@pytest.fixture(scope="module")
+def model_files():
+    folder = files("crosswalk") / "_model"
+    return [(folder / f"spark_{name}.json").read_text() for name in ("model", "manifest")]
+
+
+def _create_roads(session, rows):
+    """Create a table from (id, WKT, primary name, English name, class, subclass) rows."""
+    columns = ("id", "wkt", "primary", "english", "class", "subclass")
+    return session.createDataFrame(rows, ", ".join(f"{c} string" for c in columns)).selectExpr(
+        "id",
+        "ST_GeomFromWKT(wkt) AS geometry",
+        f"CAST(struct(primary, map('en', english)) AS {NAMES}) AS names",
+        "class",
+        "subclass",
+    )
+
+
+def test_finds_and_scores_pairs(sedona, model_files):  # noqa: F811
+    same = "LINESTRING (25 70.00001, 25.003 70.00001)"
+    far = "LINESTRING (25 70.01, 25.003 70.01)"
+    roads = _create_roads(
+        sedona,
+        [
+            ("same", same, "Main St", None, "service", "alley"),
+            ("far", far, "Main St", None, "service", None),
+        ],
+    )
+    segment = "LINESTRING (25.003 70, 25 70)"
+    segments = _create_roads(
+        sedona, [("segment", segment, "中央大街", "Main Street", "residential", "link")]
+    )
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    (pair,) = (row.asDict(recursive=True) for row in pairs.collect())
+    for prefix, wkt in (("", same), ("base_", segment)):
+        line = shapely.from_wkb(bytes(pair.pop(f"{prefix}geometry")))
+        assert line.equals_exact(shapely.from_wkt(wkt))
+    assert pair == {
+        "id": "same",
+        "names": {"primary": "Main St", "common": {"en": None}},
+        "class": "service",
+        "subclass": "alley",
+        "base_id": "segment",
+        "base_names": {"primary": "中央大街", "common": {"en": "Main Street"}},
+        "base_class": "residential",
+        "base_subclass": "link",
+    }
+    (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
+    assert (score["id"], score["base_id"], score["is_reversed"]) == ("same", "segment", True)
+    assert score["probability"] > 0.5
+
+
+@pytest.mark.parametrize("latitude", [70, -70])
+def test_radius_is_in_metres_on_every_side(sedona, latitude):  # noqa: F811
+    metre = 1 / 111_400
+    metre_east = metre / 0.342  # at 70 degrees north or south
+    rows = []
+    for metres in (40, 60):
+        for side, x, y in (("n", 0, 1), ("s", 0, -1), ("e", 1, 0), ("w", -1, 0)):
+            x0, y0 = 25 + x * metres * metre_east, latitude + y * metres * metre
+            wkt = f"LINESTRING ({x0} {y0}, {x0 + x * 0.001} {y0 + y * 0.001})"
+            rows.append((f"{side}{metres}", wkt, None, None, None, None))
+    point = f"LINESTRING (25 {latitude}, 25.0000001 {latitude})"
+    roads = _create_roads(sedona, [("road", point, None, None, None, None)])
+    pairs = spark_functions.find_nearby_pairs(roads, _create_roads(sedona, rows), radius_m=50)
+    assert {row["base_id"] for row in pairs.collect()} == {"n40", "s40", "e40", "w40"}
+
+
+def test_matches_the_published_examples(sedona, model_files):  # noqa: F811
+    path = Path(__file__).parents[2] / "engine" / "examples" / "scored_pairs.json"
+    examples = [e for e in json.loads(path.read_text()) if e["case"] != "unusable/missing"]
+    rows = []
+    for example in examples:
+        row = dict(example["input"])
+        for column in ("geometry", "base_geometry"):
+            row[column] = bytearray(shapely.to_wkb(shapely.from_wkt(row[column])))
+        for column in ("names", "base_names"):
+            if isinstance(row[column], str):
+                row[column] = {"primary": row[column], "common": None}
+        rows.append(row)
+    sides = [
+        f"{p}id string, {p}geometry binary, {p}names {NAMES}, {p}class string, {p}subclass string"
+        for p in ("", "base_")
+    ]
+    pairs = sedona.createDataFrame(rows, ", ".join(sides)).repartition(3)
+    scored = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
+    actual = {row["id"]: row.asDict() for row in scored}
+    assert len(actual) == len(examples)
+    for example in examples:
+        row = actual[example["input"]["id"]]
+        for column, expected in example["output"].items():
+            value = None if pd.isna(row[column]) else row[column]
+            assert value == pytest.approx(expected, abs=1e-6), (example["case"], column)
