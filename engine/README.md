@@ -43,5 +43,8 @@ Things to know:
 
 - Import only within this package (with relative imports) and from the dependencies in
   `pyproject.toml`, never from `crosswalk`. The folder must work when copied elsewhere.
+- After changing a compiled function in `kernels.py` or `alignment.py`, delete crosswalk's
+  numba cache (`find src engine -name '*.nb[ic]' -delete`). Compiled code in `src` that calls
+  it isn't rebuilt by itself.
 - Crosswalk trains on these same functions. A change to any value needs a `FEATURE_VERSION`
   bump and a retrained model.

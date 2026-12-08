@@ -195,7 +195,7 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - Next: test lining up matched junctions before measuring overlap (Brad's alignment idea). A simple local shift gains little.
 - 2026-12-08: **the engine is a small folder that can be copied** (Brad: trim hard, keep it self-contained, shape it for `OvertureMaps/matchers`).
   - `engine/crosswalk_engine/` holds alignment and the 34 features of the Spark model. The resolver, the network features and the 83-feature model stay out.
-  - It moved without changing any value, so nothing was retrained.
+  - It moved without changing any value for 2D lines, so nothing was retrained. Sinuosity now ignores elevation, as it already did for the 2D lines used in training.
   - This replaces the uv workspace with two distributions: the engine ships inside the `crosswalk-py` wheel until someone needs it on PyPI by itself.
   - Next: model scoring, a fixed input and output format, example pairs with known answers (1.3–1.5), and a Spark job.
 - 2026-12-08: two follow-ups to the short-link rule were tested and rejected.

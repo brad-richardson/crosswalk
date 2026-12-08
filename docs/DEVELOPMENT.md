@@ -123,6 +123,7 @@ Follow this performance hierarchy when implementing features:
    - Add JIT helpers for network features to `src/crosswalk/features/_jit_helpers.py`. Features of the two roads alone belong in `engine/crosswalk_engine/`
    - Accept pre-extracted `np.ndarray` coords, not Shapely objects (numba can't handle them)
    - Always add `cache=True` to avoid recompilation across runs
+   - After changing a compiled function that another file's compiled code calls, run `find src engine -name '*.nb[ic]' -delete`. Numba only notices changes in the caller's own file, so a backfill could mix old and new code
    - Can call other `@njit` functions (e.g., `angle_diff_numba`, `compute_heading_numba`)
 
 4. **Never acceptable:**
