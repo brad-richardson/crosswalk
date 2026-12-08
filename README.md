@@ -67,12 +67,13 @@ Matching is constrained by the segment's role in the network.
 | Same road, different names | Match | Names are a signal, not a requirement |
 | Opposite carriageways of divided road | No Match | Different physical traveled ways, even if part of the same road |
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
-| Short overlap at intersection | Match | Same traveled way; over-matching is acceptable — graph-level resolution resolves |
+| Short overlap at intersection | Match, except the next row | Same traveled way; over-matching is acceptable — graph-level resolution resolves |
+| Overlap only because the same junction is drawn a few metres apart | No Match when under 10 m and under half of both lines | The two lines are neighboring blocks |
 | Short colinear overlap near node | Match | Same traveled way for that subsegment; graph-level resolution resolves |
 
 ### Intersection Rule
 
-Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, it is a match regardless of length. Pair matching is intentionally recall-biased — over-matching is acceptable because the graph-level resolution stage resolves false positives.
+Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, it is a match regardless of length, except for the shifted junction above. Pair matching is intentionally recall-biased — over-matching is acceptable because the graph-level resolution stage resolves false positives.
 
 ### M:N Matching
 

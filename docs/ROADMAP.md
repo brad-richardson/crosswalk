@@ -202,3 +202,6 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
 - 2026-12-08: two follow-ups to the short-link rule were tested and rejected.
   - Shifting lines onto matched junctions before measuring overlap cut human matches found outside Boston from 84.6% to 78.7%, without fewer wrong ones.
   - Giving the French hiking trails the class `path` lost about 400 links, mostly paths that match tracks.
+- 2026-12-08: Brad settled two match rules (1.7).
+  - If both networks show the same junction a few metres apart, an overlap that exists only because of that shift isn't a match when it is under 10 m and under half of both lines. MI-3 now says so, which starts a new rubric version.
+  - Two parallel city lines along one Overture road both link to it. MI-2 already allows this.
