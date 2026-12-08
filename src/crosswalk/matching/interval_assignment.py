@@ -24,6 +24,7 @@ from typing import Any
 
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 import shapely
 from loguru import logger
 from scipy.optimize import Bounds, LinearConstraint, milp
@@ -57,7 +58,7 @@ END_TOLERANCE_M = 1.5  # an overlap this close to a line's end reaches it
 # Rule 3 when the target's class doesn't say whether it is a street: how much less
 # likely the road may be.
 UNKNOWN_CLASS_MARGIN = 0.05
-UNKNOWN_CLASSES = frozenset({"", "none", "nan", "unknown", "trail"})
+UNKNOWN_CLASSES = frozenset({"", "unknown", "trail"})
 
 FOOT_BIKE_CLASSES = SLIVER_FOOT_BIKE_CLASSES | {"bridleway"}
 NOT_A_STREET = FOOT_BIKE_CLASSES | {"service", "track"}  # these don't make a junction
@@ -99,7 +100,10 @@ def _make_side(
     row = np.array([row_of[i] for i in ids], dtype=int)
     lines = frame.geometry.to_numpy()
     classes = (
-        np.array([str(c).strip().lower() for c in frame[CLASS_COLUMN]], dtype=object)
+        np.array(
+            ["" if pd.isna(c) else str(c).strip().lower() for c in frame[CLASS_COLUMN]],
+            dtype=object,
+        )
         if CLASS_COLUMN in frame.columns
         else np.full(len(frame), "", dtype=object)
     )

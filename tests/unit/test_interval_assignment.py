@@ -127,6 +127,16 @@ def test_street_with_a_road_never_links_to_a_sidewalk(street, road_confidence, e
     assert pick(candidates, reference, target) == {(expected, "t")}
 
 
+@pytest.mark.parametrize("dtype", ["object", "string", "category"])
+def test_missing_class_is_unknown_in_every_column_type(dtype):
+    reference = network(
+        {"road": ("tertiary", [(0, 4), (100, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
+    )
+    target = network({"t": (None, [(0, 0), (100, 0)])}).astype({"class": dtype})
+    candidates = [candidate("walk", "t", 0.98), candidate("road", "t", 0.51)]
+    assert pick(candidates, reference, target) == {("walk", "t")}
+
+
 def test_street_links_to_a_footway_that_is_the_only_way_there():
     reference = network({"walk": ("footway", [(0, 1), (100, 1)])})
     assert pick([candidate("walk", "t", 0.7)], reference, STREET) == {("walk", "t")}
