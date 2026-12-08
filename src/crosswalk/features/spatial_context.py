@@ -25,13 +25,12 @@ if TYPE_CHECKING:
 
     from crosswalk.topology.sparse_graph import SparseGraph
 
-from crosswalk.config import DEFAULT_SNAP_TOLERANCE_M, MAX_DISTANCE_METERS
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
+
+from crosswalk.config import DEFAULT_SNAP_TOLERANCE_M
 
 from ._jit_helpers import query_nearby_endpoints_numba
-from .relational import (
-    compute_parallel_alignment,
-    compute_perpendicular_offset,
-)
+from .relational import compute_parallel_alignment, compute_perpendicular_offset
 
 
 @dataclass

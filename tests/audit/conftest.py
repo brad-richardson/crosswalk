@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 from shapely.geometry import LineString
 
-from crosswalk.config import MAX_DISTANCE_METERS
 from crosswalk.features.compute import _get_error_features, compute_pair_features
 from crosswalk.labeling.label_store import LabelStore
 from tests.conftest import MOCK_TOPOLOGY_FEATURES

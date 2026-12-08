@@ -1,5 +1,8 @@
 """Feature engineering module for candidate pair comparison."""
 
+from crosswalk_engine.names import compute_name_similarity
+from crosswalk_engine.road_classes import compute_class_similarity
+
 from .geometric import GeometricFeatures, compute_geometric_features
 from .relational import (
     ParallelSiblingResult,
@@ -10,7 +13,6 @@ from .relational import (
     compute_perpendicular_offset,
     compute_relational_features,
 )
-from .semantic import compute_class_similarity, compute_name_similarity
 from .spatial_context import (
     AnchorMatch,
     AnchorRoadMatcher,

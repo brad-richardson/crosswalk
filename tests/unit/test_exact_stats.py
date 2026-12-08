@@ -5,7 +5,7 @@ VALUE-IDENTICAL (bitwise where applicable) to the straightforward
 numpy/Shapely formulations they replaced:
 
 1. percentile_sorted == np.percentile (linear method), bitwise
-2. _offset_stats == the original mean/np.percentile formulation, bitwise
+2. compute_offset_stats == the original mean/np.percentile formulation, bitwise
 3. find_parallel_sibling with precomputed context arrays == without
 4. _compute_crossing_angle fast path (precomputed tiers/headings) == the
    per-neighbor geometry path
@@ -15,15 +15,11 @@ import dataclasses
 
 import numpy as np
 import pytest
+from crosswalk_engine.geometry import compute_offset_stats, percentile_sorted
 from shapely import LineString
 
-from crosswalk.features._exact_stats import percentile_sorted
 from crosswalk.features.compute import _compute_crossing_angle
-from crosswalk.features.relational import (
-    _offset_stats,
-    build_sibling_search_context,
-    find_parallel_sibling,
-)
+from crosswalk.features.relational import build_sibling_search_context, find_parallel_sibling
 
 
 class TestPercentileSorted:
@@ -51,31 +47,25 @@ class TestPercentileSorted:
 
 class TestOffsetStats:
     @staticmethod
-    def _reference_stats(offsets, return_percentile=None):
-        """The original formulation _offset_stats replaced."""
+    def _reference_stats(offsets):
+        """The original formulation compute_offset_stats replaced."""
         mean_offset = float(np.mean(offsets))
         p25, p75 = np.percentile(offsets, [25, 75])
         offset_iqr = float(p75 - p25)
         offset_p95 = float(np.percentile(offsets, 95))
-        offset_pn = (
-            float(np.percentile(offsets, return_percentile))
-            if return_percentile is not None
-            else float("inf")
-        )
-        return mean_offset, offset_iqr, offset_p95, offset_pn
+        return mean_offset, offset_iqr, offset_p95, float(p25)
 
     def test_matches_original_formulation_bitwise(self):
         rng = np.random.default_rng(7)
         for _ in range(300):
             offsets = rng.random(int(rng.integers(1, 80))) * 50.0
-            assert _offset_stats(offsets) == self._reference_stats(offsets)
-            assert _offset_stats(offsets, 25) == self._reference_stats(offsets, 25)
+            assert compute_offset_stats(offsets) == self._reference_stats(offsets)
 
     def test_nan_fallback_matches_numpy(self):
         offsets = np.array([1.0, np.nan, 3.0])
         with np.errstate(invalid="ignore"):
             expected = self._reference_stats(offsets)
-            actual = _offset_stats(offsets)
+            actual = compute_offset_stats(offsets)
         for e, a in zip(expected, actual):
             assert (np.isnan(e) and np.isnan(a)) or e == a
 

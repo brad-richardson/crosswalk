@@ -790,7 +790,8 @@ def _export_candidates_sidecar(
             logger.info(f"Removed stale candidates sidecar: {path}")
         return None
 
-    from ..features.alignment import create_subline
+    from crosswalk_engine.alignment import create_subline
+
     from ..matching.optimizer import compute_group_structure, optimizer_review_reason
 
     ref_geoms = reference_proj.geometry.to_numpy()

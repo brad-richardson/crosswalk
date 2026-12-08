@@ -4,12 +4,9 @@ import math
 import multiprocessing
 from pathlib import Path
 
+from crosswalk_engine.contract import FEATURE_NAMES
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
-
-# Maximum distance value for features (used instead of infinity to avoid XGBoost issues)
-# 10km represents "very far" for road segment matching
-MAX_DISTANCE_METERS = 10000.0
 
 # Metric averaging mode for binary classification evaluation
 # "binary" reports precision/recall/F1 for the positive class (match=1),
@@ -60,16 +57,6 @@ MIN_STITCHING_LABELS_PER_DATASET = 15
 # and the typical GPS/digitization error budget.
 OVERTURE_ANCHOR_TOLERANCE_M = 5.0
 
-# Alignment divergence detection thresholds
-# Used to truncate alignment at points where roads diverge significantly
-DIVERGENCE_DISTANCE_MULTIPLIER = 3.0  # Multiple of buffer_distance for distance threshold
-DIVERGENCE_MIN_DISTANCE_M = 20.0  # Minimum absolute distance threshold (meters)
-DIVERGENCE_PARALLELNESS_THRESHOLD = 0.5  # dot2 < this = diverging (>45 degrees)
-
-# Junction overlap sanity check: when two segments meet at a junction, the
-# alignment can report a small spurious overlap near the shared endpoint.
-# Re-derive fractions via endpoint projection for overlaps shorter than this.
-JUNCTION_MAX_OVERLAP_M = 20.0
 
 # Maximum accepted overlap (meters) for alignment-based grouping and conflict detection.
 # Two matches overlapping by more than this on the shared segment are considered incompatible.
@@ -271,35 +258,6 @@ PARALLEL_SIBLING_MIN_ALIGNMENT = 0.9  # Minimum parallel alignment score (0-1)
 PARALLEL_SIBLING_UNNAMED_MIN_PARALLEL_FRACTION = 0.6  # Fraction parallel (0-1)
 PARALLEL_SIBLING_UNNAMED_MIN_LENGTH_RATIO = 0.5  # min(len)/max(len) extent match
 
-# Expected half-width by road class (meters)
-# Derived from OSM wiki/taginfo typical paved widths
-# Used to normalize lateral offset by road type
-#
-# Source data (typical paved width):
-#   motorway:    22-35m (4-8 lanes, almost always dual carriageway)
-#   trunk:       14-25m (2-6 lanes, often divided)
-#   primary:     10-20m (2-4 lanes, mix of divided/undivided)
-#   secondary:   8-15m  (2-3 lanes, mostly undivided)
-#   tertiary:    7-12m  (2 lanes, rarely divided)
-#   residential: 5-9m   (1-2 lanes, centerline dominant)
-#   service:     3-6m   (1 lane, alleys/driveways)
-#
-EXPECTED_HALF_WIDTH_BY_CLASS_M: dict[str, float] = {
-    "motorway": 14.0,  # (22+35)/2 / 2 ≈ 14m
-    "trunk": 10.0,  # (14+25)/2 / 2 ≈ 10m
-    "primary": 7.5,  # (10+20)/2 / 2 = 7.5m
-    "secondary": 5.75,  # (8+15)/2 / 2 ≈ 5.75m
-    "tertiary": 4.75,  # (7+12)/2 / 2 ≈ 4.75m
-    "residential": 3.5,  # (5+9)/2 / 2 = 3.5m
-    "service": 2.25,  # (3+6)/2 / 2 = 2.25m
-    "unclassified": 4.0,  # Default, similar to tertiary
-    "living_street": 3.0,  # Narrow, pedestrian priority
-    "pedestrian": 2.0,  # Pedestrian-only
-    "track": 3.0,  # Unpaved/agricultural
-    "path": 1.5,  # Footpaths
-    "cycleway": 2.0,  # Bike paths
-}
-DEFAULT_EXPECTED_HALF_WIDTH_M = 4.0  # Fallback for unknown classes
 
 # Standardized column names for parquet files (Overture format)
 # The fetch step transforms source columns (e.g., "name_1", "road_classification")
@@ -600,69 +558,7 @@ SEMANTIC_FEATURES = [
 #     test_route_prefix_match_is_almost_always_nan.
 #
 # `docs/SPARK_MODEL_CARD.md` carries the per-category verdicts.
-SPARK_PORTABLE_FEATURES = [
-    # Geometry (distance/overlap)
-    "hausdorff_distance_m",
-    "mean_hausdorff_distance_m",
-    "hausdorff_p95_m",
-    "buffer_iou_5m",
-    "buffer_iou_15m",
-    "heading_delta",
-    "collinear_gap_ratio",
-    "edge_distance_rmse_m",
-    # Name similarity (9 of 10). These are exactly the features
-    # `compute_name_similarity()` already returns in a single call -- the exporter
-    # used to keep 3 and discard 6 -- so the marginal computation cost of the whole
-    # block is **0.00 us/pair**. It is free in the literal sense: a consumer already
-    # calling compute_name_similarity() just stops dropping 6 dict keys on the floor.
-    #
-    # `route_prefix_match` is the 10th and is deliberately NOT here: it is the only
-    # name feature needing a separate call, and it is non-NaN on 0.02% of the label
-    # base. Including it would have made this block cost 1.18 us/pair for a column
-    # XGBoost cannot split on. See the header comment above.
-    #
-    # ORDER: this list must stay in FEATURE_COLUMNS order. Not because the model
-    # cares -- the exporter passes this as an *exclusion* set and MLMatcher rebuilds
-    # feature_names in FEATURE_COLUMNS order -- but because
-    # test_shipped_spark_model.py asserts `manifest["features"] == this list` as an
-    # ordered comparison, and the manifest is written from feature_names. Pinned by
-    # test_spark_portable_features_follow_feature_columns_order.
-    "name_levenshtein",
-    "name_jaro_winkler",
-    "name_token_sort",
-    "name_soundex",
-    "name_metaphone",
-    "has_name_ref",
-    "has_name_target",
-    "name_is_generic",
-    "name_numeric_match",
-    # Class
-    "class_similarity",
-    # Lateral offset
-    "lateral_offset_m",
-    "lateral_offset_iqr_m",
-    "lateral_offset_p95_m",
-    # Coverage
-    "ref_coverage",
-    "target_coverage",
-    "min_coverage",
-    "coverage_ratio",
-    # Sinuosity
-    "sinuosity_ref",
-    "sinuosity_target",
-    # Heading consistency (target-side only)
-    "heading_consistency_target",
-    # Length
-    "min_length_m",
-    "aligned_length_m",
-    # Shape complexity (target-side only)
-    "shape_complexity_target",
-    # Parallel sibling (offset ratio only)
-    "offset_over_expected_halfwidth",
-    # Intersection overlap
-    "post_node_continuation_m",
-    "endpoint_heading_divergence",
-]  # fmt: skip
+SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
 
 # XGBoost hyperparams tuned for the 34-feature Spark-portable model.
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,

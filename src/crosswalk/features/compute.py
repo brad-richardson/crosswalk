@@ -14,6 +14,7 @@ from typing import Any
 
 import geopandas as gpd
 import numpy as np
+from crosswalk_engine.geometry import compute_intersection_overlap_features
 from loguru import logger
 
 # ============================================================================
@@ -116,44 +117,44 @@ def log_timing_summary_if_needed(interval: int = 5000) -> None:
         logger.info(f"Worker timing after {count} pairs:\n{stats.summary()}")
 
 
-from ..config import (
-    DEFAULT_SNAP_TOLERANCE_M,
-    FEATURE_COLUMNS,
-    MAX_DISTANCE_METERS,
-)
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
+
+from ..config import DEFAULT_SNAP_TOLERANCE_M, FEATURE_COLUMNS
 
 
 class MissingContextError(TypeError):
     """Required context parameters missing - programmer error, not bad data."""
 
 
-from .alignment import AlignmentResult, compute_coverage_features, create_subline
-from .geometric import (
-    GeometricFeatures,
-    _compute_hausdorff_stats,
-    compute_angle_histogram_similarity,
+from crosswalk_engine.alignment import AlignmentResult, compute_coverage_features, create_subline
+from crosswalk_engine.geometry import (
     compute_collinear_gap_ratio,
-    compute_crossing_angle_features,
     compute_edge_distance_rmse,
-    compute_geometric_features,
+    compute_hausdorff_stats,
     compute_heading_consistency,
     compute_shape_complexity,
     compute_sinuosity,
+)
+from crosswalk_engine.names import (
+    compute_name_numeric_match,
+    compute_name_similarity,
+    resolve_best_name_variant,
+)
+from crosswalk_engine.road_classes import compute_class_similarity, get_expected_half_width
+
+from .geometric import (
+    GeometricFeatures,
+    compute_angle_histogram_similarity,
+    compute_crossing_angle_features,
+    compute_geometric_features,
     compute_vertex_density,
 )
 from .relational import (
     SiblingSearchContext,
     compute_perpendicular_offset,
     find_parallel_sibling,
-    get_expected_half_width,
 )
-from .semantic import (
-    compute_class_similarity,
-    compute_name_numeric_match,
-    compute_name_similarity,
-    compute_route_prefix_match,
-    resolve_best_name_variant,
-)
+from .semantic import compute_route_prefix_match
 from .spatial_context import (
     build_connector_graph,
     compute_clustering_coefficient_features,
@@ -256,20 +257,12 @@ def _compute_non_geometric_features(
     """
     # Per-pair geometric features that can't be batched
     with timed_section("geom_hausdorff_stats"):
-        mean_hausdorff, p95_hausdorff = _compute_hausdorff_stats(
-            ref_geom_aligned,
-            target_geom_aligned,
-            coords_a=coords_aligned_ref,
-            coords_b=coords_aligned_target,
+        mean_hausdorff, p95_hausdorff = compute_hausdorff_stats(
+            ref_geom_aligned, target_geom_aligned
         )
 
     with timed_section("geom_collinear_gap"):
-        collinear_gap_ratio = compute_collinear_gap_ratio(
-            ref_geom_aligned,
-            target_geom_aligned,
-            coords_a=coords_aligned_ref,
-            coords_b=coords_aligned_target,
-        )
+        collinear_gap_ratio = compute_collinear_gap_ratio(ref_geom_aligned, target_geom_aligned)
 
     # Semantic features
     # When raw names dicts are available with multiple language variants,
@@ -297,8 +290,8 @@ def _compute_non_geometric_features(
 
     # Sinuosity
     with timed_section("sinuosity"):
-        sinuosity_ref = compute_sinuosity(ref_geom_aligned, coords=coords_aligned_ref)
-        sinuosity_target = compute_sinuosity(target_geom_aligned, coords=coords_aligned_target)
+        sinuosity_ref = compute_sinuosity(ref_geom_aligned)
+        sinuosity_target = compute_sinuosity(target_geom_aligned)
         sinuosity_delta = abs(sinuosity_ref - sinuosity_target)
 
     # Heading consistency
@@ -330,10 +323,8 @@ def _compute_non_geometric_features(
 
     # Shape complexity
     with timed_section("shape_complexity"):
-        shape_complexity_ref = compute_shape_complexity(ref_geom_aligned, coords=coords_aligned_ref)
-        shape_complexity_target = compute_shape_complexity(
-            target_geom_aligned, coords=coords_aligned_target
-        )
+        shape_complexity_ref = compute_shape_complexity(ref_geom_aligned)
+        shape_complexity_target = compute_shape_complexity(target_geom_aligned)
         shape_complexity_delta = abs(shape_complexity_ref - shape_complexity_target)
 
     # Angle histogram similarity (shape fingerprint)
@@ -557,9 +548,7 @@ def _compute_non_geometric_features(
     # overlap features) instead of coverage=0.0, which reads as a strong
     # "no match" signal to the model.
     with timed_section("coverage_features"):
-        coverage_feats = compute_coverage_features(alignment, return_none_on_failure=True)
-        if alignment is None:
-            coverage_feats = dict.fromkeys(coverage_feats, float("nan"))
+        coverage_feats = compute_coverage_features(alignment)
 
     # Parallel sibling features (detect split vs centerline representation)
     # Computed per-pair on aligned portions for accuracy with partial alignments
@@ -948,9 +937,10 @@ def _compute_crossing_angle(
         and sibling_context.segment_valid is not None
         and sibling_context.segment_lengths is not None
     ):
+        from crosswalk_engine.road_classes import get_traffic_tier
+
         from .geometric import crossing_angle_from_headings
         from .relational import _TIER_CODES
-        from .semantic import get_traffic_tier
 
         neutral = _DEFAULT_CROSSING_ANGLE_FEATURES.copy()
         if len(candidate_indices) == 0:
@@ -1015,158 +1005,6 @@ def _compute_crossing_angle(
         nearby_classes=nearby_classes,
         candidate_class=road_class,
     )
-
-
-def _compute_intersection_overlap_features(
-    ref_geom_full,
-    target_geom_full,
-    alignment: AlignmentResult | None,
-) -> dict[str, float]:
-    """Compute intersection overlap features for a candidate pair.
-
-    These features encode the "overlap at intersection but doesn't continue"
-    false positive pattern. They measure:
-    1. How far the target continues past alignment boundary along ref heading
-    2. Max heading divergence at alignment boundaries
-
-    Args:
-        ref_geom_full: Reference full geometry (LineString, projected CRS)
-        target_geom_full: Target full geometry (LineString, projected CRS)
-        alignment: Alignment result (None → defaults)
-
-    Returns:
-        Dict with post_node_continuation_m, endpoint_heading_divergence
-    """
-    from ._jit_helpers import (
-        angle_diff_numba,
-        compute_continuation_along_heading_numba,
-        compute_heading_at_fraction_numba,
-    )
-
-    nan = float("nan")
-
-    if alignment is None:
-        return {
-            "post_node_continuation_m": nan,
-            "endpoint_heading_divergence": nan,
-        }
-
-    # Coerce to Python floats: passing np.float64 scalars into @njit functions
-    # misses numba's fast C dispatch path and falls back to _compile_for_args
-    # on EVERY call (~80 µs of pure-Python overhead each; measured 4+ misses
-    # per pair through compute_heading_at_fraction_numba alone). float() is
-    # value-preserving, so results are bitwise identical. For the same reason,
-    # the numba calls below pass their trailing defaults (look_ahead_m=10.0,
-    # dot_threshold=0.5) explicitly — omitted-default calls also miss the fast
-    # dispatch path on numba 0.63.
-    ref_start = float(alignment.overture_start_frac)
-    ref_end = float(alignment.overture_end_frac)
-    target_start = float(alignment.dataset_start_frac)
-    target_end = float(alignment.dataset_end_frac)
-    # Reference boundary physically adjacent to each target boundary. Target
-    # fractions are in the target's own digitisation order, so when the target
-    # runs opposite to the reference (alignment.is_reversed, ~half of real
-    # matches) its start boundary sits at the reference's END boundary.
-    reversed_ = bool(alignment.is_reversed)
-    ref_at_target_start = ref_end if reversed_ else ref_start
-    ref_at_target_end = ref_start if reversed_ else ref_end
-
-    # Pre-compute coordinate arrays and per-segment lengths
-    ref_coords = np.array(ref_geom_full.coords)
-    target_coords = np.array(target_geom_full.coords)
-    ref_length_full = ref_geom_full.length
-    target_length_full = target_geom_full.length
-
-    def _seg_lengths(coords):
-        """Compute per-segment lengths from coordinate array."""
-        diffs = np.diff(coords, axis=0)
-        return np.sqrt(diffs[:, 0] ** 2 + diffs[:, 1] ** 2)
-
-    ref_seg_lens = _seg_lengths(ref_coords)
-    target_seg_lens = _seg_lengths(target_coords)
-
-    # Tolerance for "fully aligned" check
-    FRAC_TOL = 0.01
-
-    # ── 1. Post-node continuation ──────────────────────────────────
-    # At each boundary where target has un-aligned remainder, measure
-    # how far the remainder continues along the ref heading direction.
-    continuation_values = []
-
-    # Check start boundary (target_start > FRAC_TOL means remainder at start)
-    has_start_remainder = target_start > FRAC_TOL
-    has_end_remainder = target_end < (1.0 - FRAC_TOL)
-
-    if not has_start_remainder and not has_end_remainder:
-        # Target fully aligned — no remainder to measure
-        post_node_continuation_m = nan
-    else:
-        if has_start_remainder:
-            # Ref heading at the boundary adjacent to the target's start
-            ref_heading_start = compute_heading_at_fraction_numba(
-                ref_coords, ref_seg_lens, ref_length_full, ref_at_target_start, 10.0
-            )
-            rad = np.radians(ref_heading_start)
-            # float(): np.cos/np.sin return np.float64, which misses numba's
-            # fast dispatch (see comment above) — value-preserving coercion.
-            hdx, hdy = float(np.cos(rad)), float(np.sin(rad))
-
-            # Target remainder: from 0 to target_start (reversed — walk away from boundary)
-            remainder_sub = create_subline(target_geom_full, 0.0, target_start)
-            if remainder_sub is not None and remainder_sub.length > 0.5:
-                rem_coords = np.array(remainder_sub.coords)
-                # Reverse so we walk FROM boundary outward
-                rem_coords = rem_coords[::-1].copy()
-                cont = compute_continuation_along_heading_numba(rem_coords, hdx, hdy, 0.5)
-                continuation_values.append(cont)
-
-        if has_end_remainder:
-            # Ref heading at the boundary adjacent to the target's end
-            ref_heading_end = compute_heading_at_fraction_numba(
-                ref_coords, ref_seg_lens, ref_length_full, ref_at_target_end, 10.0
-            )
-            rad = np.radians(ref_heading_end)
-            hdx, hdy = float(np.cos(rad)), float(np.sin(rad))
-
-            # Target remainder: from target_end to 1.0
-            remainder_sub = create_subline(target_geom_full, target_end, 1.0)
-            if remainder_sub is not None and remainder_sub.length > 0.5:
-                rem_coords = np.array(remainder_sub.coords)
-                cont = compute_continuation_along_heading_numba(rem_coords, hdx, hdy, 0.5)
-                continuation_values.append(cont)
-
-        if continuation_values:
-            post_node_continuation_m = min(continuation_values)
-        else:
-            post_node_continuation_m = nan
-
-    # ── 2. Endpoint heading divergence ─────────────────────────────
-    # Max heading difference between ref and target at alignment boundaries,
-    # comparing each target boundary with the physically adjacent ref boundary.
-    divergence_values = []
-
-    ref_heading_at_start = compute_heading_at_fraction_numba(
-        ref_coords, ref_seg_lens, ref_length_full, ref_at_target_start, 10.0
-    )
-    target_heading_at_start = compute_heading_at_fraction_numba(
-        target_coords, target_seg_lens, target_length_full, target_start, 10.0
-    )
-    divergence_values.append(angle_diff_numba(ref_heading_at_start, target_heading_at_start))
-
-    ref_heading_at_end = compute_heading_at_fraction_numba(
-        ref_coords, ref_seg_lens, ref_length_full, ref_at_target_end, 10.0
-    )
-    target_heading_at_end = compute_heading_at_fraction_numba(
-        target_coords, target_seg_lens, target_length_full, target_end, 10.0
-    )
-    divergence_values.append(angle_diff_numba(ref_heading_at_end, target_heading_at_end))
-
-    endpoint_heading_divergence = max(divergence_values)
-
-    return {
-        "post_node_continuation_m": post_node_continuation_m,
-        "endpoint_heading_divergence": endpoint_heading_divergence,
-    }
 
 
 def assemble_feature_dict(
@@ -1314,10 +1152,8 @@ def compute_pair_features(
         # Intersection overlap features (continuation, divergence) - uses full geometries
         _current_phase = "intersection_overlap"
         with timed_section("intersection_overlap"):
-            intersection_overlap_feats = _compute_intersection_overlap_features(
-                ref_geom_full=ref_geom_full,
-                target_geom_full=target_geom_full,
-                alignment=alignment,
+            intersection_overlap_feats = compute_intersection_overlap_features(
+                ref_geom_full, target_geom_full, alignment
             )
 
         _current_phase = "coord_extraction"

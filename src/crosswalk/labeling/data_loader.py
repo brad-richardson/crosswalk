@@ -11,6 +11,7 @@ from typing import Any
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from crosswalk_engine.alignment import create_subline
 from pyproj import Transformer
 from shapely import wkt
 from shapely.geometry import LineString
@@ -18,7 +19,6 @@ from shapely.ops import transform
 
 from ..blocking import generate_candidates
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION, settings
-from ..features.alignment import create_subline
 from ..filenames import feature_cache_path, scored_cache_path
 from ..matching.ml import MLMatcher
 from ..utils import ensure_projected_crs, filter_to_linestrings

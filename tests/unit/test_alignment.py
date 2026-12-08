@@ -2,20 +2,22 @@
 
 import numpy as np
 import pytest
+from crosswalk_engine.alignment import (
+    AlignmentResult,
+    _interpolate_along_line,
+    _nearest_frac_on_line,
+    compute_coverage_features,
+    create_subline,
+    linestring_alignment,
+    prepare_line_data,
+)
 from shapely.geometry import LineString, Point
 
 from crosswalk.features.alignment import (
-    AlignmentResult,
     _compute_centroid,
     _create_local_equidistant_crs,
-    _interpolate_along_line,
     _is_geographic,
-    _nearest_frac_on_line,
-    _prepare_line_data,
-    compute_coverage_features,
-    create_subline,
     geodetic_length,
-    linestring_alignment,
     walk_distance,
     walk_parallelness,
 )
@@ -28,7 +30,7 @@ class TestInterpolateAlongLine:
     def simple_line_data(self):
         """Simple 3-point line: (0,0) -> (10,0) -> (10,10) with total length 20."""
         line = LineString([(0, 0), (10, 0), (10, 10)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
         return coords, distances, total_length
 
     @pytest.mark.parametrize(
@@ -533,12 +535,12 @@ class TestAlignmentResult:
 
 
 class TestPrepareLineData:
-    """Tests for _prepare_line_data helper."""
+    """Tests for prepare_line_data helper."""
 
     def test_simple_line(self):
         """Test data preparation for simple line."""
         line = LineString([(0, 0), (100, 0)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert coords.shape == (2, 2)
         assert len(distances) == 2
@@ -550,7 +552,7 @@ class TestPrepareLineData:
         """Test data preparation for multi-segment line."""
         # L-shaped line: 100m right, then 50m up
         line = LineString([(0, 0), (100, 0), (100, 50)])
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert coords.shape == (3, 2)
         assert len(distances) == 3
@@ -562,7 +564,7 @@ class TestPrepareLineData:
     def test_diagonal_line(self):
         """Test data preparation for diagonal line."""
         line = LineString([(0, 0), (30, 40)])  # 3-4-5 triangle scaled by 10
-        coords, distances, total_length = _prepare_line_data(line)
+        coords, distances, total_length = prepare_line_data(line)
 
         assert total_length == pytest.approx(50.0)  # sqrt(30^2 + 40^2) = 50
 
@@ -660,31 +662,12 @@ class TestComputeCoverageFeatures:
         assert features["coverage_ratio"] == pytest.approx(0.5 / 0.6, rel=0.01)
         assert features["max_coverage"] == pytest.approx(0.6)
 
-    def test_none_alignment_returns_zeros(self):
-        """None alignment should return zeros by default."""
+    def test_none_alignment_is_nan(self):
+        """A missing alignment is a failed computation, not evidence of zero overlap."""
         features = compute_coverage_features(None)
 
-        assert features["ref_coverage"] == 0.0
-        assert features["target_coverage"] == 0.0
-        assert features["min_coverage"] == 0.0
-        assert features["coverage_ratio"] == 0.0
-        assert features["max_coverage"] == 0.0
-
-    def test_none_alignment_explicit_failure(self):
-        """None alignment with return_none_on_failure=True should return Nones.
-
-        This is the path compute.py's compute_pair_features uses
-        (return_none_on_failure=True, then dict.fromkeys(..., NaN) when
-        alignment is None) -- a missing alignment is a computation failure,
-        not evidence of zero overlap.
-        """
-        features = compute_coverage_features(None, return_none_on_failure=True)
-
-        assert features["ref_coverage"] is None
-        assert features["target_coverage"] is None
-        assert features["min_coverage"] is None
-        assert features["coverage_ratio"] is None
-        assert features["max_coverage"] is None
+        assert len(features) == 5
+        assert all(np.isnan(value) for value in features.values())
 
     def test_zero_coverage(self):
         """Zero coverage alignment should handle division by zero."""

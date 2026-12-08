@@ -30,6 +30,7 @@ from typing import Any, NamedTuple
 import joblib
 import numpy as np
 import pandas as pd
+from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 from loguru import logger
 from sklearn.metrics import classification_report, f1_score
 from sklearn.metrics import confusion_matrix as sklearn_confusion_matrix
@@ -38,7 +39,6 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 from ..config import (
     FEATURE_COLUMNS,
     FEATURE_VERSION,
-    MAX_DISTANCE_METERS,
     METRIC_AVERAGE,
     PENDING_BACKFILL_FEATURES,
     SEMANTIC_FEATURES,
@@ -207,10 +207,15 @@ def _compute_feature_chunk(chunk):
         - results: List of feature dicts (or None for rejected pairs)
         - error_summary_dict: Serializable dict with error counts and samples
     """
+    from crosswalk_engine.alignment import create_subline
+    from crosswalk_engine.geometry import (
+        compute_geometric_features_batch,
+        compute_intersection_overlap_features,
+        compute_perpendicular_offset_batch,
+    )
+
     from ..errors import ErrorAggregator, ErrorPhase, ErrorSeverity
-    from ..features.alignment import create_subline
     from ..features.compute import (
-        _compute_intersection_overlap_features,
         _compute_non_geometric_features,
         _get_error_features,
         assemble_feature_dict,
@@ -219,8 +224,6 @@ def _compute_feature_chunk(chunk):
         is_profiling_enabled,
         timed_section,
     )
-    from ..features.geometric import compute_geometric_features_batch
-    from ..features.relational import compute_perpendicular_offset_batch
 
     HIGH_COVERAGE_THRESHOLD = 0.995
     error_tracker = ErrorAggregator()
@@ -384,7 +387,7 @@ def _compute_feature_chunk(chunk):
     # arr_b = targets, arr_a = anchors (refs) — matches single-pair call order.
     try:
         with timed_section("perpendicular_offset"):
-            batch_mean_offsets, batch_iqr_offsets, batch_p95_offsets = (
+            batch_mean_offsets, batch_iqr_offsets, batch_p95_offsets, _ = (
                 compute_perpendicular_offset_batch(arr_b, arr_a)
             )
     except Exception as e:
@@ -439,7 +442,6 @@ def _compute_feature_chunk(chunk):
                 buffer_iou_5m=float(batch_result.buffer_iou_5m[i]),
                 buffer_iou_15m=float(batch_result.buffer_iou_15m[i]),
                 heading_delta=float(batch_result.heading_deltas[i]),
-                overlap_ratio=float(batch_result.overlap_ratios[i]),
                 collinear_gap_ratio=0.0,  # Filled by _compute_non_geometric_features
             )
 
@@ -591,10 +593,10 @@ def _compute_feature_chunk(chunk):
 
             # Intersection overlap features (continuation, divergence) - uses full geometries
             with timed_section("intersection_overlap"):
-                intersection_overlap_feats = _compute_intersection_overlap_features(
-                    ref_geom_full=_worker_data["ref_geoms_full"][pd_item["ref_idx"]],
-                    target_geom_full=_worker_data["target_geoms_full"][pd_item["target_idx"]],
-                    alignment=alignment,
+                intersection_overlap_feats = compute_intersection_overlap_features(
+                    _worker_data["ref_geoms_full"][pd_item["ref_idx"]],
+                    _worker_data["target_geoms_full"][pd_item["target_idx"]],
+                    alignment,
                 )
 
             # Assemble via shared function (single source of truth for clamping)

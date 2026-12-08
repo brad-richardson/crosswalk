@@ -9,17 +9,16 @@ continuation.
 import math
 
 import pytest
+from crosswalk_engine.alignment import linestring_alignment
+from crosswalk_engine.geometry import compute_intersection_overlap_features
 from shapely.geometry import LineString
-
-from crosswalk.features.alignment import linestring_alignment
-from crosswalk.features.compute import _compute_intersection_overlap_features
 
 L_REF = LineString([(0, 0), (100, 0), (100, 100)])  # 100 m east, then 100 m north
 
 
 def _features(ref, target):
     alignment = linestring_alignment(ref, target)
-    return alignment, _compute_intersection_overlap_features(ref, target, alignment)
+    return alignment, compute_intersection_overlap_features(ref, target, alignment)
 
 
 def _reverse(line):

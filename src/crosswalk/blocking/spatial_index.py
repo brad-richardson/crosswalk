@@ -433,7 +433,7 @@ def filter_candidates_by_name(
     Returns:
         Filtered list of candidates
     """
-    from ..features.semantic import compute_name_similarity
+    from crosswalk_engine.names import compute_name_similarity
 
     filtered = []
 

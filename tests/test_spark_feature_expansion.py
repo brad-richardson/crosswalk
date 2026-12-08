@@ -44,26 +44,22 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
-from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS, SPARK_PORTABLE_FEATURES
-from crosswalk.features.alignment import (
+from crosswalk_engine.alignment import (
     compute_coverage_features,
     create_subline,
     linestring_alignment,
 )
-from crosswalk.features.compute import compute_pair_features
-from crosswalk.features.geometric import (
-    compute_angle_histogram_similarity,
+from crosswalk_engine.geometry import (
     compute_heading_consistency,
     compute_shape_complexity,
     compute_sinuosity,
-    compute_vertex_density,
 )
-from crosswalk.features.semantic import (
-    compute_name_similarity,
-    compute_route_prefix_match,
-    resolve_best_name_variant,
-)
+from crosswalk_engine.names import compute_name_similarity, resolve_best_name_variant
+
+from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS, SPARK_PORTABLE_FEATURES
+from crosswalk.features.compute import compute_pair_features
+from crosswalk.features.geometric import compute_angle_histogram_similarity, compute_vertex_density
+from crosswalk.features.semantic import compute_route_prefix_match
 
 # Mirrors compute_pair_features(): below this coverage the aligned sub-portion is
 # extracted, at or above it the full geometry is reused (identical result, no
@@ -230,14 +226,14 @@ def compute_spark_addable_features(
     # --- Geometry features: one pass per aligned geometry -------------------
     coverage = compute_coverage_features(alignment)
 
-    sinuosity_ref = compute_sinuosity(ref_aligned, coords=coords_ref)
-    sinuosity_target = compute_sinuosity(target_aligned, coords=coords_target)
+    sinuosity_ref = compute_sinuosity(ref_aligned)
+    sinuosity_target = compute_sinuosity(target_aligned)
 
     heading_ref = compute_heading_consistency(ref_aligned)
     heading_target = compute_heading_consistency(target_aligned)
 
-    complexity_ref = compute_shape_complexity(ref_aligned, coords=coords_ref)
-    complexity_target = compute_shape_complexity(target_aligned, coords=coords_target)
+    complexity_ref = compute_shape_complexity(ref_aligned)
+    complexity_target = compute_shape_complexity(target_aligned)
 
     density_ref = compute_vertex_density(ref_aligned, coords=coords_ref)
     density_target = compute_vertex_density(target_aligned, coords=coords_target)
@@ -506,6 +502,20 @@ def test_addable_features_match_authoritative_computation(sample_pairs, authorit
                 mismatches.append((pair["dataset"], feature, want, got))
 
     assert not mismatches, f"Geometry-only path diverged on {len(mismatches)}: {mismatches[:5]}"
+
+
+def test_engine_batch_equals_training_features(sample_pairs, authoritative):
+    """The model must see the same values in production as in training, to the last bit."""
+    from crosswalk_engine.features import Roads, compute_features
+
+    def roads(side):
+        columns = [f"{side}_geom", f"{side}_names", f"{side}_class"]
+        return Roads(*([pair[column] for pair in sample_pairs] for column in columns))
+
+    result = compute_features(roads("ref"), roads("target"))
+    assert all(alignment is not None for alignment in result.alignments)
+    expected = [[row[name] for name in SPARK_PORTABLE_FEATURES] for row in authoritative]
+    np.testing.assert_array_equal(result.matrix, np.array(expected, dtype=float))
 
 
 def test_route_prefix_match_is_almost_always_nan():
@@ -860,15 +870,15 @@ def test_addable_feature_marginal_cost(sample_pairs):
 
     def baseline_geometry(prep):
         ref_aligned, target_aligned, coords_ref, coords_target = prep
-        compute_sinuosity(ref_aligned, coords=coords_ref)
-        compute_sinuosity(target_aligned, coords=coords_target)
+        compute_sinuosity(ref_aligned)
+        compute_sinuosity(target_aligned)
         compute_heading_consistency(target_aligned)
-        compute_shape_complexity(target_aligned, coords=coords_target)
+        compute_shape_complexity(target_aligned)
 
     def added_geometry(prep):
         ref_aligned, target_aligned, coords_ref, coords_target = prep
         compute_heading_consistency(ref_aligned)
-        compute_shape_complexity(ref_aligned, coords=coords_ref)
+        compute_shape_complexity(ref_aligned)
         compute_vertex_density(ref_aligned, coords=coords_ref)
         compute_vertex_density(target_aligned, coords=coords_target)
         compute_angle_histogram_similarity(

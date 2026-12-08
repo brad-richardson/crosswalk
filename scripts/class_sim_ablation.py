@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pandas as pd
 import pyarrow.parquet as pq
+from crosswalk_engine import road_classes as semantic
 
 from crosswalk.eval_utils import run_loo_by_type_cv
-from crosswalk.features import semantic
 from crosswalk.labeling.label_store import LabelStore
 
 CV_FOLDS, SEED = 5, 42

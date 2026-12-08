@@ -9,10 +9,9 @@ import math
 
 import pyproj
 import pytest
+from crosswalk_engine.alignment import linestring_alignment
 from shapely.geometry import LineString
 from shapely.ops import transform as shapely_transform
-
-from crosswalk.features.alignment import linestring_alignment
 
 
 class TestSyntheticAlignmentRegression:

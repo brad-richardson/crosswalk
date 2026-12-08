@@ -188,7 +188,8 @@ class TestCallSiteContextConsistency:
     def test_topology_not_required_when_aligned_path_active(self):
         """Aligned topology path (graphlet_data + alignment + seg_ids) should work
         without explicit topology parameters."""
-        from crosswalk.features.alignment import AlignmentResult
+        from crosswalk_engine.alignment import AlignmentResult
+
         from crosswalk.features.compute import precompute_graphlet_features
 
         gdf = gpd.GeoDataFrame(

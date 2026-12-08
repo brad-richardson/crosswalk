@@ -4,9 +4,9 @@ Tests the full flow from Overture data parsing through feature computation.
 """
 
 import geopandas as gpd
+from crosswalk_engine.alignment import AlignmentResult
 from shapely.geometry import LineString
 
-from crosswalk.features.alignment import AlignmentResult
 from crosswalk.fetch.overture import (
     extract_lr_attributes,
     parse_names_lr,

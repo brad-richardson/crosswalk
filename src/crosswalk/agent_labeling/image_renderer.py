@@ -1051,7 +1051,7 @@ def render_subline_geometry_only(
     Returns:
         PIL Image with subline visualization
     """
-    from ..features.alignment import create_subline
+    from crosswalk_engine.alignment import create_subline
 
     # Full alignment → standard rendering
     if _is_full_alignment(ref_start_frac, ref_end_frac, target_start_frac, target_end_frac):
@@ -1166,7 +1166,7 @@ def render_subline_road_context(
     Returns:
         PIL Image with subline + road context visualization
     """
-    from ..features.alignment import create_subline
+    from crosswalk_engine.alignment import create_subline
 
     # Full alignment → standard road_context rendering
     if _is_full_alignment(ref_start_frac, ref_end_frac, target_start_frac, target_end_frac):
@@ -1296,7 +1296,7 @@ def render_subline_carto_positron(
     Returns:
         PIL Image with subline visualization on map tiles
     """
-    from ..features.alignment import create_subline
+    from crosswalk_engine.alignment import create_subline
 
     # Full alignment → standard carto_positron rendering
     if _is_full_alignment(ref_start_frac, ref_end_frac, target_start_frac, target_end_frac):

@@ -227,10 +227,10 @@ def generate_agent_test_batch(
     import geopandas as gpd
     import numpy as np
     import yaml
+    from crosswalk_engine.names import resolve_best_name_variant
 
     from ..agent_labeling.context_generator import write_candidate_package
     from ..agent_labeling.sampler import SampledCandidate
-    from ..features.semantic import resolve_best_name_variant
     from ..utils.geometry import filter_to_linestrings
 
     def _resolve_names(ref_row, target_row) -> tuple[str | None, str | None]:
@@ -503,13 +503,13 @@ def generate_basemap_sweep(
     import geopandas as gpd
     import numpy as np
     import yaml
+    from crosswalk_engine.names import resolve_best_name_variant
     from shapely import wkt
     from shapely.geometry import box as shapely_box
 
     from ..agent_labeling.context_generator import write_candidate_sweep_package
     from ..agent_labeling.sampler import SampledCandidate
     from ..config import FEATURE_COLUMNS
-    from ..features.semantic import resolve_best_name_variant
     from ..filenames import find_overture_segments
     from ..labeling.feature_store import FeatureStore
 
