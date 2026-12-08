@@ -23,8 +23,9 @@ score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 |---|---|---|---|---|---|---|---|
 | road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true |
 
-`scoring.py` describes every input and output column. Choosing which pairs to compare, and
-what to accept, is up to the caller.
+`scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
+and `spark.score_nearby_pairs` do the same from a table of roads and one of segments. What to
+accept, and which segment to pick when several match, is up to the caller.
 
 Things to know:
 
@@ -40,6 +41,7 @@ Things to know:
 | Module | What it does |
 |---|---|
 | `scoring` | The entry point: a table of pairs in, probabilities and overlaps out |
+| `spark` | Optional: finds nearby pairs with Sedona, and scores them on the workers |
 | `model` | Loads the model and calibrates its scores |
 | `projection` | Longitude and latitude to metres |
 | `features` | Aligned pairs to a feature matrix |

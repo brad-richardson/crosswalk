@@ -24,7 +24,10 @@ def test_contract_matches_the_shipped_model():
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)
 def test_imports_only_declared_dependencies(path):
     project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
-    declared = {dependency.split(">")[0] for dependency in project["dependencies"]}
+    dependencies = list(project["dependencies"])
+    if path.stem == "spark":
+        dependencies += project["optional-dependencies"]["spark"]
+    declared = {dependency.split(">")[0] for dependency in dependencies}
     imported = set()
     for node in ast.walk(ast.parse(path.read_text())):
         if isinstance(node, ast.Import):

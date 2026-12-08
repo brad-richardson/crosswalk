@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+"""Find and score road pairs with Spark and Sedona.
+
+``roads`` and ``segments`` both have ``id`` and ``geometry`` (a Sedona geometry in longitude
+and latitude), and optionally ``names``, ``class`` and ``subclass``, as in ``scoring``.
+"""
+
+import json
+from collections.abc import Iterator
+from functools import lru_cache
+from typing import TYPE_CHECKING
+
+from pyspark.sql import functions as F
+
+from .model import MatchModel
+from .scoring import score_pairs
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from pyspark.sql import DataFrame
+
+SCORE_SCHEMA = (
+    "id string, base_id string, probability double, start double, end double, "
+    "base_start double, base_end double, is_reversed boolean"
+)
+_OPTIONAL_COLUMNS = ("names", "class", "subclass")
+_METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
+
+
+def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float) -> "DataFrame":
+    """Pair every road with the segments that come within ``radius_m`` of its bounding box.
+
+    Split roads at the antimeridian first. Otherwise their box spans the globe.
+    """
+    degrees = radius_m / _METRES_PER_DEGREE
+    widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")
+    margin = F.lit(degrees) / F.cos(F.radians(F.least(widest_latitude + degrees, F.lit(89.0))))
+    boxes = roads.withColumn("_margin", margin).withColumn(
+        "_box",
+        F.expr(
+            "ST_MakeEnvelope(ST_XMin(geometry) - _margin, "
+            f"ST_YMin(geometry) - {degrees}D, ST_XMax(geometry) + _margin, "
+            f"ST_YMax(geometry) + {degrees}D)"
+        ),
+    )
+    return (
+        boxes.alias("road")
+        .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
+        .select(*_select_side(roads, "road", ""), *_select_side(segments, "segment", "base_"))
+    )
+
+
+def score_nearby_pairs(pairs: "DataFrame", model_json: str, manifest_json: str) -> "DataFrame":
+    """Run ``score_pairs`` on the workers. The result has the columns in ``SCORE_SCHEMA``."""
+    broadcast = pairs.sparkSession.sparkContext.broadcast((model_json, manifest_json))
+
+    def score_batches(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        model = _load_model(*broadcast.value)
+        for batch in batches:
+            yield score_pairs(batch, model)
+
+    return pairs.mapInPandas(score_batches, SCORE_SCHEMA)
+
+
+@lru_cache(maxsize=1)
+def _load_model(model_json: str, manifest_json: str) -> MatchModel:
+    return MatchModel.load(model_json.encode(), json.loads(manifest_json))
+
+
+def _select_side(table: "DataFrame", alias: str, prefix: str) -> list:
+    return [
+        F.col(f"{alias}.id").cast("string").alias(f"{prefix}id"),
+        F.expr(f"ST_AsBinary({alias}.geometry)").alias(f"{prefix}geometry"),
+        *(
+            F.col(f"{alias}.{column}").alias(f"{prefix}{column}")
+            for column in _OPTIONAL_COLUMNS
+            if column in table.columns
+        ),
+    ]
