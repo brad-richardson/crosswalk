@@ -153,7 +153,7 @@ class GroupEval:
     f1: float
     option_covered: bool  # human edge set equals some option's edge set
     provider_votes: dict = field(default_factory=dict)  # provider -> (choice, edge_set)
-    # Sliver-filtered variants: junction-sliver edges (near-zero physical
+    # Sliver-filtered variants: junction-sliver edges (short, low-coverage
     # overlap) are removed from BOTH the panel and human edge sets before
     # comparison, so agreement is not distorted by whether either side happened
     # to include an artifact edge. Equal to the raw fields when no group edge is

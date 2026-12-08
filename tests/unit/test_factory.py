@@ -192,6 +192,8 @@ def test_settings_snapshot_covers_decision_knobs():
         "optimizer_alignment_rescue_max_endpoint_gap_m",
         "optimizer_max_alignment_overlap_m",
         "optimizer_sliver_span_threshold",
+        "optimizer_sliver_foot_bike_span_threshold",
+        "optimizer_sliver_foot_bike_classes",
         "optimizer_sliver_abs_overlap_m",
         "resolver_prune_enabled",
         "resolver_prune_overrides",
@@ -231,6 +233,8 @@ def test_optimize_key_changes_with_runtime_decision_settings(
         ("OPTIMIZER_VERSION", "test-version"),
         ("OPTIMIZER_ALIGNMENT_RESCUE_MAX_GAP_M", 14.25),
         ("OPTIMIZER_ALIGNMENT_RESCUE_MAX_ENDPOINT_GAP_M", 24.25),
+        ("SLIVER_FOOT_BIKE_SPAN_THRESHOLD", 0.2),
+        ("SLIVER_FOOT_BIKE_CLASSES", frozenset({"footway"})),
     ],
 )
 def test_optimize_key_changes_with_algorithm_contract_constants(

@@ -5,6 +5,7 @@ compute_group_id, and stitching label data integrity.
 """
 
 import json
+import math
 
 import pandas as pd
 import pytest
@@ -3003,14 +3004,14 @@ def _line_of_length_m(length_m, lat=42.36, lon=-71.06):
 class TestSliverConfigRule:
     """The centralized numeric hybrid rule in ``crosswalk.config.is_sliver_edge``.
 
-    Sliver iff BOTH: max(ref_span, tgt_span) < 0.10 (fraction gate) AND
+    Sliver iff BOTH: max(ref_span, tgt_span) < 0.50 (fraction gate) AND
     max(ref_span*ref_len, tgt_span*tgt_len) < 5.0 m (absolute-overlap gate).
     """
 
     def test_threshold_values(self):
         from crosswalk.config import SLIVER_ABS_OVERLAP_M, SLIVER_SPAN_THRESHOLD
 
-        assert SLIVER_SPAN_THRESHOLD == 0.10
+        assert SLIVER_SPAN_THRESHOLD == 0.50
         assert SLIVER_ABS_OVERLAP_M == 5.0
 
     def test_tiny_overlap_short_segments_is_sliver(self):
@@ -3024,23 +3025,24 @@ class TestSliverConfigRule:
         from crosswalk.config import is_sliver_edge
 
         # 9% of a 2 km ref = 180 m of real road. Passes the fraction gate
-        # (0.09 < 0.10) but the 180 m absolute overlap is far above 5 m, so the
+        # (0.09 < 0.50) but the 180 m absolute overlap is far above 5 m, so the
         # hybrid rule keeps it as a SUBSTANTIVE edge (the key fix over frac-only).
         assert not is_sliver_edge(0.09, 0.05, 2000.0, 50.0)
 
     def test_short_stub_large_fraction_not_sliver_residual_limit(self):
         from crosswalk.config import is_sliver_edge
 
-        # 0.6 m of a 4 m stub = 15% span. Only 0.6 m physically overlaps, yet the
-        # AND rule requires the fraction gate and 0.15 is NOT < 0.10, so this is
+        # 2.4 m of a 4 m stub = 60% span. Only 2.4 m physically overlaps, yet the
+        # AND rule requires the fraction gate and 0.60 is NOT < 0.50, so this is
         # (documented) NOT a sliver -- the residual limitation of the AND rule.
-        assert not is_sliver_edge(0.15, 0.15, 4.0, 4.0)
+        assert not is_sliver_edge(0.60, 0.60, 4.0, 4.0)
 
-    def test_boundary_010_not_sliver(self):
+    def test_boundary_050_not_sliver(self):
         from crosswalk.config import is_sliver_edge
 
         # Fraction exactly at threshold: strict < excludes it regardless of length.
-        assert not is_sliver_edge(0.10, 0.10, 1.0, 1.0)
+        assert is_sliver_edge(0.499, 0.499, 1.0, 1.0)
+        assert not is_sliver_edge(0.50, 0.50, 1.0, 1.0)
 
     def test_uses_max_not_min_fraction(self):
         from crosswalk.config import is_sliver_edge
@@ -3067,6 +3069,23 @@ class TestSliverConfigRule:
         # -> never drop what we cannot measure.
         assert not is_sliver_edge(0.001, 0.001)
 
+    def test_foot_and_cycle_ways_keep_the_lower_limit(self):
+        from crosswalk.config import SLIVER_FOOT_BIKE_SPAN_THRESHOLD, is_sliver_edge
+
+        assert SLIVER_FOOT_BIKE_SPAN_THRESHOLD == 0.10
+        assert not is_sliver_edge(0.10, 0.10, 8.0, 8.0, "footway", "cycleway")
+        assert is_sliver_edge(0.099, 0.099, 8.0, 8.0, "footway", "cycleway")
+        # A road, an unknown class or a missing one on either side: the 50% limit.
+        for other in ("residential", "unknown", "", None, math.nan):
+            assert is_sliver_edge(0.30, 0.30, 8.0, 8.0, "footway", other)
+            assert is_sliver_edge(0.30, 0.30, 8.0, 8.0, other, "footway")
+
+    def test_foot_bike_classes_match_the_panel_modes(self):
+        from crosswalk.agent_labeling.stitch_runner import CYCLEWAY_CLASSES, PEDESTRIAN_CLASSES
+        from crosswalk.config import SLIVER_FOOT_BIKE_CLASSES
+
+        assert SLIVER_FOOT_BIKE_CLASSES == PEDESTRIAN_CLASSES | CYCLEWAY_CLASSES
+
 
 class TestSliverGroupHelpers:
     """Group/edge-dict helpers in ``crosswalk.matching.sliver``."""
@@ -3077,6 +3096,24 @@ class TestSliverGroupHelpers:
         edge = {"gers_end_frac": None, "local_start_frac": None}
         assert edge_span_fracs(edge) == (1.0, 1.0)
         assert not edge_is_sliver(edge)
+
+    @pytest.mark.parametrize(("cls", "sliver"), [("footway", False), ("residential", True)])
+    def test_review_page_and_panel_read_the_group_classes(self, cls, sliver, tmp_path):
+        from crosswalk.agent_labeling.stitch_evidence import _render_junction_zooms
+        from crosswalk.web.routes.stitching import _annotate_candidate_edges
+
+        line = {"type": "LineString", "coordinates": [[0.0, 0.0], [0.0001, 0.0]]}  # about 11 m
+        group = {
+            "ref_ids": ["r"],
+            "target_ids": ["t"],
+            "edges": [_frac_edge("r", "t", 0.0, 0.3, 0.0, 0.3)],
+            "ref_geometries": {"r": line},
+            "target_geometries": {"t": line},
+            "ref_classes": {"r": cls},
+            "target_classes": {"t": "path"},
+        }
+        assert _annotate_candidate_edges(group)[0]["is_sliver"] is sliver
+        assert bool(_render_junction_zooms(group, tmp_path)) is sliver
 
     def test_edge_is_sliver_with_group_lengths(self):
         from crosswalk.matching.sliver import edge_is_sliver, group_segment_lengths_m
@@ -3128,10 +3165,9 @@ class TestSliverOverlapAndBorderline:
 
     BORDERLINE (pack display only, never consumed by the optimizer or label
     gates): an edge that is NOT a strict sliver yet whose larger coverage
-    fraction is below ``SLIVER_BORDERLINE_SPAN_THRESHOLD`` (1.5x the sliver span
-    threshold). Captures the junction-kiss edges the strict rule leaves untagged
-    on long urban segments (fail the sliver test only on the 5 m absolute floor)
-    plus those sitting just above the span threshold.
+    fraction is below ``SLIVER_BORDERLINE_SPAN_THRESHOLD`` (15%). Captures the
+    junction-kiss edges the strict rule leaves untagged on long urban segments
+    (fail the sliver test only on the 5 m absolute floor).
     """
 
     def test_overlap_m_single_definition(self):
@@ -3187,20 +3223,28 @@ class TestSliverOverlapAndBorderline:
         assert edge_is_borderline(edge, ref_lens, tgt_lens)
         assert edge_sliver_tag(edge, ref_lens, tgt_lens) == "BORDERLINE"
 
-    def test_borderline_just_above_span_threshold(self):
-        # Span 0.12 (> 0.10 sliver gate, < 0.15 band) with short segments -> BORDERLINE.
-        from crosswalk.matching.sliver import edge_is_borderline, edge_is_sliver
+    def test_borderline_band_does_not_scale_with_sliver_threshold(self):
+        # The band has no meter limit, so it stays at 15%: under that a long overlap
+        # is BORDERLINE, above it the edge is untagged.
+        from crosswalk.matching.sliver import edge_sliver_tag, group_segment_lengths_m
 
         group = {
-            "ref_geometries": {"r": _line_of_length_m(30.0)},
-            "target_geometries": {"t": _line_of_length_m(30.0)},
+            "ref_geometries": {"r": _line_of_length_m(100.0)},
+            "target_geometries": {"t": _line_of_length_m(100.0)},
         }
-        from crosswalk.matching.sliver import group_segment_lengths_m
+        lens = group_segment_lengths_m(group)
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.12, 0.0, 0.12), *lens) == "BORDERLINE"
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.18, 0.0, 0.18), *lens) is None
 
-        ref_lens, tgt_lens = group_segment_lengths_m(group)
-        edge = _frac_edge("r", "t", 0.0, 0.12, 0.0, 0.12)
-        assert not edge_is_sliver(edge, ref_lens, tgt_lens)
-        assert edge_is_borderline(edge, ref_lens, tgt_lens)
+    def test_short_overlap_under_half_is_tagged_sliver(self):
+        from crosswalk.matching.sliver import edge_sliver_tag, group_segment_lengths_m
+
+        group = {
+            "ref_geometries": {"r": _line_of_length_m(10.0)},
+            "target_geometries": {"t": _line_of_length_m(10.0)},
+        }
+        lens = group_segment_lengths_m(group)
+        assert edge_sliver_tag(_frac_edge("r", "t", 0.0, 0.45, 0.0, 0.45), *lens) == "SLIVER"
 
     def test_sliver_is_never_also_borderline(self):
         from crosswalk.matching.sliver import (
@@ -3718,7 +3762,7 @@ class TestStitchingSliverExclusion:
 
     def _batch(self):
         # 2x2 group where the diagonal is substantive and the off-diagonal is a
-        # pair of junction slivers (max span 0.04-0.05 << 0.10, and with ~50 m
+        # pair of junction slivers (max span 0.04-0.05 << 0.50, and with ~50 m
         # segments the absolute overlap is <5 m so the hybrid rule flags them).
         return {
             "dataset_id": self.DATASET,

@@ -111,33 +111,46 @@ OPTIMIZER_ALIGNMENT_RESCUE_MAX_ENDPOINT_GAP_M = 25.0
 #
 # The two tests are AND-ed. This means the fraction test is a NECESSARY gate, so
 # there is a residual limitation the hybrid rule does NOT catch: a very short
-# stub with a LARGE coverage fraction but tiny absolute overlap (e.g. 0.6 m of a
-# 4 m stub = 15% span) passes the fraction gate (0.15 is not < 0.10) and is
-# therefore classified as NOT a sliver even though only 0.6 m physically
+# stub with a LARGE coverage fraction but tiny absolute overlap (e.g. 2.4 m of a
+# 4 m stub = 60% span) fails the fraction gate (0.60 is not < 0.50) and is
+# therefore classified as NOT a sliver even though only 2.4 m physically
 # overlaps. Catching that case would require an OR / absolute-only rule, which
 # was rejected here because it risks dropping legitimate short-segment matches.
+#
+# The fraction was 0.10 until 2026-12, set from audited Boston groups. It is 0.50
+# because Brad re-reviewed the 67 road pairs labelled match with under 5 m of
+# overlap and 10-50% coverage: 59 were no_match, 6 unsure and 2 match. Many are
+# pieces inside a junction that the other network doesn't draw. See
+# research/sliver_span_2026-12/README.md.
+#
+# When BOTH lines are foot or cycle ways (SLIVER_FOOT_BIKE_CLASSES), the fraction
+# stays at 0.10: on sidewalk labels 0.50 would mostly drop real matches (about 21
+# right for 1 wrong). An unknown class on either side gets the 0.50 limit.
 #
 # Edges with missing/unknown alignment fractions default to a full [0,1] span
 # (1.0) and edges with missing/unknown lengths default to +inf meters, so an
 # unmeasurable edge is NEVER classified as a sliver (we never drop what we
 # cannot measure).
-SLIVER_SPAN_THRESHOLD = 0.10  # fraction of segment length (dimensionless)
+SLIVER_SPAN_THRESHOLD = 0.50  # fraction of segment length (dimensionless)
+SLIVER_FOOT_BIKE_SPAN_THRESHOLD = 0.10  # same, when both lines are foot/cycle ways
 SLIVER_ABS_OVERLAP_M = 5.0  # absolute overlap floor (meters)
+SLIVER_FOOT_BIKE_CLASSES = frozenset(
+    {"footway", "sidewalk", "path", "pedestrian", "steps", "crossing", "cycleway"}
+)
 
 # DISPLAY-ONLY near-sliver band. Not consumed by the optimizer or any label
 # gate: it exists purely so evidence packs can flag edges the strict hybrid rule
 # does NOT tag but which sit in the same junction-kiss regime the panel argues
 # over. An edge is BORDERLINE (see crosswalk.matching.sliver.edge_is_borderline)
 # when it is NOT a sliver yet its larger coverage fraction is still below this
-# band. The band (1.5x the sliver span threshold) captures two cases:
-#   1. Edges that fail the sliver test ONLY on the 5 m absolute floor — a tiny
-#      span fraction (< SLIVER_SPAN_THRESHOLD) that maps to >= 5 m on a long
-#      urban segment (e.g. 2.9% of a 200 m ref). These are exactly the edges the
-#      strict rule leaves untagged on dense datasets.
-#   2. Edges sitting just above the fraction threshold
-#      (SLIVER_SPAN_THRESHOLD <= max span frac < this band) — "near the
-#      boundary" — where inclusion/exclusion is genuinely contested.
-SLIVER_BORDERLINE_SPAN_THRESHOLD = 1.5 * SLIVER_SPAN_THRESHOLD  # 0.15
+# band. For roads these are edges that fail the sliver test ONLY on the 5 m absolute
+# floor: a tiny span fraction that maps to >= 5 m on a long urban segment (e.g. 2.9%
+# of a 200 m ref), which the strict rule leaves untagged on dense datasets. Links
+# between two foot/cycle ways can also be here with under 5 m, at 10-15% coverage.
+#
+# Deliberately a fixed value, not a multiple of SLIVER_SPAN_THRESHOLD: the band has
+# no meter limit, so scaling it would tag long, real overlaps (25% of a 1.5 km ref).
+SLIVER_BORDERLINE_SPAN_THRESHOLD = 0.15
 
 
 def _sliver_frac(value: float | None, default: float) -> float:
@@ -191,16 +204,30 @@ def sliver_overlap_m(
     return max(rf * rl, tf * tl)
 
 
+def _is_foot_bike_class(value: object) -> bool:
+    """True for a foot or cycle way class; False for anything else or missing/NaN."""
+    return isinstance(value, str) and value.strip().lower() in SLIVER_FOOT_BIKE_CLASSES
+
+
+def sliver_span_threshold(ref_class: object = None, tgt_class: object = None) -> float:
+    """Coverage limit for a pair: lower only when both lines are foot/cycle ways."""
+    if _is_foot_bike_class(ref_class) and _is_foot_bike_class(tgt_class):
+        return SLIVER_FOOT_BIKE_SPAN_THRESHOLD
+    return SLIVER_SPAN_THRESHOLD
+
+
 def is_sliver_edge(
     ref_span_frac: float | None,
     tgt_span_frac: float | None,
     ref_len_m: float | None = None,
     tgt_len_m: float | None = None,
+    ref_class: object = None,
+    tgt_class: object = None,
 ) -> bool:
     """Classify a candidate edge as a junction sliver using the hybrid rule.
 
     An edge is a sliver iff BOTH:
-      - ``max(ref_span_frac, tgt_span_frac) < SLIVER_SPAN_THRESHOLD`` and
+      - ``max(ref_span_frac, tgt_span_frac) < sliver_span_threshold(ref_class, tgt_class)`` and
       - ``max(ref_span_frac*ref_len_m, tgt_span_frac*tgt_len_m) < SLIVER_ABS_OVERLAP_M``.
 
     Args:
@@ -208,6 +235,8 @@ def is_sliver_edge(
         tgt_span_frac: Target-side aligned span as a fraction of target length.
         ref_len_m: Full ref segment length in meters (optional).
         tgt_len_m: Full target segment length in meters (optional).
+        ref_class: Ref road class (optional; unknown gets the general limit).
+        tgt_class: Target road class (optional; unknown gets the general limit).
 
     Missing/NaN fractions default to a full span (1.0) and missing/NaN lengths
     default to +inf, so an unmeasurable edge is never a sliver. See the module
@@ -216,7 +245,7 @@ def is_sliver_edge(
     rf = _sliver_frac(ref_span_frac, 1.0)
     tf = _sliver_frac(tgt_span_frac, 1.0)
 
-    frac_test = max(rf, tf) < SLIVER_SPAN_THRESHOLD
+    frac_test = max(rf, tf) < sliver_span_threshold(ref_class, tgt_class)
     abs_test = sliver_overlap_m(ref_span_frac, tgt_span_frac, ref_len_m, tgt_len_m) < (
         SLIVER_ABS_OVERLAP_M
     )
@@ -325,7 +354,7 @@ FEATURE_VERSION = "2026-12-06.1"
 # changes in a way that must invalidate factory optimize caches. Runtime knobs
 # are snapshotted separately; this token covers algorithmic/code-path changes
 # that cannot be represented by a setting value alone.
-OPTIMIZER_VERSION = "2026-07-12.1"
+OPTIMIZER_VERSION = "2026-12-08.1"
 
 
 def bundled_model_path() -> Path:

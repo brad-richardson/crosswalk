@@ -61,9 +61,10 @@ def test_mini_fixture_metric_anchor(mini_result):
     assert r.f1 == pytest.approx(0.6726, abs=1e-3)
     assert r.exact_match_rate == pytest.approx(0.2, abs=1e-4)
     assert r.total_curated_edges == 23
-    # No sliver edges among these labeled groups -> filtered == raw.
-    assert r.groups_sliver_affected == 0
-    assert r.f1_filtered == pytest.approx(r.f1, abs=1e-9)
+    # One curated edge covers 12% of its ref with under 5 m of overlap, so the
+    # filter drops it. The bridge doesn't have it, so filtered F1 is above raw.
+    assert r.groups_sliver_affected == 1
+    assert r.f1_filtered == pytest.approx(0.7013, abs=1e-3)
 
 
 def test_mini_fixture_group_id_churn(mini_result):

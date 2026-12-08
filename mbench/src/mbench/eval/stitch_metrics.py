@@ -8,7 +8,7 @@ of the crosswalk-side ``crosswalk agent stitch-eval`` and shares its key machine
   change whenever the pipeline regroups, so pair labels are recovered across all
   current sidecar groups and pure 1:1 bridge fragments touched by curated edges.
 - **Sliver-aware metrics**: both raw and sliver-filtered agreement are reported.
-  Junction-sliver edges (near-zero physical overlap) are dropped from BOTH the
+  Junction-sliver edges (short, low-coverage overlap) are dropped from BOTH the
   predicted and curated edge sets before the filtered comparison, so agreement is
   not distorted by whether either side happened to include an artifact edge. The
   sliver rule is replicated standalone in ``mbench.eval.sliver`` (parity-tested

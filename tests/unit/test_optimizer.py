@@ -26,6 +26,7 @@ from crosswalk.matching.optimizer import (
     _validate_assignment_coverage,
     apply_confidence_drop_prune,
     build_contiguity_adjacency,
+    compute_sliver_candidate_edges,
     find_match_components,
     group_is_structurally_simple,
     optimize_matches_greedy,
@@ -1765,7 +1766,7 @@ class TestSliverFreeComponentGraph:
     """Junction slivers must not glue independent components together.
 
     Sliver classification uses the shared hybrid rule from ``crosswalk.config``
-    (fraction < 0.10 AND absolute overlap < 5 m). Segments here are 100 m long,
+    (fraction < 0.50 AND absolute overlap < 5 m). Segments here are 100 m long,
     so a 0.01 alignment span = 1 m of overlap: comfortably a sliver.
     """
 
@@ -1793,7 +1794,7 @@ class TestSliverFreeComponentGraph:
 
     def _sliver_edge(self, rid, tid, conf=0.3):
         # ~1 m of a 100 m ref, ~0.5 m of a 100 m target: sliver under the
-        # hybrid rule (max span 0.01 < 0.10 AND max abs overlap 1 m < 5 m).
+        # hybrid rule (max span 0.01 < 0.50 AND max abs overlap 1 m < 5 m).
         return MatchResult(
             rid,
             tid,
@@ -1889,6 +1890,73 @@ class TestSliverFreeComponentGraph:
             contiguity_tolerance=5.0,
         )
         assert optimized == []
+
+    @pytest.mark.parametrize(
+        ("span", "length_m", "kept"),
+        [
+            (0.45, 10.0, False),  # 4.5 m, 45% of both lines: dropped
+            (0.55, 8.0, True),  # 4.4 m, but 55% of both lines
+            (0.15, 100.0, True),  # 15% of both lines, but 15 m
+        ],
+    )
+    def test_short_low_coverage_edge_is_dropped(self, span, length_m, kept):
+        """Only an edge under BOTH 50% coverage and 5 m is dropped, however confident."""
+        start = length_m * (1 - span)
+        edge = MatchResult(
+            "r1",
+            "t1",
+            MatchDecision.MATCH,
+            0.99,
+            {},
+            {},
+            gers_start_frac=1 - span,
+            gers_end_frac=1.0,
+            local_start_frac=0.0,
+            local_end_frac=span,
+        )
+        optimized = optimize_matches_with_grouping(
+            [edge],
+            self._make_gdf("id", {"r1": LineString([(0, 0), (length_m, 0)])}),
+            self._make_gdf("local_id", {"t1": LineString([(start, 1), (start + length_m, 1)])}),
+            min_confidence=0.5,
+            contiguity_tolerance=5.0,
+        )
+        assert bool(optimized) is kept
+
+    @pytest.mark.parametrize(
+        ("ref_class", "target_class", "span", "kept"),
+        [
+            ("footway", "path", 0.30, True),  # both foot: only under 10% is dropped
+            ("cycleway", "footway", 0.30, True),
+            ("footway", "path", 0.08, False),
+            ("residential", "footway", 0.30, False),  # one side is a road
+            ("unknown", "footway", 0.30, False),
+            (None, None, 0.30, False),
+        ],
+    )
+    def test_foot_and_cycle_ways_keep_the_lower_limit(self, ref_class, target_class, span, kept):
+        """The optimizer and the sidecar's sliver set both read the class column."""
+        edge = MatchResult(
+            "r1",
+            "t1",
+            MatchDecision.MATCH,
+            0.99,
+            {},
+            {},
+            gers_start_frac=1 - span,
+            gers_end_frac=1.0,
+            local_start_frac=0.0,
+            local_end_frac=span,
+        )
+        start = 10.0 * (1 - span)
+        ref = self._make_gdf("id", {"r1": LineString([(0, 0), (10, 0)])})
+        tgt = self._make_gdf("local_id", {"t1": LineString([(start, 1), (start + 10, 1)])})
+        ref["class"], tgt["class"] = [ref_class], [target_class]
+        optimized = optimize_matches_with_grouping(
+            [edge], ref, tgt, min_confidence=0.5, contiguity_tolerance=5.0
+        )
+        assert bool(optimized) is kept
+        assert (compute_sliver_candidate_edges([edge], ref, tgt) == set()) is kept
 
     def test_no_sliver_param_keeps_old_behavior(self):
         """find_match_components without sliver_edges is unchanged: the sliver
