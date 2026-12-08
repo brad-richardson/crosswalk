@@ -11,8 +11,12 @@ dependencies = [
     "jellyfish>=1.0",
     "numba>=0.59",
     "numpy>=1.26",
+    "pandas>=2.0",
+    "pyproj>=3.6",
     "rapidfuzz>=3.5",
     "shapely>=2.0",
+    # Match the version that saved the model, or a newer 3.x.
+    "xgboost>=3.2,<4",
 ]
 
 [build-system]

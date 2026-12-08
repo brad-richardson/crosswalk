@@ -1,0 +1,122 @@
+"""Model loading, projection and the scoring table."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+import shapely
+from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.model import MatchModel
+from crosswalk_engine.projection import project_pairs_to_metres
+from crosswalk_engine.scoring import score_pairs
+from pyproj import Geod
+from shapely import LineString
+
+from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
+
+ROAD = LineString([(0, 0), (0.001, 0)])
+
+
+@pytest.fixture(scope="module")
+def model():
+    return MatchModel.load(spark_model_json().encode(), spark_manifest())
+
+
+def _lines(*lines):
+    array = np.empty(len(lines), dtype=object)
+    array[:] = lines
+    return array
+
+
+def _pairs(roads, segments, **columns):
+    ids = range(len(roads))
+    wkb = {"geometry": roads, "base_geometry": segments}
+    wkb = {name: [shapely.to_wkb(line) for line in lines] for name, lines in wkb.items()}
+    return pd.DataFrame({"id": ids, "base_id": ids, **wkb, **columns})
+
+
+class TestModel:
+    def test_calibration_matches_the_published_accessor(self, model):
+        raw = np.linspace(0, 1, 500)
+        expected = apply_calibration(raw, spark_manifest()["calibration"])
+        np.testing.assert_array_equal(model.calibrate(raw), expected)
+
+    def test_rows_without_features_are_not_scored(self, model):
+        matrix = np.zeros((3, len(FEATURE_NAMES)))
+        matrix[1] = np.nan
+        matrix[2, 5] = np.nan
+        assert np.isnan(model.calibrate(model.predict_raw_scores(matrix))).tolist() == [0, 1, 0]
+        assert np.isnan(model.predict_raw_scores(matrix[1:2])).all()
+
+    def test_rejects_other_features(self):
+        manifest = spark_manifest()
+        manifest["features"] = manifest["features"][::-1]
+        with pytest.raises(ValueError, match="don't match"):
+            MatchModel.load(spark_model_json().encode(), manifest)
+
+    @pytest.mark.parametrize("version", [[99, 0, 0], [3, 99, 0], [2, 1, 0]])
+    def test_rejects_unreadable_xgboost_versions(self, version):
+        model_json = json.loads(spark_model_json()) | {"version": version}
+        with pytest.raises(ValueError, match="can't safely read"):
+            MatchModel.load(json.dumps(model_json).encode(), spark_manifest())
+
+
+class TestProjection:
+    @pytest.mark.parametrize(
+        "start", [(0, 0), (179.9995, 10), (-179.9999, -40), (25, 71), (25, 83.9), (-70, -79)]
+    )
+    def test_lengths_are_metres_everywhere(self, start):
+        longitudes = [(start[0] + step + 180) % 360 - 180 for step in (0, 0.001, 0.002)]
+        line = LineString(zip(longitudes, (start[1], start[1], start[1] + 0.001), strict=True))
+        projected, _ = project_pairs_to_metres(_lines(line), _lines(line))
+        true_length = sum(Geod(ellps="WGS84").line_lengths(*np.array(line.coords).T))
+        assert projected[0].length == pytest.approx(true_length, rel=0.0011)
+
+    def test_both_lines_use_the_segments_zone(self):
+        west = LineString([(5.9999, 50), (5.9998, 50)])
+        east = LineString([(6.0001, 50), (6.0002, 50)])
+        projected = project_pairs_to_metres(_lines(west), _lines(east))
+        assert projected[0][0].distance(projected[1][0]) == pytest.approx(14.3, abs=0.1)
+
+    def test_rejects_metres(self):
+        metres = _lines(LineString([(500000, 10), (500100, 10)]))
+        for pair in ((metres, _lines(ROAD)), (_lines(ROAD), metres)):
+            with pytest.raises(ValueError, match="degrees"):
+                project_pairs_to_metres(*pair)
+
+
+class TestScorePairs:
+    def test_overlap_follows_each_lines_own_direction(self, model):
+        half = LineString([(0.0005, 0.00001), (0, 0.00001)])
+        row = score_pairs(_pairs([half], [ROAD]), model).iloc[0]
+        assert row["is_reversed"]
+        assert (row["start"], row["end"]) == pytest.approx((0, 1), abs=0.01)
+        assert (row["base_start"], row["base_end"]) == pytest.approx((0, 0.5), abs=0.01)
+
+    def test_optional_columns(self, model):
+        roads, segments = [ROAD, ROAD], [ROAD, ROAD]
+        bare = score_pairs(_pairs(roads, segments), model)
+        empty = {f"{p}{c}": None for p in ("", "base_") for c in ("names", "class", "subclass")}
+        pd.testing.assert_frame_equal(bare, score_pairs(_pairs(roads, segments, **empty), model))
+
+    def test_names_reach_the_right_side(self, model, monkeypatch):
+        seen = {}
+        monkeypatch.setattr(
+            MatchModel, "predict_raw_scores", lambda self, m: seen.update(m=m) or np.zeros(len(m))
+        )
+        score_pairs(_pairs([ROAD], [ROAD], names=["Main St"]), model)
+        row = dict(zip(FEATURE_NAMES, seen["m"][0], strict=True))
+        assert (row["has_name_ref"], row["has_name_target"]) == (0, 1)
+
+    def test_broken_wkb_gives_an_empty_row(self, model):
+        pairs = _pairs([ROAD, ROAD, ROAD], [ROAD, ROAD, ROAD])
+        pairs["geometry"] = [b"junk", pairs["geometry"][1], float("nan")]
+        result = score_pairs(pairs, model)
+        assert result["probability"].isna().tolist() == [True, False, True]
+        assert result.drop(columns=["id", "base_id"]).iloc[[0, 2]].isna().all(axis=None)
+
+    def test_empty_table(self, model):
+        result = score_pairs(_pairs([], []), model)
+        assert len(result) == 0
+        assert result["probability"].dtype == float

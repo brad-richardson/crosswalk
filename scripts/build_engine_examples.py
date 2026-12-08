@@ -1,0 +1,191 @@
+"""Write engine/examples/scored_pairs.json: made-up road pairs and what the engine returns.
+
+Other implementations, and copies of the engine, can check themselves against it. The roads
+are synthetic, so the file carries no data licence. Rerun this after changing a feature or
+shipping a new Spark model:
+
+    uv run python scripts/build_engine_examples.py
+"""
+
+import json
+import math
+import random
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import shapely
+from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.features import Roads, compute_features
+from crosswalk_engine.model import MatchModel
+from crosswalk_engine.projection import project_pairs_to_metres
+from crosswalk_engine.scoring import score_pairs
+from shapely import LineString
+from shapely.affinity import rotate, translate
+from shapely.ops import substring
+
+from crosswalk.spark import spark_manifest, spark_model_json
+
+OUTPUT = Path(__file__).parents[1] / "engine" / "examples" / "scored_pairs.json"
+
+PLACES = {
+    "mid_latitude": (-71.06, 42.36),
+    "equator": (36.8, 0.0),
+    "southern": (151.2, -33.87),
+    "far_north": (25.78, 71.17),
+    "antimeridian": (179.9999, -16.8),
+    "utm_zone_edge": (5.9999, 50.0),
+}
+SHAPES = {
+    "straight": [(0, 0), (140, 0)],
+    "bend": [(0, 0), (70, 6), (120, 45), (135, 110)],
+    "curve": [(90 * math.sin(a / 8), 90 - 90 * math.cos(a / 8)) for a in range(13)],
+    "hairpin": [(0, 0), (90, 4), (104, 14), (92, 25), (3, 30)],
+    "long": [(0, 0), (300, 25), (640, -10), (1100, 60)],
+    "short": [(0, 0), (7, 1)],
+}
+NAMES = [
+    ("Main Street", "Main St"),
+    ("North 5th Avenue", "N 5th Ave"),
+    ("Interstate 90", "I-90"),
+    ("Highway 12", "Highway 21"),
+    ("Kirkegata", "Storgata"),
+    ("Oak Road", "Elm Road"),
+    ("Service Road", "Service Rd"),
+    (None, "Harbour View"),
+    (None, None),
+    ("Невский проспект", "Nevsky Prospect"),
+    ({"primary": "中央大街", "common": {"en": "Central Street"}}, "Central St"),
+    ("Rue de l'Église", "Rue de l'Eglise"),
+]
+CLASSES = [
+    ("residential", "residential"),
+    ("primary", "secondary"),
+    ("motorway", "motorway"),
+    ("residential", "footway"),
+    ("secondary", "cycleway"),
+    ("service", None),
+    ("tertiary", "unclassified"),
+]
+
+
+def make_relations(line: LineString, rng: random.Random) -> dict[str, LineString]:
+    """Return roads that relate to ``line`` in the ways that matter for matching."""
+    near, far = rng.uniform(0.5, 3), rng.uniform(9, 18)
+    cut = rng.uniform(0.35, 0.65)
+    (x0, y0), (x1, y1) = line.coords[-2], line.coords[-1]
+    onward = LineString([(x1, y1), (2.1 * x1 - 1.1 * x0, 2.1 * y1 - 1.1 * y0)])
+    wobbly = [
+        (x + rng.gauss(0, 1.2), y + rng.gauss(0, 1.2))
+        for x, y in line.segmentize(line.length / 9).coords
+    ]
+    return {
+        "same": translate(line, near, near / 2),
+        "redrawn": LineString(wobbly),
+        "reversed": translate(line, -near, near).reverse(),
+        "first_part": translate(substring(line, 0, cut, normalized=True), 0, near),
+        "last_part_reversed": translate(substring(line, cut, 1, normalized=True), near).reverse(),
+        "carries_on": LineString([*line.coords, onward.coords[-1]]),
+        "next_block": onward,
+        "beside": translate(line, far / 2, far),
+        "crossing": rotate(line, rng.uniform(50, 90)),
+    }
+
+
+def to_degrees(line: LineString, place: tuple[float, float]) -> LineString:
+    """Place a line in metres on the globe, rounded like Overture's coordinates."""
+    longitude, latitude = place
+    scale = 111_320 * math.cos(math.radians(latitude))
+    return LineString(
+        (
+            round((longitude + x / scale + 180) % 360 - 180, 7),
+            round(latitude + y / 110_574, 7),
+        )
+        for x, y in line.coords
+    )
+
+
+def build_pairs() -> pd.DataFrame:
+    """Return the input table, with a ``case`` column that says what each pair shows."""
+    rng = random.Random(20261208)
+    rows = []
+    for place_name, place in PLACES.items():
+        for shape_name, coords in SHAPES.items():
+            base = rotate(LineString(coords), rng.uniform(0, 360), origin=(0, 0))
+            for relation, road in make_relations(base, rng).items():
+                base_names, names = NAMES[rng.randrange(len(NAMES))]
+                base_class, road_class = CLASSES[rng.randrange(len(CLASSES))]
+                rows.append(
+                    {
+                        "case": f"{place_name}/{shape_name}/{relation}",
+                        "geometry": to_degrees(road, place).wkt,
+                        "base_geometry": to_degrees(base, place).wkt,
+                        "names": names,
+                        "base_names": base_names,
+                        "class": road_class,
+                        "base_class": base_class,
+                        "subclass": "sidewalk" if road_class == "footway" else None,
+                        "base_subclass": None,
+                    }
+                )
+    # Every other pair keeps the file small, and each shape still meets each relation.
+    rows = [row for i, row in enumerate(rows) if i % 2 == 0]
+    for case, wkt in {
+        "missing": None,
+        "empty": "LINESTRING EMPTY",
+        "zero_length": "LINESTRING (1 1, 1 1)",
+        "point": "POINT (1 1)",
+        "multiple_lines": "MULTILINESTRING ((0 0, 0.001 0), (0.002 0, 0.003 0))",
+    }.items():
+        rows.append({**rows[0], "case": f"unusable/{case}", "geometry": wkt})
+    pairs = pd.DataFrame(rows).astype(object)
+    pairs.insert(0, "id", [f"road-{i}" for i in range(len(pairs))])
+    pairs.insert(1, "base_id", [f"segment-{i}" for i in range(len(pairs))])
+    return pairs.where(pairs.notna(), None)
+
+
+def to_json_value(value):
+    """Return plain JSON types, with null for anything missing."""
+    if isinstance(value, np.generic):
+        value = value.item()
+    return None if value is pd.NA or value != value else value
+
+
+def main() -> None:
+    """Score the pairs and write them with every intermediate value."""
+    model = MatchModel.load(spark_model_json().encode(), spark_manifest())
+    inputs = build_pairs()
+    pairs = inputs.drop(columns="case")
+    for column in ("geometry", "base_geometry"):
+        pairs[column] = shapely.to_wkb(shapely.from_wkt(pairs[column])).astype(object)
+    scored = score_pairs(pairs, model)
+    ref, target = (
+        shapely.from_wkb(pairs[column].to_numpy(object)) for column in ("base_geometry", "geometry")
+    )
+    ref, target = project_pairs_to_metres(ref, target)
+    matrix = compute_features(
+        Roads(ref, *(pairs[f"base_{c}"].to_list() for c in ("names", "class", "subclass"))),
+        Roads(target, *(pairs[c].to_list() for c in ("names", "class", "subclass"))),
+    ).matrix
+    raw_scores = model.predict_raw_scores(matrix)
+
+    records = []
+    for i, row in enumerate(inputs.to_dict("records")):
+        case = row.pop("case")
+        expected = scored.iloc[i].drop(["id", "base_id"]).to_dict()
+        features = dict(zip(FEATURE_NAMES, matrix[i], strict=True))
+        record = {
+            "case": case,
+            "input": row,
+            "output": {k: to_json_value(v) for k, v in expected.items()},
+            "raw_score": to_json_value(raw_scores[i]),
+            "features": {k: to_json_value(v) for k, v in features.items()},
+        }
+        records.append(json.dumps(record, ensure_ascii=False))
+    OUTPUT.parent.mkdir(exist_ok=True)
+    OUTPUT.write_text("[\n" + ",\n".join(records) + "\n]\n", encoding="utf-8")
+    print(f"wrote {len(records)} pairs to {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()
