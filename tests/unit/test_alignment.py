@@ -662,31 +662,12 @@ class TestComputeCoverageFeatures:
         assert features["coverage_ratio"] == pytest.approx(0.5 / 0.6, rel=0.01)
         assert features["max_coverage"] == pytest.approx(0.6)
 
-    def test_none_alignment_returns_zeros(self):
-        """None alignment should return zeros by default."""
+    def test_none_alignment_is_nan(self):
+        """A missing alignment is a failed computation, not evidence of zero overlap."""
         features = compute_coverage_features(None)
 
-        assert features["ref_coverage"] == 0.0
-        assert features["target_coverage"] == 0.0
-        assert features["min_coverage"] == 0.0
-        assert features["coverage_ratio"] == 0.0
-        assert features["max_coverage"] == 0.0
-
-    def test_none_alignment_explicit_failure(self):
-        """None alignment with return_none_on_failure=True should return Nones.
-
-        This is the path compute.py's compute_pair_features uses
-        (return_none_on_failure=True, then dict.fromkeys(..., NaN) when
-        alignment is None) -- a missing alignment is a computation failure,
-        not evidence of zero overlap.
-        """
-        features = compute_coverage_features(None, return_none_on_failure=True)
-
-        assert features["ref_coverage"] is None
-        assert features["target_coverage"] is None
-        assert features["min_coverage"] is None
-        assert features["coverage_ratio"] is None
-        assert features["max_coverage"] is None
+        assert len(features) == 5
+        assert all(np.isnan(value) for value in features.values())
 
     def test_zero_coverage(self):
         """Zero coverage alignment should handle division by zero."""

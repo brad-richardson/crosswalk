@@ -132,7 +132,6 @@ from crosswalk_engine.geometry import (
     compute_edge_distance_rmse,
     compute_hausdorff_stats,
     compute_heading_consistency,
-    compute_perpendicular_offset,
     compute_shape_complexity,
     compute_sinuosity,
 )
@@ -150,7 +149,11 @@ from .geometric import (
     compute_geometric_features,
     compute_vertex_density,
 )
-from .relational import SiblingSearchContext, find_parallel_sibling
+from .relational import (
+    SiblingSearchContext,
+    compute_perpendicular_offset,
+    find_parallel_sibling,
+)
 from .semantic import compute_route_prefix_match
 from .spatial_context import (
     build_connector_graph,
@@ -255,19 +258,11 @@ def _compute_non_geometric_features(
     # Per-pair geometric features that can't be batched
     with timed_section("geom_hausdorff_stats"):
         mean_hausdorff, p95_hausdorff = compute_hausdorff_stats(
-            ref_geom_aligned,
-            target_geom_aligned,
-            coords_a=coords_aligned_ref,
-            coords_b=coords_aligned_target,
+            ref_geom_aligned, target_geom_aligned
         )
 
     with timed_section("geom_collinear_gap"):
-        collinear_gap_ratio = compute_collinear_gap_ratio(
-            ref_geom_aligned,
-            target_geom_aligned,
-            coords_a=coords_aligned_ref,
-            coords_b=coords_aligned_target,
-        )
+        collinear_gap_ratio = compute_collinear_gap_ratio(ref_geom_aligned, target_geom_aligned)
 
     # Semantic features
     # When raw names dicts are available with multiple language variants,
@@ -295,8 +290,8 @@ def _compute_non_geometric_features(
 
     # Sinuosity
     with timed_section("sinuosity"):
-        sinuosity_ref = compute_sinuosity(ref_geom_aligned, coords=coords_aligned_ref)
-        sinuosity_target = compute_sinuosity(target_geom_aligned, coords=coords_aligned_target)
+        sinuosity_ref = compute_sinuosity(ref_geom_aligned)
+        sinuosity_target = compute_sinuosity(target_geom_aligned)
         sinuosity_delta = abs(sinuosity_ref - sinuosity_target)
 
     # Heading consistency
@@ -328,10 +323,8 @@ def _compute_non_geometric_features(
 
     # Shape complexity
     with timed_section("shape_complexity"):
-        shape_complexity_ref = compute_shape_complexity(ref_geom_aligned, coords=coords_aligned_ref)
-        shape_complexity_target = compute_shape_complexity(
-            target_geom_aligned, coords=coords_aligned_target
-        )
+        shape_complexity_ref = compute_shape_complexity(ref_geom_aligned)
+        shape_complexity_target = compute_shape_complexity(target_geom_aligned)
         shape_complexity_delta = abs(shape_complexity_ref - shape_complexity_target)
 
     # Angle histogram similarity (shape fingerprint)
@@ -555,9 +548,7 @@ def _compute_non_geometric_features(
     # overlap features) instead of coverage=0.0, which reads as a strong
     # "no match" signal to the model.
     with timed_section("coverage_features"):
-        coverage_feats = compute_coverage_features(alignment, return_none_on_failure=True)
-        if alignment is None:
-            coverage_feats = dict.fromkeys(coverage_feats, float("nan"))
+        coverage_feats = compute_coverage_features(alignment)
 
     # Parallel sibling features (detect split vs centerline representation)
     # Computed per-pair on aligned portions for accuracy with partial alignments
@@ -1162,9 +1153,7 @@ def compute_pair_features(
         _current_phase = "intersection_overlap"
         with timed_section("intersection_overlap"):
             intersection_overlap_feats = compute_intersection_overlap_features(
-                ref_geom_full=ref_geom_full,
-                target_geom_full=target_geom_full,
-                alignment=alignment,
+                ref_geom_full, target_geom_full, alignment
             )
 
         _current_phase = "coord_extraction"

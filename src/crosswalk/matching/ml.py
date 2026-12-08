@@ -387,7 +387,7 @@ def _compute_feature_chunk(chunk):
     # arr_b = targets, arr_a = anchors (refs) — matches single-pair call order.
     try:
         with timed_section("perpendicular_offset"):
-            batch_mean_offsets, batch_iqr_offsets, batch_p95_offsets = (
+            batch_mean_offsets, batch_iqr_offsets, batch_p95_offsets, _ = (
                 compute_perpendicular_offset_batch(arr_b, arr_a)
             )
     except Exception as e:
@@ -442,7 +442,6 @@ def _compute_feature_chunk(chunk):
                 buffer_iou_5m=float(batch_result.buffer_iou_5m[i]),
                 buffer_iou_15m=float(batch_result.buffer_iou_15m[i]),
                 heading_delta=float(batch_result.heading_deltas[i]),
-                overlap_ratio=float(batch_result.overlap_ratios[i]),
                 collinear_gap_ratio=0.0,  # Filled by _compute_non_geometric_features
             )
 
@@ -595,9 +594,9 @@ def _compute_feature_chunk(chunk):
             # Intersection overlap features (continuation, divergence) - uses full geometries
             with timed_section("intersection_overlap"):
                 intersection_overlap_feats = compute_intersection_overlap_features(
-                    ref_geom_full=_worker_data["ref_geoms_full"][pd_item["ref_idx"]],
-                    target_geom_full=_worker_data["target_geoms_full"][pd_item["target_idx"]],
-                    alignment=alignment,
+                    _worker_data["ref_geoms_full"][pd_item["ref_idx"]],
+                    _worker_data["target_geoms_full"][pd_item["target_idx"]],
+                    alignment,
                 )
 
             # Assemble via shared function (single source of truth for clamping)

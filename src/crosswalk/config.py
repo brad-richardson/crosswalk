@@ -4,6 +4,7 @@ import math
 import multiprocessing
 from pathlib import Path
 
+from crosswalk_engine.contract import FEATURE_NAMES
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
 
@@ -557,69 +558,7 @@ SEMANTIC_FEATURES = [
 #     test_route_prefix_match_is_almost_always_nan.
 #
 # `docs/SPARK_MODEL_CARD.md` carries the per-category verdicts.
-SPARK_PORTABLE_FEATURES = [
-    # Geometry (distance/overlap)
-    "hausdorff_distance_m",
-    "mean_hausdorff_distance_m",
-    "hausdorff_p95_m",
-    "buffer_iou_5m",
-    "buffer_iou_15m",
-    "heading_delta",
-    "collinear_gap_ratio",
-    "edge_distance_rmse_m",
-    # Name similarity (9 of 10). These are exactly the features
-    # `compute_name_similarity()` already returns in a single call -- the exporter
-    # used to keep 3 and discard 6 -- so the marginal computation cost of the whole
-    # block is **0.00 us/pair**. It is free in the literal sense: a consumer already
-    # calling compute_name_similarity() just stops dropping 6 dict keys on the floor.
-    #
-    # `route_prefix_match` is the 10th and is deliberately NOT here: it is the only
-    # name feature needing a separate call, and it is non-NaN on 0.02% of the label
-    # base. Including it would have made this block cost 1.18 us/pair for a column
-    # XGBoost cannot split on. See the header comment above.
-    #
-    # ORDER: this list must stay in FEATURE_COLUMNS order. Not because the model
-    # cares -- the exporter passes this as an *exclusion* set and MLMatcher rebuilds
-    # feature_names in FEATURE_COLUMNS order -- but because
-    # test_shipped_spark_model.py asserts `manifest["features"] == this list` as an
-    # ordered comparison, and the manifest is written from feature_names. Pinned by
-    # test_spark_portable_features_follow_feature_columns_order.
-    "name_levenshtein",
-    "name_jaro_winkler",
-    "name_token_sort",
-    "name_soundex",
-    "name_metaphone",
-    "has_name_ref",
-    "has_name_target",
-    "name_is_generic",
-    "name_numeric_match",
-    # Class
-    "class_similarity",
-    # Lateral offset
-    "lateral_offset_m",
-    "lateral_offset_iqr_m",
-    "lateral_offset_p95_m",
-    # Coverage
-    "ref_coverage",
-    "target_coverage",
-    "min_coverage",
-    "coverage_ratio",
-    # Sinuosity
-    "sinuosity_ref",
-    "sinuosity_target",
-    # Heading consistency (target-side only)
-    "heading_consistency_target",
-    # Length
-    "min_length_m",
-    "aligned_length_m",
-    # Shape complexity (target-side only)
-    "shape_complexity_target",
-    # Parallel sibling (offset ratio only)
-    "offset_over_expected_halfwidth",
-    # Intersection overlap
-    "post_node_continuation_m",
-    "endpoint_heading_divergence",
-]  # fmt: skip
+SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
 
 # XGBoost hyperparams tuned for the 34-feature Spark-portable model.
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,

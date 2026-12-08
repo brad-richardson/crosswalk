@@ -6,12 +6,15 @@ import geopandas as gpd
 import numpy as np
 import pytest
 from crosswalk_engine.geometry import (
-    compute_perpendicular_offset,
     compute_perpendicular_offset_batch,
 )
 from shapely import LineString
 
-from crosswalk.features.relational import compute_endpoint_proximity, compute_parallel_alignment
+from crosswalk.features.relational import (
+    compute_endpoint_proximity,
+    compute_parallel_alignment,
+    compute_perpendicular_offset,
+)
 from crosswalk.features.spatial_context import (
     AnchorRoadMatcher,
     SpatialContextIndex,
@@ -339,7 +342,7 @@ class TestPerpendicularOffsetBatch:
         # Batch (size 1)
         targets = np.array([sidewalk], dtype=object)
         anchors = np.array([road], dtype=object)
-        means_b, iqrs_b, p95s_b = compute_perpendicular_offset_batch(targets, anchors)
+        means_b, iqrs_b, p95s_b, _ = compute_perpendicular_offset_batch(targets, anchors)
 
         assert means_b[0] == pytest.approx(mean_s, abs=1e-6)
         assert iqrs_b[0] == pytest.approx(iqr_s, abs=1e-6)
@@ -360,7 +363,7 @@ class TestPerpendicularOffsetBatch:
 
         targets = np.array([p[0] for p in pairs], dtype=object)
         anchors = np.array([p[1] for p in pairs], dtype=object)
-        means_b, iqrs_b, p95s_b = compute_perpendicular_offset_batch(targets, anchors)
+        means_b, iqrs_b, p95s_b, _ = compute_perpendicular_offset_batch(targets, anchors)
 
         for i, (target, anchor) in enumerate(pairs):
             mean_s, iqr_s, p95_s = compute_perpendicular_offset(target, anchor)
@@ -375,7 +378,7 @@ class TestPerpendicularOffsetBatch:
 
         targets = np.array([empty, road], dtype=object)
         anchors = np.array([road, empty], dtype=object)
-        means, iqrs, p95s = compute_perpendicular_offset_batch(targets, anchors)
+        means, _, _, _ = compute_perpendicular_offset_batch(targets, anchors)
 
         assert means[0] == float("inf")
         assert means[1] == float("inf")
@@ -387,14 +390,14 @@ class TestPerpendicularOffsetBatch:
 
         targets = np.array([None, sidewalk], dtype=object)
         anchors = np.array([road, None], dtype=object)
-        means, iqrs, p95s = compute_perpendicular_offset_batch(targets, anchors)
+        means, _, _, _ = compute_perpendicular_offset_batch(targets, anchors)
 
         assert means[0] == float("inf")
         assert means[1] == float("inf")
 
     def test_empty_batch(self):
         """Empty arrays return empty results."""
-        means, iqrs, p95s = compute_perpendicular_offset_batch(
+        means, _, _, _ = compute_perpendicular_offset_batch(
             np.array([], dtype=object), np.array([], dtype=object)
         )
         assert len(means) == 0

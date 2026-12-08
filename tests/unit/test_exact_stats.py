@@ -47,25 +47,19 @@ class TestPercentileSorted:
 
 class TestOffsetStats:
     @staticmethod
-    def _reference_stats(offsets, return_percentile=None):
+    def _reference_stats(offsets):
         """The original formulation compute_offset_stats replaced."""
         mean_offset = float(np.mean(offsets))
         p25, p75 = np.percentile(offsets, [25, 75])
         offset_iqr = float(p75 - p25)
         offset_p95 = float(np.percentile(offsets, 95))
-        offset_pn = (
-            float(np.percentile(offsets, return_percentile))
-            if return_percentile is not None
-            else float("inf")
-        )
-        return mean_offset, offset_iqr, offset_p95, offset_pn
+        return mean_offset, offset_iqr, offset_p95, float(p25)
 
     def test_matches_original_formulation_bitwise(self):
         rng = np.random.default_rng(7)
         for _ in range(300):
             offsets = rng.random(int(rng.integers(1, 80))) * 50.0
             assert compute_offset_stats(offsets) == self._reference_stats(offsets)
-            assert compute_offset_stats(offsets, 25) == self._reference_stats(offsets, 25)
 
     def test_nan_fallback_matches_numpy(self):
         offsets = np.array([1.0, np.nan, 3.0])

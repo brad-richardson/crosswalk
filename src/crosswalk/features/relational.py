@@ -40,7 +40,6 @@ from typing import NamedTuple
 
 import numpy as np
 from crosswalk_engine.geometry import (
-    compute_perpendicular_offset,
     compute_perpendicular_offset_batch,
 )
 from loguru import logger
@@ -272,6 +271,15 @@ class RelationalFeatures(NamedTuple):
     parallel_alignment: float
     """How parallel the segment is to anchor (0-1).
     Based on heading difference: 1.0 = parallel, 0.0 = perpendicular."""
+
+
+def compute_perpendicular_offset(
+    target_geom: LineString, anchor_geom: LineString, sample_interval: float = 5.0
+) -> tuple[float, float, float]:
+    """Return the mean, interquartile range and 95th percentile offset (metres) for one pair."""
+    targets, anchors = np.array([target_geom]), np.array([anchor_geom])
+    stats = compute_perpendicular_offset_batch(targets, anchors, sample_interval)
+    return float(stats.mean[0]), float(stats.iqr[0]), float(stats.p95[0])
 
 
 def compute_parallel_alignment(
@@ -739,9 +747,7 @@ def find_parallel_sibling(
     target_arr[:] = survivor_geoms
     anchor_arr = np.empty(len(survivor_geoms), dtype=object)
     anchor_arr[:] = [segment] * len(survivor_geoms)
-    _, _, _, offsets_p25 = compute_perpendicular_offset_batch(
-        target_arr, anchor_arr, return_percentile=25
-    )
+    offsets_p25 = compute_perpendicular_offset_batch(target_arr, anchor_arr).p25
 
     # ---- Phase 3: offset band + same-road evidence gates ----
     # Best = highest parallel fraction, then smallest offset, then smallest id.

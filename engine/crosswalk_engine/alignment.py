@@ -12,99 +12,73 @@ from numba import njit
 from shapely import LineString
 from shapely.ops import substring
 
-# Alignment divergence detection thresholds
-# Used to truncate alignment at points where roads diverge significantly
-DIVERGENCE_DISTANCE_MULTIPLIER = 3.0  # Multiple of buffer_distance for distance threshold
+# An overlap ends where the lines are further apart than the larger of 20 m and 3 scoring
+# buffers, or where their directions differ by more than about 60 degrees.
+DIVERGENCE_DISTANCE_MULTIPLIER = 3.0
+DIVERGENCE_MIN_DISTANCE_M = 20.0
+DIVERGENCE_PARALLELNESS_THRESHOLD = 0.5
 
-
-DIVERGENCE_MIN_DISTANCE_M = 20.0  # Minimum absolute distance threshold (meters)
-
-
-DIVERGENCE_PARALLELNESS_THRESHOLD = 0.5  # dot2 < this = diverging (>45 degrees)
-
-
-# Junction overlap sanity check: when two segments meet at a junction, the
-# alignment can report a small spurious overlap near the shared endpoint.
-# Re-derive fractions via endpoint projection for overlaps shorter than this.
+# Overlaps shorter than this are checked for being two tips that touch at a junction.
 JUNCTION_MAX_OVERLAP_M = 20.0
 
-
-# For barely-overlapping lines, endpoint seeds can dramatically outperform the
-# midpoint seed. Only switch when the improvement is at least this factor,
-# to avoid perturbing well-aligned pairs where the midpoint seed works fine.
+# Search from the target's ends too when that scores this many times better than its midpoint,
+# which happens when the lines barely overlap.
 _ENDPOINT_SEED_THRESHOLD = 5.0
-
-
-# Buffer distance for seed scoring is a fraction of the shorter line's length,
-# divided by the grid resolution. Controls how "wide" the scoring kernel is
-# when evaluating candidate seed offsets.
 _SEED_BUFFER_FRACTION = 0.5
-
-
 _MIN_GRID_SAMPLES = 2
 
 
 @dataclass
 class AlignmentResult:
-    """Result of aligning two linestrings."""
+    """Where two lines overlap, as fractions (0-1) along each line in its own direction.
 
-    overture_start_frac: float  # Where alignment starts on reference (0-1)
-    overture_end_frac: float  # Where alignment ends on reference (0-1)
-    dataset_start_frac: float  # Where alignment starts on target (0-1)
-    dataset_end_frac: float  # Where alignment ends on target (0-1)
-    # True when the best alignment was found with the target digitized in the
-    # OPPOSITE direction to the reference (~half of real matches). The target
-    # fractions above are always expressed in the target's own coordinate order
-    # (start < end), so when reversed the target's coord[0] end (dataset_start_frac)
-    # physically coincides with the reference's coord[-1] (overture_end_frac) end,
-    # NOT its coord[0] (overture_start_frac) end. Directional consumers that pair a
-    # reference "from" end with a target "from" end MUST account for this via the
-    # target_from_frac / target_to_frac helpers below. Defaults False so pre-existing
-    # pickles and callers constructing without the flag stay valid.
+    ``overture_*`` is the reference and ``dataset_*`` the target. Start is always below end.
+    When ``is_reversed`` is true the lines were digitised in opposite directions, so the
+    target's start lies beside the reference's end.
+    """
+
+    overture_start_frac: float
+    overture_end_frac: float
+    dataset_start_frac: float
+    dataset_end_frac: float
     is_reversed: bool = False
 
     @property
     def overture_coverage(self) -> float:
-        """Fraction of reference line that is covered by alignment."""
+        """Fraction of the reference that overlaps."""
         return self.overture_end_frac - self.overture_start_frac
 
     @property
     def dataset_coverage(self) -> float:
-        """Fraction of target line that is covered by alignment."""
+        """Fraction of the target that overlaps."""
         return self.dataset_end_frac - self.dataset_start_frac
 
     @property
     def target_from_frac(self) -> float:
-        """Target fraction physically nearest the reference's 'from' end.
-
-        The reference's 'from' end is ``overture_start_frac`` (its coord[0]).
-        For a forward alignment that is ``dataset_start_frac``; for a reversed
-        alignment the target is digitized the opposite way, so the physically
-        nearest target end is ``dataset_end_frac``.
-        """
+        """Target fraction beside the reference's start."""
         return self.dataset_end_frac if self.is_reversed else self.dataset_start_frac
 
     @property
     def target_to_frac(self) -> float:
-        """Target fraction physically nearest the reference's 'to' end.
-
-        Mirror of :meth:`target_from_frac` for the reference's ``overture_end_frac``
-        (coord[-1]) end.
-        """
+        """Target fraction beside the reference's end."""
         return self.dataset_start_frac if self.is_reversed else self.dataset_end_frac
+
+    @property
+    def ref_frac_at_target_start(self) -> float:
+        """Reference fraction beside the target's start."""
+        return self.overture_end_frac if self.is_reversed else self.overture_start_frac
+
+    @property
+    def ref_frac_at_target_end(self) -> float:
+        """Reference fraction beside the target's end."""
+        return self.overture_start_frac if self.is_reversed else self.overture_end_frac
 
 
 @njit(cache=True)
 def _interpolate_along_line(
     coords: np.ndarray, distances: np.ndarray, t: float
 ) -> tuple[float, float]:
-    """
-    Interpolate a point at distance t along the line defined by coords.
-    coords: Nx2 array of (x, y) coordinates
-    distances: cumulative distances along the line (length N)
-    t: distance along line to interpolate
-    Returns: (x, y) tuple
-    """
+    """Return the point ``t`` metres along a line, clamped to its ends."""
     if t <= 0:
         return coords[0, 0], coords[0, 1]
     if t >= distances[-1]:
@@ -137,8 +111,11 @@ def _get_score_numba(
     buffer_distance: float,
     num_samples: int = 16,
 ) -> float:
-    """
-    Numba-optimized scoring function for linestring alignment.
+    """Score how well two lines agree when the target is slid ``dx`` metres along the reference.
+
+    Samples that are close together and point the same way add more. An overlap shorter than
+    ``buffer_distance`` is scaled down: its samples are nearly one point, so a touching end
+    would otherwise outscore a real overlap.
     """
     # Determine the overlapping region
     comparison_start = max(0.0, dx)
@@ -221,30 +198,10 @@ def _detect_divergence_endpoints(
     min_distance_threshold: float = 20.0,
     parallelness_threshold: float = 0.5,
 ) -> tuple[float, float]:
-    """Detect divergence points at both ends of the alignment.
-
-    This function scans along the aligned portion of two lines and detects
-    where they diverge significantly at the start and end, based on either:
-    1. Distance between corresponding points exceeding a threshold
-    2. Direction vectors diverging (dot product below threshold)
-
-    Args:
-        ref_coords: Reference line coordinates (Nx2)
-        ref_distances: Cumulative distances along reference
-        ref_length: Total length of reference
-        target_coords: Target line coordinates (Nx2)
-        target_distances: Cumulative distances along target
-        target_length: Total length of target
-        offset: Best alignment offset (from _find_best_alignment_numba)
-        buffer_distance: Scoring buffer distance
-        num_samples: Number of sample points to check
-        distance_multiplier: Multiply buffer_distance for distance threshold
-        min_distance_threshold: Minimum distance threshold (meters)
-        parallelness_threshold: Dot product below this indicates divergence
+    """Trim both ends of an overlap to where the lines stay close and parallel.
 
     Returns:
-        Tuple of (start_frac, end_frac) as fractions along the reference line
-        representing the truncated alignment boundaries.
+        Start and end fractions along the reference, unchanged when no part of it agrees.
     """
     # Determine the overlapping region (same logic as _get_score_numba)
     comparison_start = max(0.0, offset)
@@ -373,16 +330,13 @@ def _find_best_alignment_numba(
     refinement_steps: int,
     seed_offset: float = np.nan,
 ) -> tuple[float, float]:
-    """
-    Numba-optimized grid search + ternary refinement for best alignment.
+    """Find the best offset with a grid search and then a local refinement.
 
-    Args:
-        seed_offset: Optional projection-based seed offset. When provided,
-            evaluated alongside grid points to ensure the correct region is
-            always considered (fixes edge cases where the target sits near
-            the start/end of a much longer reference and grid points miss it).
+    ``seed_offset`` is tried as well, because a coarse grid can miss a short target near the
+    end of a long reference.
 
-    Returns: (best_offset, best_score)
+    Returns:
+        The best offset and its score.
     """
     if overture_length == 0 or dataset_length == 0:
         return 0.0, 0.0
@@ -475,10 +429,7 @@ def _find_best_alignment_numba(
 
 
 def prepare_line_data(line: LineString) -> tuple[np.ndarray, np.ndarray, float]:
-    """
-    Extract coordinates and compute cumulative distances for a LineString.
-    Returns: (coords array, distances array, total_length)
-    """
+    """Return a line's coordinates, the distance along it to each vertex, and its length."""
     coords = np.array(line.coords)
     # Compute segment distances
     diffs = np.diff(coords, axis=0)
@@ -497,7 +448,7 @@ def _nearest_frac_on_line(
     distances: np.ndarray,
     total_length: float,
 ) -> float:
-    """Return the fraction along a polyline nearest to point (px, py)."""
+    """Return the fraction along a line nearest to a point."""
     best_dist_sq = float("inf")
     best_frac = 0.0
     for i in range(len(coords) - 1):
@@ -529,19 +480,14 @@ def _tighten_junction_overlap(
     target_start_frac: float,
     target_end_frac: float,
 ) -> tuple[float, float, float, float]:
-    """Tighten short spurious overlaps at junctions via endpoint projection.
+    """Shrink short overlaps that come from lines meeting end to end at a junction.
 
-    When two segments meet at a junction (tip-to-tip), the offset search can
-    report a small overlap where corresponding points are on opposite sides
-    of the junction.  This re-derives fractions by projecting each overlap
-    endpoint onto the other line — legitimate parallel overlaps keep their
-    fractions, while junction artifacts collapse to a single point.
-
-    Skips closed-loop geometries (cul-de-sacs, roundabouts) where projections
-    give misleading fractions.
+    Each end of the overlap is projected onto the other line. A real parallel overlap keeps
+    its length, and one made by two touching tips collapses to a point. Near-closed loops are
+    skipped, because projecting onto them gives misleading fractions.
 
     Returns:
-        Updated (ref_start_frac, ref_end_frac, target_start_frac, target_end_frac).
+        Reference start and end, then target start and end.
     """
     ref_overlap_length = (ref_end_frac - ref_start_frac) * ref_length
     target_overlap_length = (target_end_frac - target_start_frac) * target_length
@@ -612,34 +558,17 @@ def linestring_alignment(
     refinement_steps: int = 16,
     detect_divergence: bool = True,
 ) -> AlignmentResult:
-    """
-    Calculates the best alignment between two LineStrings.
+    """Find the best overlap between two lines, trying the target in both directions.
 
-    Compares reference with target, and reference with a reversed target,
-    to find the best possible match. Optionally detects and truncates at
-    divergence points where roads split apart.
-
-    NOTE: The ternary search refinement assumes the score function is unimodal
-    (has a single peak). Complex geometries like switchbacks might have multiple
-    local optima. The initial grid search (24 samples) mitigates this by finding
-    the right region first, but edge cases may be slightly suboptimal.
-    Consider multi-start optimization if needed for complex road geometries.
+    The search can settle on a near-best overlap for lines that double back, like switchbacks.
 
     Args:
-        reference: Reference LineString (e.g., Overture segment)
-        target: Target LineString (e.g., local road segment)
-        grid_samples: Number of samples for initial grid search
-        refinement_steps: Number of ternary search refinement steps
-        detect_divergence: If True, post-process to truncate at divergence points
-
-    Returns:
-        AlignmentResult with fractional start/end positions on each line
+        reference: The Overture segment.
+        target: The road being matched to it.
+        grid_samples: Offsets to try before refining.
+        refinement_steps: Steps used to refine the best offset.
+        detect_divergence: Trim the overlap where the roads split apart.
     """
-    # Thin wrapper around the prepared-data implementation. Extracting coords and
-    # the target seed points here (once) lets the hot batch path
-    # (_compute_single_alignment) cache per-unique-segment work and call
-    # align_prepared_lines directly, avoiding redundant
-    # np.array(line.coords) and redundant GEOS round-trips on every pair.
     ref_coords, ref_distances, ref_length = prepare_line_data(reference)
     target_coords, target_distances, target_length = prepare_line_data(target)
 
@@ -666,14 +595,7 @@ def linestring_alignment(
 
 
 def build_target_seed_points(target: LineString) -> np.ndarray:
-    """Build the [start, midpoint, end] seed points for a target line.
-
-    Returns a Shapely GeometryArray of three Points. Depends only on ``target``,
-    so the batch path caches it per unique target segment (the midpoint requires
-    a GEOS interpolate). ``line_interpolate_point`` is bit-identical to
-    ``LineString.interpolate`` and ``coords[0]``/``coords[-1]`` are the exact
-    endpoint coordinates, so seeds match the previous GEOS-based path exactly.
-    """
+    """Return the target's start, midpoint and end as points."""
     mid = shapely.line_interpolate_point(target, 0.5, normalized=True)
     c0 = target.coords[0]
     c1 = target.coords[-1]
@@ -683,14 +605,7 @@ def build_target_seed_points(target: LineString) -> np.ndarray:
 def project_seed_points(
     reference: LineString, seed_points: np.ndarray
 ) -> tuple[float, float, float]:
-    """Project the [start, mid, end] seed points onto the reference line.
-
-    A single vectorized ``line_locate_point`` call replaces three per-pair
-    ``reference.project(Point(...))`` GEOS round-trips. ``line_locate_point`` uses
-    the identical GEOS kernel as ``LineString.project`` and returns bit-identical
-    distances (verified 0.0 max deviation over 50k random pairs), preserving exact
-    numerical equivalence with the original seeding.
-    """
+    """Return how far along the reference each seed point lies."""
     locs = shapely.line_locate_point(reference, seed_points)
     return float(locs[0]), float(locs[1]), float(locs[2])
 
@@ -709,25 +624,11 @@ def align_prepared_lines(
     refinement_steps: int = 16,
     detect_divergence: bool = True,
 ) -> AlignmentResult:
-    """Alignment core operating on pre-extracted line data and seed projections.
+    """Align lines from ``prepare_line_data`` and ``project_seed_points`` output.
 
-    Behaviorally identical to :func:`linestring_alignment` but accepts
-    already-extracted ``(coords, distances, length)`` triples and the three seed
-    projection distances (``reference.project`` of the target start/mid/end
-    points). This lets the batch path cache the expensive per-segment work
-    (coordinate extraction and the target midpoint interpolate) and issue a single
-    batched projection per pair, while keeping the seeds bit-identical to the
-    original GEOS-based computation.
-
-    Callers must guarantee ``ref_length > 0`` and ``target_length > 0``; the
-    zero-length short-circuit lives in the callers (which also skip seed
-    computation for degenerate lines, matching the original control flow).
+    Callers that align one road many times can keep that output instead of recomputing it.
+    Both lengths must be above zero.
     """
-    # Seed offset selection. The standard midpoint seed works well when lines
-    # overlap substantially, but for barely-overlapping lines (e.g. two collinear
-    # roads meeting at a junction), the midpoint projects far from the actual
-    # overlap zone, and the grid search + ternary refinement can't bridge the gap.
-    # We evaluate endpoint-based seeds and switch only when dramatically better.
     buffer_distance_for_seed = (
         _SEED_BUFFER_FRACTION
         * min(ref_length, target_length)
@@ -741,13 +642,7 @@ def align_prepared_lines(
         tgt_distances: np.ndarray,
         endpoint_seed_candidates: list[float],
     ) -> tuple[float, float]:
-        """Run grid+ternary from midpoint seed and optionally an endpoint seed.
-
-        For barely-overlapping lines, endpoint seeds can score much better at the
-        seed point, but a high seed score doesn't guarantee the grid+ternary search
-        converges to a better final offset. So we run from both seeds and keep
-        whichever produces the better final score.
-        """
+        """Search from the midpoint, and from an end if that looks far better."""
         mp_score = _get_score_numba(
             ref_coords,
             ref_distances,
@@ -906,12 +801,7 @@ def align_prepared_lines(
             dataset_end_frac=unit_clamp(target_end_frac),
         )
     else:
-        # If the backward alignment was better, the target fractions must be flipped
-        # back into the target's own coordinate order. Because the target was
-        # digitized opposite to the reference, the resulting dataset_start_frac
-        # (target coord[0]) is the physically OPPOSITE end from the reference's
-        # overture_start_frac. Flag is_reversed so directional consumers can pair
-        # the correct physical ends (see AlignmentResult.target_from_frac).
+        # Express the target fractions in the target's own direction again.
         return AlignmentResult(
             overture_start_frac=unit_clamp(ref_start_frac),
             overture_end_frac=unit_clamp(ref_end_frac),
@@ -922,17 +812,7 @@ def align_prepared_lines(
 
 
 def create_subline(line: LineString, start_frac: float, end_frac: float) -> LineString | None:
-    """
-    Extracts a sub-linestring from a LineString given start and end fractions.
-
-    Args:
-        line: The input Shapely LineString.
-        start_frac: The normalized start distance (0.0 to 1.0).
-        end_frac: The normalized end distance (0.0 to 1.0).
-
-    Returns:
-        A new LineString representing the segment, or None if the input is invalid.
-    """
+    """Return the part of a line between two fractions, or None when it has no length."""
     if line is None or line.is_empty:
         return None
 
@@ -962,70 +842,23 @@ def create_subline(line: LineString, start_frac: float, end_frac: float) -> Line
     return result
 
 
-def compute_coverage_features(
-    alignment: AlignmentResult | None, return_none_on_failure: bool = False
-) -> dict[str, float | None]:
-    """Compute coverage features from an alignment result.
-
-    These features are used by the ML model to learn appropriate overlap
-    thresholds rather than applying hard filters.
-
-    Args:
-        alignment: AlignmentResult from linestring_alignment, or None if the
-                   alignment computation failed or is missing
-        return_none_on_failure: If True, return None values when alignment is None
-                                (for explicit failure handling). If False (default),
-                                return 0.0 values for backward compatibility.
-
-    Returns:
-        Dict with coverage features:
-        - ref_coverage: Fraction of reference covered (0-1)
-        - target_coverage: Fraction of target covered (0-1)
-        - min_coverage: Minimum of the two coverages
-        - coverage_ratio: Symmetry of coverage (min/max)
-        - max_coverage: Maximum of the two coverages (robust to asymmetric
-          segmentation, where a short segment matched onto a much longer one
-          yields a low min_coverage/coverage_ratio despite a genuine match)
-
-        None values are not a normal feature output: they signal that the
-        alignment computation failed or is missing (alignment=None with
-        return_none_on_failure=True). Callers in the ML pipeline convert them
-        to NaN — see compute_pair_features() in compute.py — which XGBoost
-        routes natively as missing values (no imputation). This keeps a
-        computation failure distinct from a genuine "no overlap" 0.0 signal.
-    """
+def compute_coverage_features(alignment: AlignmentResult | None) -> dict[str, float]:
+    """Describe how much of each line overlaps. A missing alignment gives NaN, not 0."""
     if alignment is None:
-        if return_none_on_failure:
-            # Explicit failure - callers convert these Nones to NaN for
-            # XGBoost's native missing-value handling (no imputation)
-            return {
-                "ref_coverage": None,
-                "target_coverage": None,
-                "min_coverage": None,
-                "coverage_ratio": None,
-                "max_coverage": None,
-            }
-        else:
-            # Backward compatible - return 0.0 values
-            return {
-                "ref_coverage": 0.0,
-                "target_coverage": 0.0,
-                "min_coverage": 0.0,
-                "coverage_ratio": 0.0,
-                "max_coverage": 0.0,
-            }
-
-    ref_cov = alignment.overture_coverage
-    target_cov = alignment.dataset_coverage
-
-    min_cov = min(ref_cov, target_cov)
-    max_cov = max(ref_cov, target_cov)
-    coverage_ratio = min_cov / max_cov if max_cov > 0 else 0.0
-
+        names = (
+            "ref_coverage",
+            "target_coverage",
+            "min_coverage",
+            "coverage_ratio",
+            "max_coverage",
+        )
+        return dict.fromkeys(names, float("nan"))
+    ref, target = alignment.overture_coverage, alignment.dataset_coverage
+    low, high = min(ref, target), max(ref, target)
     return {
-        "ref_coverage": ref_cov,
-        "target_coverage": target_cov,
-        "min_coverage": min_cov,
-        "coverage_ratio": coverage_ratio,
-        "max_coverage": max_cov,
+        "ref_coverage": ref,
+        "target_coverage": target,
+        "min_coverage": low,
+        "coverage_ratio": low / high if high > 0 else 0.0,
+        "max_coverage": high,
     }

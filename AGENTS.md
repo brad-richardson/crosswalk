@@ -35,15 +35,10 @@ uv run crosswalk --help
 
 ## Code map
 
-- **Engine** (becomes the `crosswalk_engine` distribution in roadmap 1.1): `matching/` (alignment, ML, optimizer), `features/`, `blocking/`, `resolution/`, `resolver/`, `topology/`, `pipeline/`, `utils/` (crs, linear_ref, geometry), `spatial.py`, `spark.py`, `model_export.py`, `_model/` (shipped artifacts), `config.py`, `errors.py`, `provenance.py`, `filenames.py`, `eval_utils.py`.
-- **Lab**: `agent_labeling/`, `labeling/`, `factory/`, `web/`, `fetch/`, `datasets/`, `quality/`, `integration/`, `integration_qa/`, `post_integration/`, `screen/`, `classification/`, `validation/`, `cli/`.
-- **The engine → lab boundary doesn't hold yet.** Known violations, to be removed in 1.1:
-  - `matching/ml.py` → `labeling`;
-  - `resolver/*` → `agent_labeling`;
-  - `pipeline/runner.py` → `fetch`, `datasets`;
-  - `blocking/spatial_index.py` → data loading.
-
-  Don't add new ones.
+- **Engine** (`engine/crosswalk_engine/`): alignment and the 34 pair-local features, as a self-contained package meant to be copied into other repos. Its rules are in [`engine/README.md`](engine/README.md); the main one is that it never imports `crosswalk`. Training uses the same functions, so changing a value here needs a `FEATURE_VERSION` bump and a retrain. It ships inside the `crosswalk-py` wheel.
+- **Matching** (`src/crosswalk/`): `matching/` (ML, optimizer), `features/` (network features, and the 83-feature assembly), `blocking/`, `resolution/`, `resolver/`, `topology/`, `pipeline/`, `utils/` (crs, linear_ref, geometry), `spatial.py`, `spark.py`, `model_export.py`, `_model/` (shipped artifacts), `config.py`, `errors.py`, `provenance.py`, `filenames.py`, `eval_utils.py`.
+- **Lab** (`src/crosswalk/`): `agent_labeling/`, `labeling/`, `factory/`, `web/`, `fetch/`, `datasets/`, `quality/`, `integration/`, `integration_qa/`, `post_integration/`, `screen/`, `classification/`, `validation/`, `cli/`.
+- Matching code still imports lab code in a few places (`matching/ml.py`, `resolver/*`, `pipeline/runner.py`, `blocking/spatial_index.py`). Don't add more.
 - `mbench/`: benchmark harness (own tests in CI). `research/`: dated experiment write-ups and scripts (history; not imported by `src/`).
 
 ## Invariants

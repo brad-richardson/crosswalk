@@ -37,8 +37,6 @@ Metric Selection Rationale:
 - **buffer_iou**: Intersection-over-Union of buffered geometries. Robust to small
   positional offsets and segmentation. Good general-purpose similarity metric.
 
-- **overlap_ratio**: What fraction of line A falls within line B's buffer? Answers
-  "how much of this segment has a corresponding segment in the other dataset?"
 
 - **heading_delta**: Overall direction difference. Handles bidirectional roads
   (0° and 180° both score well). Helps distinguish parallel roads from the same road.
@@ -198,11 +196,6 @@ class GeometricFeatures(NamedTuple):
     Accounts for bidirectional roads (0° and 180° both indicate alignment).
     Helps distinguish parallel roads from the same road."""
 
-    overlap_ratio: float
-    """Fraction of line_a that falls within line_b's buffer (0-1).
-    Answers: 'how much of this segment has a corresponding segment?'
-    Useful for detecting segmentation mismatches."""
-
     collinear_gap_ratio: float
     """Penalizes collinear segments with poor along-track overlap (0-1).
     1.0 = not collinear OR collinear with good overlap (no penalty)
@@ -243,10 +236,8 @@ def compute_geometric_features(
     batch = compute_geometric_features_batch(arr_a, arr_b)
 
     # Non-batchable per-pair ops
-    coords_a = np.array(line_a.coords)
-    coords_b = np.array(line_b.coords)
-    mean_h, p95_h = compute_hausdorff_stats(line_a, line_b, coords_a=coords_a, coords_b=coords_b)
-    collinear = compute_collinear_gap_ratio(line_a, line_b, coords_a=coords_a, coords_b=coords_b)
+    mean_h, p95_h = compute_hausdorff_stats(line_a, line_b)
+    collinear = compute_collinear_gap_ratio(line_a, line_b)
 
     return GeometricFeatures(
         hausdorff_distance=float(batch.hausdorff_distances[0]),
@@ -255,7 +246,6 @@ def compute_geometric_features(
         buffer_iou_5m=float(batch.buffer_iou_5m[0]),
         buffer_iou_15m=float(batch.buffer_iou_15m[0]),
         heading_delta=float(batch.heading_deltas[0]),
-        overlap_ratio=float(batch.overlap_ratios[0]),
         collinear_gap_ratio=collinear,
     )
 
@@ -308,25 +298,6 @@ def _angle_diff(a: float, b: float) -> float:
     opposite_diff = abs(180 - diff)
 
     return min(diff, opposite_diff)
-
-
-def _overlap_ratio(line_a: LineString, buf_b: "Polygon") -> float:
-    """Compute the ratio of line_a that overlaps with line_b's buffer.
-
-    Args:
-        line_a: Line to measure overlap for
-        buf_b: Pre-computed buffer polygon of line_b
-
-    Returns:
-        Fraction of line_a length that falls within buf_b (0 to 1)
-    """
-    overlap = line_a.intersection(buf_b)
-
-    if overlap.is_empty:
-        return 0.0
-
-    overlap_length = overlap.length if hasattr(overlap, "length") else 0.0
-    return overlap_length / line_a.length if line_a.length > 0 else 0.0
 
 
 def compute_segment_heading(line: LineString) -> float:
