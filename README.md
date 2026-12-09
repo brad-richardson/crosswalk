@@ -35,7 +35,7 @@ Crosswalk determines which local segments correspond to Overture GERS segments, 
 
 ## Pipeline Stages
 
-The conflation pipeline has two stages. See [docs/MATCHING_MERGING_RULES.md](docs/MATCHING_MERGING_RULES.md) for the full canonical ruleset.
+The conflation pipeline has two stages. See [docs/MATCHING_MERGING_RULES.md](docs/MATCHING_MERGING_RULES.md) for the full canonical ruleset, and [docs/AMBIGUOUS_CASES.md](docs/AMBIGUOUS_CASES.md) for pairs where the answer is unclear or depends on the use.
 
 1. **Stitch** (`crosswalk stitch`) — Candidate generation, feature computation, ML pair scoring, and M:N optimization. Pair matching is intentionally recall-biased (over-matching is acceptable). Graph-level resolution *(planned)* will add junction consistency enforcement, conflict resolution, and confidence promotion/demotion based on neighborhood context. ([Section 1](docs/MATCHING_MERGING_RULES.md#section-1-pair-matching-rules-pure-identity), [Section 2](docs/MATCHING_MERGING_RULES.md#section-2-graph-level-resolution-planned))
 

@@ -1,6 +1,6 @@
 # Matching & Merging Rules — Canonical Ruleset
 
-Defines the two-stage pipeline for road network conflation: **stitch** (pair matching + graph-level resolution + M:N optimization) and **merge** (network integration). The README has a concise summary; this document is the full reference.
+Defines the two-stage pipeline for road network conflation: **stitch** (pair matching + graph-level resolution + M:N optimization) and **merge** (network integration). The README has a concise summary; this document is the full reference. For pairs where the answer is unclear or depends on the use, see [AMBIGUOUS_CASES.md](AMBIGUOUS_CASES.md).
 
 ### Pipeline Contract
 
