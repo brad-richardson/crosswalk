@@ -1,6 +1,6 @@
 {
   "code": {
-    "/home/brad/dev/crosswalk/scripts/run_stitch_supervision_experiment.py": "b902f4677b8e276e06f7f21192553a761d715298b710cb86efabcc74062976bf",
+    "scripts/run_stitch_supervision_experiment.py": "b902f4677b8e276e06f7f21192553a761d715298b710cb86efabcc74062976bf",
     "src/crosswalk/resolver/evaluate.py": "e7610dc53a12da49e96dd1449c7ed9c335a05aedcb14be2a429be7c751ce3c37",
     "src/crosswalk/resolver/evaluation_set.py": "ea0fa00301eebe043b636094c39ac3d273a664df642997ba1e5c64b1cd28a2da",
     "src/crosswalk/resolver/extract.py": "62d069f8b57f02bcd04e5924a08cf47e86284277ca0171f63f8466348a3a2e88",

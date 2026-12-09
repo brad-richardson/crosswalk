@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 # Add matcher to path for script execution
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
 import geopandas as gpd
 from loguru import logger

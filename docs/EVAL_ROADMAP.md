@@ -241,7 +241,7 @@ now stale, so **retraining and the ablation require a coordinated backfill first
 ### Task 3: Re-run the category ablation
 
 The Feb 2026 verdicts in `docs/ablation_and_dataset_coverage_feb2026.md` are stale
-against this codebase. `scripts/ablation_study.py` already derives its categories
+against this codebase. `research/scripts/ablation_study.py` already derives its categories
 from `config.FEATURE_CATEGORIES`, so it picks up the new columns with no change.
 Resume with:
 
@@ -257,8 +257,8 @@ uv run crosswalk train
 uv run crosswalk export-spark-model
 
 # 4. Re-run the category ablation and compare against Feb 2026.
-uv run python scripts/ablation_study.py --mode category \
-    --output benchmarks/ablation_2026_07
+uv run python research/scripts/ablation_study.py --mode category \
+    --output research/results/ablation_2026_07
 
 # 5. Supersede docs/ablation_and_dataset_coverage_feb2026.md with the new verdicts,
 #    paying attention to: Topology (does target-native recover the lost holdout?),

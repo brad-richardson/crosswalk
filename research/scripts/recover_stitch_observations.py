@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Recover scoped weak observations from existing votes; never export human labels.
 
-uv run python scripts/recover_stitch_observations.py --out data/experiments/stitch-supervision/batch1
+uv run python research/scripts/recover_stitch_observations.py --out data/experiments/stitch-supervision/batch1
 """
 
 from __future__ import annotations

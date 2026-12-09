@@ -67,7 +67,7 @@ is not a compelling reason to drop.
 
 ## 3. Value — marginal, and the diverse-geography thesis does NOT extend to graphlets
 
-**Category ablation (July, `benchmarks/ablation_2026_07/`, 5,487 pairs, 83 features):**
+**Category ablation (July, `research/results/ablation_2026_07/`, 5,487 pairs, 83 features):**
 `graphlet` F1 delta = **−0.0016**, classified **"redundant"** (`ablation_results.csv`).
 That is smaller in magnitude than one CV-F1 std (0.0062) — statistically indistinguishable
 from "removing does nothing." It is the 3rd-weakest of 17 categories; only `vertex_density`

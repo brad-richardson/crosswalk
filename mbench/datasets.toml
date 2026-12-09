@@ -92,7 +92,7 @@ connectors = "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet"
 
 # target re-keyed from ArcGIS OBJECTID to stable SDOT COMPKEY, and
 # labels/stitching migrated to COMPKEY to match. The re-key is applied in place
-# to the canonical v1.0 snapshot (scripts/rekey_seattle_target.py); the earlier
+# to the canonical v1.0 snapshot (research/scripts/rekey_seattle_target.py); the earlier
 # v2.0 sidecar pointer referenced a file that never existed on the pipeline host.
 [datasets.us_seattle_sidewalks]
 reference = "us_seattle_sidewalks_overture_segments_v1.0.parquet"

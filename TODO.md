@@ -220,7 +220,7 @@ To re-run a similar wave (needs `META_API_KEY` in the environment and
 
 ```bash
 set -a; . ./.env; set +a
-PATH=/home/brad/.opencode/bin:$PATH UV_CACHE_DIR=/tmp/uv-cache uv run python \
+PATH="$HOME/.opencode/bin:$PATH" UV_CACHE_DIR=/tmp/uv-cache uv run python \
   scripts/run_physical_stitch_wave.py \
   data/agents/stitching/batches/physical_context_v7_20260715_manifest.json \
   --group-workers 2
@@ -400,7 +400,7 @@ lost:
 
 ```bash
 set -a; . ./.env; set +a
-PATH=/home/brad/.opencode/bin:$PATH UV_CACHE_DIR=/tmp/uv-cache uv run python \
+PATH="$HOME/.opencode/bin:$PATH" UV_CACHE_DIR=/tmp/uv-cache uv run python \
   scripts/run_physical_stitch_wave.py \
   data/agents/stitching/batches/physical_context_v8_20260717_manifest.json \
   --group-workers 2

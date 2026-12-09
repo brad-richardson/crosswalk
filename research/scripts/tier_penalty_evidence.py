@@ -17,7 +17,7 @@ branches, so the constants can be checked against observed behaviour instead of
 intuition.
 
 Usage:
-  uv run python scripts/tier_penalty_evidence.py [--include-agent] [--min-n 3]
+  uv run python research/scripts/tier_penalty_evidence.py [--include-agent] [--min-n 3]
 
 CAVEAT, stated up front: labeled pairs are adjudicated *candidates*, not a
 random sample of all pairs. They are enriched for hard/ambiguous cases, so the

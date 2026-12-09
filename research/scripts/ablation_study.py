@@ -8,22 +8,22 @@ as a diagnostic but is not used to recommend feature removal.
 
 Usage:
     # Full study (baseline + single features + categories)
-    python scripts/ablation_study.py
+    python research/scripts/ablation_study.py
 
     # Single-feature ablations only
-    python scripts/ablation_study.py --mode single
+    python research/scripts/ablation_study.py --mode single
 
     # Category ablations only
-    python scripts/ablation_study.py --mode category
+    python research/scripts/ablation_study.py --mode category
 
     # Each category by itself (standalone signal / redundancy check)
-    python scripts/ablation_study.py --mode category-only
+    python research/scripts/ablation_study.py --mode category-only
 
     # Missing/constant feature families by dataset (no model training)
-    python scripts/ablation_study.py --mode coverage
+    python research/scripts/ablation_study.py --mode coverage
 
     # Custom output
-    python scripts/ablation_study.py --output benchmarks/ablation_2026_02_01
+    python research/scripts/ablation_study.py --output benchmarks/ablation_2026_02_01
 """
 
 import argparse
@@ -40,7 +40,7 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GroupKFold
 
 # Add matcher to path
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
 from crosswalk.config import FEATURE_CATEGORIES as CONFIG_CATEGORIES
 from crosswalk.config import FEATURE_COLUMNS, METRIC_AVERAGE

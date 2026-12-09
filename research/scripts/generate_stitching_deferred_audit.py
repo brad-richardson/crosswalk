@@ -14,7 +14,7 @@ from crosswalk.resolver.extract import (
     load_stitching_labels,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = PROJECT_ROOT / "research/stitching_deferred_audit.json"
 SOURCE_COMMIT = "9adfdefa7a5893dea207bbdd17db828013d6644f"
 SOURCE_TREE = "00418f8e72b8f60409bd2ad79cf12f5b98de40ff"

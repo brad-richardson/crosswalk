@@ -8,7 +8,7 @@ labels had already moved from volatile ArcGIS `OBJECTID` values to stable SDOT
 `COMPKEY` values, while the local raw target and groups sidecar were still
 OBJECTID-keyed.
 
-The local target was rekeyed with the audited `scripts/rekey_seattle_target.py`
+The local target was rekeyed with the audited `research/scripts/rekey_seattle_target.py`
 flow. PR #415 initially applied 18 collision-free 1:1 group-ID moves, but that
 regeneration used a stale local Overture `2026-01-21.0` file even though the
 dataset YAML recorded the later release.
@@ -28,7 +28,7 @@ old/new group ID.
 ## Reproduction
 
 ```bash
-uv run python scripts/rekey_seattle_target.py --apply
+uv run python research/scripts/rekey_seattle_target.py --apply
 uv run crosswalk data fetch reference us_seattle_sidewalks \
   --source overture --force
 uv run crosswalk stitch us_seattle_sidewalks -w 1

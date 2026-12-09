@@ -9,7 +9,7 @@ optimizer baseline.
 Example:
 
     uv run python scripts/build_resolver_dataset.py \
-        --data-root /Users/bradrichardson/dev/matcher \
+        --data-root . \
         --dataset us_boston_streets --dataset us_seattle_sidewalks \
         --out /tmp/resolver_edges.parquet --with-votes
 """

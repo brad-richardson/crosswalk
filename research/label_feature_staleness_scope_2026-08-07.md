@@ -9,7 +9,7 @@
 raw data. Training and the LOO gate consume the stored values, so the model is
 being fit on inputs that no longer describe the data — silent train/test skew.
 
-Measured with `scripts/tier_penalty_evidence.py`'s loader plus an in-memory
+Measured with `research/scripts/tier_penalty_evidence.py`'s loader plus an in-memory
 recompute (`class_similarity` depends only on class/subclass strings, so it can
 be recomputed without the feature pipeline). It is a **lower bound** on total
 staleness: geometry-dependent features drift too wherever raw geometry was
@@ -63,8 +63,8 @@ a new id scheme, orphaning every label against it. `backfill --skip-missing`
 
 **All 511 orphaned labels retain their stored `target_geometry` (100%)**, so
 they are recoverable by geometric re-keying rather than re-labeling — the same
-approach as the existing `scripts/rekey_seattle_target.py` /
-`scripts/migrate_seattle_compkey.py`.
+approach as the existing `research/scripts/rekey_seattle_target.py` /
+`research/scripts/migrate_seattle_compkey.py`.
 
 **Consequence for scope: no `FEATURE_VERSION` bump is required** (feature
 computation logic is unchanged), but a **re-key step must precede the backfill**
@@ -338,14 +338,14 @@ model fixed, which is the right way to isolate the feature's effect but the
 wrong way to estimate the end-to-end effect.
 
 Harnesses, both committed so this can be re-run rather than taken on trust:
-`scripts/tier_penalty_evidence.py` (the empirical P(match) evidence) and
-`scripts/class_sim_ablation.py` (the ablation above). The ablation needs no
+`research/scripts/tier_penalty_evidence.py` (the empirical P(match) evidence) and
+`research/scripts/class_sim_ablation.py` (the ablation above). The ablation needs no
 backfill, FEATURE_VERSION bump, or retrain -- `class_similarity` depends only on
 the class/subclass strings, so each variant is applied to the labeled feature
 matrix in memory and scored with the real LOO-by-type CV:
 
 ```bash
-uv run python scripts/class_sim_ablation.py
+uv run python research/scripts/class_sim_ablation.py
 ```
 
 Every figure in the table above is that script's output (seed 42, 33 folds).
