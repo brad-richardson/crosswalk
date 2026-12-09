@@ -117,6 +117,7 @@ Audit a sample of positives and of negatives by hand. Pin OSM versions and Overt
 | 3.2 | **Started 2026-12-08** (`matching/interval_assignment.py`, off by default: `MATCHER_LINK_ASSIGNMENT=interval`). **Interval assignment, prototyped on the 1.7 cases first:** maximise Σ covered length × (utility of `p` vs abstaining). Overlap is allowed only where the 1.7 rules sanction it (e.g. a centreline matching both carriageways), plus a connectivity bonus. Per-ref dynamic programming can't enforce shared target capacity or connectivity on its own, so expect a global step (an ILP/min-cost-flow over a component, or per-ref DP with iterative reconciliation). | Deterministic and explainable. The utility makes weak isolated matches cost something rather than add free length. |
 | 3.3 | **Three-way A/B, then delete:** (a) the current optimizer + glue prune + resolver prune with allowlist; (b) the learned resolver with the fixes from `research/resolver_gap_diagnosis_2026-09-21.md` (`scale_pos_weight=1`, the optimizer's own decision as a feature; reported edge-F1 0.949 vs the optimizer's 0.943 on 319 groups); (c) interval assignment. Keep the winner, or (c) with (b) as a learned scorer. Delete the rest, plus the allowlist and the calibration-aware switching. | Re-derive anything tuned to the old resolver's 0.23 behaviour. |
 | 3.4 | Expose the resolver through the engine wheel | → Hand-off H6. |
+| 3.5 | **Tag unclear links with a reason** (next block, short piece in a junction, parallel line and so on), including the ones that are dropped, so each use can filter for itself. Named profiles are sets of those filters; build them only when a second real use needs different answers. | The reasons follow [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md). Tags don't change which links are chosen by default. |
 
 ---
 
@@ -207,3 +208,4 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - Two parallel city lines along one Overture road both link to it. MI-2 already allows this.
 - 2026-12-08: interval assignment (3.2) is in the pipeline, off by default. The comparison with a learned resolver (3.3) comes before any change of default.
   - Parallel city lines may all link to one Overture road, but a link under 10 m is dropped when a longer one covers the same stretch (2026-12-09).
+- 2026-12-09: **one definition for labels and the model: the same physical road** (Brad). Use cases that need other answers filter the links afterwards (3.5). [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md) lists the hard cases and where the answer changed.
