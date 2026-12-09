@@ -56,7 +56,7 @@ from .calibration import (
 from .types import MatchDecision, MatchResult
 
 # Default XGBoost hyperparameters (F1-optimized via Optuna tuning).
-# Updated by scripts/tune_model.py; used by MLMatcher.train() and scripts/ablation_study.py.
+# Updated by scripts/tune_model.py; used by MLMatcher.train() and research/scripts/ablation_study.py.
 #
 # Produced 2026-07-02 by scripts/tune_model.py (leakage-free protocol):
 # 100 Optuna trials (TPESampler seed=42), objective = mean binary F1 over
