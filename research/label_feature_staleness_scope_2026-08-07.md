@@ -106,7 +106,7 @@ stale.
    uses. (Current measured baseline: road_good 0.9007, road_poor 0.9282,
    sidewalk 0.8584, other 0.9090.)
 2. ~~**Re-key the 511 orphaned labels FIRST.**~~ **DONE 2026-08-07** —
-   `research/scripts/rekey_orphaned_labels.py`, **493 of 511 rows recovered (96.5%)**.
+   `scripts/rekey_orphaned_labels.py`, **493 of 511 rows recovered (96.5%)**.
    See "Re-key result" below.
 3. **Global backfill.** `crosswalk backfill --include-agent` across all
    datasets (5,487 human + 1,051 agent). Default `--skip-missing` tolerates
@@ -134,7 +134,7 @@ datasets, several much larger (London 300k, São Paulo, Sydney), expect
 
 ## Re-key result (step 2, executed 2026-08-07)
 
-`research/scripts/rekey_orphaned_labels.py --apply`. Two-tier matching against the
+`scripts/rekey_orphaned_labels.py --apply`. Two-tier matching against the
 `target_geometry` retained in `labels/data/`: exact WKB equality, then Hausdorff
 ≤ 0.5 m with **exactly one** candidate in range (ambiguity is refused, never
 guessed — a mis-keyed label poisons training data, which is worse than a

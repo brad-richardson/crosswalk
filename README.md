@@ -247,7 +247,7 @@ See [docs/DATASET_INGESTION.md](docs/DATASET_INGESTION.md) for detailed instruct
 
 ### Step 2: Stitch (Feature Computation + Matching + Optimization)
 
-The shipped model uses 83 features for each candidate pair across 17 categories (`FEATURE_COLUMNS` in `config.py`). The engine (`engine/crosswalk_engine/`) computes the 34 pair-local ones that its Spark model uses:
+The shipped model uses 83 features for each candidate pair across 17 categories (`FEATURE_COLUMNS` in `config.py`). The engine (`engine/crosswalk_engine/`) computes the 34 pair-local ones, a subset of these, which its Spark model uses. All 83 by category:
 
 | Category | Count | Examples |
 |----------|-------|----------|

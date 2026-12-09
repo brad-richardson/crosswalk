@@ -2,6 +2,8 @@
 
 February 2026
 
+Data: February run in `research/results/ablation_2026_02/`, July re-run in `research/results/ablation_2026_07/`.
+
 > **⚠️ SUPERSEDED (2026-07-04) — see "July 2026 re-run" below.** The Feb 2026
 > per-category verdicts predate the July feature-audit series (#248–#256) and the
 > topology/endpoint follow-ups (#257: target-native topology re-added,

@@ -14,7 +14,7 @@ routing's deterministic class-consistency gate
   road_class_mode(), is_cross_mode_edge().
 
 Usage:
-  uv run python research/scripts/cross_mode_audit.py [--release 2026-06-17.0] \
+  uv run python scripts/cross_mode_audit.py [--release 2026-06-17.0] \
       [--data-root .] [--conf-threshold 0.8] \
       [--examples 5] [--json OUT.json]
 
@@ -230,7 +230,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--data-root",
-        default=str(Path(__file__).resolve().parents[2]),
+        default=str(Path(__file__).resolve().parent.parent),
         help="Repo root holding data/ and datasets/ (default: this checkout)",
     )
     ap.add_argument("--release", default="2026-06-17.0")

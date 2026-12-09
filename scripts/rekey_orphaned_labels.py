@@ -90,10 +90,10 @@ Safety
 
 Usage
 -----
-  uv run python research/scripts/rekey_orphaned_labels.py                  # dry run, all
-  uv run python research/scripts/rekey_orphaned_labels.py -D us_utah_slc_roads
-  uv run python research/scripts/rekey_orphaned_labels.py --tol 0.5 --apply
-  uv run python research/scripts/rekey_orphaned_labels.py --side ref       # after a
+  uv run python scripts/rekey_orphaned_labels.py                  # dry run, all
+  uv run python scripts/rekey_orphaned_labels.py -D us_utah_slc_roads
+  uv run python scripts/rekey_orphaned_labels.py --tol 0.5 --apply
+  uv run python scripts/rekey_orphaned_labels.py --side ref       # after a
                                                   # reference release bump
 """
 

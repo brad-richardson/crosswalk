@@ -5,7 +5,7 @@ cross-mode defect: cycleway/footpath features matched to parallel ROAD
 centerlines (or vice versa) at high confidence. Positive control:
 `co_bogota_bike_network` (on `quality_hold` since 2026-07-06 for exactly this).
 
-- Script: `research/scripts/cross_mode_audit.py` (re-runnable; writes full per-dataset
+- Script: `scripts/cross_mode_audit.py` (re-runnable; writes full per-dataset
   JSON with `--json`)
 - Inputs: `data/factory/release=2026-06-17.0/dataset=*/bridge.parquet`
   (rows with `match_decision == "match"`), joined to `class` from
@@ -240,7 +240,7 @@ shared foot+cycle, so neither `footway` nor `cycleway` fits.
 Executed: `crosswalk data fetch target fi_helsinki_roads --force` →
 `crosswalk factory run fi_helsinki_roads -j 12 --force` (reference **not**
 re-fetched; still the pinned `2026-06-17.0` Overture segments) →
-`research/scripts/cross_mode_audit.py`.
+`scripts/cross_mode_audit.py`.
 
 ### The delta is almost purely the mapping fix
 
