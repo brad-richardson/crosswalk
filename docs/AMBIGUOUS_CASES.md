@@ -29,7 +29,7 @@ The default suits linking data to stable Overture IDs. Other uses may want somet
 Both lines are on the same street, but they are neighbouring blocks. They overlap only because the two networks draw the junction a few metres apart.
 
 - **Why it's hard:** name, class and direction all agree, and the lines do touch. It looks like a match until you ask whether the two *pieces* cover the same stretch.
-- **Now:** no match when the overlap is under 10 m and under half of both lines (MI-3).
+- **Now:** labels and interval say no match when the overlap is under 10 m and under half of both lines (MI-3). Grouping drops these only under 5 m.
 - **Example:** Gascoigne Road, Sydney, 7 m.
 
 ### 2. A larger shift
@@ -50,7 +50,7 @@ One network has a single junction where the other has several, or a fork where t
 Overture draws a divided road as two lines, with a short piece of the cross street between them. The city draws one line, so its junction falls in the middle of that piece.
 
 - **Why it's hard:** the city has no equivalent piece. Each of the two city blocks covers about half of it, so a few centimetres can decide which side of the 50% limit a block falls on.
-- **Now:** no match for a block that covers less than half and under 10 m. Where no other city line runs along the piece, it can end up with no link.
+- **Now:** labels and interval say no match for a block that covers less than half of the piece and under 10 m. Where no other city line runs along the piece, it can end up with no link. Grouping drops these only under 5 m.
 - **Example:** Choa Chu Kang Avenue 3, Singapore, 43% of a 13 m piece.
 
 ### 5. A city piece across a junction
@@ -64,29 +64,29 @@ The reverse of case 4: the city has a short piece inside the junction, and two O
 The two networks split a road at different points, so one branch runs along the shared part of the other network for a while.
 
 - **Why it's hard:** along that stretch the lines really are close and parallel, but the branch is a different road.
-- **Now:** interval links them, which looks wrong. Extending the junction rule to 15 or 20 m where another city line covers the stretch didn't fix either example, and at 20 m it dropped links that looked right.
+- **Now:** interval links the two examples, and Brad questioned both links. Extending the junction rule to 15 or 20 m where another city line covers the stretch didn't fix either example, and at 20 m it dropped links that looked right.
 - **Examples:** Phillips Avenue, Singapore, 13 m; a track named Arthurs, Sydney, 15 m.
 
 ### 7. A short centreline inside a junction
 The city draws two carriageways that merge into one short line at each junction. Overture keeps them apart.
 
 - **Why it's hard:** one centreline may match both carriageways (MI-2), but these pieces are only a few metres long and lie between them.
-- **Now:** interval drops links under 10 m when a longer city line covers the same stretch. Whether these pieces should link is open.
-- **Examples:** To Kwa Wan Road and Oi Shun Road, Hong Kong. A similar piece of Chatham Road North lies beside the East Kowloon Corridor, which is a different road.
+- **Now:** interval drops links under 10 m when a longer city line covers the same stretch. Brad also questioned these links, so dropping them fits.
+- **Examples:** To Kwa Wan Road and Oi Shun Road, Hong Kong.
 
 ### 8. A roundabout
 One network draws a full circle or spokes to its centre. The other draws a different shape, or stops at the edge.
 
 - **Why it's hard:** the lines cross and run side by side without being the same piece.
 - **Now:** no rule. Spokes with an overlap under 5 m that cover less than half of both lines are dropped.
-- **Examples:** Blamey Street, Sydney, linked with a confidence of only 0.52; the roundabout at Queen Street, Sydney.
+- **Examples:** Blamey Street, Sydney, which interval links with a confidence of only 0.52, and a piece inside the Queen Street roundabout, Sydney, which it doesn't link. Brad questioned both links.
 
 ### 9. Two city lines along one Overture road
 They can be two carriageways or the same road drawn twice, and the city data often doesn't say.
 
 - **Why it's hard:** for two carriageways both links are right. For a duplicate, one would be enough.
 - **Now:** both link in interval. Grouping may keep only one.
-- **Example:** Avenida da Liberdade, São Paulo.
+- **Examples:** Pandurang Budhkar Marg, Mumbai, with a city line on each side of the Overture line; Avenida da Liberdade, São Paulo, where the two city lines are nearly identical.
 
 ### 10. A street or a footway
 The city calls it a residential street because there are houses. OpenStreetMap calls it a footway because it is narrow and unpaved.
@@ -94,6 +94,13 @@ The city calls it a residential street because there are houses. OpenStreetMap c
 - **Why it's hard:** it's the same way on the ground, but the classes say otherwise. In most places a footway beside a street is a separate sidewalk.
 - **Now:** match when the footway is the only candidate. When a road runs along the same stretch, interval doesn't link the street to the footway. Brad advised not to give this case too much weight.
 - **Example:** an unnamed street in São Paulo.
+
+### 11. Stacked roads (not in the picture)
+A flyover runs above a street, so on a flat map the two lines lie side by side or on top of each other.
+
+- **Why it's hard:** it looks like one road, and two names can look like an old and a new name for the same street. The level or bridge information that tells them apart isn't visible in a plain drawing, and the city data may not have it.
+- **Now:** different roads, so no match (MI-1). When reviewing, check the level, the bridge flag and whether both networks have both roads.
+- **Example:** Chatham Road North and the East Kowloon Corridor above it, Hong Kong. Overture has the corridor as a bridge on level 2. The city has both roads too, but puts them on the same level.
 
 ### Short overlaps between footpaths
 Brad kept two overlaps under 5 m as matches, both between footpaths. One reason was that "there's nothing else here it would possibly match to". Making that a general rule for roads didn't work: it mostly kept roundabout spokes and pieces between carriageways. Instead, pairs of foot or cycle ways have a lower coverage limit. See [the study](../research/sliver_span_2026-12/README.md).
@@ -117,7 +124,7 @@ Most changes went from match to no match. The original labels followed a rule th
 - **Changing a rule:** check it against these cases, but don't tune it to them. There are few, and they were picked because they're hard.
 - **Adding a case:** say what it looks like, why it's hard, what we do now, and give an example.
 
-## Pairs that are still unclear
+## Pairs to report separately
 
 `match` is the current label. The others have no label: Massachusetts Avenue was picked in a separate review of whole roads, and "linked" or "not linked" is what interval does with one test model.
 
@@ -133,10 +140,10 @@ Most changes went from match to no match. The original labels followed a rule th
 | Mount Carmel Road | 3 | `in_mumbai_streets` | `fc354bf6-1426-4a24-9bfd-e9099cd3b9a1` | `mum_street_42999_88608b084d` | `match` |
 | Massachusetts Avenue | 5 | `us_boston_streets` | `031ee08a-a821-4305-882b-e6f2ea5f5542` | `us_boston_streets_2080_882a306633` | picked, marked unsure |
 | Massachusetts Avenue | 5 | `us_boston_streets` | `bedb964a-1c33-4760-9283-3e98a499ee74` | `us_boston_streets_2080_882a306633` | picked, marked unsure |
-| Phillips Avenue | 6 | `sg_singapore_roads` | `47396995-9664-43df-aaee-5389648d0a9e` | `sg_road_7d1a8bfc8b44_8865263657` | linked |
-| Arthurs (track) | 6 | `au_sydney_roads` | `a2e6d223-be47-4b3d-b23d-85c5113864c7` | `au_sydney_2508362_88be0e2ea9` | linked |
-| Blamey Street | 8 | `au_sydney_roads` | `a2f61ab2-8669-4256-9bf6-6368d3f584c9` | `au_sydney_2341822_88be08c857` | linked |
-| Queen Street roundabout | 8 | `au_sydney_roads` | `5a35b2bd-dfcc-4774-9421-9ee44de02279` | `au_sydney_2244872_88be08c925` | not linked |
-| Oi Shun Road | 7 | `hk_hongkong_roads` | `0af91fe0-0cf9-4f22-a886-7d06d4711e9a` | `hk_hongkong_63594_88411c86c9` | not linked |
-| To Kwa Wan Road | 7 | `hk_hongkong_roads` | `6bd4200d-c2f8-4abb-99e0-0c43620ef210` | `hk_hongkong_103568_88411c86b9` | not linked |
-| Chatham Road North | 7 | `hk_hongkong_roads` | `37a2e01a-a11a-470e-9aec-77f30ed63a6b` | `hk_hongkong_104620_88411c8695` | not linked |
+| Phillips Avenue | 6 | `sg_singapore_roads` | `47396995-9664-43df-aaee-5389648d0a9e` | `sg_road_7d1a8bfc8b44_8865263657` | linked, questioned by Brad |
+| Arthurs (track) | 6 | `au_sydney_roads` | `a2e6d223-be47-4b3d-b23d-85c5113864c7` | `au_sydney_2508362_88be0e2ea9` | linked, questioned by Brad |
+| Blamey Street | 8 | `au_sydney_roads` | `a2f61ab2-8669-4256-9bf6-6368d3f584c9` | `au_sydney_2341822_88be08c857` | linked, questioned by Brad |
+| Queen Street roundabout | 8 | `au_sydney_roads` | `5a35b2bd-dfcc-4774-9421-9ee44de02279` | `au_sydney_2244872_88be08c925` | not linked, as Brad expects |
+| Oi Shun Road | 7 | `hk_hongkong_roads` | `0af91fe0-0cf9-4f22-a886-7d06d4711e9a` | `hk_hongkong_63594_88411c86c9` | not linked, as Brad expects |
+| To Kwa Wan Road | 7 | `hk_hongkong_roads` | `6bd4200d-c2f8-4abb-99e0-0c43620ef210` | `hk_hongkong_103568_88411c86b9` | not linked, as Brad expects |
+| Chatham Road North | 11 | `hk_hongkong_roads` | `37a2e01a-a11a-470e-9aec-77f30ed63a6b` | `hk_hongkong_104620_88411c8695` | not linked, different roads |
