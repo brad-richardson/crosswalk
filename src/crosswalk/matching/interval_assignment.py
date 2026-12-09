@@ -11,8 +11,9 @@ An alternative to ``optimizer.optimize_matches_with_grouping``, used when
    likely.
 4. Two links compete when they cover the same stretch of one target line, unless
    they are two one-way lines in opposite directions on either side of it (one
-   centreline for two carriageways, rule MI-2). Links of different target lines
-   never compete: parallel target lines may all link to one reference line.
+   centreline for two carriageways, rule MI-2). Parallel target lines may all
+   link to one reference line, but a piece under 10 m competes with a longer
+   target line that covers the same stretch. Those are mostly stubs in junctions.
 5. Among competing links, keep the set with the largest sum of aligned metres
    times confidence above 0.5. Solved exactly for each connected group.
 """
@@ -47,6 +48,9 @@ MIN_CONFIDENCE = 0.5
 # neighbouring segments overlap a little at their common end.
 SHARED_MAX_M = 5.0
 SHARED_MAX_FRACTION = 0.3
+
+# A target line that covers less of a reference line than this is a short piece.
+SHORT_PIECE_MAX_M = 10.0
 
 # Rule MI-3: the same junction drawn in two places.
 JUNCTION_OVERLAP_MAX_M = 10.0
@@ -198,6 +202,13 @@ def _pairs_on_one_line(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return a, b, np.minimum(side.end[a], side.end[b]) - np.maximum(side.start[a], side.start[b])
 
 
+def _share_a_stretch(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Like ``_pairs_on_one_line``, plus whether they share more than neighbours would."""
+    a, b, shared = _pairs_on_one_line(side)
+    shorter = np.minimum(side.overlap[a], side.overlap[b])
+    return a, b, shared > np.minimum(SHARED_MAX_M, SHARED_MAX_FRACTION * shorter), shared
+
+
 def _find_sidewalk_fallbacks(ref: _Side, target: _Side, confidence: np.ndarray) -> np.ndarray:
     """Foot and cycle ways offered to a street that has a road on the same stretch."""
     unknown = np.isin(target.classes[target.row], list(UNKNOWN_CLASSES))
@@ -236,9 +247,7 @@ def _find_conflicts(ref: _Side, target: _Side) -> np.ndarray:
     """Pairs of candidates that can't both be links."""
     same_way, side = _compare_lines(ref, target)
     travel = ref.oneway * np.where(same_way, 1, -1)
-    a, b, shared = _pairs_on_one_line(target)
-    shorter = np.minimum(target.overlap[a], target.overlap[b])
-    compete = shared > np.minimum(SHARED_MAX_M, SHARED_MAX_FRACTION * shorter)
+    a, b, compete, _ = _share_a_stretch(target)
     carriageways = (
         (target.oneway[a] == 0)
         & (target.oneway[b] == 0)
@@ -246,7 +255,11 @@ def _find_conflicts(ref: _Side, target: _Side) -> np.ndarray:
         & (side[a] * side[b] < 0)
     )
     compete &= ~carriageways
-    return np.stack([a[compete], b[compete]], axis=1)
+    c, d, covered, shared = _share_a_stretch(ref)
+    covered &= np.minimum(ref.overlap[c], ref.overlap[d]) < SHORT_PIECE_MAX_M
+    covered &= shared < 0.5 * np.maximum(ref.overlap[c], ref.overlap[d])
+    on_target = np.stack([a[compete], b[compete]], axis=1)
+    return np.concatenate([on_target, np.stack([c[covered], d[covered]], axis=1)])
 
 
 def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:

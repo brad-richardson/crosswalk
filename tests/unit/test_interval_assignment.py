@@ -93,6 +93,24 @@ def test_parallel_target_lines_split_at_different_points_all_link():
     assert pick(candidates, reference, target) == {("r", k) for k in spans}
 
 
+@pytest.mark.parametrize(("length", "linked"), [(8, False), (12, True)])
+def test_short_piece_gives_way_to_a_longer_line_on_the_same_stretch(length, linked):
+    reference = network({"r": ("primary", [(0, 0), (100, 0)])})
+    piece = ("primary", [(40, 5), (40 + length, 5)])
+    target = network({"long": ("primary", [(0, 1), (100, 1)]), "piece": piece})
+    span = (0.4, 0.4 + length / 100)
+    candidates = [candidate("r", "long", 0.8), candidate("r", "piece", 0.95, span)]
+    expected = {("r", "long"), ("r", "piece")} if linked else {("r", "long")}
+    assert pick(candidates, reference, target) == expected
+
+
+def test_short_piece_links_when_nothing_else_covers_the_stretch():
+    reference = network({"r": ("primary", [(0, 0), (100, 0)])})
+    target = network({"a": ("primary", [(0, 1), (92, 1)]), "b": ("primary", [(92, 1), (100, 1)])})
+    candidates = [candidate("r", "a", 0.9, (0, 0.92)), candidate("r", "b", 0.8, (0.92, 1))]
+    assert pick(candidates, reference, target) == {("r", "a"), ("r", "b")}
+
+
 @pytest.mark.parametrize(
     ("north", "south", "expected"),
     [("backward", "forward", 2), ("forward", "forward", 1), (None, None, 1)],
