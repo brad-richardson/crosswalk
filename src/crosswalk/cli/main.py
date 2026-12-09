@@ -1403,7 +1403,7 @@ def register_commands(app: typer.Typer) -> None:
             crosswalk train --labels labels -o data/models/my_model.joblib
 
             # Train geometry-only model (no name/class features)
-            crosswalk train --exclude-semantic -o data/models/matcher_model_geom_only.joblib
+            crosswalk train --exclude-semantic -o data/models/geom_only.joblib
 
             # Leave-one-out: train without Frisco labels to test generalization
             crosswalk train -x us_frisco_trails -o data/models/no_frisco.joblib

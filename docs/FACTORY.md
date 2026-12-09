@@ -137,7 +137,6 @@ The Overture release identifier is read from the segments file's `.meta.yaml`
   "model":  { "name", "path", "present", "size", "mtime_ns", "sha256" },
   "settings_snapshot": {              // optimizer/prune/export settings + prune allowlist STATE
     "optimizer_version", "bridge_min_confidence", "enable_calibration",
-    "enable_score_propagation", "score_propagation_*",
     "optimizer_match_threshold", "optimizer_review_threshold",
     "optimizer_corridor_aware", "optimizer_corridor_max_turn_deg",
     "optimizer_glue_min_confidence", "optimizer_glue_min_confidence_raw",

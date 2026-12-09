@@ -275,7 +275,7 @@ def score_candidates_from_geodataframes(
     target_class_column: str = CLASS_COLUMN,
     n_jobs: int = -1,
     model_path: str | Path | None = None,
-    auto_select: bool = False,
+    use_local_model: bool = False,
     allow_version_mismatch: bool = False,
 ) -> tuple[list, ProjectionResult]:
     """Project, block, and score candidates from GeoDataFrames.
@@ -298,7 +298,9 @@ def score_candidates_from_geodataframes(
         model_path: Explicit production model path. If None, uses
             ``settings.model_path`` (bundled by default; ``MATCHER_MODEL_PATH``
             is the explicit environment override).
-        auto_select: If True, auto-select model based on target dataset
+        use_local_model: If True and ``model_path`` is None, score with the
+            locally trained ``settings.local_model_path`` (the labeling UI's
+            advisory workflow) instead of the production model.
 
     Returns:
         Tuple of (match_results, projection_result) where:
@@ -307,12 +309,12 @@ def score_candidates_from_geodataframes(
     """
     from ..matching.ml import MLMatcher
 
-    # The labeling UI's auto-select flow intentionally resolves its local full /
-    # geometry-only models later from dataset name coverage. Every production
-    # path resolves its artifact exactly once here and fails before doing work if
-    # an explicit override is missing.
+    # The labeling UI's advisory flow intentionally follows local retraining and
+    # loads settings.local_model_path once there are candidates to score. Every
+    # production path resolves its artifact exactly once here and fails before
+    # doing work if an explicit override is missing.
     active_model_path = (
-        None if auto_select and model_path is None else _resolve_model_path(model_path)
+        None if use_local_model and model_path is None else _resolve_model_path(model_path)
     )
 
     # Project to metric CRS for accurate distances
@@ -337,7 +339,11 @@ def score_candidates_from_geodataframes(
 
     # Score candidates using ML
     if active_model_path is None:
-        matcher = MLMatcher(auto_select=True)
+        logger.info(f"Using local advisory model: {settings.local_model_path}")
+        matcher = MLMatcher(
+            model_path=str(settings.local_model_path),
+            allow_version_mismatch=allow_version_mismatch,
+        )
     else:
         bundled = _is_bundled_model_path(active_model_path)
         source = "bundled" if bundled else "explicit override"
@@ -1951,24 +1957,6 @@ def optimize_and_export(
     if progress_callback:
         progress_callback(70)
 
-    # Step 3.5 (EXPERIMENTAL, opt-in): structure-aware score propagation.
-    # Runs after per-pair scoring and before the optimizer. Adjusts confidences
-    # using network topology so confident, structurally-consistent corridors
-    # reinforce each other and competing non-adjacent alternatives are dampened.
-    # Gated behind settings.enable_score_propagation (default off => no-op, and
-    # the results list is left byte-identical to the pre-propagation pipeline).
-    if settings.enable_score_propagation:
-        from ..matching.score_propagation import propagate_scores
-
-        logger.info("Step 3.5: Applying structure-aware score propagation...")
-        results, _prop_stats = propagate_scores(
-            results,
-            reference=reference,
-            target=target,
-            ref_id_column=ref_id_column,
-            target_id_column=target_id_column,
-        )
-
     # Step 4: Optimize matches with M:N grouping (resolve conflicts)
     # Grouping allows multiple contiguous segments and supports 1:1, 1:N, N:1, and M:N match types
     # This handles different segmentation schemes and overlapping relationships between datasets
@@ -2124,8 +2112,6 @@ def run_pipeline(
     ref_class_column: str = CLASS_COLUMN,
     target_class_column: str = CLASS_COLUMN,
     n_jobs: int = -1,
-    run_screen: bool = False,
-    screen_tests: list[str] | None = None,
     allow_version_mismatch: bool = False,
     prune_dataset_key: str | None = None,
     model_path: str | Path | None = None,
@@ -2145,8 +2131,6 @@ def run_pipeline(
         target_name_column: Name column in target
         ref_class_column: Class column in reference
         target_class_column: Class column in target
-        run_screen: Whether to run screen tests after matching
-        screen_tests: Specific screen tests to run (None = all)
         prune_dataset_key: Dataset identity for the resolver-prune allowlist
             (see :func:`_effective_prune_threshold`). NEVER derived from
             ``output_path`` (#348). None = no dataset identity, prune off.
@@ -2208,9 +2192,6 @@ def run_pipeline(
     # Use projected versions for downstream (optimizer/structure) computations.
     reference = projection_result.reference
     target = projection_result.target
-
-    if run_screen:
-        logger.warning("Screen tests on bridge files not yet implemented, skipping...")
 
     return optimize_and_export(
         results=results,

@@ -1,7 +1,5 @@
 """Tests for topology reconstruction."""
 
-import pytest
-
 from crosswalk.topology.graph import build_graph, compute_topology_features
 from crosswalk.topology.planarize import PlanarizedNetwork, planarize, should_intersect
 from crosswalk.topology.sparse_graph import is_connected
@@ -58,24 +56,6 @@ class TestPlanarize:
 
         # 4 endpoints + 1 intersection = 5 nodes
         assert len(result.nodes) == 5
-
-    @pytest.mark.xfail(
-        reason="Undershoot snapping needs re-splitting of target edge - future enhancement"
-    )
-    def test_undershoot_snapping(self, undershoot_lines):
-        """Undershoot should be snapped to nearby edge."""
-        result = planarize(undershoot_lines, snap_tolerance_m=2.0)
-
-        # After snapping, the side street should connect to the main road
-        # This creates an intersection point
-
-        # Build graph to check connectivity
-        G = build_graph(result)
-
-        # Should be fully connected (1 component)
-        assert G.n_nodes > 2
-        # All nodes should be reachable from each other
-        assert is_connected(G)
 
     def test_preserves_attributes(self, simple_cross):
         """Original attributes should be preserved on edges."""

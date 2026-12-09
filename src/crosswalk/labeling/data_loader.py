@@ -158,7 +158,7 @@ def get_cached_matcher() -> MLMatcher | None:
 
     logger.info(f"Loading ML model from {model_path}...")
     # Labeling-UI scores are advisory: a stale model warns (does not block the UI).
-    matcher = MLMatcher(auto_select=True, allow_version_mismatch=True)
+    matcher = MLMatcher(allow_version_mismatch=True)
     matcher.load_model(str(model_path), allow_version_mismatch=True)
     logger.info("ML model loaded successfully")
     _cached_matcher = matcher
@@ -873,7 +873,7 @@ def generate_scored_candidates(
         target_name_column=target_name_column,
         ref_class_column=ref_class_column,
         target_class_column=target_class_column,
-        auto_select=True,
+        use_local_model=True,
     )
     logger.info(f"ML scoring completed in {time.perf_counter() - t0:.1f}s")
 

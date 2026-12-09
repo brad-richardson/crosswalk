@@ -5,10 +5,7 @@ Ported from overture_udfs with Numba JIT compilation for performance.
 Key functions:
 - linestring_alignment: Find where two lines overlap, returns fractional positions
 - create_subline: Extract an aligned portion of a linestring given start/end fractions
-- walk_distance: Integrated Euclidean distance between two aligned lines
-- walk_parallelness: How parallel two aligned lines are (squared dot product)
 - compute_alignment_batch: Parallel batch processing for multiple pairs
-- geodetic_length: Compute geodetic length in meters (consistent with Overture)
 """
 
 from concurrent.futures import ProcessPoolExecutor
@@ -16,163 +13,16 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from crosswalk_engine.alignment import (
     AlignmentResult,
-    _interpolate_along_line,
     align_prepared_lines,
     build_target_seed_points,
     prepare_line_data,
     project_seed_points,
 )
 from loguru import logger
-from numba import njit
-from pyproj import CRS, Geod, Transformer
-from shapely.geometry import LineString
+from pyproj import CRS, Transformer
 from shapely.ops import transform
 
 from ..config import default_worker_count
-
-# WGS84 ellipsoid for geodetic calculations (consistent with Overture)
-_GEOD = Geod(ellps="WGS84")
-
-
-def geodetic_length(line: LineString) -> float:
-    """Compute geodetic length in meters on the WGS84 ellipsoid.
-
-    This is consistent with how Overture computes linear references
-    and is more accurate than planar/Euclidean calculations for
-    geographic coordinates.
-
-    Args:
-        line: LineString geometry in WGS84 (EPSG:4326)
-
-    Returns:
-        Length in meters, or 0.0 if line is None/empty
-    """
-    if line is None or line.is_empty:
-        return 0.0
-    return abs(_GEOD.geometry_length(line))
-
-
-@njit(cache=True)
-def _walk_distance_numba(
-    L1_coords: np.ndarray,
-    L1_distances: np.ndarray,
-    L1_length: float,
-    L2_coords: np.ndarray,
-    L2_distances: np.ndarray,
-    L2_length: float,
-    samples: int = 16,
-) -> float:
-    """Numba-optimized walk distance calculation."""
-    # Ensure at least 2 samples to avoid division by zero
-    if samples < 2:
-        samples = 2
-    cum_distance = 0.0
-    for i in range(samples):
-        x = i / (samples - 1)
-        posA_x, posA_y = _interpolate_along_line(L1_coords, L1_distances, x * L1_length)
-        posB_x, posB_y = _interpolate_along_line(L2_coords, L2_distances, x * L2_length)
-        cum_distance += np.sqrt((posA_x - posB_x) ** 2 + (posA_y - posB_y) ** 2)
-    return cum_distance / samples
-
-
-def walk_distance(L1: LineString, L2: LineString, samples: int = 16) -> float:
-    """
-    Computes integrated Euclidean distance between two LineStrings by 'walking'
-    along each line and accumulating the distances between them.
-
-    Lower values indicate better geometric alignment.
-    """
-    L1_coords, L1_distances, L1_length = prepare_line_data(L1)
-    L2_coords, L2_distances, L2_length = prepare_line_data(L2)
-
-    return float(
-        _walk_distance_numba(
-            L1_coords,
-            L1_distances,
-            L1_length,
-            L2_coords,
-            L2_distances,
-            L2_length,
-            samples,
-        )
-    )
-
-
-@njit(cache=True)
-def _walk_parallelness_numba(
-    L1_coords: np.ndarray,
-    L1_distances: np.ndarray,
-    L1_length: float,
-    L2_coords: np.ndarray,
-    L2_distances: np.ndarray,
-    L2_length: float,
-    samples: int = 16,
-) -> float:
-    """Numba-optimized walk parallelness calculation."""
-    # Ensure at least 2 samples to avoid division by zero
-    if samples < 2:
-        samples = 2
-    # Pre-compute all positions
-    posA_arr = np.zeros((samples, 2))
-    posB_arr = np.zeros((samples, 2))
-
-    for i in range(samples):
-        x = i / (samples - 1)
-        posA_arr[i, 0], posA_arr[i, 1] = _interpolate_along_line(
-            L1_coords, L1_distances, x * L1_length
-        )
-        posB_arr[i, 0], posB_arr[i, 1] = _interpolate_along_line(
-            L2_coords, L2_distances, x * L2_length
-        )
-
-    cum_parallelness = 0.0
-    for i in range(1, samples):
-        va_x = posA_arr[i, 0] - posA_arr[i - 1, 0]
-        va_y = posA_arr[i, 1] - posA_arr[i - 1, 1]
-        vb_x = posB_arr[i, 0] - posB_arr[i - 1, 0]
-        vb_y = posB_arr[i, 1] - posB_arr[i - 1, 1]
-
-        va_norm = np.sqrt(va_x * va_x + va_y * va_y)
-        vb_norm = np.sqrt(vb_x * vb_x + vb_y * vb_y)
-
-        if va_norm == 0 or vb_norm == 0:
-            dot2 = 0.0
-        else:
-            va_x /= va_norm
-            va_y /= va_norm
-            vb_x /= vb_norm
-            vb_y /= vb_norm
-            dot = va_x * vb_x + va_y * vb_y
-            # Square in case lines are oriented in opposite directions
-            dot2 = dot * dot
-        cum_parallelness += dot2
-
-    return cum_parallelness / (samples - 1)
-
-
-def walk_parallelness(L1: LineString, L2: LineString, samples: int = 16) -> float:
-    """
-    Computes integrated squared dot product of directions between two LineStrings
-    by 'walking' along each line.
-
-    Values close to 1.0 indicate the lines are parallel.
-    Values close to 0.0 indicate the lines are perpendicular.
-    """
-    L1_coords, L1_distances, L1_length = prepare_line_data(L1)
-    L2_coords, L2_distances, L2_length = prepare_line_data(L2)
-
-    return float(
-        _walk_parallelness_numba(
-            L1_coords,
-            L1_distances,
-            L1_length,
-            L2_coords,
-            L2_distances,
-            L2_length,
-            samples,
-        )
-    )
-
 
 # Module-level globals for multiprocessing worker data
 _alignment_worker_data = None

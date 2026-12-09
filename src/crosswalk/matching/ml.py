@@ -637,75 +637,6 @@ def _compute_feature_chunk(chunk):
     return (results, error_tracker.to_serializable())
 
 
-def select_model_for_dataset(
-    target_gdf,
-    full_model_path: str | None = None,
-    geom_only_model_path: str | None = None,
-    name_column: str = "names",
-    min_name_coverage: float = 0.5,
-) -> str:
-    """Select model based on dataset attributes.
-
-    Automatically chooses between full model (with semantic features) and
-    geometry-only model based on the target dataset's name coverage.
-
-    Args:
-        target_gdf: Target GeoDataFrame
-        full_model_path: Path to full model with semantic features
-        geom_only_model_path: Path to geometry-only model
-        name_column: Column name for segment names
-        min_name_coverage: Minimum fraction of rows with non-null names to use full model
-
-    Returns:
-        Path to selected model
-    """
-    from ..config import settings
-
-    # Use configured paths if not explicitly provided
-    if full_model_path is None:
-        # Automatic model selection is used by the advisory labeling workflow,
-        # which intentionally follows local retraining. Production stitch and
-        # factory paths resolve settings.model_path separately and default to the
-        # bundled artifact.
-        full_model_path = str(settings.local_model_path)
-    if geom_only_model_path is None:
-        geom_only_model_path = str(settings.model_geom_only_path)
-
-    # Check for name column variations
-    has_names = name_column in target_gdf.columns or "name" in target_gdf.columns
-    name_col = name_column if name_column in target_gdf.columns else "name"
-
-    if has_names:
-        # Calculate effective name coverage (non-null AND non-empty strings)
-        non_empty_mask = target_gdf[name_col].notna() & (
-            target_gdf[name_col].astype(str).str.strip() != ""
-        )
-        effective_coverage = non_empty_mask.mean()
-    else:
-        effective_coverage = 0.0
-
-    logger.info(f"Target dataset name coverage: {effective_coverage:.1%}")
-
-    # Check if geometry-only model exists
-    geom_only_exists = Path(geom_only_model_path).exists()
-
-    if effective_coverage >= min_name_coverage:
-        logger.info(
-            f"Using full model (name coverage {effective_coverage:.1%} >= {min_name_coverage:.0%})"
-        )
-        return full_model_path
-    elif geom_only_exists:
-        logger.info(
-            f"Using geometry-only model (name coverage {effective_coverage:.1%} < {min_name_coverage:.0%})"
-        )
-        return geom_only_model_path
-    else:
-        logger.warning(
-            f"Geometry-only model not found at {geom_only_model_path}, falling back to full model"
-        )
-        return full_model_path
-
-
 def create_segment_groups(df: pd.DataFrame) -> pd.Series:
     """Create group IDs for segment-aware train/test splitting.
 
@@ -1002,15 +933,12 @@ class MLMatcher:
     def __init__(
         self,
         model_path: str | None = None,
-        auto_select: bool = False,
         allow_version_mismatch: bool = False,
     ):
         """Initialize the ML matcher.
 
         Args:
             model_path: Path to trained model (optional)
-            auto_select: If True, defer model loading until score_candidates is called
-                        so that model can be selected based on target dataset
             allow_version_mismatch: If True, downgrade a feature_version mismatch on
                         load from a hard error to a warning (see ``load_model``)
         """
@@ -1027,11 +955,8 @@ class MLMatcher:
         # Deterministic provenance for trained artifacts. Legacy artifacts do
         # not carry it, so None remains a supported load state.
         self.training_metadata: dict[str, Any] | None = None
-        self._auto_select = auto_select
-        # Remembered so deferred loads (auto_select) honor the caller's choice too.
-        self._allow_version_mismatch = allow_version_mismatch
 
-        if model_path and not auto_select:
+        if model_path:
             self.load_model(model_path, allow_version_mismatch=allow_version_mismatch)
 
     def load_model(self, path: str, allow_version_mismatch: bool = False) -> None:
@@ -2442,22 +2367,6 @@ class MLMatcher:
             List of MatchResult objects
         """
         from ..config import settings
-
-        # Handle auto model selection
-        if self.model is None and self._auto_select:
-            if settings.auto_select_model:
-                # Auto-select model based on target dataset
-                # select_model_for_dataset uses settings defaults when paths are None
-                selected_model = select_model_for_dataset(
-                    target,
-                    full_model_path=self.model_path,
-                    name_column=target_name_column,
-                )
-                self.load_model(selected_model, allow_version_mismatch=self._allow_version_mismatch)
-            elif self.model_path:
-                self.load_model(
-                    self.model_path, allow_version_mismatch=self._allow_version_mismatch
-                )
 
         if self.model is None:
             raise ValueError(

@@ -19,7 +19,6 @@ from shapely import LineString
 from crosswalk.features.geometric import (
     _buffer_iou_from_buffers,
     compute_geometric_features,
-    compute_segment_heading,
 )
 from crosswalk.features.semantic import get_class_info, names_likely_same_road
 
@@ -908,27 +907,6 @@ class TestPhoneticFeatures:
         # After normalization, both become "north main street"
         assert result["soundex_match"] == 1.0
         assert result["metaphone_similarity"] > 0.9
-
-
-class TestComputeSegmentHeading:
-    """Tests for segment heading calculation."""
-
-    @pytest.mark.parametrize(
-        "end_point,expected_heading",
-        [
-            ((100, 0), 0.0),  # East
-            ((0, 100), 90.0),  # North
-            ((100, 100), 45.0),  # Northeast
-            ((-100, 0), 180.0),  # West
-            ((0, -100), 270.0),  # South
-        ],
-        ids=["east", "north", "northeast", "west", "south"],
-    )
-    def test_heading_by_direction(self, end_point, expected_heading):
-        """Segment heading should match expected angle (0-360) for various directions."""
-        line = LineString([(0, 0), end_point])
-        heading = compute_segment_heading(line)
-        assert heading == pytest.approx(expected_heading, abs=1.0)
 
 
 class TestCollinearGapRatio:

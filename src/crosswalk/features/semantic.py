@@ -22,39 +22,6 @@ def display_name(names_struct) -> str | None:
     return names_struct.get("primary")
 
 
-def compute_class_match(
-    class_a: str | None,
-    class_b: str | None,
-) -> bool:
-    """Check if road classes are compatible for matching.
-
-    More lenient than similarity - allows matching across
-    adjacent hierarchy levels.
-
-    Args:
-        class_a: First road class
-        class_b: Second road class
-
-    Returns:
-        True if classes are compatible
-    """
-    if not class_a or not isinstance(class_a, str) or not class_b or not isinstance(class_b, str):
-        return True  # Unknown is compatible with anything
-
-    class_a = class_a.lower().strip()
-    class_b = class_b.lower().strip()
-
-    if class_a == class_b:
-        return True
-
-    # Get hierarchy ranks (default to residential level for unknown classes)
-    rank_a = ROAD_CLASS_HIERARCHY.get(class_a, 6)
-    rank_b = ROAD_CLASS_HIERARCHY.get(class_b, 6)
-
-    # Allow up to 2 levels difference
-    return abs(rank_a - rank_b) <= 2
-
-
 def get_class_info(class_value: str | None) -> dict:
     """Get diagnostic info about a road class value.
 
