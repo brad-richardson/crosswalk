@@ -17,6 +17,10 @@ The default suits linking data to stable Overture IDs. Other uses may want somet
 | Copying block-level facts, such as traffic counts or addresses | The next block gets this block's data | Leave unlinked |
 | Finding roads that Overture lacks | An unlinked piece looks like a missing road | Link, or ignore short pieces inside junctions |
 
+**One definition, different filters.** Labels and the model answer one question: is this the same physical road? Uses that need something else should filter the links afterwards, not get their own labels or model. New distance limits belong in the step that picks links, where they're easy to undo, not in the labels.
+
+The plan is to tag unclear links with a reason, such as "next block" or "short piece in a junction", so each use can decide. Named profiles would be sets of those filters, built once a second real use needs them. See the [roadmap](ROADMAP.md).
+
 ## The cases
 
 ![One example of each case](screenshots/hard_cases.png)
