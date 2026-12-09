@@ -2,7 +2,7 @@
 
 **The public rosetta stone between local government transportation data and the open map.** Crosswalk publishes a **bridge table** for each city — a mapping from that city's local street/path IDs to [Overture Maps](https://overturemaps.org/) GERS (Global Entity Reference System) IDs — so any dataset keyed to those local IDs becomes joinable to the open map in one line of SQL.
 
-**[Browse the published bridge tables live](https://brad-richardson.github.io/crosswalk/)** — look up how your city's street IDs map to the open map, right in your browser. This is an early work in progress: coverage grows city by city, and [feedback is welcome](https://github.com/brad-richardson/matcher/issues).
+**[Browse the published bridge tables live](https://brad-richardson.github.io/crosswalk/)** — look up how your city's street IDs map to the open map, right in your browser. This is an early work in progress: coverage grows city by city, and [feedback is welcome](https://github.com/brad-richardson/crosswalk/issues).
 
 > **Named "crosswalk"** because that is the data-integration term for exactly what this tool produces — a table mapping IDs in one scheme to another (here: local IDs ↔ Overture GERS IDs) — and, fittingly, a literal road feature. Installed from PyPI as [`crosswalk-py`](docs/RELEASING.md) (the console script is `crosswalk`). Previously named `matcher`; the deprecated `matcher` console-script alias still works and warns.
 
@@ -126,7 +126,7 @@ flowchart TB
 |---------|-------------|
 | **Bridge File** | Links local segment IDs to Overture GERS IDs with confidence scores |
 | **M:N Matching** | Multiple segments on either side can match (different carriageway modeling or segmentation) |
-| **Features** | 78 features across 17 categories: geometric, semantic, topological, alignment, and more |
+| **Features** | 83 features across 17 categories in the shipped model: geometric, semantic, topological, alignment, and more. The engine's Spark model uses 34 pair-local ones |
 | **Labeling** | Human-in-the-loop training data creation via web UI |
 
 ## Quick Start
@@ -247,7 +247,7 @@ See [docs/DATASET_INGESTION.md](docs/DATASET_INGESTION.md) for detailed instruct
 
 ### Step 2: Stitch (Feature Computation + Matching + Optimization)
 
-The matcher computes 78 features for each candidate pair across 17 categories:
+The shipped model uses 83 features for each candidate pair across 17 categories (`FEATURE_COLUMNS` in `config.py`). The engine (`engine/crosswalk_engine/`) computes the 34 pair-local ones that its Spark model uses:
 
 | Category | Count | Examples |
 |----------|-------|----------|
@@ -256,8 +256,8 @@ The matcher computes 78 features for each candidate pair across 17 categories:
 | Class | 1 | Road class similarity |
 | Endpoint/Connectivity | 3 | Min/max endpoint proximity, shared endpoint count |
 | Lateral Offset | 3 | Median, IQR, 95th percentile |
-| Topology | 18 | Degree features, dead-end/intersection flags and matches, interior junction count/jaccard/position similarity, shared anchor count |
-| Alignment Coverage | 4 | Ref/target/min coverage, coverage ratio |
+| Topology | 22 | Degree features (incl. target-native), dead-end/intersection flags and matches, interior junction count/jaccard/position similarity, shared anchor count |
+| Alignment Coverage | 5 | Ref/target/min/max coverage, coverage ratio |
 | Graphlet | 2 | Network topology similarity, endpoint degree similarity |
 | Clustering | 3 | Local clustering coefficient (ref/target), delta |
 | Sinuosity | 3 | Ref/target sinuosity, delta |
@@ -360,14 +360,13 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | | `agent import` | Import agent labels from CSV |
 | | `agent consensus` | Analyze agent consensus |
 
-Run `matcher --help` or `matcher <command> --help` for detailed options.
+Run `crosswalk --help` or `crosswalk <command> --help` for detailed options.
 
 ## Project Structure
 
 ```
 src/crosswalk/
-├── cli.py              # CLI entry point (thin wrapper)
-├── cli/                # CLI package with command groups
+├── cli/                # CLI entry point and command groups
 ├── config.py           # Pydantic settings & feature definitions (source of truth)
 ├── fetch/              # Data fetching (Overture, OSM, ArcGIS)
 ├── features/           # Feature computation (geometric, semantic, topological)
@@ -389,6 +388,8 @@ src/crosswalk/
 ├── agent_labeling/     # AI agent labeling batch generation
 └── utils/              # Shared utilities
 
+engine/                 # crosswalk_engine: alignment, 34 pair-local features, Spark-model scoring (self-contained)
+│   └── examples/       #   Example scored pairs that copies of the engine check against
 datasets/               # YAML dataset configs (us_boston_streets.yaml, etc.)
 labels/                 # Normalized training labels
 │   ├── human/          #   Human labels (metadata CSV)
@@ -398,7 +399,7 @@ labels/                 # Normalized training labels
 │   ├── stitching/      #   Curated M:N group edge selections (CSV)
 │   └── auto/           #   Automatic training examples, not human labels (Parquet)
 docs/                   # Architecture docs, dataset ingestion guide, benchmarks
-research/               # Point-in-time research documents
+research/               # Point-in-time research documents; finished one-off scripts in research/scripts/
 ```
 
 ## Add your city

@@ -118,7 +118,7 @@ def test_stitch_eval_result_to_dict():
 
 **Step 2: Run tests to verify they fail**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/test_stitch_metrics.py -v`
+Run: `cd cbench && uv run pytest tests/test_stitch_metrics.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'cbench.eval.stitch_metrics'`
 
 **Step 3: Write minimal implementation**
@@ -244,7 +244,7 @@ def evaluate_stitch_groups(
 
 **Step 4: Run tests to verify they pass**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/test_stitch_metrics.py -v`
+Run: `cd cbench && uv run pytest tests/test_stitch_metrics.py -v`
 Expected: All 4 tests PASS
 
 **Step 5: Commit**
@@ -301,7 +301,7 @@ def test_load_stitch_labels_missing_returns_none(tmp_path):
 
 **Step 2: Run test to verify it fails**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/test_labels.py::test_load_stitch_labels -v`
+Run: `cd cbench && uv run pytest tests/test_labels.py::test_load_stitch_labels -v`
 Expected: FAIL with `ImportError: cannot import name 'load_stitch_labels'`
 
 **Step 3: Add load_stitch_labels() to labels.py**
@@ -343,7 +343,7 @@ def load_stitch_labels(
 
 **Step 4: Run tests**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/test_labels.py -v`
+Run: `cd cbench && uv run pytest tests/test_labels.py -v`
 Expected: All tests PASS (existing + new)
 
 **Step 5: Commit**
@@ -417,12 +417,12 @@ In `run()` and `run_batch()`, resolve `stitch_labels_dir` from config defaults a
 
 **Step 4: Run existing tests to verify no regressions**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/ -v`
+Run: `cd cbench && uv run pytest tests/ -v`
 Expected: All existing tests PASS
 
 **Step 5: Run full pipeline manually to verify end-to-end**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run cbench run matcher us_boston_streets -l ../labels/human -r ../data/raw/us_boston_streets_overture_segments_v1.0.parquet -t ../data/raw/us_boston_streets_v1.0.parquet`
+Run: `cd cbench && uv run cbench run matcher us_boston_streets -l ../labels/human -r ../data/raw/us_boston_streets_overture_segments_v1.0.parquet -t ../data/raw/us_boston_streets_v1.0.parquet`
 
 Expected: Pair-level metrics print as before, plus stitch-level metrics if stitching labels exist.
 
@@ -439,16 +439,16 @@ git commit -m "feat(cbench): wire stitch eval into runner and CLI output"
 
 **Step 1: Format and lint**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run ruff format src/ tests/ && uv run ruff check src/ tests/`
+Run: `cd cbench && uv run ruff format src/ tests/ && uv run ruff check src/ tests/`
 
 **Step 2: Run all tests**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run pytest tests/ -v`
+Run: `cd cbench && uv run pytest tests/ -v`
 Expected: All tests PASS
 
 **Step 3: Run end-to-end on Boston dataset**
 
-Run: `cd /home/brad/dev/matcher/cbench && uv run cbench run matcher us_boston_streets -l ../labels/human -r ../data/raw/us_boston_streets_overture_segments_v1.0.parquet -t ../data/raw/us_boston_streets_v1.0.parquet`
+Run: `cd cbench && uv run cbench run matcher us_boston_streets -l ../labels/human -r ../data/raw/us_boston_streets_overture_segments_v1.0.parquet -t ../data/raw/us_boston_streets_v1.0.parquet`
 
 Verify:
 - Pair-level metrics display as before

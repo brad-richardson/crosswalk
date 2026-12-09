@@ -14,9 +14,9 @@ February 2026
 
 ## July 2026 re-run (post-#257, 83 features)
 
-Re-ran `scripts/ablation_study.py --mode category` after the coordinated backfill +
+Re-ran `research/scripts/ablation_study.py --mode category` after the coordinated backfill +
 retrain that landed the target-native topology and continuous k-NN endpoint
-proximity (`benchmarks/ablation_2026_07/`). Baseline: **accuracy 0.9331, F1 0.9434,
+proximity (`research/results/ablation_2026_07/`). Baseline: **accuracy 0.9331, F1 0.9434,
 CV F1 0.9284 ± 0.0062**, all 5,487 labeled pairs, 83 features.
 
 `f1_delta` = holdout F1 with the category removed − baseline F1. **Negative = removing

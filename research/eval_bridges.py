@@ -1,6 +1,6 @@
 """Evaluate already-computed bridges against labels using mbench eval functions.
 
-Avoids re-running matcher for each (off/on) x (pair/target) combination.
+Avoids re-running crosswalk for each (off/on) x (pair/target) combination.
 
 Usage (from mbench/ venv):
     python <this> <dataset> <labels_human> <labels_stitch> <bridge1> [<bridge2> ...]
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-from mbench.adapters.matcher import MatcherAdapter
+from mbench.adapters.crosswalk import CrosswalkAdapter
 from mbench.eval.labels import load_labels, load_stitch_labels
 from mbench.eval.metrics import evaluate
 from mbench.eval.stitch_metrics import evaluate_stitch_groups
@@ -24,11 +24,11 @@ def main():
 
     gt = load_labels(Path(labels_human), dataset)
     stitch_labels = load_stitch_labels(Path(labels_stitch), dataset)
-    adapter = MatcherAdapter()
+    adapter = CrosswalkAdapter()
 
     rows = []
     for bridge in bridges:
-        matches = adapter.parse_output(bridge).matches
+        matches = adapter.parse_output(Path(bridge)).matches
         target_eval = evaluate(matches, gt, match_level="target")
         pair_eval = evaluate(matches, gt, match_level="pair")
         row = {"bridge": bridge.split("/")[-1]}

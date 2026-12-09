@@ -116,7 +116,7 @@ type at the current seam is circular.
 
 ## Feature-ablation context
 
-The existing 83-feature pair-model ablation (`benchmarks/ablation_2026_07`) already
+The existing 83-feature pair-model ablation (`research/results/ablation_2026_07`) already
 identifies useful families: class, alignment coverage, name, topology, sinuosity,
 intersection overlap, heading, and crossing angle all hurt held-out F1 when removed.
 Lateral offset is the only category whose removal slightly helps (+0.0005 F1), while

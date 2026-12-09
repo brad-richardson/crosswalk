@@ -6,9 +6,9 @@ feature health, flagging anomalies like constant features, degenerate
 distributions, and dataset-specific failures.
 
 Usage:
-    python scripts/feature_diagnostics.py
-    python scripts/feature_diagnostics.py --dataset br_sao_paulo_roads
-    python scripts/feature_diagnostics.py --output report.md
+    python research/scripts/feature_diagnostics.py
+    python research/scripts/feature_diagnostics.py --dataset br_sao_paulo_roads
+    python research/scripts/feature_diagnostics.py --output report.md
 """
 
 import argparse
@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 # Add project root so we can import crosswalk config
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from crosswalk_engine.geometry import MAX_DISTANCE_METERS

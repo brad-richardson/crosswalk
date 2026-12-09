@@ -8,7 +8,7 @@ research/learned_stitcher_round2.md.
 
 Usage (PYTHONHASHSEED=0 for bit-stable split-label mapping):
     PYTHONHASHSEED=0 uv run python scripts/run_stitcher_round2.py \
-        --data-root /path/to/matcher
+        --data-root /path/to/crosswalk
 """
 
 from __future__ import annotations
@@ -39,7 +39,11 @@ def _rows(res: dict, slice_name: str, config: str) -> list[dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-root", default="/Users/bradrichardson/dev/matcher")
+    ap.add_argument(
+        "--data-root",
+        default=str(Path(__file__).resolve().parents[1]),
+        help="checkout holding data/ and labels/ (default: this repo's root)",
+    )
     args = ap.parse_args()
     root = Path(args.data_root)
 

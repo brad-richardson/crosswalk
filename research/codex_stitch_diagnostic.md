@@ -81,7 +81,7 @@ pair is selected from development packs whenever both pack shapes are available.
 Validate the intended slate without writing anything:
 
 ```bash
-UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py plan \
+UV_CACHE_DIR=/tmp/uv-cache uv run python research/scripts/run_codex_stitch_diagnostic.py plan \
   data/agents/stitching/batches/physical_context_v7_20260715_manifest.json \
   --output data/agents/stitching/diagnostics/codex_deep_v1 \
   --run-id codex_deep_v1 \
@@ -95,7 +95,7 @@ Write the bound plan by removing `--validate-only`, then run the ordinary plus
 factorial smoke pair:
 
 ```bash
-UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py run \
+UV_CACHE_DIR=/tmp/uv-cache uv run python research/scripts/run_codex_stitch_diagnostic.py run \
   data/agents/stitching/diagnostics/codex_deep_v1/diagnostic_manifest.json \
   --workers 5 --smoke
 ```
@@ -103,7 +103,7 @@ UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py 
 If all eight smoke calls have valid ballots/audit payloads, resume the full run:
 
 ```bash
-UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py run \
+UV_CACHE_DIR=/tmp/uv-cache uv run python research/scripts/run_codex_stitch_diagnostic.py run \
   data/agents/stitching/diagnostics/codex_deep_v1/diagnostic_manifest.json \
   --workers 5
 ```
@@ -118,10 +118,10 @@ finish, and preserves every atomic result for resume.
 Inspect status and produce a development-only report:
 
 ```bash
-UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py status \
+UV_CACHE_DIR=/tmp/uv-cache uv run python research/scripts/run_codex_stitch_diagnostic.py status \
   data/agents/stitching/diagnostics/codex_deep_v1/diagnostic_manifest.json
 
-UV_CACHE_DIR=/tmp/uv-cache uv run python scripts/run_codex_stitch_diagnostic.py analyze \
+UV_CACHE_DIR=/tmp/uv-cache uv run python research/scripts/run_codex_stitch_diagnostic.py analyze \
   data/agents/stitching/diagnostics/codex_deep_v1/diagnostic_manifest.json
 ```
 

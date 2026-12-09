@@ -265,7 +265,7 @@ not vote inputs.
 
 The first launch could not find `opencode` because the noninteractive shell did
 not inherit `~/.opencode/bin`. The installed executable is
-`/home/brad/.opencode/bin/opencode` (1.17.18).
+`~/.opencode/bin/opencode` (1.17.18).
 
 After restarting with that directory on `PATH`, Muse returned `invalid_api_key`
 because `META_API_KEY` was absent from the execution environment. During the
@@ -298,7 +298,7 @@ ballots to reconcile.
 4. Resume the counterbalanced schedule:
 
    ```bash
-   PATH=/home/brad/.opencode/bin:$PATH \
+   PATH="$HOME/.opencode/bin:$PATH" \
    UV_CACHE_DIR=/tmp/uv-cache uv run python \
      scripts/run_physical_stitch_wave.py \
      data/agents/stitching/batches/physical_context_v7_20260715_manifest.json

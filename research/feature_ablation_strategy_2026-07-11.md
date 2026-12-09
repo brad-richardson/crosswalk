@@ -19,7 +19,7 @@ feature dead zones:
 
 ## Tooling changes
 
-`scripts/ablation_study.py` now treats the mean of fold-paired grouped-CV deltas
+`research/scripts/ablation_study.py` now treats the mean of fold-paired grouped-CV deltas
 as the classification and ranking metric. The existing holdout delta remains in
 the CSV as a diagnostic, alongside the standard deviation of paired fold deltas.
 
@@ -27,11 +27,11 @@ Two complementary views were added:
 
 ```bash
 # Standalone signal: train one model per category using only that family.
-uv run python scripts/ablation_study.py --mode category-only \
+uv run python research/scripts/ablation_study.py --mode category-only \
   --labels labels --output /tmp/ablation-category-only
 
 # Storage/variation audit only; no model training.
-uv run python scripts/ablation_study.py --mode coverage \
+uv run python research/scripts/ablation_study.py --mode coverage \
   --labels labels --output /tmp/ablation-coverage
 ```
 

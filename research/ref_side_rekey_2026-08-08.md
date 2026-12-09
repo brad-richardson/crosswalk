@@ -53,7 +53,7 @@ missingness correlates with dataset (mumbai 44, philadelphia 21, boston 20).
 
 ## What was done
 
-`scripts/rekey_orphaned_labels.py` gained `--side ref` rather than a second
+`research/scripts/rekey_orphaned_labels.py` gained `--side ref` rather than a second
 script, reusing the existing tiered matching, ambiguity refusal, `.prerekey.bak`
 backups and collision guard. Target-side behaviour is unchanged by default.
 

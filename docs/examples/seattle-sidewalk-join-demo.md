@@ -190,7 +190,7 @@ ID sidecar is unnecessary — external SDOT-keyed data joins straight through
 
 The instructions above describe the original `OBJECTID`-keyed bridge. The target
 is now re-keyed to stable `COMPKEY` **in place** on the canonical `v1.0`
-2026-02-08 snapshot (`scripts/rekey_seattle_target.py`), deriving the
+2026-02-08 snapshot (`research/scripts/rekey_seattle_target.py`), deriving the
 `OBJECTID`→`COMPKEY` mapping from that snapshot's own `source_tags` (which retain
 both columns) and preserving each feature's geometry and stored h3 suffix; the
 pre-re-key `OBJECTID` snapshot is kept as `…v1.0.parquet.objectid.bak`. A live

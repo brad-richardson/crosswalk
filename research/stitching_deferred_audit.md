@@ -16,7 +16,7 @@ The complete, machine-readable payload is checked in as
 [`stitching_deferred_audit.json`](stitching_deferred_audit.json). It preserves
 all selected-edge sets, conflicting claims, and raw omission records even
 though the source group sidecars are runtime artifacts. Regenerate or verify it
-with `uv run python scripts/generate_stitching_deferred_audit.py [--check]`;
+with `uv run python research/scripts/generate_stitching_deferred_audit.py [--check]`;
 the generator refuses source files whose content hashes differ from this
 snapshot.
 

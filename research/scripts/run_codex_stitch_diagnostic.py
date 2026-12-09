@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
 from crosswalk.agent_labeling.stitch_diagnostic import (
     DEFAULT_CANONICAL_DRAWS,

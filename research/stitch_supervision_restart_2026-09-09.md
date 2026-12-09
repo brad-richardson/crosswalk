@@ -18,7 +18,7 @@ required final suite checks. Research outputs are isolated from production label
 
 ## Batch 1: scoped archive recovery
 
-`scripts/recover_stitch_observations.py` recovered 8,911 displayed edge rows from
+`research/scripts/recover_stitch_observations.py` recovered 8,911 displayed edge rows from
 836 evidence/invocation groups. Reconciliation leaves 7,592 rows, of which 7,157
 have a usable opinion; 414 conflicting overlaps are masked. The archive contains
 317 child observations across nine parents. These counts describe observations,
@@ -168,7 +168,7 @@ The four PRs are chained: [#483](https://github.com/brad-richardson/crosswalk/pu
 For a fresh replay, choose new output directories:
 
 ```bash
-uv run --no-sync python scripts/recover_stitch_observations.py \
+uv run --no-sync python research/scripts/recover_stitch_observations.py \
   --out data/experiments/stitch-supervision-replay/batch1
 uv run --no-sync python scripts/freeze_stitch_evaluation.py \
   --observations data/experiments/stitch-supervision-replay/batch1/reconciled.parquet \

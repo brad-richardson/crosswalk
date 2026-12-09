@@ -12,7 +12,7 @@ that ``crosswalk agent stitch-batch --group-ids-file`` renders into one batch:
       low-confidence / clear-winner mix), excluding (a), (b) and reviewed ids.
 
 Usage:
-    uv run python scripts/build_panel_phase2_runset.py \
+    uv run python research/scripts/build_panel_phase2_runset.py \
         --dataset us_boston_streets --fill 45 -o /tmp/phase2_runset.txt
 """
 
