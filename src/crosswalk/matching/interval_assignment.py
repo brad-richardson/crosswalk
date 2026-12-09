@@ -11,11 +11,14 @@ An alternative to ``optimizer.optimize_matches_with_grouping``, used when
    likely.
 4. Two links compete when they cover the same stretch of one target line, unless
    they are two one-way lines in opposite directions on either side of it (one
-   centreline for two carriageways, rule MI-2). Parallel target lines may all
-   link to one reference line, but a piece under 10 m competes with a longer
-   target line that covers the same stretch. Those are mostly stubs in junctions.
+   centreline for two carriageways, rule MI-2). Links of different target lines
+   never compete: parallel target lines may all link to one reference line.
 5. Among competing links, keep the set with the largest sum of aligned metres
    times confidence above 0.5. Solved exactly for each connected group.
+6. Dropped: a chosen link that covers under 10 m of a reference line, when a
+   longer chosen link covers the same stretch (and they share less than half of
+   the longer one). These are mostly stubs in junctions. Rule 5 then runs again
+   without them, so their target lines can get another link.
 """
 
 from __future__ import annotations
@@ -255,11 +258,18 @@ def _find_conflicts(ref: _Side, target: _Side) -> np.ndarray:
         & (side[a] * side[b] < 0)
     )
     compete &= ~carriageways
-    c, d, covered, shared = _share_a_stretch(ref)
-    covered &= np.minimum(ref.overlap[c], ref.overlap[d]) < SHORT_PIECE_MAX_M
-    covered &= shared < 0.5 * np.maximum(ref.overlap[c], ref.overlap[d])
-    on_target = np.stack([a[compete], b[compete]], axis=1)
-    return np.concatenate([on_target, np.stack([c[covered], d[covered]], axis=1)])
+    return np.stack([a[compete], b[compete]], axis=1)
+
+
+def _find_short_pieces(ref: _Side) -> np.ndarray:
+    """Pairs of a short piece and a longer link on the same stretch, longest link first."""
+    a, b, same_stretch, shared = _share_a_stretch(ref)
+    a_is_short = ref.overlap[a] < ref.overlap[b]
+    short, longer = np.where(a_is_short, a, b), np.where(a_is_short, b, a)
+    hit = same_stretch & (ref.overlap[short] < SHORT_PIECE_MAX_M)
+    hit &= shared < 0.5 * ref.overlap[longer]
+    pairs = np.stack([short[hit], longer[hit]], axis=1)
+    return pairs[np.argsort(-ref.overlap[pairs[:, 1]], kind="stable")]
 
 
 def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
@@ -285,6 +295,21 @@ def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
             raise RuntimeError(f"Link assignment failed for {len(nodes)} links: {solution.message}")
         chosen[nodes] = solution.x > 0.5
     return chosen
+
+
+def _choose_without_short_pieces(
+    weight: np.ndarray, conflicts: np.ndarray, short_pieces: np.ndarray
+) -> np.ndarray:
+    """Choose links, drop short pieces that a chosen longer link covers, and repeat."""
+    dropped = np.zeros(len(weight), dtype=bool)
+    while True:
+        chosen = _choose(weight, conflicts[~dropped[conflicts].any(axis=1)]) & ~dropped
+        before = dropped.sum()
+        for short, longer in short_pieces[chosen[short_pieces].all(axis=1)]:
+            if not dropped[longer]:
+                dropped[short] = True
+        if dropped.sum() == before:
+            return chosen
 
 
 def _tag_groups(links: list[MatchResult]) -> list[MatchResult]:
@@ -365,7 +390,10 @@ def assign_links_by_interval(
     ref, tgt, confidence = ref.take(~fallback), tgt.take(~fallback), confidence[~fallback]
     kept = np.flatnonzero(~shifted)[~fallback]
     metres = np.minimum(ref.overlap, tgt.overlap).clip(0.5)
-    chosen = _choose(metres * (confidence - MIN_CONFIDENCE + 1e-6), _find_conflicts(ref, tgt))
+    weight = metres * (confidence - MIN_CONFIDENCE + 1e-6)
+    chosen = _choose_without_short_pieces(
+        weight, _find_conflicts(ref, tgt), _find_short_pieces(ref)
+    )
     logger.info(
         f"  Interval assignment: {len(links)} candidates, {shifted.sum()} shifted junctions and "
         f"{fallback.sum()} sidewalk fallbacks dropped, {chosen.sum()} links chosen"

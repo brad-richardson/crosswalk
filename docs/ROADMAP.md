@@ -206,4 +206,4 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
   - If both networks show the same junction a few metres apart, an overlap that exists only because of that shift isn't a match when it is under 10 m and under half of both lines. MI-3 now says so, which starts a new rubric version.
   - Two parallel city lines along one Overture road both link to it. MI-2 already allows this.
 - 2026-12-08: interval assignment (3.2) is in the pipeline, off by default. The comparison with a learned resolver (3.3) comes before any change of default.
-  - Parallel city lines may all link to one Overture road, except for a piece under 10 m on a stretch that a longer city line covers (2026-12-09).
+  - Parallel city lines may all link to one Overture road, but a link under 10 m is dropped when a longer one covers the same stretch (2026-12-09).

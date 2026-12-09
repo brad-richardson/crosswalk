@@ -104,6 +104,41 @@ def test_short_piece_gives_way_to_a_longer_line_on_the_same_stretch(length, link
     assert pick(candidates, reference, target) == expected
 
 
+@pytest.mark.parametrize(("length", "confidence"), [(30, 0.6), (100, 0.53)])
+def test_short_piece_never_removes_the_longer_line(length, confidence):
+    reference = network({"r": ("primary", [(0, 0), (length, 0)])})
+    piece = ("primary", [(10, 5), (18, 5)])
+    target = network({"long": ("primary", [(0, 1), (length, 1)]), "piece": piece})
+    span = (10 / length, 18 / length)
+    candidates = [candidate("r", "long", confidence), candidate("r", "piece", 0.95, span)]
+    assert pick(candidates, reference, target) == {("r", "long")}
+
+
+def test_many_short_pieces_never_remove_the_longer_line():
+    reference = network({"r": ("primary", [(0, 0), (100, 0)])})
+    pieces = {f"p{x}": ("primary", [(x, 5), (x + 9, 5)]) for x in range(5, 100, 19)}
+    target = network({"long": ("primary", [(0, 1), (100, 1)]), **pieces})
+    spans = {k: (line[0][0] / 100, line[1][0] / 100) for k, (_, line) in pieces.items()}
+    candidates = [candidate("r", k, 0.99, span) for k, span in spans.items()]
+    candidates.append(candidate("r", "long", 0.7))
+    assert pick(candidates, reference, target) == {("r", "long")}
+
+
+def test_dropped_short_piece_can_link_to_another_road():
+    reference = network(
+        {"main": ("primary", [(0, 0), (100, 0)]), "side": ("service", [(40, 8), (48, 8)])}
+    )
+    target = network(
+        {"long": ("primary", [(0, 1), (100, 1)]), "piece": ("service", [(40, 5), (48, 5)])}
+    )
+    candidates = [
+        candidate("main", "long", 0.9),
+        candidate("main", "piece", 0.95, (0.4, 0.48)),
+        candidate("side", "piece", 0.8),
+    ]
+    assert pick(candidates, reference, target) == {("main", "long"), ("side", "piece")}
+
+
 def test_short_piece_links_when_nothing_else_covers_the_stretch():
     reference = network({"r": ("primary", [(0, 0), (100, 0)])})
     target = network({"a": ("primary", [(0, 1), (92, 1)]), "b": ("primary", [(92, 1), (100, 1)])})
