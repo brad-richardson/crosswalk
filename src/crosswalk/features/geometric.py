@@ -250,13 +250,6 @@ def compute_geometric_features(
     )
 
 
-def _buffer_iou(line_a: LineString, line_b: LineString, radius: float) -> float:
-    """Compute Intersection over Union of buffered geometries."""
-    buf_a = line_a.buffer(radius)
-    buf_b = line_b.buffer(radius)
-    return _buffer_iou_from_buffers(buf_a, buf_b)
-
-
 def _buffer_iou_from_buffers(buf_a: "Polygon", buf_b: "Polygon") -> float:
     """Compute Intersection over Union from pre-computed buffers.
 
@@ -275,35 +268,6 @@ def _buffer_iou_from_buffers(buf_a: "Polygon", buf_b: "Polygon") -> float:
     union_area = buf_a.area + buf_b.area - intersection_area
 
     return intersection_area / union_area if union_area > 0 else 0.0
-
-
-def _compute_heading(start: np.ndarray, end: np.ndarray) -> float:
-    """Compute heading in degrees from start to end point (0-360)."""
-    dx = end[0] - start[0]
-    dy = end[1] - start[1]
-    heading = np.degrees(np.arctan2(dy, dx))
-    return (heading + 360) % 360
-
-
-def _angle_diff(a: float, b: float) -> float:
-    """Compute minimum angle difference in degrees (0-180).
-
-    Handles the fact that roads can be traversed in either direction.
-    """
-    diff = abs(a - b)
-    if diff > 180:
-        diff = 360 - diff
-
-    # Consider opposite direction (road could be traversed either way)
-    opposite_diff = abs(180 - diff)
-
-    return min(diff, opposite_diff)
-
-
-def compute_segment_heading(line: LineString) -> float:
-    """Compute the overall heading of a line segment."""
-    coords = np.array(line.coords)
-    return _compute_heading(coords[0], coords[-1])
 
 
 def compute_vertex_density(
@@ -341,31 +305,6 @@ def compute_vertex_density(
         n_vertices = len(line.coords)
 
     return n_vertices / line_length
-
-
-def compute_length_bin(length_m: float) -> int:
-    """Compute length bin for a segment.
-
-    Bins:
-    - 0 = short (<10m)
-    - 1 = medium (10-100m)
-    - 2 = long (100-500m)
-    - 3 = highway (>500m)
-
-    Args:
-        length_m: Segment length in meters
-
-    Returns:
-        Length bin (0-3)
-    """
-    if length_m < 10:
-        return 0
-    elif length_m < 100:
-        return 1
-    elif length_m < 500:
-        return 2
-    else:
-        return 3
 
 
 def compute_physical_overlap_m(

@@ -289,8 +289,16 @@ damped iteration in logit space. Gated behind `enable_score_propagation` (defaul
    0.99 F1 and actively hurt when the "competition" signal isn't validated against labels.
 2. A geometric competitor is not a wrong match — parallel real roads/sidewalks compete
    geometrically but are both true. Dampening needs learned/validated edge potentials.
-3. Kept flag-gated-off (clean, 1.7 s on 199K pairs, byte-identical when off) as a
-   revisitable dead-end. Full record: `research/score_propagation_experiment.md`.
+3. Kept flag-gated-off for a while (clean, 1.7 s on 199K pairs, byte-identical when
+   off) as a revisitable dead-end. Full record: `research/score_propagation_experiment.md`.
+
+#### Code Removed (2026-12)
+The module (`matching/score_propagation.py`), its `enable_score_propagation` /
+`score_propagation_*` settings, the runner hook and its tests were deleted. The last
+commit that has them is `a16b798f`; recover with
+`git show a16b798f:src/crosswalk/matching/score_propagation.py` (tests:
+`tests/unit/test_score_propagation.py`). `research/ablate.py` imports the module and
+no longer runs without it.
 
 ---
 

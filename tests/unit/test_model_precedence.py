@@ -9,7 +9,6 @@ import pytest
 from shapely import LineString
 
 from crosswalk.config import MatcherSettings, bundled_model_path, settings
-from crosswalk.matching.ml import select_model_for_dataset
 from crosswalk.pipeline import runner
 from crosswalk.utils.crs import ProjectionResult
 
@@ -34,17 +33,33 @@ def test_matcher_model_path_environment_is_explicit_override(tmp_path, monkeypat
     assert configured.model_path == local_model
 
 
-def test_advisory_auto_selection_remains_local_first(tmp_path, monkeypatch):
+def test_advisory_scoring_uses_local_model(tmp_path, monkeypatch):
+    """The labeling UI's advisory path scores with settings.local_model_path."""
+    import crosswalk.matching.ml as ml
+
     local_model = tmp_path / "local.joblib"
     local_model.write_bytes(b"local experiment")
     monkeypatch.setattr(settings, "local_model_path", local_model)
-    target = gpd.GeoDataFrame(
-        {"names": ["Main Street"]},
+    monkeypatch.setattr(runner, "generate_candidates", lambda **_: [object()])
+    loaded = []
+
+    class _FakeMatcher:
+        def __init__(self, model_path=None, allow_version_mismatch=False):
+            loaded.append(model_path)
+
+        def score_candidates(self, *_, **__):
+            return []
+
+    monkeypatch.setattr(ml, "MLMatcher", _FakeMatcher)
+    frame = gpd.GeoDataFrame(
+        {"id": ["x"], "names": ["Main Street"]},
         geometry=[LineString([(0, 0), (1, 0)])],
         crs="EPSG:3857",
     )
 
-    assert select_model_for_dataset(target) == str(local_model)
+    runner.score_candidates_from_geodataframes(frame, frame, use_local_model=True)
+
+    assert loaded == [str(local_model)]
 
 
 def test_explicit_model_path_is_validated_and_hashed(tmp_path):

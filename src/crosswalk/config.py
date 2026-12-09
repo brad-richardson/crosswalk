@@ -13,7 +13,6 @@ from pydantic_settings import BaseSettings
 # "binary" reports precision/recall/F1 for the positive class (match=1),
 # giving distinct, actionable metrics. "weighted" makes F1 ≈ accuracy.
 METRIC_AVERAGE = "binary"
-METRIC_SCORING = "f1"  # sklearn scoring string for cross_val_score
 
 # Default topology features for genuinely unknown topology.
 # Uses NaN so XGBoost learns optimal split direction for missing values,
@@ -244,7 +243,6 @@ def is_sliver_edge(
 # Used to detect split carriageway representation (dual highways)
 PARALLEL_SIBLING_MIN_OFFSET_M = 5.0  # Minimum lateral offset for sibling
 PARALLEL_SIBLING_MAX_OFFSET_M = 30.0  # Maximum lateral offset for sibling
-PARALLEL_SIBLING_MIN_ALIGNMENT = 0.9  # Minimum parallel alignment score (0-1)
 
 # Positive same-road evidence thresholds for the *unnamed* sibling path.
 # A "sibling" means "same road split into carriageways", not "any parallel
@@ -265,27 +263,11 @@ PARALLEL_SIBLING_UNNAMED_MIN_LENGTH_RATIO = 0.5  # min(len)/max(len) extent matc
 # to these standardized names. Use these constants when reading parquet files.
 NAMES_COLUMN = "names"
 CLASS_COLUMN = "class"
-SUBCLASS_COLUMN = "subclass"
 
 # Linear-referenced attribute columns (stores JSON-serialized LR data)
 # These columns store attributes that vary along the segment's length
 # Each column contains a list of dicts: [{"start": 0.0, "end": 0.5, "value": "..."}]
-NAMES_LR_COLUMN = "names_lr"
-SUBCLASS_LR_COLUMN = "subclass_lr"
-LEVEL_LR_COLUMN = "level_lr"
-ROAD_FLAGS_LR_COLUMN = "road_flags_lr"
 ONEWAY_LR_COLUMN = "oneway_lr"
-SPEED_LIMIT_KPH_LR_COLUMN = "speed_limit_kph_lr"
-
-# All LR columns for convenience
-LR_ATTRIBUTE_COLUMNS = [
-    NAMES_LR_COLUMN,
-    SUBCLASS_LR_COLUMN,
-    LEVEL_LR_COLUMN,
-    ROAD_FLAGS_LR_COLUMN,
-    ONEWAY_LR_COLUMN,
-    SPEED_LIMIT_KPH_LR_COLUMN,
-]
 
 # ============================================================================
 # DATA AND FEATURE VERSIONING
@@ -629,9 +611,6 @@ class MatcherSettings(BaseSettings):
     # Paths
     data_dir: Path = Field(default=Path("data"), description="Base data directory")
     raw_dir: Path = Field(default=Path("data/raw"), description="Raw data directory")
-    processed_dir: Path = Field(
-        default=Path("data/processed"), description="Processed data directory"
-    )
     output_dir: Path = Field(default=Path("data/output"), description="Output directory")
     model_path: Path = Field(
         default_factory=bundled_model_path,
@@ -641,10 +620,6 @@ class MatcherSettings(BaseSettings):
     local_model_path: Path = Field(
         default=Path("data/models/matcher_model_combined.joblib"),
         description="Locally trained full model used by advisory labeling workflows",
-    )
-    model_geom_only_path: Path = Field(
-        default=Path("data/models/matcher_model_geom_only.joblib"),
-        description="Path to geometry-only ML model",
     )
 
     # Overture settings
@@ -914,12 +889,6 @@ class MatcherSettings(BaseSettings):
         "0.75 separates flagged-wrong verdicts (<=0.72) from clean accepts (>=0.78). "
         "Set to 0.0 to disable.",
     )
-    auto_select_model: bool = Field(
-        default=True,
-        description="Automatically select between full and geometry-only models based on "
-        "target dataset attributes. If target has >50% name coverage, uses full model. "
-        "Otherwise, uses geometry-only model if available.",
-    )
 
     # --- Candidate-graph persistence (M2 resolver prerequisite) ---------------
     # The groups sidecar records, per group, the optimizer's SELECTED assignment
@@ -1032,12 +1001,6 @@ class MatcherSettings(BaseSettings):
         "new dataset (see SCALING_ROADMAP M2) before adding it here.",
     )
 
-    # Training data validation thresholds
-    training_max_hausdorff_m: float = Field(
-        default=1000.0,
-        description="Max Hausdorff distance for valid training pairs (meters)",
-    )
-
     # Error handling settings
     error_hard_fail_threshold: float = Field(
         default=0.50,
@@ -1047,29 +1010,7 @@ class MatcherSettings(BaseSettings):
         default=5,
         description="Maximum number of sample errors to log (one per phase:type)",
     )
-    # Relational feature settings
-    anchor_search_radius_m: float = Field(
-        default=30.0,
-        description="Max distance to search for anchor road (meters)",
-    )
-    anchor_min_alignment: float = Field(
-        default=0.7,
-        description="Minimum parallel alignment to consider as anchor (0-1)",
-    )
-    endpoint_snap_tolerance_m: float = Field(
-        default=5.0,
-        description="Tolerance for considering endpoints connected (meters)",
-    )
-    neighbor_context_radius_m: float = Field(
-        default=100.0,
-        description="Radius for finding neighboring segments for context propagation (meters)",
-    )
-
     # CRS settings
-    default_crs: str = Field(
-        default="EPSG:4326",
-        description="Default CRS for input data",
-    )
     working_crs: str | None = Field(
         default=None,
         description="Working CRS for metric calculations (auto-detected if None)",
@@ -1081,45 +1022,6 @@ class MatcherSettings(BaseSettings):
         description="Post-optimization per-edge confidence filter for bridge output. "
         "Edges below this threshold are excluded from the bridge file. "
         "None disables filtering (high recall). Default 0.5 balances precision/recall.",
-    )
-
-    # Score propagation settings (EXPERIMENTAL, default off).
-    # Structure-aware post-scoring / pre-optimizer step: boost pairs whose
-    # topological neighbors are confident consistent matches, dampen pairs that
-    # compete with confident non-adjacent alternatives. See
-    # matching/score_propagation.py.
-    enable_score_propagation: bool = Field(
-        default=False,
-        description="Enable experimental structure-aware score propagation "
-        "between per-pair scoring and the optimizer. Default off (byte-identical).",
-    )
-    score_propagation_rounds: int = Field(
-        default=2,
-        description="Number of damped propagation rounds.",
-    )
-    score_propagation_alpha: float = Field(
-        default=0.6,
-        description="Boost strength (logit units at full neighbor agreement).",
-    )
-    score_propagation_beta: float = Field(
-        default=0.6,
-        description="Dampen strength (logit units at full competitor confidence).",
-    )
-    score_propagation_damping: float = Field(
-        default=0.5,
-        description="Per-round contraction applied to the propagated signal.",
-    )
-    score_propagation_delta_cap: float = Field(
-        default=1.5,
-        description="Max absolute logit drift from the original score (bounds adjustment).",
-    )
-    score_propagation_junction_m: float = Field(
-        default=20.0,
-        description="Grid size (meters) for ref/target junction coincidence.",
-    )
-    score_propagation_boost_only: bool = Field(
-        default=False,
-        description="Ablation: apply boost only, disable the dampen term.",
     )
 
     # Integration settings

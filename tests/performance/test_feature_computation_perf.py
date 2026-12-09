@@ -18,9 +18,9 @@ from crosswalk_engine.geometry import (
 from shapely import LineString
 
 from crosswalk.features.geometric import (
-    _buffer_iou,
     _buffer_iou_from_buffers,
     clear_buffer_cache,
+    compute_buffer_iou,
     compute_geometric_features,
     compute_vertex_density,
 )
@@ -133,8 +133,8 @@ class TestFeatureComputationPerformance:
 
         start = time.perf_counter()
         for line_a, line_b in pairs:
-            _buffer_iou(line_a, line_b, 5.0)
-            _buffer_iou(line_a, line_b, 15.0)
+            compute_buffer_iou(line_a, line_b, 5.0)
+            compute_buffer_iou(line_a, line_b, 15.0)
         elapsed = time.perf_counter() - start
 
         per_pair_us = (elapsed / n_pairs) * 1_000_000 / 2  # per IoU call

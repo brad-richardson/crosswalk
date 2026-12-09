@@ -172,14 +172,6 @@ def test_settings_snapshot_covers_decision_knobs():
         "scoring_match_threshold",
         "scoring_review_threshold",
         "enable_calibration",
-        "enable_score_propagation",
-        "score_propagation_rounds",
-        "score_propagation_alpha",
-        "score_propagation_beta",
-        "score_propagation_damping",
-        "score_propagation_delta_cap",
-        "score_propagation_junction_m",
-        "score_propagation_boost_only",
         "optimizer_match_threshold",
         "optimizer_review_threshold",
         "optimizer_memory_limit_gb",
@@ -215,7 +207,6 @@ def test_settings_snapshot_covers_decision_knobs():
     [
         ("optimizer_match_threshold", 0.999),
         ("optimizer_memory_limit_gb", 0.125),
-        ("score_propagation_alpha", 0.123),
     ],
 )
 def test_optimize_key_changes_with_runtime_decision_settings(

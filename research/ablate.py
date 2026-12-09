@@ -4,17 +4,20 @@ config so they can be evaluated together with research/eval_bridges.py.
 
 Usage:
     python research/ablate.py <ref.parquet> <target.parquet> <out_dir>
+
+The score-propagation module this imports was removed from crosswalk; check out
+commit a16b798f (the last one that has it) to run this script.
 """
 
 import copy
 import sys
 from pathlib import Path
 
+from crosswalk.matching.score_propagation import PropagationParams, propagate_scores
 from loguru import logger
 
 from crosswalk.config import DEFAULT_SNAP_TOLERANCE_M, settings
 from crosswalk.matching import optimize_matches_with_grouping
-from crosswalk.matching.score_propagation import PropagationParams, propagate_scores
 from crosswalk.pipeline.runner import score_candidates_from_geodataframes
 from crosswalk.resolution import generate_bridge_file
 from crosswalk.utils import ensure_projected_crs

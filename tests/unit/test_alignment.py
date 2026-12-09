@@ -17,9 +17,6 @@ from crosswalk.features.alignment import (
     _compute_centroid,
     _create_local_equidistant_crs,
     _is_geographic,
-    geodetic_length,
-    walk_distance,
-    walk_parallelness,
 )
 
 
@@ -394,111 +391,6 @@ class TestCreateSubline:
             )
 
 
-class TestWalkDistance:
-    """Tests for walk_distance integrated Euclidean distance."""
-
-    def test_identical_lines_zero_distance(self):
-        """Identical lines should have zero walk distance."""
-        line = LineString([(0, 0), (100, 0)])
-        dist = walk_distance(line, line)
-        assert dist == pytest.approx(0.0, abs=0.01)
-
-    @pytest.mark.parametrize(
-        "offset_y,expected_distance",
-        [
-            (10, 10.0),  # 10m parallel offset
-            (20, 20.0),  # 20m parallel offset
-            (5, 5.0),  # 5m parallel offset
-        ],
-        ids=["10m_offset", "20m_offset", "5m_offset"],
-    )
-    def test_parallel_offset_distance(self, offset_y, expected_distance):
-        """Parallel lines should have walk distance equal to offset."""
-        L1 = LineString([(0, 0), (100, 0)])
-        L2 = LineString([(0, offset_y), (100, offset_y)])
-        dist = walk_distance(L1, L2)
-        assert dist == pytest.approx(expected_distance, abs=0.5)
-
-    def test_different_length_lines(self):
-        """Walk distance with different length lines."""
-        L1 = LineString([(0, 0), (100, 0)])  # 100m
-        L2 = LineString([(0, 0), (200, 0)])  # 200m
-
-        dist = walk_distance(L1, L2)
-        # Proportional sampling means points diverge
-        assert dist > 0  # They diverge as sampling proceeds
-
-    def test_samples_parameter(self):
-        """More samples should give similar result for simple geometry."""
-        L1 = LineString([(0, 0), (100, 0)])
-        L2 = LineString([(0, 10), (100, 10)])
-
-        dist_8 = walk_distance(L1, L2, samples=8)
-        dist_16 = walk_distance(L1, L2, samples=16)
-        dist_32 = walk_distance(L1, L2, samples=32)
-
-        # All should be approximately 10m for parallel offset
-        assert dist_8 == pytest.approx(10.0, abs=0.5)
-        assert dist_16 == pytest.approx(10.0, abs=0.5)
-        assert dist_32 == pytest.approx(10.0, abs=0.5)
-
-
-class TestWalkParallelness:
-    """Tests for walk_parallelness squared dot product."""
-
-    def test_identical_lines_max_parallelness(self):
-        """Identical lines should have parallelness of 1.0."""
-        line = LineString([(0, 0), (100, 0)])
-        par = walk_parallelness(line, line)
-        assert par == pytest.approx(1.0, abs=0.01)
-
-    def test_parallel_lines_max_parallelness(self):
-        """Parallel offset lines should have parallelness of 1.0."""
-        L1 = LineString([(0, 0), (100, 0)])
-        L2 = LineString([(0, 10), (100, 10)])
-        par = walk_parallelness(L1, L2)
-        assert par == pytest.approx(1.0, abs=0.01)
-
-    def test_opposite_direction_still_parallel(self):
-        """Lines going opposite directions are still parallel (squared dot)."""
-        L1 = LineString([(0, 0), (100, 0)])
-        L2 = LineString([(100, 0), (0, 0)])  # Reversed
-        par = walk_parallelness(L1, L2)
-        # Squared dot product makes opposite directions still = 1.0
-        assert par == pytest.approx(1.0, abs=0.01)
-
-    def test_perpendicular_lines_zero_parallelness(self):
-        """Perpendicular lines should have parallelness near 0.0."""
-        L1 = LineString([(0, 0), (100, 0)])
-        L2 = LineString([(0, 0), (0, 100)])  # 90 degrees
-        par = walk_parallelness(L1, L2)
-        assert par == pytest.approx(0.0, abs=0.05)
-
-    @pytest.mark.parametrize(
-        "angle_degrees,expected_parallelness",
-        [
-            (0, 1.0),  # Parallel
-            (30, 0.75),  # cos^2(30) = 0.75
-            (45, 0.5),  # cos^2(45) = 0.5
-            (60, 0.25),  # cos^2(60) = 0.25
-            (90, 0.0),  # Perpendicular
-        ],
-        ids=["0_deg", "30_deg", "45_deg", "60_deg", "90_deg"],
-    )
-    def test_angle_vs_parallelness(self, angle_degrees, expected_parallelness):
-        """Test parallelness at various angles."""
-        L1 = LineString([(0, 0), (100, 0)])
-
-        # Compute endpoint for angled line
-        angle_rad = np.radians(angle_degrees)
-        end_x = 100 * np.cos(angle_rad)
-        end_y = 100 * np.sin(angle_rad)
-        L2 = LineString([(0, 0), (end_x, end_y)])
-
-        par = walk_parallelness(L1, L2)
-        assert par == pytest.approx(expected_parallelness, abs=0.05)
-
-
 class TestAlignmentResult:
     """Tests for AlignmentResult dataclass properties."""
 
@@ -751,76 +643,6 @@ class TestAlignedFeatureComputation:
         assert 0.4 < coverage["ref_coverage"] < 0.6
 
 
-class TestGeodeticLength:
-    """Tests for geodetic_length function using WGS84 ellipsoid."""
-
-    def test_none_input(self):
-        """None input should return 0.0."""
-        assert geodetic_length(None) == 0.0
-
-    def test_empty_geometry(self):
-        """Empty geometry should return 0.0."""
-        empty = LineString()
-        assert geodetic_length(empty) == 0.0
-
-    def test_point_geometry(self):
-        """Zero-length line (point) should return 0.0."""
-        point_line = LineString([(0, 0), (0, 0)])
-        assert geodetic_length(point_line) == pytest.approx(0.0, abs=0.01)
-
-    def test_known_distance_equator(self):
-        """Test a known distance along the equator.
-
-        1 degree of longitude at the equator is approximately 111,320 meters.
-        """
-        # Line along equator: 1 degree of longitude
-        line = LineString([(0, 0), (1, 0)])
-        length = geodetic_length(line)
-        # Expected: ~111,320 meters (varies slightly due to ellipsoid)
-        assert 111000 < length < 112000
-
-    def test_known_distance_latitude(self):
-        """Test a known distance along a meridian.
-
-        1 degree of latitude is approximately 111,000-111,300 meters.
-        """
-        # Line along meridian: 1 degree of latitude
-        line = LineString([(0, 0), (0, 1)])
-        length = geodetic_length(line)
-        # Expected: ~111,000 meters
-        assert 110000 < length < 112000
-
-    def test_multi_segment_line(self):
-        """Test multi-segment line computes total length."""
-        # L-shaped line: 0.01 degrees east, then 0.01 degrees north
-        # At equator, this is approximately 1.1km each segment
-        line = LineString([(0, 0), (0.01, 0), (0.01, 0.01)])
-        length = geodetic_length(line)
-        # Should be approximately 2.2km total
-        assert 2000 < length < 2400
-
-    def test_boston_street_segment(self):
-        """Test realistic street segment in Boston area.
-
-        A typical city block is 100-200 meters.
-        """
-        # Small street segment in Boston (approximate coordinates)
-        # ~0.001 degrees longitude at 42N is about 80-90 meters
-        line = LineString([(-71.05, 42.35), (-71.049, 42.35)])
-        length = geodetic_length(line)
-        # Expected: ~80-90 meters
-        assert 70 < length < 100
-
-    def test_always_positive(self):
-        """Length should always be positive regardless of direction."""
-        line1 = LineString([(0, 0), (1, 0)])
-        line2 = LineString([(1, 0), (0, 0)])  # Reversed
-
-        assert geodetic_length(line1) > 0
-        assert geodetic_length(line2) > 0
-        assert geodetic_length(line1) == pytest.approx(geodetic_length(line2), rel=0.001)
-
-
 class TestLocalEquidistantProjection:
     """Tests for local azimuthal equidistant projection functions."""
 
@@ -906,8 +728,10 @@ class TestLocalEquidistantProjection:
         line_wgs84 = LineString([(center_lon, center_lat), (center_lon + 0.001, center_lat)])
         line_projected = transform(transformer.transform, line_wgs84)
 
-        # Compare with geodetic length
-        geodetic = geodetic_length(line_wgs84)
+        # Compare with geodetic length on the WGS84 ellipsoid
+        from pyproj import Geod
+
+        geodetic = abs(Geod(ellps="WGS84").geometry_length(line_wgs84))
         euclidean = line_projected.length
 
         # Should be within 1% for small distances near center

@@ -15,7 +15,6 @@ For usage instructions, see [README.md](../README.md). For development workflow,
 - **Local training output**: `data/models/matcher_model_combined.joblib`
 - **Training**: `crosswalk train` (trains on the human labels plus the automatic examples in `labels/auto/osm_drift`)
 - **Parallelization**: Uses `ProcessPoolExecutor` with worker initialization for feature computation
-- **Auto Model Selection**: the advisory labeling workflow can use a local geometry-only model for datasets with low name coverage (< 50%)
 
 `crosswalk stitch` and the factory default to the committed bundled artifact.
 An incidental file under `data/models/` never changes production output. A local
@@ -116,7 +115,6 @@ when `enable_calibration` is True. There is no consumer left on raw scores:
 | Stitch sidecar edge confidences + `alternatives`/`batch_selection`/`stitch_options` | relative ranking only (no absolute gate) | `MatchResult.confidence` | Calibrated |
 | `stitch_export` size gate | structural (edge / assignment-component counts) | — | No confidence gate |
 | `stitch-run` panel routing | agent-vote confidence (LLM self-report) | LLM output | Not an ML score |
-| `score_propagation` (experimental) | — | logit of `MatchResult.confidence` | Default OFF |
 
 **Glue-prune calibration equivalence.** The grouping-only glue prune is the one
 threshold that was *empirically tuned* against raw scores: the corridor-aware
