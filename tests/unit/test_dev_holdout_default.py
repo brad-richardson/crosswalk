@@ -14,7 +14,6 @@ from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
-from crosswalk.evaluation import HOLDOUT_DATASETS
 from crosswalk.evaluation.holdout import excluded_datasets
 from crosswalk.labeling.label_store import LabelStore
 from crosswalk.matching.ml import MLMatcher, model_holdout
