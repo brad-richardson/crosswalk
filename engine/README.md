@@ -8,15 +8,10 @@ index or file access, so pairs can be split across Spark workers in any way. Sco
 takes about 1 ms on one core.
 
 ```python
-import json
-from pathlib import Path
-
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.scoring import score_pairs
 
-model = MatchModel.load(
-    Path("spark_model.json").read_bytes(), json.loads(Path("spark_manifest.json").read_text())
-)
+model = MatchModel.load_bundled()  # the model in crosswalk_engine/_model/
 score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 ```
 
@@ -24,11 +19,15 @@ score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 |---|---|---|---|---|---|---|---|
 | road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true |
 
+Each row also carries `raw_score`, `engine_version`, `model_version` and `feature_version`
+(below), then any columns you name in `pass_through`.
+
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
 `find_nearby_pairs` pairs every segment within the radius of a road, and some up to about
 twice as far, but a long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
-picks which pairs become links (below).
+picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
+area on Spark's workers.
 
 Things to know:
 
@@ -43,7 +42,7 @@ Things to know:
 - **Names** can be plain strings or Overture `names` structs. With structs, the most alike
   pair of names is compared.
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
-  keep their row, with every value missing. Coordinates that aren't in degrees raise an error.
+  keep their row, with every value missing but the ids and versions. Coordinates that aren't in degrees raise an error.
 - **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
   call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
   0.001 in probability, and 1 in 1,000 cross 0.5.
@@ -63,6 +62,7 @@ the other isn't). The inputs, all optional:
 | Column | Side | What |
 |---|---|---|
 | `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Earlier rules win where ranges overlap; a stretch no rule covers has no flag and level 0 |
+| `base_bridge`, `base_tunnel`, `base_layer` | segment | Instead of Overture's rules, for networks without them: tags for the whole segment, read like the road's. Lower fidelity (below) |
 | `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road: `bridge`/`tunnel` any value but `no`, `layer` an integer (OSM's tags, for example) |
 | `physical_domains` | road | Which of `bridge`, `tunnel`, `layer` the road's source records, as a list or a comma-separated string |
 
@@ -89,8 +89,21 @@ Things to know:
   tags, can't be described by one set of whole-road tags.
 - **Values are missing** where the two lines have no aligned stretch.
 - In Spark, give the road table `bridge`, `tunnel`, `layer` and `physical_domains` columns
-  and the segment table `road_flags` and `level_rules`; `find_nearby_pairs` carries them
-  along. Struct values may arrive as dicts or as Spark `Row`s.
+  and the segment table `road_flags` and `level_rules` (or `bridge`, `tunnel` and `layer`);
+  `find_nearby_pairs` carries them along. Struct values may arrive as dicts or as Spark
+  `Row`s.
+
+**Segments without Overture's rules.** A network that records a bridge, tunnel or layer per
+segment, not per stretch of it, can give `base_bridge`, `base_tunnel` and `base_layer`
+instead of `base_road_flags` and `base_level_rules`. Each is turned into the Overture rule
+that covers the whole segment (`physical.whole_segment_road_flags` and
+`whole_segment_level_rules`), so the features are exactly those of that rule: `base_bridge
+= "yes"` gives what `base_road_flags = [{"values": ["is_bridge"]}]` gives. It is **lower
+fidelity**: a bridge on part of a long segment makes all of it a bridge, so the street that
+runs on from the bridge disagrees with a ground-level road. Split segments where a bridge or
+tunnel starts if you can. Either of `base_bridge` and `base_tunnel` stands for the whole of
+`base_road_flags` (the other missing means "not one"), and giving a domain both ways is an
+error. The model was trained on Overture's rules only.
 
 ## Picking links
 
@@ -132,9 +145,7 @@ Things to know:
   engine model's probabilities aren't on the same scale, so set the floor from your own
   labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
-  a line or a junction. In Spark, group the scored pairs by area or tile and run it with
-  `applyInPandas`, not per pair. Links near a tile's edge can differ from a run over the whole
-  area.
+  a line or a junction. For a large area, pick links by tile (below), not per pair.
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,
   because the junction rules compare ends of different lines. UTM stretches lengths away from
   its central meridian (0.27% at 500 km, 1.2% at 1,000 km), so an area reaching more than
@@ -151,13 +162,117 @@ Things to know:
   the two, because the overlap fractions would refer to either. It also refuses networks
   that hold none of the pairs' ids, which is what ids of another type look like:
   `find_nearby_pairs` casts ids to strings, so a network with integer ids never matches.
+- **Your columns come along.** Every input column, of any type, is copied to the output as
+  it is, and the input's index is kept.
+
+### Junctions you already know
+
+Rule 2 needs the points where three or more streets meet, and `pick_links` finds them among
+the lines it is given, which is why it wants whole networks. A pipeline that already has
+the networks' topology can pass the junctions instead: `pick_links(scored,
+road_junctions=..., segment_junctions=...)`, each a table with a `geometry` column of points
+(WKB, longitude and latitude). A junction is a line end where at least three street arms
+meet: a street ending within 0.6 m is one arm, one passing through is two, and foot and
+cycle ways, `service` and `track` aren't streets (`links.find_junctions` computes them from
+lines in metres). For Overture, that is a connector where three or more road segments of
+those classes end or pass. Given the junctions `pick_links` would find, the links are the
+same (`tests/engine/test_link_inputs.py`). Junctions more than 1 km outside the lines' area
+are ignored, so one table for a wider area will do. One side can be given and the other
+found.
+
+### Why a candidate isn't a link
+
+`pick_links(..., keep_dropped=True)` returns every input row, in input order, with
+`drop_reason`: missing for a link, otherwise one of `links.DROP_REASONS`, in the order the
+rules apply: `unusable` (a line missing or unreadable, a segment that isn't a road, or an id
+not in its network), `no_probability`, `below_floor`, `repeated_pair` (another row of the
+same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3), `conflict`
+(another link won this stretch of the road, rules 4 and 5) and `short_piece` (rule 6). The
+carriageway exception of rule 4 only ever lets a second link stand, so a candidate on the
+other carriageway that still loses says `conflict`. Dropped rows have no `group` or
+`component` (`component` becomes a nullable integer). It costs nothing extra: the reasons
+are what the rules compute anyway. Without the flag the output is as before.
+
+### Large areas, by tile
+
+`tiles.pick_links_by_tile` (one process) and `spark.pick_links_by_tile` (one Spark task per
+tile) give what one `pick_links` call over the whole area would, without holding it all at
+once or projecting a continent to one UTM zone:
+
+- **Each road is owned by the tile of its midpoint.** Tiles are at least `tile_m` on each
+  side (5 km by default), in rows of latitude cut into equal columns (`tiles.assign_tiles`
+  is the pure function: each line's tile and every tile it comes near;
+  `tiles.assign_pair_tiles` says which calls each pair goes to).
+- **A tile's call covers its reach**: the box around the roads it owns and all their
+  candidate segments, widened by `halo_m` (250 m by default). It gets every pair of every
+  road that touches the reach, and every network line and junction in it, so it sees its
+  roads' neighbours, their candidates and junctions, even at the far end of a road that
+  runs well into the next tile. It keeps the rows of the roads it owns, so each input row
+  comes out once.
+- **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by connected components
+  over the links), so a group that crosses a tile edge has the same `group` as in one call.
+  `component` numbers the groups over the whole run.
+- **Pass every candidate pair, not only those above the floor.** Junctions are found among the
+  pairs' lines; with only the likely pairs, rule 2 sees fewer of them and keeps links it
+  should drop (13 more and 3 fewer in Boston). Network tables and junction tables can be
+  given too: a row goes to every tile whose reach it touches, and a network row also to
+  every tile whose pairs name it.
+
+How close it comes: on two cities (Boston's streets and Helena, 371,781 and 110,458
+candidate pairs, 23,703 links) every link and group was the same as one call's, with tiles
+of 5 km and of 1 km and the 250 m halo. Only reaching around a tile's roads makes that so:
+a halo around the tile itself still left 1 to 4 links different with 1 km tiles. Keep
+`halo_m` at least twice the distance within which pairs were found (`radius_m` of
+`find_nearby_pairs`): another road on one of a tile's segments can lie beside it, outside
+the boxes of the tile's own roads and segments. The tests check equality on the examples (with tiles of 200 m), on a grid of
+streets across tile edges and on a long road whose far end is in the next tile, row for
+row. It isn't a proof (a chain of rules reaching beyond the halo would still differ), so
+keep the defaults. Each tile is one task, held in one Python worker: at 500
+candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
+lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
+second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give
+`score_nearby_pairs` `pass_through=["geometry", "base_geometry", ...]` so the scored table
+has the lines the tiles need.
+
+## Carrying your own columns
+
+`score_pairs(pairs, model, pass_through=["source_row", ...])` and
+`spark.score_nearby_pairs(..., pass_through=[...])` copy the named input columns to the
+output after the others, as they are (in Spark with their Spark types). A name that is
+missing, or that the output already uses, is an error. `pick_links` and `pick_links_by_tile`
+carry every input column without being asked.
+
+## What each row records
+
+Every score row (so every link row picked from it) has:
+
+| Column | What |
+|---|---|
+| `probability` | The calibrated probability |
+| `raw_score` | The model's score before calibration |
+| `engine_version` | `crosswalk_engine.__version__`, raised with any change to what the engine returns or takes |
+| `model_version` | `MatchModel.version`: the first 12 hex digits of a SHA-256 of the model file and its manifest (canonical JSON), so the same model always has the same name |
+| `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
+
+They are filled in on unscored rows too. In Spark they are part of `SCORE_SCHEMA`.
+
+## The model inside the package
+
+The model ships as package data in `crosswalk_engine/_model/` (`spark_model.json` and
+`spark_manifest.json`), read with `importlib.resources`, so the folder, a wheel or a zip on a
+Spark path carries it. `MatchModel.load_bundled()` loads it, with the same checks as
+`MatchModel.load(model_json, manifest)`, which still takes any model you read yourself:
+the features, the feature version and the XGBoost version. `crosswalk.spark`'s
+`spark_model_json()` and `spark_manifest()` read the same files. It is the canonical copy:
+`crosswalk export-spark-model --ship` writes it there.
 
 | Module | What it does |
 |---|---|
 | `scoring` | The entry point: a table of pairs in, probabilities and overlaps out |
 | `links` | Picks links among scored pairs of one area |
-| `spark` | Optional: finds nearby pairs with Sedona, and scores them on the workers |
-| `model` | Loads the model and calibrates its scores |
+| `tiles` | Picks links over a large area one tile at a time, and assigns lines to tiles |
+| `spark` | Optional: finds nearby pairs with Sedona, scores them and picks links by tile on the workers |
+| `model` | Loads the model (the bundled one, or any other) and calibrates its scores |
 | `projection` | Longitude and latitude to metres, per pair or per area |
 | `features` | Aligned pairs to a feature matrix |
 | `contract` | The feature names in model order (34 pair-local and 4 physical), the feature version, and the segment subtype it takes |
@@ -168,8 +283,8 @@ Things to know:
 
 ## Copying it elsewhere
 
-Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
-(`spark_model.json` and `spark_manifest.json`), and the two files in `examples/`.
+Copy `crosswalk_engine/` (it holds the model, in `_model/`) and the two files in
+`examples/`.
 
 The examples are 261 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
@@ -219,7 +334,7 @@ features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). D
    (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
    `backfill --snapshot`).
 2. `crosswalk export-spark-model --ship`: refits on all labels and the OSM rows, writes `spark_model.json` and
-   `spark_manifest.json` into `src/crosswalk/_model/`, and regenerates the model card's
+   `spark_manifest.json` into `engine/crosswalk_engine/_model/`, and regenerates the model card's
    metrics. It refuses a tree with tracked changes.
 3. `uv run python scripts/build_engine_examples.py`, so `examples/scored_pairs.json` matches
    the new model. `scripts/build_engine_link_examples.py` doesn't read the model; rerun it
@@ -232,10 +347,16 @@ features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). D
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11 | `pyproject.toml` |
 | Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.9` here; crosswalk allows 1.7–1.9 and CI tests 1.9.0 | `spark` extra |
+| Sedona | `>=1.7` here; crosswalk allows 1.7–1.9 and CI tests 1.9.0 | `spark` extra |
 
-Overture's transportation jobs run Sedona 1.7.2. `crosswalk_engine.spark` has not been tested
-with it.
+**Sedona.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in `find_nearby_pairs`:
+`ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`, `ST_Intersects`, `ST_Distance`
+and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary` for network tables given as
+Sedona geometry). Sedona 1.7 has every one of them with the same meaning, so the extra takes
+1.7 and later. The Spark tests pass with Sedona 1.7.2's jars on Spark 3.5
+(`CROSSWALK_SEDONA_PACKAGES` in `tests/integration/test_spark_sedona_e2e.py` selects them),
+and scores, pairs and links were bit-for-bit the same as with 1.9.0 on two real areas. CI
+runs 1.9.0 only: adding a 1.7.2 leg is a workflow change.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
 `contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from
@@ -257,3 +378,5 @@ with it.
   them.
 - After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
   lab's interval assignment calls `links.py` too, and needs no retrain.
+- Raise `__version__` in `crosswalk_engine/__init__.py` with any change to what the engine
+  returns or takes; `engine/pyproject.toml` reads it from there.

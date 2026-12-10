@@ -267,3 +267,23 @@ def _plain_list(value: Any) -> list:
     if hasattr(value, "tolist"):
         value = value.tolist()
     return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def whole_segment_road_flags(bridge: Any, tunnel: Any) -> list[dict[str, Any]]:
+    """Overture ``road_flags`` for a segment whose tags cover all of it.
+
+    For networks without Overture's rules (``base_bridge`` and ``base_tunnel`` in
+    ``scoring``). The tags are read like a road's (``tag_is_set``); the rule has no
+    ``between``, so it covers the whole segment.
+    """
+    values = [f for f, tag in (("is_bridge", bridge), ("is_tunnel", tunnel)) if tag_is_set(tag)]
+    return [{"values": values}] if values else []
+
+
+def whole_segment_level_rules(layer: Any) -> list[dict[str, Any]]:
+    """Overture ``level_rules`` for a segment whose layer covers all of it (``base_layer``).
+
+    The layer is read like a road's (``layer_value``); level 0 needs no rule.
+    """
+    level = layer_value(layer)
+    return [{"value": level}] if level else []

@@ -9,8 +9,10 @@ crosswalk.spark`` never drags in shapely/geopandas/xgboost/pandas. ``numpy`` is
 imported lazily inside :func:`apply_calibration` (the one function that needs
 it), so a job that only reads the model/manifest bytes stays numpy-free too.
 
-The shipped artifacts live at ``crosswalk/_model/spark_model.json`` and
-``crosswalk/_model/spark_manifest.json``; their ``feature_version`` is kept in
+The shipped artifacts live in the engine package, at
+``crosswalk_engine/_model/spark_model.json`` and
+``crosswalk_engine/_model/spark_manifest.json`` (so that a copy of the engine carries
+them too, ``crosswalk_engine.model.MatchModel.load_bundled``); their ``feature_version`` is kept in
 lockstep with ``config.FEATURE_VERSION`` by
 ``tests/unit/test_shipped_spark_model.py``.
 
@@ -58,10 +60,12 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import numpy as np
 
-# Package subdirectory + filenames for the shipped Spark artifacts. Kept in sync
-# with config.bundled_spark_model_path / bundled_spark_manifest_path and the
-# pyproject wheel `artifacts` include rules.
-_MODEL_PACKAGE = "crosswalk._model"
+# Package, folder and filenames of the shipped Spark artifacts. Kept in sync with
+# config.bundled_spark_model_path / bundled_spark_manifest_path, the pyproject wheel
+# `artifacts` include rules and crosswalk_engine.model.bundled_model_files. Importing
+# crosswalk_engine loads nothing heavy.
+_MODEL_PACKAGE = "crosswalk_engine"
+_MODEL_FOLDER = "_model"
 _MODEL_RESOURCE = "spark_model.json"
 _MANIFEST_RESOURCE = "spark_manifest.json"
 
@@ -72,7 +76,8 @@ def spark_model_json() -> str:
     Load it into an ``xgboost.Booster`` with
     ``booster.load_model(bytearray(spark_model_json().encode()))``.
     """
-    return resources.files(_MODEL_PACKAGE).joinpath(_MODEL_RESOURCE).read_text(encoding="utf-8")
+    folder = resources.files(_MODEL_PACKAGE) / _MODEL_FOLDER
+    return (folder / _MODEL_RESOURCE).read_text(encoding="utf-8")
 
 
 def spark_manifest() -> dict[str, Any]:
@@ -82,7 +87,8 @@ def spark_manifest() -> dict[str, Any]:
     ``feature_version``, ``hyperparams``, and ``calibration`` (isotonic knots
     under ``x_thresholds``/``y_thresholds`` with ``applied: false``).
     """
-    text = resources.files(_MODEL_PACKAGE).joinpath(_MANIFEST_RESOURCE).read_text(encoding="utf-8")
+    folder = resources.files(_MODEL_PACKAGE) / _MODEL_FOLDER
+    text = (folder / _MANIFEST_RESOURCE).read_text(encoding="utf-8")
     return json.loads(text)
 
 

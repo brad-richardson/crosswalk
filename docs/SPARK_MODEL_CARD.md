@@ -393,7 +393,7 @@ magnitude. Only quote throughput measured on an idle machine.
 # Train and export to data/models/export/ (model.json + manifest.json)
 uv run crosswalk export-spark-model
 
-# Build the shipped model: refit on all labels, write src/crosswalk/_model/spark_*.json,
+# Build the shipped model: refit on all labels, write engine/crosswalk_engine/_model/spark_*.json,
 # regenerate the metrics block above. Refuses a tree with tracked changes. Needs Brad.
 uv run crosswalk export-spark-model --ship
 uv run python scripts/build_engine_examples.py

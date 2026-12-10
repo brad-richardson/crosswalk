@@ -120,7 +120,12 @@ packages = ["src/crosswalk", "engine/crosswalk_engine"]
 # tests/unit/test_shipped_model.py), and Spark consumers can import the
 # Spark-portable booster + manifest straight from the package instead of
 # hand-copying files (lockstep enforced by tests/unit/test_shipped_spark_model.py).
-artifacts = ["src/crosswalk/_model/*.joblib", "src/crosswalk/_model/*.json"]
+# The Spark model lives in the engine package, so a copy of the engine carries it.
+artifacts = [
+    "src/crosswalk/_model/*.joblib",
+    "src/crosswalk/_model/*.json",
+    "engine/crosswalk_engine/_model/*.json",
+]
 
 [tool.ruff]
 line-length = 100

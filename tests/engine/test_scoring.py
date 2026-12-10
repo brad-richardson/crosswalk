@@ -16,6 +16,8 @@ from shapely import LineString
 from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
 
 ROAD = LineString([(0, 0), (0.001, 0)])
+# Filled in on every row, scored or not.
+VERSIONS = ["engine_version", "model_version", "feature_version"]
 
 
 @pytest.fixture(scope="module")
@@ -220,13 +222,13 @@ class TestScorePairs:
         pairs["geometry"] = [b"junk", pairs["geometry"][1], float("nan")]
         result = score_pairs(pairs, model)
         assert result["probability"].isna().tolist() == [True, False, True]
-        assert result.drop(columns=["id", "base_id"]).iloc[[0, 2]].isna().all(axis=None)
+        assert result.drop(columns=["id", "base_id", *VERSIONS]).iloc[[0, 2]].isna().all(axis=None)
 
     def test_only_road_segments_are_compared(self, model):
         pairs = _pairs([ROAD] * 4, [ROAD] * 4, base_subtype=["road", "rail", "water", None])
         result = score_pairs(pairs, model)
         assert result["probability"].isna().tolist() == [False, True, True, False]
-        assert result.drop(columns=["id", "base_id"]).iloc[[1, 2]].isna().all(axis=None)
+        assert result.drop(columns=["id", "base_id", *VERSIONS]).iloc[[1, 2]].isna().all(axis=None)
 
     def test_one_bad_coordinate_only_affects_its_own_row(self, model):
         infinite = LineString([(0, 0), (np.inf, 0)])

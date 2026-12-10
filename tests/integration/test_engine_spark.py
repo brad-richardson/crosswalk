@@ -21,7 +21,7 @@ PHYSICAL_ROAD = ("bridge", "tunnel", "layer", "physical_domains")
 
 @pytest.fixture(scope="module")
 def model_files():
-    folder = files("crosswalk") / "_model"
+    folder = files("crosswalk_engine") / "_model"
     return [(folder / f"spark_{name}.json").read_text() for name in ("model", "manifest")]
 
 
@@ -161,7 +161,10 @@ def test_matches_the_published_examples(sedona, model_files):  # noqa: F811
         row = actual[example["input"]["id"]]
         for column, expected in example["output"].items():
             value = None if pd.isna(row[column]) else row[column]
-            assert value == pytest.approx(expected, abs=1e-6), (example["case"], column)
+            if isinstance(expected, str):
+                assert value == expected, (example["case"], column)
+            else:
+                assert value == pytest.approx(expected, abs=1e-6), (example["case"], column)
 
 
 def test_pairs_carry_oneway(sedona):  # noqa: F811

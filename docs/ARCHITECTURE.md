@@ -72,7 +72,9 @@ the engine.
 
 ## The two models
 
-Both are committed under `src/crosswalk/_model/`, ship in the wheel, and carry
+The 83-feature model is committed under `src/crosswalk/_model/`, the engine model under
+`engine/crosswalk_engine/_model/` (package data, so a copy of the engine carries it:
+`MatchModel.load_bundled()`). Both ship in the wheel and carry
 `feature_version` 2026-12-10.1. CI keeps them in step with `config.FEATURE_VERSION`
 (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
 below are from each artifact's `training_metadata`.
@@ -134,7 +136,8 @@ Things to know:
    reserved datasets (`RESERVED_HOLDOUT_DATASETS`), which every path leaves out.
 4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
    calibrator on out-of-fold scores over all rows. `--ship` writes the result into
-   `src/crosswalk/_model/` and refuses a tree with tracked changes.
+   `src/crosswalk/_model/` (the engine model: `engine/crosswalk_engine/_model/`) and refuses
+   a tree with tracked changes.
 
 Training refuses stale features: label features or OSM-drift examples whose `feature_version`
 differs from `FEATURE_VERSION`.
