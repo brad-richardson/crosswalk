@@ -9,13 +9,15 @@ Label rows are curated ground truth: see [`AGENTS.md`](../AGENTS.md) before chan
 **Correcting a pair label** (first used 2026-12-10). A verdict that a review overturns is
 changed in place, never by adding or deleting a row: list each correction in a ledger under
 `labels/corrections/` (label id, pair, old and new verdict, labeler, a `session_id` naming the
-review, and the row's previous labeler, timestamp and session id), then run
+review, and the row's previous labeler, timestamp and session id; an optional `labeled_at` keeps
+the time of a review decided before the ledger is applied), then run
 `uv run python scripts/apply_label_corrections.py <ledger>`. It goes through
 `LabelStore.update_label`, so only `label`, `labeler`, `labeled_at` and `session_id` change;
 ids, the aligned stretch and the stored geometry and features don't. It refuses a pair that
 doesn't resolve to exactly one row, a stored verdict that isn't the ledger's old one, and the
 holdout and reserved datasets and holdout cities. Record confirmed labels, which change
-nothing, in a separate `*_confirmed.csv` beside the ledger. Features don't depend on the verdict, so no backfill is needed;
+nothing, in a separate `*_confirmed.csv` beside the ledger. Proposed corrections that wait for
+an audit, and change nothing yet, are listed under `labels/corrections/pending/`. Features don't depend on the verdict, so no backfill is needed;
 the shipped models are refit (needs Brad).
 
 This material moved here from `ARCHITECTURE.md` on 2026-12-10, unchanged apart from module
