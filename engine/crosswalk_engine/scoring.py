@@ -51,6 +51,8 @@ Fractions follow each line's own direction, so ``start`` is never above ``end``.
 ``is_reversed`` is true, ``start`` lies beside ``base_end``.
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 import shapely
@@ -65,7 +67,8 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
     """Return the match probability and the overlap for each pair of roads.
 
     Raises:
-        ValueError: If any coordinate isn't a longitude and latitude in degrees.
+        ValueError: If a geometry isn't WKB (as bytes or hex), or any coordinate isn't a
+            longitude and latitude in degrees.
     """
     result = pair_features(pairs)
     overlaps = np.full((len(pairs), 4), np.nan)
@@ -117,11 +120,29 @@ _ROAD_PHYSICAL = ("bridge", "tunnel", "layer", "physical_domains")
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
-    """Parse WKB, with None for anything unreadable."""
+    """Parse WKB, with None for anything unreadable.
+
+    Raises:
+        ValueError: For a value that isn't WKB at all, such as WKT text or a shapely object,
+            which would otherwise leave every row unscored.
+    """
     values = wkb.to_numpy(dtype=object, na_value=None)
     # Spark's toPandas returns bytearrays when Arrow is off.
-    values = [bytes(value) if isinstance(value, bytearray) else value for value in values]
+    values = [
+        bytes(value) if isinstance(value, bytearray | memoryview) else value for value in values
+    ]
+    for value in values:
+        if value is not None and not isinstance(value, bytes) and not _is_hex(value):
+            shown = repr(value)[:40]
+            raise ValueError(f"{wkb.name} must hold WKB bytes or hex (or None), not {shown}")
     return shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
+
+
+def _is_hex(value: object) -> bool:
+    return isinstance(value, str) and bool(_HEX.fullmatch(value))
+
+
+_HEX = re.compile(r"[0-9A-Fa-f]*")
 
 
 def _build_roads(

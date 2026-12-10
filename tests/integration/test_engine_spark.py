@@ -162,3 +162,58 @@ def test_matches_the_published_examples(sedona, model_files):  # noqa: F811
         for column, expected in example["output"].items():
             value = None if pd.isna(row[column]) else row[column]
             assert value == pytest.approx(expected, abs=1e-6), (example["case"], column)
+
+
+def test_pairs_carry_oneway(sedona):  # noqa: F811
+    road = "LINESTRING (25 70.00001, 25.003 70.00001)"
+    roads = _create_roads(sedona, [("road", road, *[None] * 4)]).selectExpr(
+        "*", "'backward' AS oneway"
+    )
+    segments = _create_roads(
+        sedona, [("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)]
+    ).selectExpr("*", "'forward' AS oneway")
+    (pair,) = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).collect()
+    assert (pair["oneway"], pair["base_oneway"]) == ("backward", "forward")
+
+
+@pytest.mark.parametrize("latitude", [0, 47, 70, -70])
+def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):  # noqa: F811
+    """From the engine review: the box of a long diagonal road paired everything inside it.
+
+    Segments are scattered along the road and over its box. Every one within the radius of
+    the road (in metres on the ground) must still be paired; most far ones aren't.
+    """
+    from pyproj import Geod, Transformer
+
+    radius_m = 50.0
+    geod = Geod(ellps="WGS84")
+    start = (25.0, float(latitude))
+    lon, lat, _ = geod.fwd(*start, 45, 20_000)  # 20 km to the north-east
+    road = shapely.LineString([start, (lon, lat)])
+    rng = np.random.default_rng(latitude + 90)
+    rows, distance = [], {}
+    for k in range(300):
+        x0 = rng.uniform(start[0], lon)
+        y0 = rng.uniform(start[1], lat) if k % 3 == 0 else np.interp(x0, *zip(start, (lon, lat)))
+        x0, y0, _ = geod.fwd(x0, y0, rng.uniform(0, 360), rng.uniform(0, 100))
+        segment = shapely.LineString([(x0, y0), (x0 + 1e-4, y0 + 1e-4)])
+        # On the ground: both lines in a projection centred on the segment.
+        local = Transformer.from_crs(4326, f"+proj=aeqd +lon_0={x0} +lat_0={y0}", always_xy=True)
+        on_ground = [
+            shapely.LineString(np.column_stack(local.transform(*shapely.get_coordinates(line).T)))
+            for line in (shapely.segmentize(road, 1e-4), segment)
+        ]
+        distance[f"s{k}"] = shapely.distance(*on_ground)
+        rows.append((f"s{k}", segment.wkt, None, None, None, None))
+    roads = _create_roads(sedona, [("road", road.wkt, *[None] * 4)])
+    pairs = spark_functions.find_nearby_pairs(roads, _create_roads(sedona, rows), radius_m)
+    paired = {row["base_id"] for row in pairs.collect()}
+    near = {k for k, metres in distance.items() if metres <= radius_m}
+    assert near <= paired, sorted(near - paired)
+    assert len(near) > 50
+    # Farther ones may be paired too, up to twice the box's margin: the radius in degrees
+    # of longitude at the widest latitude (a little more than 3 radii at 70 degrees), with
+    # degrees a little short of their length on the ground.
+    slack = 2.02 * radius_m / np.cos(np.radians(abs(latitude) + 0.2))
+    assert max(distance[k] for k in paired) <= slack
+    assert sum(metres > 1000 for metres in distance.values()) > 50  # in the box, now left out

@@ -197,8 +197,9 @@ conflicts stay in the output only as REVIEW rows with a reason flag.
 calls `crosswalk_engine.links.pick_links_in_metres` with a floor of 0.5 (`MIN_CONFIDENCE`).
 Each stretch of road gets its best segment; where segments compete, the set with the most
 aligned metres times probability above the floor wins, solved exactly per connected group with
-`scipy.optimize.milp`. A centreline may link to both carriageways of a divided road, and
-several parallel roads may link to one segment. There is no glue or confidence-drop prune and
+`scipy.optimize.milp`. A two-way centreline may link to both one-way carriageways of a
+divided road, when each is at least 2 m to its side and the dataset gives one-way values
+(without them, it never does). Several parallel roads may link to one segment. There is no glue or confidence-drop prune and
 no REVIEW rows. The full rules are in the [engine README](../engine/README.md#picking-links).
 
 ### Short links

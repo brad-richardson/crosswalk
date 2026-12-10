@@ -8,7 +8,9 @@ it, pass road segments only.
 
 Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
 ``level_rules`` on ``segments``; ``bridge``, ``tunnel``, ``layer`` and ``physical_domains``
-on ``roads``.
+on ``roads``. So is ``oneway`` on either table, which ``links.pick_links`` reads (as
+``oneway`` and ``base_oneway``): ``"forward"`` or ``"backward"`` relative to the line, as
+``links`` describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
 """
 
 import json
@@ -30,18 +32,20 @@ SCORE_SCHEMA = (
     "id string, base_id string, probability double, start double, end double, "
     "base_start double, base_end double, is_reversed boolean"
 )
-_OPTIONAL_COLUMNS = ("names", "class", "subclass")
+_OPTIONAL_COLUMNS = ("names", "class", "subclass", "oneway")
 _OPTIONAL_SEGMENT_COLUMNS = ("road_flags", "level_rules")
 _OPTIONAL_ROAD_COLUMNS = ("bridge", "tunnel", "layer", "physical_domains")
 _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 
 
 def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float) -> "DataFrame":
-    """Pair every road with the segments that come within ``radius_m`` of its bounding box.
+    """Pair every road with the segments that come within ``radius_m`` of it.
 
-    Split lines that cross the antimeridian first, in both tables. Otherwise they seem to span
-    the globe. Lines on opposite sides of it are never paired. Segments whose ``subtype`` is
-    given and isn't ``road`` (rail and water) are never paired.
+    Every segment within ``radius_m`` of the road is paired, and some up to about twice as
+    far. Split lines that cross the antimeridian first, in both tables, giving each piece
+    its own id (``links.pick_links`` refuses one id with two lines). Otherwise they seem to
+    span the globe. Lines on opposite sides of it are never paired. Segments whose
+    ``subtype`` is given and isn't ``road`` (rail and water) are never paired.
     """
     if "subtype" in segments.columns:
         subtype = F.col("subtype")
@@ -57,9 +61,15 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
             f"ST_YMax(geometry) + {degrees}D)"
         ),
     )
+    # The box finds candidates fast; the distance drops those far from a long diagonal road
+    # that only its box reaches. Both are in degrees, with the box's widest margin, so every
+    # segment within radius_m of the road passes both. The distance has twice the margin:
+    # the engine draws a long edge straight in metres, not in degrees, and the two drift a
+    # few metres apart over tens of kilometres.
     return (
         boxes.alias("road")
         .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
+        .where(F.expr("ST_Distance(road.geometry, segment.geometry) <= 2 * road._margin"))
         .select(
             *_select_side(roads, "road", "", _OPTIONAL_ROAD_COLUMNS),
             *_select_side(segments, "segment", "base_", _OPTIONAL_SEGMENT_COLUMNS),

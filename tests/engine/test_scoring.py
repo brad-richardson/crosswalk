@@ -245,3 +245,24 @@ class TestScorePairs:
         result = score_pairs(_pairs([], []), model)
         assert len(result) == 0
         assert result["probability"].dtype == float
+
+
+@pytest.mark.parametrize(
+    ("convert", "error"),
+    [(shapely.to_wkt, "WKB bytes or hex"), (lambda line: line, "WKB bytes or hex")],
+    ids=["wkt", "shapely"],
+)
+def test_geometry_that_isnt_wkb_is_an_error(model, convert, error):
+    """From the engine review: WKT text left every row unscored instead of failing."""
+    pairs = pd.DataFrame(
+        {"id": ["a"], "base_id": ["b"], "geometry": [convert(ROAD)], "base_geometry": [None]}
+    )
+    with pytest.raises(ValueError, match=error):
+        score_pairs(pairs, model)
+
+
+def test_geometry_may_be_hex_wkb(model):
+    segment = LineString([(0, 0.00001), (0.001, 0.00001)])
+    as_bytes = _pairs([ROAD], [segment])
+    as_hex = as_bytes.assign(**{c: [as_bytes[c][0].hex()] for c in ("geometry", "base_geometry")})
+    pd.testing.assert_frame_equal(score_pairs(as_hex, model), score_pairs(as_bytes, model))
