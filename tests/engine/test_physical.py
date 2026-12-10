@@ -212,3 +212,29 @@ def test_missing_tags_of_any_kind_are_absent(missing):
     assert layer_value(missing) == 0
     assert parse_domains(missing) == frozenset()
     assert parse_domains(["bridge", missing]) == {"bridge"}
+
+
+def test_a_missing_end_of_between_is_open():
+    from crosswalk_engine.physical import segment_flag_ranges, segment_level_ranges
+
+    open_end = [{"values": ["is_bridge"], "between": [0.4, None]}]
+    assert segment_flag_ranges(open_end) == [
+        (0.0, 0.4, frozenset()),
+        (0.4, 1.0, frozenset({"is_bridge"})),
+    ]
+    open_start = [{"value": 1, "between": [None, 0.25]}]
+    assert segment_level_ranges(open_start) == [(0.0, 0.25, 1), (0.25, 1.0, 0)]
+
+
+def test_rules_as_json_text_are_read_or_refused():
+    import json
+
+    from crosswalk_engine.physical import segment_flag_ranges
+
+    rules = [{"values": ["is_tunnel"], "between": [0.5, 1.0]}]
+    assert segment_flag_ranges(json.dumps(rules)) == segment_flag_ranges(rules)
+    assert segment_flag_ranges("null") == [(0.0, 1.0, frozenset())]
+    with pytest.raises(ValueError, match="unreadable"):
+        segment_flag_ranges("is_bridge")
+    with pytest.raises(ValueError, match="must be a list"):
+        segment_flag_ranges('{"values": ["is_bridge"]}')

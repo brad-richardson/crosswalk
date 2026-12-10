@@ -25,7 +25,8 @@ stretch where they overlap only (``physical``), and only for roads that declare 
                                        ``between``). Missing means level 0
 ``physical_domains``                   What the road declares: a list of ``bridge``,
                                        ``tunnel`` and ``layer``, or one string of them
-                                       separated by commas. OSM ways declare all three.
+                                       separated by commas. OSM ways declare all three;
+                                       other sources declare none (engine README).
                                        Missing or empty: no physical features for that pair
 ``bridge``, ``tunnel``                 The road's tags, for the whole road. Any value but
                                        ``no`` (or false) is a bridge or tunnel; missing is not

@@ -15,8 +15,14 @@ matched road's own bridge, tunnel and layer, over the aligned stretch only:
 A value is computed only where the road declares the domain (``physical_domains``): a road
 that never says whether it is a bridge can't disagree with one. Without the declaration, or
 without Overture's column, the feature is NaN, and the model falls back on geometry.
+
+**Declare domains for OSM ways only.** The shipped model learned these features from OSM
+pairs. On city road tables that recorded the domains it lost recall from the values' mere
+presence (40 of 43 newly missed matches had all four deltas at 0), so other sources leave
+``physical_domains`` empty (decided 2026-12-10; engine README).
 """
 
+import json
 import math
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -147,6 +153,13 @@ def compute_physical_features(
 
 def _ranges(rules: Any, default: Any, extract) -> list[tuple[float, float, Any]]:
     """Disjoint ranges over [0, 1]: earlier rules win, gaps get ``default``."""
+    if isinstance(rules, (str, bytes)):  # rules stored as JSON text
+        try:
+            rules = json.loads(rules)
+        except ValueError as error:
+            raise ValueError(f"unreadable Overture rules {rules!r:.80}") from error
+        if rules is not None and not isinstance(rules, list):
+            raise ValueError(f"Overture rules must be a list, got {type(rules).__name__}")
     found = []
     for priority, rule in enumerate(map(as_struct, _plain_list(rules))):
         if not isinstance(rule, Mapping):
@@ -155,7 +168,11 @@ def _ranges(rules: Any, default: Any, extract) -> list[tuple[float, float, Any]]
         if value is None:
             continue
         between = _plain_list(rule.get("between"))
-        start, end = (float(between[0]), float(between[1])) if len(between) == 2 else (0.0, 1.0)
+        if len(between) != 2:
+            between = [None, None]
+        # A missing end is open: the rule runs to that end of the segment.
+        start = 0.0 if _missing(between[0]) else float(between[0])
+        end = 1.0 if _missing(between[1]) else float(between[1])
         found.append((start, end, value, priority))
     if not found:
         return [(0.0, 1.0, default)]
@@ -245,9 +262,7 @@ def _level_profile(clipped: list) -> tuple[float, float]:
 
 
 def _plain_list(value: Any) -> list:
-    if value is None:
-        return []
-    if isinstance(value, float) and math.isnan(value):
+    if _missing(value):
         return []
     if hasattr(value, "tolist"):
         value = value.tolist()
