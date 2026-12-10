@@ -100,6 +100,16 @@ def perfect_match_features():
         "shape_complexity_target": 0,
         "shape_complexity_delta": 0.0,
         "name_numeric_match": 1.0,  # Numeric portions match
+        # Pair-local features this example lacked, filled in as its own values imply (full
+        # coverage of a 50 m pair, 0.1 m apart), as #535 did for the real-world examples:
+        # missing, the 2026-12-10.2 model scored it 0.818.
+        "aligned_length_m": 50.0,
+        "max_coverage": 1.0,
+        "edge_distance_rmse_m": 0.1,
+        "angle_histogram_similarity": 1.0,
+        "offset_over_expected_halfwidth": 0.1,
+        "post_node_continuation_m": 0.0,
+        "endpoint_heading_divergence": 0.1,
     }
 
 
