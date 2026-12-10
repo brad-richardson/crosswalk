@@ -1,6 +1,11 @@
 """Pytest configuration and fixtures."""
 
+import os
 from pathlib import Path
+
+# The engine compiles in memory by default; the suite opts in to numba's disk cache so each
+# xdist worker doesn't recompile everything (crosswalk_engine._jit). Set before any import.
+os.environ.setdefault("CROSSWALK_ENGINE_NUMBA_CACHE", "1")
 
 import geopandas as gpd
 import pytest

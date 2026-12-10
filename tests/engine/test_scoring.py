@@ -248,6 +248,30 @@ class TestScorePairs:
         assert len(result) == 0
         assert result["probability"].dtype == float
 
+    @pytest.mark.parametrize("side", ["id", "base_id"])
+    def test_one_id_with_two_lines_is_refused(self, model, side):
+        """A line split at the antimeridian that kept its id: the overlaps would mean either."""
+        east, west = LineString([(179.99, 0), (180, 0)]), LineString([(-180, 0), (-179.99, 0)])
+        pairs = _pairs([east, west], [east, west])
+        pairs[side] = ["split", "split"]
+        with pytest.raises(ValueError, match="'split' two different lines"):
+            score_pairs(pairs, model)
+
+    def test_a_line_with_nan_coordinates_under_one_id_is_left_unscored(self, model):
+        """From the review: NaN never equals itself, so this was two lines and failed the batch."""
+        broken = LineString([(0, np.nan), (0.001, 0)])
+        pairs = _pairs([broken, broken], [ROAD, LineString([(0, 0.00001), (0.001, 0.00001)])])
+        pairs["id"] = ["r", "r"]
+        result = score_pairs(pairs, model)
+        assert result["probability"].isna().all()
+
+    def test_a_pair_given_twice_keeps_both_rows_and_the_index(self, model):
+        pairs = _pairs([ROAD, ROAD], [ROAD, ROAD]).set_axis([7, 9])
+        pairs["id"], pairs["base_id"] = "a", "x"
+        result = score_pairs(pairs, model)
+        assert result.index.tolist() == [7, 9]
+        assert result["probability"].iloc[0] == result["probability"].iloc[1]
+
 
 @pytest.mark.parametrize(
     ("convert", "error"),

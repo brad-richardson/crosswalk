@@ -11,7 +11,11 @@ import shapely
 from crosswalk_engine.contract import FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features
 from crosswalk_engine.geometry import compute_sinuosity
-from crosswalk_engine.names import extract_name_variants
+from crosswalk_engine.names import (
+    compute_name_similarity,
+    extract_name_variants,
+    normalize_street_name,
+)
 from shapely import LineString, MultiLineString, Point
 
 STREET = LineString([(0, 0), (60, 0), (100, 0)])
@@ -134,3 +138,44 @@ def test_malformed_rules_do_not_hide_the_primary_name():
 def test_sinuosity_ignores_elevation():
     climbing = LineString([(0, 0, 0), (50, 20, 40), (100, 0, 80)])
     assert compute_sinuosity(climbing) == compute_sinuosity(shapely.force_2d(climbing))
+
+
+@pytest.mark.parametrize(
+    ("name_a", "name_b"),
+    [("1420 East", "1440 E"), ("12th Street", "15th Street"), ("4780", "4000 Road")],
+)
+def test_numbers_have_no_soundex_code(name_a, name_b):
+    """jellyfish.soundex("4780") is "4000", so any two numbers seemed to sound alike."""
+    assert np.isnan(compute_name_similarity(name_a, name_b)["soundex_match"])
+
+
+def test_soundex_still_compares_words():
+    assert compute_name_similarity("Smith Street", "Smyth St")["soundex_match"] == 1.0
+    assert compute_name_similarity("Smith Street", "Jones St")["soundex_match"] == 0.0
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "’"])
+def test_apostrophes_are_dropped(apostrophe):
+    assert normalize_street_name(f"King{apostrophe}s Road") == "kings road"
+    similarity = compute_name_similarity(f"King{apostrophe}s Road", "Kings Rd")
+    assert similarity["soundex_match"] == similarity["levenshtein_ratio"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "common",
+    [
+        [{"key": "en", "value": "Main Street"}],  # Spark's map_entries
+        [("en", "Main Street")],  # Arrow's map
+        {"en": "Main Street"},
+    ],
+    ids=["key-value-structs", "pairs", "mapping"],
+)
+def test_common_names_in_every_shape(common):
+    names = {"primary": "中央大街", "common": common}
+    assert extract_name_variants(names) == ["中央大街", "Main Street"]
+
+
+@pytest.mark.parametrize("entry", ["Main Street", ("en",), {"key": "en"}])
+def test_unreadable_common_names_are_refused(entry):
+    with pytest.raises(ValueError, match="names.common"):
+        extract_name_variants({"primary": "Main Street", "common": [entry]})
