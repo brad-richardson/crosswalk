@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -342,11 +343,10 @@ def _portable_sidecar(sidecar: str) -> str:
 
     The log is committed with the labels, so it must not record a machine's own paths.
     """
-    path = Path(sidecar)
-    if not path.is_absolute():
-        return sidecar
+    # abspath normalises without following symlinks, so a symlinked data/ stays repo-relative.
+    path = Path(os.path.abspath(sidecar))
     try:
-        return path.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+        return path.relative_to(os.path.abspath(PROJECT_ROOT)).as_posix()
     except ValueError:
         return path.name
 
