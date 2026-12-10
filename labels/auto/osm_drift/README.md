@@ -12,7 +12,7 @@
 
 **Rules:**
 - Training rows only. They never enter a holdout, a human label count or `labels/human`.
-- `crosswalk train` uses them by default (`--no-osm-examples` leaves them out). `export-spark-model` doesn't: they haven't been tested with the 34 Spark features.
+- `crosswalk train` uses them by default (`--no-osm-examples` leaves them out). `export-spark-model` uses them too since 2026-12-10, with their physical values from [`../osm_physical`](../osm_physical/README.md) and without the 23 within 10 km of a canary case.
 - `crosswalk backfill` can't recompute them. After a `FEATURE_VERSION` bump or a new feature, training stops until they are rebuilt with the scripts in [`research/osm_drift_examples_2026-12`](../../../research/osm_drift_examples_2026-12/README.md), which also has the test results.
 - No area is within 100 km of a feature-study holdout city.
 
