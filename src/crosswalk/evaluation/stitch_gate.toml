@@ -1,7 +1,7 @@
 # Stitch-level quality gate: `crosswalk eval --stitch <dataset>`.
 #
 # The gate runs the engine path that ships (engine score_pairs with the shipped
-# 34-feature model, then pick_links) and scores its links against the curated
+# 38-feature model, then pick_links) and scores its links against the curated
 # stitching labels in labels/stitching/. The floors below were measured with the
 # [engine] settings in this file; change one and re-measure the floors.
 #

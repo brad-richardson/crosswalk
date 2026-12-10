@@ -135,8 +135,7 @@ uv publish  # prompts for credentials; or: uvx twine upload dist/*
 
 ## Retrain cadence / repo bloat note
 
-The model is committed in-repo (not a release asset) because at about 2 MB for both models per
-retrain the history cost is trivial next to the LFS label parquets, and it keeps
+The model is committed in-repo (not a release asset) because at about 2 MB for the two models, the history cost is trivial next to the LFS label parquets, and it keeps
 the wheel build hermetic (no fetch code path, no asset/commit version skew). If
 retrain frequency ever makes this painful, the documented alternative is a
 GitHub release asset + first-run download (`research/engine_dx_comparison.md`,

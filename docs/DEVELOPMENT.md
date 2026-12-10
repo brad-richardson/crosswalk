@@ -232,8 +232,11 @@ uv run crosswalk train                                     # writes data/models/
 uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 ```
 
-- `eval --scheme` scores human labels only. `--feature-set full` fits on human labels alone; `--feature-set spark` also trains each fold on the engine's automatic OSM rows (never from a region the fold scores). It
-  writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
+- `eval --scheme` scores human labels only. `--feature-set full` fits on human labels alone.
+  `--feature-set spark` also trains each fold on the engine's automatic OSM rows (never from a
+  region the fold scores) under `lodo`, `locity`, `locountry` and `loro`; under `seg` and
+  `spatial` the folds span every region, so it trains on human labels only and warns.
+  The harness writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
 - **The feature-study holdout is left out by default** (7 regions, 9 datasets: Berlin, Tokyo,
@@ -418,7 +421,7 @@ Note: Numbers may not change for code cleanup/edge case fixes - include comparis
 
 ### Canary cases (every PR)
 
-`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in under a minute or two, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
+`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in about a minute, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
 
 ### Stitch-level quality gate (matching-logic PRs)
 

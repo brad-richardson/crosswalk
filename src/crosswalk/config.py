@@ -551,7 +551,7 @@ SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
 ENGINE_PHYSICAL_FEATURES = list(PHYSICAL_FEATURE_NAMES)
 ENGINE_MODEL_FEATURES = [*SPARK_PORTABLE_FEATURES, *ENGINE_PHYSICAL_FEATURES]
 
-# XGBoost hyperparams tuned for the 34-feature Spark-portable model.
+# XGBoost hyperparams tuned for the Spark-portable model (34 pair-local features, then 4 physical).
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,
 # **300 trials**, TPESampler seed=42) with the leakage-free protocol: the seed-42
 # holdout was discarded before tuning and the search used inner GroupKFold CV

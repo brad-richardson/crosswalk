@@ -96,8 +96,9 @@ Things to know:
   taken from OSM history and Overture's `sources`. Nobody labelled them. They never enter a
   holdout. Since 2026-12-10 the engine model trains on them too, with the physical-feature
   study's OSM pairs (`labels/auto/osm_physical`, `labeling/osm_physical.py`);
-  `crosswalk eval --feature-set spark` adds those rows to every fold's training set, never
-  from a region the fold scores.
+  `crosswalk eval --feature-set spark` adds those rows to each training fold of the
+  region-grouped schemes (`lodo`, `locity`, `locountry`, `loro`), never from a region the
+  fold scores; `seg` and `spatial` folds span every region, so they use human labels only.
 - **The 83-feature model stays in production for now** (Brad, 2026-12-07). The plan is to
   retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
   harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned
@@ -290,7 +291,7 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
-The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each fold's training set, as above. It leaves out the feature-study
+The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each training fold under `lodo`, `locity`, `locountry` and `loro` (not `seg` or `spatial`, whose folds span every region), as described under "The two models". The harness leaves out the feature-study
 holdout (7 regions, 9 datasets, listed in `evaluation/holdout.py`) unless `--include-holdout`
 is passed; `summary.json` records `holdout_included` and the list. `eval --model` rebuilds the
 model's own split on the labels train() used (the split fingerprint needs train()'s frame: every
