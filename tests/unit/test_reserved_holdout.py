@@ -108,7 +108,7 @@ def test_eval_model_refuses_a_reserved_dataset(labels_dir, tmp_path, fast_xgb):
 
 def test_repo_reserved_labels_are_never_loaded():
     """The real labels/human holds Sapporo's labels; the default eval frame never loads them."""
-    labels = Path("labels")
+    labels = Path(__file__).parents[2] / "labels"
     if not (labels / "human" / f"dataset={RESERVED}" / "data.csv").is_file():
         pytest.skip("no labels for the reserved dataset in this checkout")
     stored = LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
@@ -122,3 +122,28 @@ def test_repo_reserved_labels_are_never_loaded():
     assert RESERVED not in datasets
     assert "in_thrissur_pmgsy_roads" in datasets
     assert not datasets & HOLDOUT_DATASETS
+
+
+def test_agent_test_batch_never_samples_reserved(labels_dir, tmp_path):
+    human = labels_dir / "human"
+    result = CliRunner().invoke(
+        app, ["agent", "test-batch", "-l", str(human), "-o", str(tmp_path), "-d", RESERVED]
+    )
+    assert result.exit_code == 1 and "reserved for the next holdout" in result.output
+    # Only the reserved partition left: nothing to sample, even without -d.
+    only = tmp_path / "only"
+    (only / f"dataset={RESERVED}").mkdir(parents=True)
+    (only / f"dataset={RESERVED}" / "data.csv").write_bytes(
+        (human / f"dataset={RESERVED}" / "data.csv").read_bytes()
+    )
+    result = CliRunner().invoke(app, ["agent", "test-batch", "-l", str(only), "-o", str(tmp_path)])
+    assert result.exit_code == 1 and "No labels found" in result.output
+
+
+def test_audit_page_hides_reserved(labels_dir, monkeypatch):
+    from crosswalk.web.routes import audit
+
+    monkeypatch.setattr(audit, "LABELS_DIR", labels_dir)
+    assert RESERVED not in audit._list_audit_datasets()
+    assert set(DEV) <= set(audit._list_audit_datasets())
+    assert audit._load_audit_data(RESERVED)["pairs"] == []
