@@ -256,7 +256,7 @@ crosswalk eval --scheme seg --freeze-manifest     # re-freeze eval/manifests/seg
 crosswalk eval --model data/models/matcher_model_combined.joblib
 
 # ...on specific dataset(s)
-crosswalk eval --model data/models/matcher_model_combined.joblib -d us_frisco_trails
+crosswalk eval --model data/models/matcher_model_combined.joblib -d us_boston_streets
 ```
 
 The harness (`src/crosswalk/evaluation/`) scores out-of-fold predictions under a
@@ -276,8 +276,9 @@ check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 
 The harness uses human labels only (no OSM-drift examples), and leaves out the feature-study
 holdout (7 regions, 9 datasets, listed in `evaluation/holdout.py`) unless `--include-holdout`
-is passed; `summary.json` records `holdout_included` and the list. `eval --model` drops the
-holdout's rows from the model's own split in the same way. Each feature set is fitted with
+is passed; `summary.json` records `holdout_included` and the list. `eval --model` rebuilds the
+model's own split on every label (the split fingerprint needs train()'s frame), then drops the
+holdout's rows, so none is scored. Each feature set is fitted with
 its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`, `spark` with
 `SPARK_PORTABLE_XGB_PARAMS` over those defaults, as `export-spark-model` fits the shipped Spark
 model (`scale_pos_weight` comes from each training fold's class balance). `summary.json`

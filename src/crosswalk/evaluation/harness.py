@@ -84,7 +84,7 @@ def load_eval_frame(
     """Load human match/no_match labels with ``train()``'s preprocessing.
 
     The feature-study holdout (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) is
-    left out, and never read, unless ``include_holdout``. Leaving it out also refuses a
+    left out (its labels and features aren't loaded) unless ``include_holdout``. Leaving it out also refuses a
     labelled dataset that shares a city with it.
     """
     import h3

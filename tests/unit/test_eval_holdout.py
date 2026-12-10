@@ -96,11 +96,17 @@ def test_every_holdout_dataset_has_geography():
 
 
 def test_default_frame_leaves_the_holdout_out_without_reading_it(labels_dir):
-    # A holdout partition with no features would fail the strict join if it were read.
+    # A holdout partition with no features would fail the strict join if it were read,
+    # and an unparsable label file would fail pandas.
     (labels_dir / "features" / f"dataset={HELD}" / "data.parquet").unlink()
     frame = load_eval_frame(labels_dir)
     assert set(frame.meta["dataset"]) == set(DEV)
     with pytest.raises(FileNotFoundError, match=HELD):
+        load_eval_frame(labels_dir, include_holdout=True)
+    human = labels_dir / "human" / f"dataset={HELD}" / "data.csv"
+    human.write_bytes(b'\xff\xfe"unterminated\n\x00')
+    assert set(load_eval_frame(labels_dir).meta["dataset"]) == set(DEV)
+    with pytest.raises(UnicodeDecodeError):
         load_eval_frame(labels_dir, include_holdout=True)
 
 
@@ -269,3 +275,10 @@ def test_eval_model_drops_holdout_rows_by_default(labels_dir, model_path, tmp_pa
     assert included.exit_code == 0, included.output
     assert "WARNING: --include-holdout" in included.output
     assert HELD in _model_test_datasets(included.output)
+
+
+def test_eval_model_refuses_a_new_dataset_in_a_holdout_city(labels_dir, model_path):
+    _write_dataset(labels_dir, "co_bogota_sidewalks", seed=9)
+    base = ["eval", "--model", str(model_path), "--labels", str(labels_dir), "--skip-save"]
+    refused = CliRunner().invoke(app, base)
+    assert refused.exit_code == 1 and "co_bogota_sidewalks" in refused.output

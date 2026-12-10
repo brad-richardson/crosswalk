@@ -9,7 +9,7 @@ This module is the single source of truth for the dataset list in ``src/``. The
 study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the hash
 of the frozen key list), stays as it was; a unit test checks that the two lists agree.
 
-Nothing here reads a holdout verdict: :func:`holdout_label_rows` counts rows only.
+Nothing here keeps a holdout verdict: :func:`holdout_label_rows` only counts CSV records.
 """
 
 from __future__ import annotations
@@ -43,9 +43,10 @@ def labelled_datasets(labels_dir: Path) -> list[str]:
 
 
 def holdout_label_rows(labels_dir: Path) -> dict[str, int]:
-    """Human-label rows (any verdict) per holdout dataset present under ``labels_dir``.
+    """Human-label rows per holdout dataset present under ``labels_dir``.
 
-    Counts CSV records without keeping any field, so no verdict is read.
+    A CSV record count (any verdict, parked rows included), not the number of match/no_match
+    labels a run would score. No field is kept, so no verdict is read.
     """
     counts = {}
     for ds in sorted(HOLDOUT_DATASETS & set(labelled_datasets(labels_dir))):
@@ -53,7 +54,7 @@ def holdout_label_rows(labels_dir: Path) -> dict[str, int]:
         if not path.is_file():
             counts[ds] = 0
             continue
-        with open(path, newline="", encoding="utf-8") as f:
+        with open(path, newline="", encoding="utf-8", errors="replace") as f:
             counts[ds] = max(sum(1 for _ in csv.reader(f)) - 1, 0)
     return counts
 

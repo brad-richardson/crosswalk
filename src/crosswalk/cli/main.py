@@ -265,13 +265,14 @@ def _eval_existing_model(
 ) -> None:
     """Evaluate an existing trained model on its own training-time holdout.
 
-    The model's split is rebuilt on every label, as train() made it; then the rows of the
-    feature-study holdout are dropped unless ``include_holdout``.
+    The model's split is rebuilt on every label, holdout included, as train() made it
+    (the split fingerprint needs that frame); then the rows of the feature-study holdout
+    are dropped unless ``include_holdout``, so none of them is scored.
     """
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     from ..config import METRIC_AVERAGE, settings
-    from ..evaluation.holdout import HOLDOUT_DATASETS
+    from ..evaluation.holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
@@ -294,6 +295,12 @@ def _eval_existing_model(
             "--include-holdout to score them.[/red]"
         )
         raise typer.Exit(1)
+    if not include_holdout:
+        try:
+            check_no_holdout_city_overlap(labels_dir)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
     _print_holdout_policy(include_holdout)
 
     if dataset:
@@ -1412,7 +1419,7 @@ def register_commands(app: typer.Typer) -> None:
 
             # Evaluate an existing model (single holdout)
             crosswalk eval --model data/models/matcher_model.joblib
-            crosswalk eval -m data/models/combined.joblib -d us_frisco_trails
+            crosswalk eval -m data/models/combined.joblib -d us_boston_streets
         """
         if scheme is not None:
             if model is not None or dataset:
