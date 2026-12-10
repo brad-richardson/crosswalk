@@ -211,9 +211,9 @@ def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):
     near = {k for k, metres in distance.items() if metres <= radius_m}
     assert near <= paired, sorted(near - paired)
     assert len(near) > 50
-    # Farther ones may be paired too, up to the box's margin: the radius in degrees of
-    # longitude at the widest latitude (a little more than 3 radii at 70 degrees), with
+    # Farther ones may be paired too, up to twice the box's margin: the radius in degrees
+    # of longitude at the widest latitude (a little more than 3 radii at 70 degrees), with
     # degrees a little short of their length on the ground.
-    slack = 1.01 * radius_m / np.cos(np.radians(abs(latitude) + 0.2))
+    slack = 2.02 * radius_m / np.cos(np.radians(abs(latitude) + 0.2))
     assert max(distance[k] for k in paired) <= slack
     assert sum(metres > 1000 for metres in distance.values()) > 50  # in the box, now left out

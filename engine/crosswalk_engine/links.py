@@ -17,7 +17,7 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
 4. Two links compete when they cover the same stretch of one road, unless they are two
    one-way segments in opposite directions, each at least 2 m to either side of it (one
    centreline for two carriageways), and the road is known to run both ways (an
-   ``oneway`` column is given and is empty for it). Links of different roads never
+   ``oneway`` column is given and is neither ``"forward"`` nor ``"backward"`` for it). Links of different roads never
    compete: parallel roads may all link to one segment.
 5. Among competing links, keep the set with the largest sum of aligned metres times the
    probability above ``min_probability``. Solved exactly for each connected group.
@@ -30,7 +30,8 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
 
 =====================================  =====================================================
 ``id``, ``base_id``                    The road and the Overture segment
-``geometry``, ``base_geometry``        LineStrings as WKB, in longitude and latitude
+``geometry``, ``base_geometry``        LineStrings as WKB (bytes or hex), in longitude
+                                       and latitude
 ``class``, ``base_class``              Optional. Overture road classes
 ``base_subtype``                       Optional. The segment's Overture subtype. A segment
                                        whose subtype is given and isn't ``road`` is never
@@ -59,6 +60,7 @@ uses 0.5 with its 83-feature model; the probabilities of the 34-feature model th
 """
 
 import hashlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -236,7 +238,7 @@ def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
 def _check_one_line_per_id(ids: pd.Series, lines: np.ndarray, name: str) -> None:
     """Refuse an id given with two different lines: the spans would refer to either."""
     ids = pd.Series(ids.to_numpy(dtype=object))
-    readable = ~shapely.is_missing(lines)
+    readable = ~shapely.is_missing(lines) & ids.notna().to_numpy()
     if not ids[readable].duplicated().any():
         return
     codes, _ = pd.factorize(ids[readable])
@@ -360,15 +362,22 @@ def pick_links_in_metres(
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
-    """Parse WKB, with None for anything unreadable or not a single line."""
+    """Parse WKB (bytes or hex), with None for anything unreadable or not a single line."""
     values = wkb.to_numpy(dtype=object, na_value=None)
-    values = [bytes(value) if isinstance(value, bytearray) else value for value in values]
-    if not all(value is None or isinstance(value, bytes) for value in values):
-        raise ValueError(f"{wkb.name} must hold WKB bytes (or None)")
+    values = [bytes(v) if isinstance(v, bytearray | memoryview) else v for v in values]
+    if not all(v is None or isinstance(v, bytes) or _is_hex(v) for v in values):
+        raise ValueError(f"{wkb.name} must hold WKB bytes or hex (or None)")
     lines = shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
     is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
     lines[~is_line | shapely.is_empty(lines)] = None
     return lines
+
+
+_HEX = re.compile(r"[0-9A-Fa-f]*")
+
+
+def _is_hex(value: object) -> bool:
+    return isinstance(value, str) and bool(_HEX.fullmatch(value))
 
 
 def _numbers(pairs: pd.DataFrame, column: str) -> np.ndarray:
@@ -616,7 +625,7 @@ def _compare_lines(segment: _Side, road: _Side) -> tuple[np.ndarray, np.ndarray]
     return (heading * segment_heading).sum(axis=1) >= 0, left
 
 
-def _find_conflicts(segment: _Side, road: _Side, road_oneway_known: bool = True) -> np.ndarray:
+def _find_conflicts(segment: _Side, road: _Side, road_oneway_known: bool) -> np.ndarray:
     """Rule 4: pairs of candidates that can't both be links."""
     a, b, compete, _ = _share_a_stretch(road)
     if road_oneway_known:

@@ -41,9 +41,10 @@ _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float) -> "DataFrame":
     """Pair every road with the segments that come within ``radius_m`` of it.
 
-    Every segment within ``radius_m`` of the road is paired; a few a little farther may be
-    too. Split lines that cross the antimeridian first, in both tables. Otherwise they seem
-    to span the globe. Lines on opposite sides of it are never paired. Segments whose
+    Every segment within ``radius_m`` of the road is paired, and some up to about twice as
+    far. Split lines that cross the antimeridian first, in both tables, giving each piece
+    its own id (``links.pick_links`` refuses one id with two lines). Otherwise they seem to
+    span the globe. Lines on opposite sides of it are never paired. Segments whose
     ``subtype`` is given and isn't ``road`` (rail and water) are never paired.
     """
     if "subtype" in segments.columns:
@@ -62,11 +63,13 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
     )
     # The box finds candidates fast; the distance drops those far from a long diagonal road
     # that only its box reaches. Both are in degrees, with the box's widest margin, so every
-    # segment within radius_m of the road passes both.
+    # segment within radius_m of the road passes both. The distance has twice the margin:
+    # the engine draws a long edge straight in metres, not in degrees, and the two drift a
+    # few metres apart over tens of kilometres.
     return (
         boxes.alias("road")
         .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
-        .where(F.expr("ST_Distance(road.geometry, segment.geometry) <= road._margin"))
+        .where(F.expr("ST_Distance(road.geometry, segment.geometry) <= 2 * road._margin"))
         .select(
             *_select_side(roads, "road", "", _OPTIONAL_ROAD_COLUMNS),
             *_select_side(segments, "segment", "base_", _OPTIONAL_SEGMENT_COLUMNS),

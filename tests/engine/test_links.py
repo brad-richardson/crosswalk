@@ -283,7 +283,7 @@ def test_a_collision_of_group_ids_keeps_groups_apart(monkeypatch):
         (lambda p: p.drop(columns=["base_end", "probability"]), "probability, base_end"),
         (lambda p: p.assign(group="mine"), "output columns group"),
         (lambda p: p.assign(geometry=[shapely.from_wkb(g) for g in p.geometry]), "WKB"),
-        (lambda p: p.assign(geometry=[g.hex() for g in p.geometry]), "WKB"),
+        (lambda p: p.assign(geometry=[shapely.from_wkb(g).wkt for g in p.geometry]), "WKB"),
     ],
 )
 def test_clear_errors_for_bad_input(change, message):
@@ -379,6 +379,16 @@ def test_one_id_with_two_lines_is_an_error():
         pick_links(one_id)
     with pytest.raises(ValueError, match="roads give the id 'w' two different lines"):
         pick_links(pairs, roads=road_table.assign(id="w"), segments=segment_table)
+    with_a_missing_id = pd.concat([pairs, pairs.iloc[[0]].assign(id=None)], ignore_index=True)
+    assert len(pick_links(with_a_missing_id)) == 2  # a missing id isn't an id
     moved = road_table.assign(geometry=road_table["geometry"].iloc[::-1].to_numpy())
     with pytest.raises(ValueError, match="pairs and roads give the id 'w' two different"):
         pick_links(pairs, roads=moved, segments=segment_table)
+
+
+def test_geometry_may_be_hex_wkb():
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"s": _line((0, 1), (100, 1))}
+    pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
+    as_hex = pairs.assign(**{c: [g.hex() for g in pairs[c]] for c in ("geometry", "base_geometry")})
+    assert pick_links(as_hex).index.tolist() == pick_links(pairs).index.tolist() == [0]

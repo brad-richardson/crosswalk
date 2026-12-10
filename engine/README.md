@@ -26,8 +26,8 @@ score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
-`find_nearby_pairs` pairs every segment within the radius of a road, and few beyond it: a
-long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
+`find_nearby_pairs` pairs every segment within the radius of a road, and some up to about
+twice as far, but a long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
 picks which pairs become links (below).
 
 Things to know:
