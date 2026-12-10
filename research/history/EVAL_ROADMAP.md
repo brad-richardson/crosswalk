@@ -80,7 +80,7 @@ prune operates at the 0.575 calibrated point (#269).
    gate needs live pipeline outputs (a bridge parquet + its `*_groups.json`
    sidecar) that don't exist in GitHub Actions (`data/output` is untracked), it
    is enforced at **benchmark time** in the pre-merge checklist for
-   matching-logic PRs (see `docs/BENCHMARKING.md` and CLAUDE.md Change Tracking),
+   matching-logic PRs (see `research/history/BENCHMARKING.md` and CLAUDE.md Change Tracking),
    not in unit CI. The gate *machinery* (edge-overlap mapping, sliver filtering,
    arming, floor logic) is regression-tested in CI on a committed miniature
    fixture of real Boston groups (`mbench/tests/test_gate.py`,

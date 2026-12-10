@@ -184,15 +184,17 @@ is. Contents:
   so exclusion reads as deliberate, not missing.
 - **Honest caveats** — review-band edges excluded from headline match rates;
   `confidence` is calibrated (pick your own operating point); stitch-gate coverage
-  is partial; per-dataset validation varies (benchmarked on a few; see
-  `BENCHMARK_RESULTS.md`).
+  is partial and its floors are measured on the engine path; per-dataset validation
+  varies (benchmarked on a few; see `research/history/BENCHMARK_RESULTS.md`).
 - **Licensing & attribution** — the Overture attribution (applies to every table)
   + per-dataset source license; note that unverified-license datasets are excluded
   rather than published under a guess.
 
-Stitch-gate metrics on the page come from `mbench/datasets.toml` `[gate.*]`
-floors (the human-curated quality bar), not a live measurement. Today only
-`us_boston_streets` is armed (F1 ≥ 0.83 / exact ≥ 0.50), and Boston/Seattle are
+Stitch-gate metrics on the page come from the `[gate.*]` floors in
+`src/crosswalk/evaluation/stitch_gate.toml` (the human-curated quality bar), not a live
+measurement. Since 2026-12-10 the floors are measured on the engine path (the matcher that
+ships), not on the lab pipeline that builds these tables. Today only
+`us_boston_streets` is armed (F1 ≥ 0.82 / exact ≥ 0.51), and Boston/Seattle are
 **not yet in the factory** (they stay on the legacy `data/output/` review path —
 see FACTORY.md "Not yet in the factory"). So the page currently shows "no
 stitching labels" for the published factory datasets; when Boston/Seattle are

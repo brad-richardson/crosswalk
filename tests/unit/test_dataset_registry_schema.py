@@ -4,7 +4,7 @@ Contribution-time gate for the OA-style dataset registry format proposed in
 ``docs/plans/2026-07-06-dataset-registry-format.md``: every ``datasets/<name>.json``
 must validate against ``datasets/schema/dataset.schema.json``, and its ``name``
 field must equal the filename stem (the dataset key used across ``labels/``,
-``bridges/dataset=<name>/`` and mbench).
+``bridges/dataset=<name>/`` and the stitch gate).
 
 Phase 0: the JSON files are inert examples — no consumer reads them yet — but
 this test already gives contributors a fast, local, deterministic check

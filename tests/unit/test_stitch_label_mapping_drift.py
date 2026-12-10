@@ -1,60 +1,48 @@
-"""Cross-package guard for the label -> current-group DRIFT MAPPING.
+"""Guard for the two label -> current-group DRIFT MAPPINGS.
 
 Stitch ``group_id`` is a content hash of a group's ref/target id set, so any
 re-grouping re-mints ids and a stored label must be recovered onto whatever
-current group/fragment now covers its geometry. Two packages recover labels, on
+current group/fragment now covers its geometry. Two modules recover labels, on
 purpose with DIFFERENT semantics:
 
-* crosswalk (``agent_labeling.stitch_eval``) recovers PANEL / review labels onto
-  ONE best sidecar group (``recover_labeled_groups``), and shares its
-  overlap-scoring core (``best_overlap_group``) plus its lenient
-  ``selected_edges`` parser (``parse_selected_edge_set``) across the review
-  queue / rekey / resolver / expressibility call sites.
-* mbench (``eval.stitch_metrics``) evaluates the OPTIMIZER's fragment-level
-  output, so a pair label maps to the UNION of every current fragment its edges
+* ``agent_labeling.stitch_eval`` recovers PANEL / review labels onto ONE best
+  sidecar group (``recover_labeled_groups``), and shares its overlap-scoring core
+  (``best_overlap_group``) plus its lenient ``selected_edges`` parser
+  (``parse_selected_edge_set``) across the review queue / rekey / resolver /
+  expressibility call sites.
+* ``evaluation.stitch_metrics`` (the stitch gate) scores picked links fragment by
+  fragment, so a pair label maps to the UNION of every current fragment its edges
   touch (``map_labels_to_fragments``), and a set label prefers the still-
-  overlapping VERBATIM group id (``map_set_labels_to_groups``). mbench cannot
-  import crosswalk at runtime; only this test (which imports both) can compare.
+  overlapping VERBATIM group id (``map_set_labels_to_groups``).
 
 This file pins BOTH the agreements and the intended divergences as explicit
 assertions, so a future silent semantics change on either side fails here and
-forces a conscious decision instead of quietly skewing metrics. It mirrors
-``test_mbench_set_metric_parity.py`` / ``test_mbench_sliver_parity.py``.
+forces a conscious decision instead of quietly skewing metrics.
 """
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
-# mbench lives in its own package tree; add it to the path so the main test suite
-# (which can import both) can compare the two implementations.
-_MBENCH_SRC = Path(__file__).resolve().parents[2] / "mbench" / "src"
-if str(_MBENCH_SRC) not in sys.path:
-    sys.path.insert(0, str(_MBENCH_SRC))
-
-from mbench.eval.stitch_metrics import (  # noqa: E402
-    _curated_edge_set as mbench_curated_edge_set,
+from crosswalk.agent_labeling.stitch_eval import (
+    _map_set_labels_to_groups as crosswalk_map_set_labels_to_groups,
 )
-from mbench.eval.stitch_metrics import (  # noqa: E402
+from crosswalk.agent_labeling.stitch_eval import (
+    parse_selected_edge_set,
+    recover_labeled_groups,
+)
+from crosswalk.evaluation.stitch_metrics import (
+    _curated_edge_set as gate_curated_edge_set,
+)
+from crosswalk.evaluation.stitch_metrics import (
     _edge_fragment_index,
     map_labels_to_fragments,
     map_set_labels_to_groups,
 )
 
-from crosswalk.agent_labeling.stitch_eval import (  # noqa: E402
-    _map_set_labels_to_groups as crosswalk_map_set_labels_to_groups,
-)
-from crosswalk.agent_labeling.stitch_eval import (  # noqa: E402
-    parse_selected_edge_set,
-    recover_labeled_groups,
-)
-
 # --------------------------------------------------------------------------- #
-# Part 1: the selected_edges PARSER — lenient (crosswalk) vs strict (mbench).
+# Part 1: the selected_edges PARSER — lenient (stitch_eval) vs strict (the gate).
 # --------------------------------------------------------------------------- #
 
 # Valid inputs both sides must decode identically.
@@ -69,12 +57,12 @@ _VALID_PARSER_CASES = [
 @pytest.mark.parametrize("raw", _VALID_PARSER_CASES)
 def test_parser_agrees_on_valid_input(raw):
     """On well-formed selected_edges JSON the two parsers must agree exactly."""
-    assert parse_selected_edge_set(raw) == mbench_curated_edge_set(raw)
+    assert parse_selected_edge_set(raw) == gate_curated_edge_set(raw)
 
 
 # UNDECODABLE inputs (fail at ``json.loads``): here the two DELIBERATELY
 # diverge — crosswalk is lenient (empty frozenset, so one bad row never aborts a
-# drift-mapping pass), mbench is strict (raises, so corrupt curation fails a
+# drift-mapping pass), the gate is strict (raises, so corrupt curation fails a
 # benchmark loudly).
 _UNDECODABLE_PARSER_CASES = [
     None,  # null cell
@@ -87,7 +75,7 @@ _UNDECODABLE_PARSER_CASES = [
 
 @pytest.mark.parametrize("raw", _UNDECODABLE_PARSER_CASES)
 def test_parser_diverges_on_undecodable_input(raw):
-    """Intended divergence: crosswalk returns empty; mbench raises ValueError.
+    """Intended divergence: stitch_eval returns empty; the gate raises ValueError.
 
     Do NOT "fix" this by making them match. The lenient parser keeps a single
     undecodable label row from aborting a whole review-queue / rekey /
@@ -96,35 +84,35 @@ def test_parser_diverges_on_undecodable_input(raw):
     """
     assert parse_selected_edge_set(raw) == frozenset()  # lenient
     with pytest.raises(ValueError):
-        mbench_curated_edge_set(raw)  # strict
+        gate_curated_edge_set(raw)  # strict
 
 
 def test_parser_structurally_invalid_json_not_swallowed():
-    """crosswalk's leniency stops at ``json.loads``; mbench validates structure.
+    """crosswalk's leniency stops at ``json.loads``; the gate validates structure.
 
     Decodable-but-wrong JSON (a non-list, an item missing a key, or a blank id)
     is NOT swallowed to empty by the crosswalk parser — it propagates the raw
     ``TypeError`` / ``KeyError``, exactly as every historical private copy did.
-    mbench's strict parser instead raises a typed ``ValueError`` naming the
-    problem. Pinned so neither the preserved crosswalk behavior nor mbench's
+    the gate's strict parser instead raises a typed ``ValueError`` naming the
+    problem. Pinned so neither the preserved crosswalk behavior nor the gate's
     validation drifts silently.
     """
     # Non-list JSON: crosswalk iterates the dict's keys and indexes a str.
     with pytest.raises(TypeError):
         parse_selected_edge_set('{"ref_id": "a"}')
     with pytest.raises(ValueError):
-        mbench_curated_edge_set('{"ref_id": "a"}')
+        gate_curated_edge_set('{"ref_id": "a"}')
 
-    # List item missing target_id: crosswalk raises KeyError; mbench ValueError.
+    # List item missing target_id: stitch_eval raises KeyError; the gate raises ValueError.
     with pytest.raises(KeyError):
         parse_selected_edge_set('[{"ref_id": "a"}]')
     with pytest.raises(ValueError):
-        mbench_curated_edge_set('[{"ref_id": "a"}]')
+        gate_curated_edge_set('[{"ref_id": "a"}]')
 
-    # Blank id: crosswalk passes it through; mbench rejects it.
+    # Blank id: stitch_eval passes it through; the gate rejects it.
     assert parse_selected_edge_set('[{"ref_id": "a", "target_id": ""}]') == frozenset({("a", "")})
     with pytest.raises(ValueError):
-        mbench_curated_edge_set('[{"ref_id": "a", "target_id": ""}]')
+        gate_curated_edge_set('[{"ref_id": "a", "target_id": ""}]')
 
 
 # --------------------------------------------------------------------------- #
@@ -149,8 +137,8 @@ def _group(gid: str, edges: list[tuple[str, str]]) -> dict:
     }
 
 
-def _mbench_fragment_indexes(groups: list[dict]) -> tuple:
-    """mbench's fragment-index tuple built from the same groups' selected edges."""
+def _gate_fragment_indexes(groups: list[dict]) -> tuple:
+    """The gate's fragment-index tuple built from the same groups' selected edges."""
     primary = {
         str(g["group_id"]): frozenset(
             (str(e["ref_id"]), str(e["target_id"])) for e in g.get("edges", [])
@@ -160,8 +148,8 @@ def _mbench_fragment_indexes(groups: list[dict]) -> tuple:
     return (_edge_fragment_index(primary),)
 
 
-def _mbench_group_members(groups: list[dict]) -> dict[str, frozenset[str]]:
-    """mbench's group_members map (segment ids per current group)."""
+def _gate_group_members(groups: list[dict]) -> dict[str, frozenset[str]]:
+    """The gate's group_members map (segment ids per current group)."""
     return {
         str(g["group_id"]): frozenset(str(r) for r in g.get("ref_ids", []))
         | frozenset(str(t) for t in g.get("target_ids", []))
@@ -173,7 +161,7 @@ def test_pair_label_single_group_agrees():
     """A pair label fully inside ONE current group: both map to that one group.
 
     crosswalk returns it as a ``clean`` (old -> single best group) recovery;
-    mbench returns the union of touched fragments, which here is that same
+    the gate returns the union of touched fragments, which here is that same
     single group. Agreement.
     """
     groups = [_group("g1", [("a", "x"), ("b", "y")]), _group("g2", [("c", "z")])]
@@ -185,9 +173,7 @@ def test_pair_label_single_group_agrees():
     assert rec["clean"] == [("old1", "g1")]
     assert rec["split"] == []
 
-    frag = map_labels_to_fragments(
-        labels, _mbench_fragment_indexes(groups), frozenset({"g1", "g2"})
-    )
+    frag = map_labels_to_fragments(labels, _gate_fragment_indexes(groups), frozenset({"g1", "g2"}))
     assert frag == {0: frozenset({"g1"})}
 
     # Same conclusion: the label belongs to exactly g1.
@@ -196,11 +182,11 @@ def test_pair_label_single_group_agrees():
 
 
 def test_pair_label_spanning_groups_diverges_best_vs_union():
-    """INTENDED divergence: crosswalk picks ONE best group; mbench unions both.
+    """INTENDED divergence: crosswalk picks ONE best group; the gate unions both.
 
     A pair label whose edges span two current groups is a ``split`` for
     crosswalk (recover-onto-one-best-group, for panel/queue adjudication) but a
-    two-fragment union for mbench (which scores optimizer output across every
+    two-fragment union for the gate (which scores picked links across every
     fragment the curated edges touch). Neither is wrong; they answer different
     questions. Locking both sides here means a change to either must be
     deliberate.
@@ -222,13 +208,11 @@ def test_pair_label_spanning_groups_diverges_best_vs_union():
     crosswalk_targets = {s for _, s, _, _ in rec["split"]}
     assert crosswalk_targets == {"g2"}
 
-    # mbench: UNION of every fragment the edges touch -> both groups.
-    frag = map_labels_to_fragments(
-        labels, _mbench_fragment_indexes(groups), frozenset({"g1", "g2"})
-    )
+    # the gate: UNION of every fragment the edges touch -> both groups.
+    frag = map_labels_to_fragments(labels, _gate_fragment_indexes(groups), frozenset({"g1", "g2"}))
     assert frag == {0: frozenset({"g1", "g2"})}
 
-    # The divergence: crosswalk keeps one group, mbench keeps both.
+    # The divergence: crosswalk keeps one group, the gate keeps both.
     assert frag[0] == {"g1", "g2"}
     assert frag[0] != crosswalk_targets
 
@@ -254,7 +238,7 @@ def test_set_label_single_group_agrees():
     rec = recover_labeled_groups(groups, labels)
     assert rec["set"] == [("g1", "g1")]
 
-    members = _mbench_group_members(groups)
+    members = _gate_group_members(groups)
     assert map_set_labels_to_groups(labels, members) == {0: "g1"}
     assert crosswalk_map_set_labels_to_groups(labels, members) == {"g1": "g1"}
 
@@ -263,7 +247,7 @@ def test_set_label_verbatim_preference_diverges():
     """INTENDED divergence: verbatim-id preference vs pure max-overlap.
 
     The label's own group id ``gA`` still overlaps (shares segment ``a``) but a
-    different current group ``gB`` overlaps MORE (a, b, c). mbench — and
+    different current group ``gB`` overlaps MORE (a, b, c). The gate — and
     crosswalk's panel-eval set mapper ``_map_set_labels_to_groups`` — prefer the
     still-overlapping verbatim id ``gA``; crosswalk's ``recover_labeled_groups``
     set branch is pure max-overlap and takes ``gB``. This intra-ecosystem split
@@ -283,10 +267,10 @@ def test_set_label_verbatim_preference_diverges():
     rec = recover_labeled_groups(groups, labels)
     assert rec["set"] == [("gA", "gB")]
 
-    members = _mbench_group_members(groups)
-    # mbench: verbatim gA still overlaps -> preferred.
+    members = _gate_group_members(groups)
+    # the gate: verbatim gA still overlaps -> preferred.
     assert map_set_labels_to_groups(labels, members) == {0: "gA"}
-    # crosswalk's OWN panel-eval set mapper matches mbench (shared verbatim rule).
+    # crosswalk's OWN panel-eval set mapper matches the gate (shared verbatim rule).
     assert crosswalk_map_set_labels_to_groups(labels, members) == {"gA": "gA"}
 
     # The divergence, pinned: recovery follows geometry (gB); the verbatim-
@@ -304,6 +288,6 @@ def test_set_label_verbatim_gone_all_agree():
     rec = recover_labeled_groups(groups, labels)
     assert rec["set"] == [("old_missing", "gB")]
 
-    members = _mbench_group_members(groups)
+    members = _gate_group_members(groups)
     assert map_set_labels_to_groups(labels, members) == {0: "gB"}
     assert crosswalk_map_set_labels_to_groups(labels, members) == {"old_missing": "gB"}

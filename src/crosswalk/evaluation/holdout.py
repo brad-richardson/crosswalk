@@ -5,7 +5,7 @@ labels are never used for selection, tuning, calibration or screening, so
 ``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
 ``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave them
 out unless ``--include-holdout`` (``include_holdout=True``) is passed, and say which way
-each run went. ``mbench/datasets.toml`` marks the ones mbench knows with ``holdout = true``.
+each run went. ``crosswalk eval --stitch`` refuses them, and datasets in a holdout city.
 
 This module is the single source of truth for the dataset list in ``src/``. The
 study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the hash

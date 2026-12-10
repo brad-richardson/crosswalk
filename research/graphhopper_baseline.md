@@ -35,7 +35,7 @@ profile (bidirectional, traverses residential..footway — the analogue of Meili
 `pedestrian` costing), traces densified to 10 m, `measurementErrorSigma` 25 m,
 `minNetworkSize` 0 (no subnetwork pruning — keep every edge snappable, like
 Valhalla), overlap filter 10 %/8 m on a **trace-density matched-length** estimate.
-Full tables in `docs/BENCHMARK_RESULTS.md`.
+Full tables in `research/history/BENCHMARK_RESULTS.md`.
 
 ## Verdict: the formulation owns recall (and sidewalk precision); Valhalla owns road precision
 
@@ -153,8 +153,8 @@ its tests skip.
 
 ## Reproduce
 
-See `docs/BENCHMARKING.md` → "GraphHopper (map-matching)" for setup, and
-`docs/BENCHMARK_RESULTS.md` for the full tables. In short (Python ≥ 3.11 with
+See `research/history/BENCHMARKING.md` → "GraphHopper (map-matching)" for setup, and
+`research/history/BENCHMARK_RESULTS.md` for the full tables. In short (Python ≥ 3.11 with
 `mbench[graphhopper]` installed and `jbang` on PATH):
 
 ```bash
