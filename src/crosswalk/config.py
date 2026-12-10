@@ -313,7 +313,7 @@ def bundled_model_path() -> Path:
 def bundled_spark_model_path() -> Path:
     """Path to the Spark-portable XGBoost model shipped inside the package.
 
-    A committed XGBoost-native JSON booster (34 SPARK_PORTABLE_FEATURES) that
+    A committed XGBoost-native JSON booster (the 38 ENGINE_MODEL_FEATURES) that
     Spark consumers (the tf-data-platform sister project) import straight from
     the wheel instead of hand-copying files. Its ``feature_version`` is kept in
     lockstep with ``FEATURE_VERSION`` by ``tests/unit/test_shipped_spark_model.py``.
@@ -551,7 +551,7 @@ SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
 ENGINE_PHYSICAL_FEATURES = list(PHYSICAL_FEATURE_NAMES)
 ENGINE_MODEL_FEATURES = [*SPARK_PORTABLE_FEATURES, *ENGINE_PHYSICAL_FEATURES]
 
-# XGBoost hyperparams tuned for the 34-feature Spark-portable model.
+# XGBoost hyperparams tuned for the Spark-portable model (34 pair-local features, then 4 physical).
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,
 # **300 trials**, TPESampler seed=42) with the leakage-free protocol: the seed-42
 # holdout was discarded before tuning and the search used inner GroupKFold CV

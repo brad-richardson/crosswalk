@@ -96,13 +96,14 @@ Things to know:
   taken from OSM history and Overture's `sources`. Nobody labelled them. They never enter a
   holdout. Since 2026-12-10 the engine model trains on them too, with the physical-feature
   study's OSM pairs (`labels/auto/osm_physical`, `labeling/osm_physical.py`);
-  `crosswalk eval --feature-set spark` adds those rows to every fold's training set, never
-  from a region the fold scores.
+  `crosswalk eval --feature-set spark` adds those rows to each training fold of the
+  region-grouped schemes (`lodo`, `locity`, `locountry`, `loro`), never from a region the
+  fold scores; `seg` and `spatial` folds span every region, so they use human labels only.
 - **The 83-feature model stays in production for now** (Brad, 2026-12-07). The plan is to
   retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
   harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned
   parameters, equal to the 83 on leave-one-dataset-out pooled F1 (0.9005 vs 0.9005), except
-  Boston bike (roadmap, evidence). `crosswalk eval --feature-set spark` fits the 34 with those
+  Boston bike (roadmap, evidence). `crosswalk eval --feature-set spark` fits the engine's 38 with those
   parameters too, as the export does.
 - **Production loads the bundled model** even when `data/models/` holds a newer one. Opt in to
   another with `crosswalk stitch --model-path <path>` or `MATCHER_MODEL_PATH=<path>`; a missing
@@ -162,8 +163,8 @@ Two prunes follow:
 - **Glue prune** (grouping only). Edges with confidence below the glue floor never join two
   components; they stay only where both ends already landed in one component through stronger
   edges. The floor is the calibrated image of raw 0.5 under the active model's calibrator,
-  derived at load time (`runner.py::_effective_glue_min_confidence`): **0.571** for the
-  bundled model. #267 validated the prune at raw 0.5, so on calibrated scores the equivalent
+  derived at load time (`runner.py::_effective_glue_min_confidence`): **0.505** for the
+  bundled model since the 2026-12-10 refit (it was 0.571 before). #267 validated the prune at raw 0.5, so on calibrated scores the equivalent
   point is that image, not 0.5. `optimizer_glue_min_confidence` overrides it; an uncalibrated
   model uses `optimizer_glue_min_confidence_raw` (0.5).
 - **Confidence-drop prune** (`apply_confidence_drop_prune`, after the optimizer). Drops a
@@ -182,7 +183,7 @@ The shipped allowlist, as validated under the stitch gate when it was set:
 | us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
 | us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
 
-Those numbers describe the model of that time. With the OSM-drift examples, Boston's 0.96
+Those numbers describe the model of that time (and its calibration: the glue floor has moved from 0.571 to 0.505 since). With the OSM-drift examples, Boston's 0.96
 drops more wrong links and some more right ones; 0.94 was tried and not adopted
 ([results](../research/osm_drift_examples_2026-12/README.md)). Seattle's floor hasn't been
 rechecked. To add a dataset, tune its floor first (DEVELOPMENT.md, "Tuning a dataset's prune
@@ -231,7 +232,7 @@ variables). With a calibrated model, every one applies to calibrated probability
 | Scoring | `scoring_match_threshold` | 0.5 | at or above: MATCH |
 | Scoring | `scoring_review_threshold` | 0.1 | at or above: REVIEW; below: NO_MATCH |
 | Grouping | `min_confidence` (runner argument) | 0.1 | candidates below it are ignored |
-| Grouping | glue floor | 0.571 (derived) | see "Grouping" |
+| Grouping | glue floor | 0.505 (derived) | see "Grouping" |
 | Grouping, labelling UI | `optimizer_match_threshold` | 0.75 | a confident match inside the optimizer (alignment rescue, which additions stay MATCH); top of the labellers' review band |
 | Grouping, labelling UI | `optimizer_review_threshold` | 0.5 | a group is MATCH when its average confidence reaches it, else REVIEW; bottom of the review band |
 | Grouping | `resolver_prune_overrides` | Boston streets 0.96, Seattle sidewalks 0.90 | per-dataset confidence-drop prune |
@@ -290,7 +291,7 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
-The harness uses human labels only (no OSM-drift examples), and leaves out the feature-study
+The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each training fold under `lodo`, `locity`, `locountry` and `loro` (not `seg` or `spatial`, whose folds span every region), as described under "The two models". The harness leaves out the feature-study
 holdout (7 regions, 9 datasets, listed in `evaluation/holdout.py`) unless `--include-holdout`
 is passed; `summary.json` records `holdout_included` and the list. `eval --model` rebuilds the
 model's own split on the labels train() used (the split fingerprint needs train()'s frame: every
