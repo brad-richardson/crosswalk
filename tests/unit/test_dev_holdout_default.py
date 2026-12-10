@@ -149,6 +149,9 @@ def test_export_spark_model_ship_is_untouched(labels_dir, tmp_path, monkeypatch)
 
     monkeypatch.setattr(cli_main, "_require_clean_tree_for_ship", lambda labels_dir: None)
     monkeypatch.setattr(MLMatcher, "train", fake_train)
+    monkeypatch.setattr(
+        "crosswalk.labeling.osm_physical.engine_osm_examples_present", lambda labels_dir: True
+    )
     result = CliRunner().invoke(app, ["export-spark-model", "--labels", str(labels_dir), "--ship"])
     assert isinstance(result.exception, RuntimeError)
     assert not seen.get("exclude_holdout") and not seen.get("exclude_datasets")

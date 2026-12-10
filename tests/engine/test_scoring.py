@@ -212,7 +212,7 @@ class TestScorePairs:
             MatchModel, "predict_raw_scores", lambda self, m: seen.update(m=m) or np.zeros(len(m))
         )
         score_pairs(_pairs([ROAD], [ROAD], names=["Main St"]), model)
-        row = dict(zip(FEATURE_NAMES, seen["m"][0], strict=True))
+        row = dict(zip(MODEL_FEATURE_NAMES, seen["m"][0], strict=True))
         assert (row["has_name_ref"], row["has_name_target"]) == (0, 1)
 
     def test_broken_wkb_gives_an_empty_row(self, model):
