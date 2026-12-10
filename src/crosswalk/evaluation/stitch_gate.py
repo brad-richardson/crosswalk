@@ -1,7 +1,7 @@
 """Stitch-level quality gate: per-dataset floors on the engine path's picked links.
 
 ``crosswalk eval --stitch <dataset>`` runs the engine path that ships (engine
-``score_pairs`` with the shipped 34-feature model, then ``pick_links``; see
+``score_pairs`` with the shipped 38-feature model, then ``pick_links``; see
 :mod:`crosswalk.evaluation.engine_stitch`), scores its links against the curated
 stitching labels (:mod:`crosswalk.evaluation.stitch_metrics`) and applies the
 floors in ``stitch_gate.toml`` next to this module. A regression below an armed
