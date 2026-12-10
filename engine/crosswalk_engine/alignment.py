@@ -184,7 +184,7 @@ def _get_score_numba(
 
 
 @njit(cache=True)
-def _detect_divergence_endpoints(
+def _find_agreeing_stretch(
     ref_coords: np.ndarray,
     ref_distances: np.ndarray,
     ref_length: float,
@@ -197,11 +197,12 @@ def _detect_divergence_endpoints(
     distance_multiplier: float = 3.0,
     min_distance_threshold: float = 20.0,
     parallelness_threshold: float = 0.5,
-) -> tuple[float, float]:
+) -> tuple[float, float, bool]:
     """Trim both ends of an overlap to where the lines stay close and parallel.
 
     Returns:
-        Start and end fractions along the reference, unchanged when no part of it agrees.
+        Start and end fractions along the reference, and whether any part of it agrees.
+        The fractions are unchanged when none does.
     """
     # Determine the overlapping region (same logic as _get_score_numba)
     comparison_start = max(0.0, offset)
@@ -210,7 +211,7 @@ def _detect_divergence_endpoints(
 
     if comparison_length <= 0.0:
         # No valid overlap, return defaults
-        return comparison_start / ref_length, comparison_end / ref_length
+        return comparison_start / ref_length, comparison_end / ref_length, False
 
     # Distance threshold: max of multiplier*buffer or minimum
     distance_threshold = max(min_distance_threshold, distance_multiplier * buffer_distance)
@@ -235,14 +236,18 @@ def _detect_divergence_endpoints(
         # When t - offset falls outside [0, target_length], _interpolate_along_line
         # silently clamps to the target endpoint, making out-of-bounds samples
         # appear aligned when the ref actually loops far away and back.
+        # A tolerance keeps the last sample of a line that ends exactly where the other does
+        # from failing on rounding (t - offset a hair past target_length).
         target_param = t - offset
-        if target_param < 0.0 or target_param > target_length:
+        if target_param < -1e-6 or target_param > target_length + 1e-6:
             sample_distances[i] = distance_threshold + 1.0
             sample_fracs[i] = t / ref_length if ref_length > 0 else 0.0
             sample_dot2[i] = 0.0
             pa_x, pa_y = _interpolate_along_line(ref_coords, ref_distances, t)
             pb_x, pb_y = pa_x, pa_y
             continue
+
+        target_param = min(max(target_param, 0.0), target_length)
 
         # Interpolate points
         a_x, a_y = _interpolate_along_line(ref_coords, ref_distances, t)
@@ -305,17 +310,98 @@ def _detect_divergence_endpoints(
 
     # If no good region exists, return original boundaries
     if first_good_from_start >= num_samples or last_good_from_end < 0:
-        return comparison_start / ref_length, comparison_end / ref_length
+        return comparison_start / ref_length, comparison_end / ref_length, False
 
     # If the good start comes after the good end, there's no contiguous good region
     if first_good_from_start > last_good_from_end:
-        return comparison_start / ref_length, comparison_end / ref_length
+        return comparison_start / ref_length, comparison_end / ref_length, False
 
     # The new boundaries are where the good region starts and ends
     new_start_frac = sample_fracs[first_good_from_start]
     new_end_frac = sample_fracs[last_good_from_end]
 
-    return new_start_frac, new_end_frac
+    return new_start_frac, new_end_frac, True
+
+
+@njit(cache=True)
+def _detect_divergence_endpoints(
+    ref_coords: np.ndarray,
+    ref_distances: np.ndarray,
+    ref_length: float,
+    target_coords: np.ndarray,
+    target_distances: np.ndarray,
+    target_length: float,
+    offset: float,
+    buffer_distance: float,
+    num_samples: int = 32,
+    distance_multiplier: float = 3.0,
+    min_distance_threshold: float = 20.0,
+    parallelness_threshold: float = 0.5,
+) -> tuple[float, float]:
+    """Return ``_find_agreeing_stretch``'s fractions without whether anything agrees."""
+    start, end, _ = _find_agreeing_stretch(
+        ref_coords,
+        ref_distances,
+        ref_length,
+        target_coords,
+        target_distances,
+        target_length,
+        offset,
+        buffer_distance,
+        num_samples,
+        distance_multiplier,
+        min_distance_threshold,
+        parallelness_threshold,
+    )
+    return start, end
+
+
+@njit(cache=True)
+def _nearest_along_line(
+    px: float, py: float, coords: np.ndarray, distances: np.ndarray
+) -> tuple[float, float]:
+    """Return how far along a line its nearest point to ``(px, py)`` is, and the squared gap."""
+    best_sq = np.inf
+    best_at = 0.0
+    for i in range(len(coords) - 1):
+        ax, ay = coords[i, 0], coords[i, 1]
+        dx, dy = coords[i + 1, 0] - ax, coords[i + 1, 1] - ay
+        seg_sq = dx * dx + dy * dy
+        u = 0.0
+        if seg_sq > 0.0:
+            u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg_sq))
+        d_sq = (px - ax - u * dx) ** 2 + (py - ay - u * dy) ** 2
+        if d_sq < best_sq:
+            best_sq = d_sq
+            best_at = distances[i] + u * (distances[i + 1] - distances[i])
+    return best_at, best_sq
+
+
+@njit(cache=True)
+def _closest_approach(
+    ref_coords: np.ndarray,
+    ref_distances: np.ndarray,
+    ref_length: float,
+    target_coords: np.ndarray,
+    target_distances: np.ndarray,
+    num_samples: int = 64,
+) -> tuple[float, float]:
+    """Return the distances along the reference and the target where the lines come closest.
+
+    The reference is sampled every ``ref_length / num_samples``, and the nearest target point
+    is then put back on the reference, which is exact where the lines cross.
+    """
+    best_sq = np.inf
+    best_target = 0.0
+    for k in range(num_samples + 1):
+        px, py = _interpolate_along_line(ref_coords, ref_distances, ref_length * k / num_samples)
+        target_at, d_sq = _nearest_along_line(px, py, target_coords, target_distances)
+        if d_sq < best_sq:
+            best_sq = d_sq
+            best_target = target_at
+    tx, ty = _interpolate_along_line(target_coords, target_distances, best_target)
+    best_ref, _ = _nearest_along_line(tx, ty, ref_coords, ref_distances)
+    return best_ref, best_target
 
 
 @njit(cache=True)
@@ -758,8 +844,8 @@ def align_prepared_lines(
     )
 
     # Post-process: detect and truncate at divergence points.
-    if detect_divergence and (ref_end_frac - ref_start_frac) > 0.1:
-        new_ref_start, new_ref_end = _detect_divergence_endpoints(
+    if detect_divergence and ref_end_frac > ref_start_frac:
+        new_ref_start, new_ref_end, agrees = _find_agreeing_stretch(
             ref_coords,
             ref_distances,
             ref_length,
@@ -774,8 +860,25 @@ def align_prepared_lines(
             parallelness_threshold=DIVERGENCE_PARALLELNESS_THRESHOLD,
         )
 
-        # Only apply truncation if it actually reduces coverage
-        if new_ref_start > ref_start_frac or new_ref_end < ref_end_frac:
+        if not agrees:
+            # Nowhere along this overlap are the lines close and parallel, so the offset is
+            # not an overlap at all: the lines cross, or the search missed where they meet.
+            return _realign_at_closest_approach(
+                ref_coords,
+                ref_distances,
+                ref_length,
+                target_coords,
+                target_distances,
+                target_length,
+                buffer_distance,
+                is_forward,
+            )
+
+        # Short overlaps keep their ends, as before. Only apply truncation if it actually
+        # reduces coverage.
+        if (ref_end_frac - ref_start_frac) > 0.1 and (
+            new_ref_start > ref_start_frac or new_ref_end < ref_end_frac
+        ):
             # Calculate how much of the original overlap was truncated
             original_ref_overlap = ref_end_frac - ref_start_frac
             original_target_overlap = target_end_frac - target_start_frac
@@ -809,6 +912,92 @@ def align_prepared_lines(
             dataset_end_frac=unit_clamp(1.0 - target_start_frac),
             is_reversed=True,
         )
+
+
+def _realign_at_closest_approach(
+    ref_coords: np.ndarray,
+    ref_distances: np.ndarray,
+    ref_length: float,
+    target_coords: np.ndarray,
+    target_distances: np.ndarray,
+    target_length: float,
+    buffer_distance: float,
+    was_forward: bool,
+) -> AlignmentResult:
+    """Align two lines by sliding the target so that their closest points meet.
+
+    Used when the searched offset has no stretch where the lines agree. Lines that run
+    together somewhere get that stretch. Lines that only cross get an overlap of one point,
+    at the crossing, so no stretch of either line is reported as shared.
+    """
+    ref_at, target_at = _closest_approach(
+        ref_coords, ref_distances, ref_length, target_coords, target_distances
+    )
+    target_coords_rev = target_coords[::-1].copy()
+    target_distances_rev = target_length - target_distances[::-1]
+
+    best: tuple[float, float, float, float, float, bool] | None = None
+    for forward in (True, False):
+        coords = target_coords if forward else target_coords_rev
+        distances = target_distances if forward else target_distances_rev
+        offset = ref_at - (target_at if forward else target_length - target_at)
+        ref_start, ref_end, agrees = _find_agreeing_stretch(
+            ref_coords,
+            ref_distances,
+            ref_length,
+            coords,
+            distances,
+            target_length,
+            offset,
+            buffer_distance,
+            num_samples=32,
+            distance_multiplier=DIVERGENCE_DISTANCE_MULTIPLIER,
+            min_distance_threshold=DIVERGENCE_MIN_DISTANCE_M,
+            parallelness_threshold=DIVERGENCE_PARALLELNESS_THRESHOLD,
+        )
+        if not agrees:
+            continue
+        score = _get_score_numba(
+            ref_coords, ref_distances, ref_length, coords, distances, target_length,
+            offset, buffer_distance,
+        )  # fmt: skip
+        if best is None or score > best[0]:
+            # The target runs at the same pace as the reference, shifted by the offset.
+            target_start = (ref_start * ref_length - offset) / target_length
+            target_end = (ref_end * ref_length - offset) / target_length
+            ref_start, ref_end, target_start, target_end = _tighten_junction_overlap(
+                ref_coords, ref_distances, ref_length, coords, distances, target_length,
+                ref_start, ref_end, max(0.0, target_start), min(1.0, target_end),
+            )  # fmt: skip
+            best = (score, ref_start, ref_end, target_start, target_end, forward)
+
+    def unit_clamp(x: float) -> float:
+        return max(0.0, min(1.0, x))
+
+    if best is None:
+        ref_frac, target_frac = float(ref_at / ref_length), float(target_at / target_length)
+        return AlignmentResult(
+            unit_clamp(ref_frac),
+            unit_clamp(ref_frac),
+            unit_clamp(target_frac),
+            unit_clamp(target_frac),
+            is_reversed=not was_forward,
+        )
+    _, ref_start, ref_end, target_start, target_end, forward = best
+    if forward:
+        return AlignmentResult(
+            unit_clamp(ref_start),
+            unit_clamp(ref_end),
+            unit_clamp(target_start),
+            unit_clamp(target_end),
+        )
+    return AlignmentResult(
+        unit_clamp(ref_start),
+        unit_clamp(ref_end),
+        unit_clamp(1.0 - target_end),
+        unit_clamp(1.0 - target_start),
+        is_reversed=True,
+    )
 
 
 def create_subline(line: LineString, start_frac: float, end_frac: float) -> LineString | None:

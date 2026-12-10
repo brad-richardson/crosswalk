@@ -35,6 +35,7 @@ from crosswalk_engine.alignment import (
     DIVERGENCE_PARALLELNESS_THRESHOLD,
     AlignmentResult,
     _detect_divergence_endpoints,
+    _find_agreeing_stretch,
     _find_best_alignment_numba,
     _get_score_numba,
     _tighten_junction_overlap,
@@ -181,6 +182,26 @@ def _old_linestring_alignment(
         target_end_frac,
     )
 
+    # Since December 2026 an offset where the lines agree nowhere is realigned at their
+    # closest approach, which the original never did. Parity is pinned for the other pairs.
+    if detect_divergence and ref_end_frac > ref_start_frac:
+        *_, agrees = _find_agreeing_stretch(
+            ref_coords,
+            ref_distances,
+            ref_length,
+            used_target_coords,
+            used_target_distances,
+            target_length,
+            offset,
+            buffer_distance,
+            num_samples=32,
+            distance_multiplier=DIVERGENCE_DISTANCE_MULTIPLIER,
+            min_distance_threshold=DIVERGENCE_MIN_DISTANCE_M,
+            parallelness_threshold=DIVERGENCE_PARALLELNESS_THRESHOLD,
+        )
+        if not agrees:
+            return None
+
     if detect_divergence and (ref_end_frac - ref_start_frac) > 0.1:
         new_ref_start, new_ref_end = _detect_divergence_endpoints(
             ref_coords,
@@ -292,6 +313,7 @@ class TestSeedRefactorParity:
         target = LineString(target_coords)
         old = _old_linestring_alignment(ref, target)
         new = linestring_alignment(ref, target)
+        assert old is not None, "every scenario has a stretch that agrees"
         _assert_identical(old, new, msg=f"scenario={name}")
 
     def test_randomized_pairs_identical(self):
@@ -299,6 +321,7 @@ class TestSeedRefactorParity:
         rng = np.random.default_rng(20260704)
         n_pairs = 3000
         max_delta = 0.0
+        compared = 0
         for _ in range(n_pairs):
             # Mix of scales: local-metric (~hundreds of m) and projected-UTM offsets.
             base = rng.uniform(-500, 500, size=2)
@@ -312,6 +335,9 @@ class TestSeedRefactorParity:
                 continue
             old = _old_linestring_alignment(ref, target)
             new = linestring_alignment(ref, target)
+            if old is None:
+                continue
+            compared += 1
             assert new.is_reversed == old.is_reversed
             max_delta = max(
                 max_delta,
@@ -320,12 +346,14 @@ class TestSeedRefactorParity:
                 abs(new.dataset_start_frac - old.dataset_start_frac),
                 abs(new.dataset_end_frac - old.dataset_end_frac),
             )
+        assert compared > n_pairs // 2
         assert max_delta < 1e-12, f"max fraction deviation {max_delta} exceeds 1e-12"
 
     def test_near_collinear_junction_pairs_identical(self):
         """Barely-overlapping collinear pairs exercise the endpoint-seed branch."""
         rng = np.random.default_rng(11)
         max_delta = 0.0
+        compared = 0
         for _ in range(1500):
             length_a = rng.uniform(20, 400)
             length_b = rng.uniform(20, 400)
@@ -339,6 +367,9 @@ class TestSeedRefactorParity:
                 continue
             old = _old_linestring_alignment(ref, target)
             new = linestring_alignment(ref, target)
+            if old is None:
+                continue
+            compared += 1
             assert new.is_reversed == old.is_reversed
             max_delta = max(
                 max_delta,
@@ -347,4 +378,5 @@ class TestSeedRefactorParity:
                 abs(new.dataset_start_frac - old.dataset_start_frac),
                 abs(new.dataset_end_frac - old.dataset_end_frac),
             )
+        assert compared > 0
         assert max_delta < 1e-12, f"max fraction deviation {max_delta} exceeds 1e-12"
