@@ -370,9 +370,9 @@ Include comparison in PR description:
 
 Note: Numbers may not change for code cleanup/edge case fixes - include comparison for transparency.
 
-### Critical cases (every PR)
+### Canary cases (every PR)
 
-`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in a few seconds. They are never used for training or tuning; cases that fail today are strict known failures in `known_failures.toml`. See [`tests/critical/README.md`](../tests/critical/README.md).
+`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in a few seconds, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
 
 ### Stitch-level quality gate (matching-logic PRs)
 

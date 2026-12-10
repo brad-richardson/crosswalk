@@ -186,7 +186,8 @@ from this code.
 - Crosswalk trains on these same functions. A change to any feature value needs a
   `FEATURE_VERSION` bump and a retrained model.
 - After a feature change or a new Spark model, run `scripts/build_engine_examples.py`.
-- Crosswalk's critical cases (`tests/critical/`) must keep passing. Never tune the engine on
+- Crosswalk's canary cases (`tests/critical/`) fail on any change in the engine's answers.
+  Accept a change in `known_failures.toml`, as their README says. Never tune the engine on
   them.
 - After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
   lab's interval assignment calls `links.py` too, and needs no retrain.

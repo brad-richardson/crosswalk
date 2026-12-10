@@ -1,8 +1,11 @@
-# Critical cases that fail today, with the reason. Each runs as xfail(strict=True): when one
-# starts passing, the test fails until its line is removed here (fine in a reviewed PR).
-# Only the repo owner adds a line (see README.md).
+# The recorded state of the canary cases that the engine gets wrong today, with the reason.
+# There is no expectation that these get fixed. Each runs as xfail(strict=True), so CI fails
+# on any change of state in either direction: a case here that starts passing, or a case not
+# here that starts failing. To accept a change, add, update or remove the case's line here,
+# with a one-line reason, in a reviewed PR; that doesn't need the repo owner. Changing a
+# case's expected answer, or adding or removing cases, does (see README.md).
 
-# Stacked roads: the engine has no bridge, tunnel, layer or level input, so roads that line
+# Stacked roads: the model has no bridge, tunnel, layer or level feature, so roads that line
 # up in plan score as the same road.
 bridge-shanghai-yanan-elevated = "Stacked: the Yan'an elevated expressway above Yan'an Middle Road"
 bridge-cairo-15may-over-26july = "Stacked: the 15 May Bridge above 26 July Street"

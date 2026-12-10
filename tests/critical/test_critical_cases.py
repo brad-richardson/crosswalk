@@ -1,7 +1,9 @@
-"""The critical cases: hand-picked situations the engine must always get right.
+"""The canary cases: hand-picked situations that show when the engine's behaviour changes.
 
-Every case is real OSM and Overture geometry, with an answer the repo owner confirmed. The
-set is never used for training or tuning. See README.md in this folder.
+Every case is real OSM and Overture geometry, with an answer the repo owner confirmed. Each
+case's state today (right, or a recorded known failure) is pinned, so any change in either
+direction fails until it is accepted. The set is never used for training or tuning. See
+README.md in this folder.
 """
 
 import inspect
@@ -28,6 +30,13 @@ CASES = [
 ]
 KNOWN_FAILURES = tomllib.loads((HERE / "known_failures.toml").read_text(encoding="utf-8"))
 
+# How to accept a change of state, shown with every failure.
+ACCEPT = (
+    "Canary changed state. If the change is intended, record the case's new state in "
+    "tests/critical/known_failures.toml (add, update or remove its line, with a one-line "
+    "reason) in a reviewed PR. Changing its expected answer needs the repo owner."
+)
+
 # A pair is a match at pick_links' default floor.
 FLOOR = inspect.signature(pick_links).parameters["min_probability"].default
 # In a scene, every way is paired with every segment this close to it, as a spatial join
@@ -49,7 +58,9 @@ def _cases(kind):
             id=case["id"],
             marks=[
                 pytest.mark.xfail(
-                    strict=True, raises=AssertionError, reason=KNOWN_FAILURES[case["id"]]
+                    strict=True,
+                    raises=AssertionError,
+                    reason=f"recorded as failing: {KNOWN_FAILURES[case['id']]}. {ACCEPT}",
                 )
             ]
             if case["id"] in KNOWN_FAILURES
@@ -150,16 +161,16 @@ def test_pair(case, model):
     pair = _score([_pair_row(way, segment)], model).iloc[0]
     probability = pair["probability"]
     expected = case["expected"]
-    if segment["subtype"] == ROAD_SUBTYPE:
-        assert not pd.isna(probability), "a road pair must be scored"
+    if segment["subtype"] == ROAD_SUBTYPE and pd.isna(probability):
+        raise RuntimeError("a road pair must be scored")  # broken, not a change of state
     if expected["verdict"] == "no_match":
-        assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']}"
+        assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
         return
-    assert probability >= FLOOR, f"scored {probability:.3f}: {case['why']}"
+    assert probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
     low, high = expected["stretch"]["segment_fraction"]
     start, end = sorted((pair["base_start"], pair["base_end"]))
     covered = max(0.0, min(end, high) - max(start, low)) / max(high - low, 1e-9)
-    assert covered >= MIN_STRETCH_COVERED, f"overlap {start:.3f}-{end:.3f} of the segment"
+    assert covered >= MIN_STRETCH_COVERED, f"overlap {start:.3f}-{end:.3f} of the segment. {ACCEPT}"
 
 
 @pytest.mark.parametrize("case", _cases("scene"))
@@ -179,7 +190,7 @@ def test_scene(case, model):
         extra = sorted(set(expected["must_not"]) & picked)
         if missing or extra:
             wrong[way] = {"missing": missing, "must_not_picked": extra}
-    assert not wrong, f"{wrong}: {case['why']}"
+    assert not wrong, f"{wrong}: {case['why']} {ACCEPT}"
 
 
 OTHER_SUBTYPES = [

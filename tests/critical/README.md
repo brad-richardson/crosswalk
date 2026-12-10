@@ -1,21 +1,27 @@
-# Critical cases
+# Canary cases
 
-71 hand-picked situations, in real OSM and Overture geometry, that the engine must always get
-right: an OSM way against an Overture segment where the geometry rarely changes and the answer
-isn't in doubt. The repo owner checked every expected answer on 2026-12-10.
+71 hand-picked situations, in real OSM and Overture geometry, that show when the engine's
+behaviour changes: an OSM way against an Overture segment where the geometry rarely changes
+and the answer isn't in doubt. The repo owner checked every expected answer on 2026-12-10.
+
+They are canaries, not a floor. Each case's state today is recorded: the engine gets it right,
+or it is a known failure. CI fails when any case changes state, in either direction, so every
+change is seen and accepted on purpose.
 
 `test_critical_cases.py` runs them with the shipped engine model (`src/crosswalk/_model/`), in
 the normal test job: no network, no `data/`, no training, a few seconds.
 
 ## Rules
 
-- **Must pass.** A case that fails is a bug in the engine, unless it is listed in
-  `known_failures.toml` (below).
+- **Any change of state fails CI.** A case that starts failing, or a known failure that
+  starts passing (below).
 - **Never used for training or tuning.** Not for a model, a threshold, a feature choice or
   link-picking constants. Keep it out of `labels/`, label stores, holdouts and split
   manifests. Its value is that nothing was fitted to it.
-- **The answers belong to the repo owner.** Changing an expected answer, removing a case or
-  adding one needs the owner's confirmation.
+- **Accepting a change of state doesn't need the owner:** update the case's line in
+  `known_failures.toml` (add, update or remove it, with a one-line reason) in a reviewed PR.
+- **The answers belong to the repo owner.** Changing a case's expected answer, or adding or
+  removing cases, needs the owner's confirmation.
 - **The geometry is stored** and never refetched, so a new OSM or Overture release can't move
   a case.
 
@@ -73,19 +79,23 @@ these cases keep it that way.
 
 ## Known failures
 
-`known_failures.toml` lists the cases that fail today, each with a one-line reason. They run
-as `xfail(strict=True)`: when a change makes one pass, the test fails until its line is
-removed, so a fix is always recorded. Removing a line because its case now passes is fine in
-a reviewed PR (three of them score 0.53 today, so a refit can flip them); adding one needs
-the owner.
+`known_failures.toml` records the cases the engine gets wrong today, each with a one-line
+reason. It is recorded state, with no expectation that these get fixed. They run as
+`xfail(strict=True)`, so a known failure that starts passing fails CI just as a new failure
+does. Every failure message says how to accept the change: add, update or remove the case's
+line, with a one-line reason, in a reviewed PR. Three of them score 0.53 today, so a refit
+can flip them.
 
 Today's 14 are:
 
 - **Stacked roads (13):** elevated roads above streets, streets above tunnels, and Upper and
-  Lower Wacker Drive. The engine has no bridge, tunnel, layer or level input, so roads that
-  line up in plan score as the same road. The owner's note: bridges and direct overlaps are a
-  weak case, especially for local data that may have no layering at all, so they will stay
-  hard; but they are worth trying.
+  Lower Wacker Drive. The model has no bridge, tunnel, layer or level feature today, so
+  roads that line up in plan score as the same road. City datasets rarely carry that
+  information, and when it was tried as features it was too sparse to help
+  (`research/physical_feature_experiment_2026-07-15.md`). The owner's note: bridges and
+  direct overlaps are a weak case, especially for local data that may have no layering at
+  all. An experiment on OSM targets, which do carry bridge, tunnel and layer tags, may change
+  that; these canaries are its yardstick.
 - **A same-name cycle track (1):** in Beijing, a cycle track beside the street carries the
   street's name, and the class difference isn't enough to keep it below 0.5.
 
@@ -102,8 +112,8 @@ segment wins; the pair tests check the score alone.
    the file's `osm_extract` and `overture_release`). For a scene, keep the lines that matter
    and check that cutting the area down doesn't change the links picked.
 3. Write `why` in one sentence.
-4. Ask the repo owner to confirm the expected answer before it lands. Don't add a case that
-   fails without also adding it to `known_failures.toml`, and only with the owner's consent.
+4. Ask the repo owner to confirm the expected answer before it lands. If the engine gets it
+   wrong today, record it in `known_failures.toml` in the same PR.
 
 ## Data and licences
 
