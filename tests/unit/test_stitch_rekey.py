@@ -373,6 +373,23 @@ class TestApplyAndAudit:
         log2 = read_rekey_log(rt.partition_path)
         pd.testing.assert_frame_equal(log, log2)
 
+    def test_audit_log_records_no_machine_paths(self, tmp_path):
+        """The log is committed with the labels: absolute sidecar paths become
+        repo-relative, or just the file name when outside the repo."""
+        from crosswalk.filenames import PROJECT_ROOT
+
+        store = _store(tmp_path)
+        _add_pair_label(store, "old1", [("r1", "t1")])
+        _add_pair_label(store, "old2", [("r2", "t2")])
+        inside = PROJECT_ROOT / "data" / "output" / "x_groups.json"
+        plan = build_rekey_plan([_group("new1", [("r1", "t1")])], store.load(DATASET), DATASET)
+        apply_clean_rekey(store, plan, sidecar=str(inside))
+        plan = build_rekey_plan([_group("new2", [("r2", "t2")])], store.load(DATASET), DATASET)
+        apply_clean_rekey(store, plan, sidecar=str(tmp_path / "y_groups.json"))
+
+        log = read_rekey_log(store.partition_path)
+        assert list(log["sidecar"]) == ["data/output/x_groups.json", "y_groups.json"]
+
     def test_audit_log_appends_across_repeated_rekeys(self, tmp_path):
         """Repeatable rekey (#375): the lineage chain accumulates, never clobbers."""
         store = _store(tmp_path)
@@ -493,7 +510,7 @@ class TestCli:
         assert list(reloaded["group_id"]) == ["new1"]
         log = read_rekey_log(store.partition_path)
         assert list(log["new_group_id"]) == ["new1"]
-        assert str(sidecar) in log["sidecar"].iloc[0]
+        assert log["sidecar"].iloc[0] == sidecar.name  # outside the repo: file name only
 
     def test_collision_exits_nonzero_and_blocks_apply(self, tmp_path):
         def build(s):

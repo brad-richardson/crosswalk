@@ -101,8 +101,6 @@ Repository = "https://github.com/brad-richardson/crosswalk"
 
 [project.scripts]
 crosswalk = "crosswalk.cli:app"
-# Deprecated alias: warns and forwards to `crosswalk`. Remove in a future release.
-matcher = "crosswalk.cli:matcher_deprecated"
 
 [build-system]
 requires = ["hatchling"]

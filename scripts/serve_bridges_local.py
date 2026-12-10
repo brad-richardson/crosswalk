@@ -4,7 +4,7 @@
 Two uses:
 
 1. **Local preview of the published tree.** Point it at a staging tree built by
-   ``matcher factory publish --target-dir <dir>`` so the browser data browser can
+   ``crosswalk factory publish --target-dir <dir>`` so the browser data browser can
    query it exactly as it will query R2 (CORS + range reads):
 
        python scripts/serve_bridges_local.py data/publish_staging_local --port 8000

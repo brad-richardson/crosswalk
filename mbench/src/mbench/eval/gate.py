@@ -23,8 +23,8 @@ loss cannot disable the gate; an optional ``min_mapping_rate`` also catches
 large retention regressions above the absolute auto-arm count, while
 ``min_labels_total`` protects the curated population itself (pair + set labels,
 so pair->set semantic conversions do not read as deletions). Floors are set
-baseline-minus-margin, mirroring the LOO-CV CI gate
-(``tests/regression/test_loo_cv.py``).
+baseline-minus-margin, as the former LOO-CV CI gate
+(``tests/regression/test_loo_cv.py``, removed 2026-12-10) did.
 """
 
 from __future__ import annotations

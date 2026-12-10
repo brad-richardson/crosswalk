@@ -29,7 +29,7 @@ fetch:
     HR: primary
     # RB = rijbaan (carriageway) — ideally falls back to frc column for
     # hierarchy, but simple mapping defaults to residential (most common).
-    # Run `matcher data reclassify nl_amsterdam_roads` for frc-based fallback.
+    # Run `crosswalk data reclassify nl_amsterdam_roads` for frc-based fallback.
     RB: residential
   level_column: rel_hoogte
   bbox:

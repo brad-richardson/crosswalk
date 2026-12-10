@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -66,6 +67,7 @@ from crosswalk.agent_labeling.stitch_eval import (
     parse_selected_edge_set,
     recover_labeled_groups,
 )
+from crosswalk.filenames import PROJECT_ROOT
 from crosswalk.labeling.stitching_store import StitchingLabelStore
 
 REKEY_LOG_FILENAME = "rekey_log.csv"
@@ -336,6 +338,19 @@ def build_rekey_plan(groups: list[dict], labels_df: pd.DataFrame, dataset_id: st
     return plan
 
 
+def _portable_sidecar(sidecar: str) -> str:
+    """Return the sidecar path relative to the repo, or its file name if it lies outside.
+
+    The log is committed with the labels, so it must not record a machine's own paths.
+    """
+    # abspath normalises without following symlinks, so a symlinked data/ stays repo-relative.
+    path = Path(os.path.abspath(sidecar))
+    try:
+        return path.relative_to(os.path.abspath(PROJECT_ROOT)).as_posix()
+    except ValueError:
+        return path.name
+
+
 def append_rekey_log(
     partition_path: Path,
     moves: list[RekeyMove],
@@ -367,7 +382,7 @@ def append_rekey_log(
                     m.new_group_id,
                     m.labeler,
                     m.labeled_at,
-                    sidecar,
+                    _portable_sidecar(sidecar),
                 ]
             )
     return log_path
