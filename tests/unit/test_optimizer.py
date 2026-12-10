@@ -2084,7 +2084,7 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
     def _mr(self, rid, tid, conf):
         return MatchResult(rid, tid, MatchDecision.MATCH, conf, {}, {})
 
-    def test_default_derives_glue_from_the_bundled_calibrator(self):
+    def test_default_derives_glue_from_the_bundled_calibrator(self, monkeypatch):
         import numpy as np
 
         from crosswalk.config import bundled_model_path, settings
@@ -2097,9 +2097,12 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
         matcher = MLMatcher(model_path=str(bundled_model_path()), allow_version_mismatch=True)
         expected = float(matcher.calibrator.transform(np.array([0.5]))[0])
         assert runner._effective_glue_min_confidence() == pytest.approx(expected)
-        # Guard against a silent revert to the raw-scale point: the calibrated image
-        # differs from it (above it for the 2026-12-06 model, 0.479 since 2026-12-10).
-        assert expected != pytest.approx(settings.optimizer_glue_min_confidence_raw, abs=1e-3)
+        # Guard against a silent revert to the raw-scale point: the value comes from the
+        # calibrator. Its image of raw 0.5 depends on the model (above 0.5 for the 2026-12-06
+        # model, 0.479 and then exactly 0.5 for the 2026-12-10 refits), so check the
+        # derivation with a stand-in image rather than by comparing it with 0.5.
+        monkeypatch.setattr(runner, "_calibrated_image", lambda _path, _raw: 0.4242)
+        assert runner._effective_glue_min_confidence() == pytest.approx(0.4242)
 
     def test_bundled_glue_prunes_the_calibrated_band(self):
         # An edge whose calibrated confidence sits just below the calibrated image of

@@ -153,3 +153,28 @@ def test_update_label_keeps_session_id_unless_given(tmp_path):
     assert LabelStore(DATASET, labels_dir=tmp_path / "labels").df.iloc[1]["session_id"] == (
         "audit_x"
     )
+
+
+def test_ledger_labeled_at_is_kept(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    _run(_ledger(tmp_path, labeled_at="2026-12-07T22:47:42.481000+00:00"), tmp_path, monkeypatch)
+    row = LabelStore(DATASET, labels_dir=tmp_path / "labels").df.iloc[0]
+    assert (row["label"], row["labeled_at"]) == ("no_match", "2026-12-07T22:47:42.481000+00:00")
+    assert path.read_text().splitlines(keepends=True)[2:] == ROWS[1:]
+
+
+@pytest.mark.parametrize("stamp", ["yesterday", "2026-12-07T22:47:42", "Dec 7 2026 10pm UTC"])
+def test_refuses_a_labeled_at_without_a_zone(tmp_path, monkeypatch, stamp):
+    path = _labels(tmp_path)
+    with pytest.raises(SystemExit, match="labeled_at"):
+        _run(_ledger(tmp_path, labeled_at=stamp), tmp_path, monkeypatch)
+    assert path.read_text() == HEADER + "".join(ROWS)
+
+
+def test_refuses_a_ledger_whose_labeled_at_differs_from_an_applied_row(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    _run(_ledger(tmp_path, labeled_at="2026-12-07T22:47:42.481000+00:00"), tmp_path, monkeypatch)
+    after = path.read_text()
+    with pytest.raises(SystemExit, match="stored no_match"):
+        _run(_ledger(tmp_path, labeled_at="2026-12-07T23:00:00+00:00"), tmp_path, monkeypatch)
+    assert path.read_text() == after

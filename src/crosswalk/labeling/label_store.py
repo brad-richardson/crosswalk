@@ -477,6 +477,7 @@ class LabelStore:
         new_label: str,
         labeler: str,
         session_id: str | None = None,
+        labeled_at: str | None = None,
     ) -> bool:
         """Update an existing label's value.
 
@@ -491,6 +492,9 @@ class LabelStore:
             session_id: Optional provenance stamp for the ``session_id`` column, such as
                 ``label-audit-2026-12-10-pass1`` for a correction from a label audit. When None,
                 the row keeps its session id.
+            labeled_at: Optional ISO timestamp of the decision, for a correction decided
+                before it is applied (such as a review recorded earlier). When None, the time
+                of the update.
 
         Returns:
             True if found and updated, False if pair not found.
@@ -503,7 +507,7 @@ class LabelStore:
         idx = df[mask].index[-1]  # Latest entry for this pair
         set_cell(self._df, idx, "label", new_label)
         set_cell(self._df, idx, "labeler", labeler)
-        set_cell(self._df, idx, "labeled_at", datetime.now(UTC).isoformat())
+        set_cell(self._df, idx, "labeled_at", labeled_at or datetime.now(UTC).isoformat())
         if session_id is not None:
             set_cell(self._df, idx, "session_id", session_id)
         self.save()

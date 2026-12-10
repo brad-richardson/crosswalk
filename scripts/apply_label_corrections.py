@@ -4,7 +4,10 @@ A correction changes an existing label's verdict and nothing else. Each ledger r
 pair (``dataset``, ``gers_id``, ``target_id``) and its ``label_id`` (the first 12 hex digits of
 sha1 of ``dataset\\tgers_id\\ttarget_id``), the verdict it had (``old_label``) and the one it
 gets (``new_label``), the ``labeler`` and the ``session_id`` that records where the
-correction came from (for example ``label-audit-2026-12-10-pass1``). The previous labeler,
+correction came from (for example ``label-audit-2026-12-10-pass1``). An optional
+``labeled_at`` column gives the time of a decision made before the ledger is applied (a
+review recorded earlier); without it the row is stamped with the time it is applied. The
+previous labeler,
 timestamp and session id are kept in the ledger, which stays in ``labels/corrections/``
 as the record of the change.
 
@@ -16,7 +19,8 @@ checking that its values are unchanged, and the diff shows only the corrected ro
 rows keep their values but take the new number format.
 
 The script refuses, and changes nothing, if a label id doesn't match its pair, a pair doesn't
-resolve to exactly one row, a stored verdict isn't ``old_label``, or a dataset is in the
+resolve to exactly one row, a stored verdict isn't ``old_label``, a ``labeled_at`` isn't an
+ISO timestamp with a time zone, or a dataset is in the
 feature-study holdout, in a holdout city or reserved for the next one. A row already corrected with the same
 session id is skipped, so a rerun is a no-op.
 
@@ -28,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -56,6 +61,18 @@ def label_id(dataset: str, gers_id: str, target_id: str) -> str:
     return hashlib.sha1(f"{dataset}\t{gers_id}\t{target_id}".encode()).hexdigest()[:12]
 
 
+def _labeled_at(row: pd.Series) -> str | None:
+    """The ledger's decision time for this row, or None to stamp the time of applying."""
+    return row.get("labeled_at") or None
+
+
+def _valid_timestamp(text: str) -> bool:
+    try:
+        return datetime.fromisoformat(text).tzinfo is not None
+    except ValueError:
+        return False
+
+
 def _read(text: str) -> pd.DataFrame:
     return pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
 
@@ -82,6 +99,9 @@ def _plan(ledger: pd.DataFrame, labels_dir: Path) -> dict[str, list[tuple[int, p
             if lid != row["label_id"]:
                 problems.append(f"{row['label_id']}: label id is {lid} for this pair")
                 continue
+            if _labeled_at(row) is not None and not _valid_timestamp(row["labeled_at"]):
+                problems.append(f"{lid}: labeled_at {row['labeled_at']!r} isn't ISO with a zone")
+                continue
             hits = stored.index[
                 (stored["gers_id"] == row["gers_id"]) & (stored["target_id"] == row["target_id"])
             ]
@@ -89,7 +109,11 @@ def _plan(ledger: pd.DataFrame, labels_dir: Path) -> dict[str, list[tuple[int, p
                 problems.append(f"{lid}: {len(hits)} rows in {dataset}")
                 continue
             current = stored.loc[hits[0]]
-            if current["label"] == row["new_label"] and current["session_id"] == row["session_id"]:
+            if (
+                current["label"] == row["new_label"]
+                and current["session_id"] == row["session_id"]
+                and _labeled_at(row) in (None, current["labeled_at"])
+            ):
                 continue  # already applied
             if current["label"] != row["old_label"]:
                 problems.append(f"{lid}: stored {current['label']}, ledger says {row['old_label']}")
@@ -134,6 +158,7 @@ def _update(
             row["new_label"],
             row["labeler"],
             session_id=row["session_id"],
+            labeled_at=_labeled_at(row),
         ):
             raise SystemExit(f"{dataset}: {row['label_id']} not found by LabelStore")
 
@@ -153,6 +178,8 @@ def _update(
         got = [after.loc[i, c] for c in ("label", "labeler", "session_id")]
         if got != [row["new_label"], row["labeler"], row["session_id"]]:
             raise SystemExit(f"{dataset}: {row['label_id']} was not corrected")
+        if _labeled_at(row) is not None and after.loc[i, "labeled_at"] != row["labeled_at"]:
+            raise SystemExit(f"{dataset}: {row['label_id']} didn't take the ledger's labeled_at")
         ids = ["gers_id", "target_id"]
         if list(before.loc[i, ids]) != list(after.loc[i, ids]):
             raise SystemExit(f"{dataset}: row {i} ids changed")

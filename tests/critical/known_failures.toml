@@ -9,6 +9,7 @@
 # bridge, tunnel and level over the aligned stretch; these remain wrong with the case's tags.
 bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
 bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
+tunnel-casablanca-almohades = "Stacked: Boulevard des Almohades above its tunnel; scores 0.508 since the 2026-12-10 refit on 137 label corrections (0.424 before)"
 tunnel-casablanca-almohades-rev = "Stacked: the Tunnel des Almohades below Boulevard des Almohades"
 samename-chicago-upper-lower-wacker = "Stacked: Upper and Lower Wacker Drive share a name and a plan"
 samename-chicago-lower-upper-wacker = "Stacked: Lower and Upper Wacker Drive share a name and a plan"
