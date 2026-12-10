@@ -11,7 +11,12 @@ from crosswalk_engine.scoring import score_pairs
 
 from tests.engine.test_link_examples import AREAS
 from tests.engine.test_link_inputs import _derived_junctions
-from tests.engine.test_tiles import _example_pairs, grid_pairs, long_road_pairs  # noqa: F401
+from tests.engine.test_tiles import (  # noqa: F401
+    _example_pairs,
+    antimeridian_pairs,
+    grid_pairs,
+    long_road_pairs,
+)
 from tests.integration.test_engine_spark import _create_roads, model_files  # noqa: F401
 from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: F401
 
@@ -111,6 +116,12 @@ def test_a_long_road_brings_its_far_end_by_tile(sedona):  # noqa: F811
     expected = pick_links(pairs, 0.5, keep_dropped=True, **given)
     assert "shifted_junction" in set(expected["drop_reason"])
     _same_links(picked.collect(), expected, keep_dropped=True)
+
+
+def test_a_tile_by_the_antimeridian_reaches_across_it(sedona):  # noqa: F811
+    pairs = antimeridian_pairs()
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), keep_dropped=True)
 
 
 def test_networks_and_junctions_by_tile(sedona, grid_pairs):  # noqa: F811

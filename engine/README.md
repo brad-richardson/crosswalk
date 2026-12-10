@@ -220,9 +220,11 @@ once or projecting a continent to one UTM zone:
 
 How close it comes: on two cities (Boston's streets and Helena, 371,781 and 110,458
 candidate pairs, 23,703 links) every link and group was the same as one call's, with tiles
-of 5 km and of 1 km, with the 250 m halo and with none. Only reaching around a tile's
-roads makes that so: a halo around the tile itself still left 1 to 4 links different with
-1 km tiles. The tests check equality on the examples (with tiles of 200 m), on a grid of
+of 5 km and of 1 km and the 250 m halo. Only reaching around a tile's roads makes that so:
+a halo around the tile itself still left 1 to 4 links different with 1 km tiles. Keep
+`halo_m` at least twice the distance within which pairs were found (`radius_m` of
+`find_nearby_pairs`): another road on one of a tile's segments can lie beside it, outside
+the boxes of the tile's own roads and segments. The tests check equality on the examples (with tiles of 200 m), on a grid of
 streets across tile edges and on a long road whose far end is in the next tile, row for
 row. It isn't a proof (a chain of rules reaching beyond the halo would still differ), so
 keep the defaults. Each tile is one task, held in one Python worker: at 500

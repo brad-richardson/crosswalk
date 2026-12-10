@@ -20,9 +20,11 @@ Tiles are ``tile_m`` or more on each side: rows of ``tile_m`` metres of latitude
 into equal columns at least ``tile_m`` wide (fewer columns towards the poles). Ids are
 ``row * 2**32 + column``; ``NO_TILE`` holds the rows whose road has no readable line.
 
-On two cities (Boston's streets and Helena, Montana, about 24,000 links) every link and
-group was the same as one call's, with 5 km and 1 km tiles, with a halo of 250 m and of
-none. The defaults are 5 km and 250 m. Pass every candidate pair, not only
+The halo must be at least twice the distance within which pairs were found
+(``spark.find_nearby_pairs``' ``radius_m``): another road on one of a tile's segments can
+lie beside it, outside every box of the tile's own. On two cities (Boston's streets and
+Helena, Montana, about 24,000 links) every link and group was the same as one call's, with
+5 km and 1 km tiles. The defaults are 5 km and 250 m. Pass every candidate pair, not only
 those above the floor: junctions are found among the pairs' lines, so dropping pairs
 changes the answers even in one call.
 """
@@ -120,13 +122,14 @@ def _check_sizes(tile_m: float, halo_m: float) -> None:
 
 
 def _assign(
-    geometries: np.ndarray, tile_m: float, halo_m: float, check: bool = True
+    geometries: np.ndarray, tile_m: float, halo_m: float, check: bool = True, unwrap: bool = True
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Owner tile per geometry, (geometry, tile) for every tile it comes within ``halo_m``
     of, sorted, and each geometry's bounds (NaN if unusable), across the antimeridian
     unwrapped (``_unwrap``).
 
-    ``check`` refuses coordinates that aren't degrees; boxes made here may pass 180.
+    ``check`` refuses coordinates that aren't degrees and ``unwrap`` unwraps lines; boxes
+    made here may pass 180 already and need neither.
     """
     _check_sizes(tile_m, halo_m)
     geometries = np.asarray(geometries, dtype=object)
@@ -139,7 +142,8 @@ def _assign(
         raise ValueError("coordinates must be longitude and latitude in degrees")
     owner = np.full(n, NO_TILE, dtype=np.int64)
     geometries = geometries.copy()
-    geometries[usable] = _unwrap(geometries[usable])
+    if unwrap:
+        geometries[usable] = _unwrap(geometries[usable])
     bounds[usable] = shapely.bounds(geometries[usable])
     places = geometries[usable]
     is_line = shapely.get_type_id(places) == shapely.GeometryType.LINESTRING
@@ -207,7 +211,25 @@ def _halo_box(bounds: np.ndarray, halo_m: float) -> np.ndarray:
     return out
 
 
-def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float) -> pd.DataFrame:
+def _near_tile(tile: np.ndarray, bounds: np.ndarray, tile_m: float) -> np.ndarray:
+    """Boxes moved by whole turns of 360 degrees to the copy nearest their tile's centre.
+
+    A tile by the antimeridian can own lines on both sides of it, some unwrapped past 180
+    (``_unwrap``); its reach must take them all in one frame.
+    """
+    tile = np.asarray(tile, dtype=np.int64)
+    bounds = np.array(bounds, dtype=float).reshape(-1, 4)
+    row, column = np.divmod(tile, 2**_COLUMN_BITS)
+    width = 360.0 / _Grid(tile_m, 0.0).columns(row)
+    centre = -180.0 + (column + 0.5) * width
+    turns = np.round(((bounds[:, 0] + bounds[:, 2]) / 2 - centre) / 360.0)
+    turns = np.where(np.isfinite(turns), turns, 0.0)
+    bounds[:, 0] -= turns * 360.0
+    bounds[:, 2] -= turns * 360.0
+    return bounds
+
+
+def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float, tile_m: float) -> pd.DataFrame:
     """Each tile's reach: the box around the given bounds of its rows, widened by the halo.
 
     ``owner`` and each array of ``bounds`` have one entry per row; NaN bounds are skipped.
@@ -218,6 +240,9 @@ def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float) -> pd.DataFram
         rows.append(pd.DataFrame(found, columns=["x0", "y0", "x1", "y1"]).assign(tile=owner))
     table = pd.concat(rows, ignore_index=True)
     table = table[(table["tile"] != NO_TILE) & table[["x0", "y0", "x1", "y1"]].notna().all(axis=1)]
+    table[["x0", "y0", "x1", "y1"]] = _near_tile(
+        table["tile"].to_numpy(), table[["x0", "y0", "x1", "y1"]].to_numpy(), tile_m
+    )
     box = table.groupby("tile").agg(
         x0=("x0", "min"), y0=("y0", "min"), x1=("x1", "max"), y1=("y1", "max")
     )
@@ -235,7 +260,7 @@ def _cells(bounds: np.ndarray, tile_m: float) -> tuple[np.ndarray, np.ndarray]:
     if not len(usable):
         return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
     boxes = shapely.box(*bounds[usable].T)
-    _, at, cell, _ = _assign(boxes, tile_m, 0.0, check=False)
+    _, at, cell, _ = _assign(boxes, tile_m, 0.0, check=False, unwrap=False)
     return usable[at], cell
 
 
@@ -424,7 +449,7 @@ def _plan(
     pair_segment_bounds[segment >= 0] = segment_bounds[segment[segment >= 0]]
     pair_road_bounds = np.full((len(pairs), 4), np.nan)
     pair_road_bounds[known] = road_bounds[road[known]]
-    reach = _reach(owner, pair_road_bounds, pair_segment_bounds, halo_m=halo_m)
+    reach = _reach(owner, pair_road_bounds, pair_segment_bounds, halo_m=halo_m, tile_m=tile_m)
     # (road, tile): every reach a road's box overlaps, and its own tile.
     reached_road, reached_tile = _reached(road_bounds, reach, tile_m)
     by_road = pd.DataFrame(
@@ -461,12 +486,12 @@ def _with_tiles(
     bounds = _assign(_read_wkb(table["geometry"], None), tile_m, 0.0)[3]
     at, tile = _reached(bounds, reach, tile_m)
     if named_in is not None:
-        position = pd.Series(np.arange(len(table)), index=pd.Index(table["id"], dtype=object))
-        position = position[~position.index.duplicated()]
-        found = pd.Series(named_in[0], dtype=object).map(position).to_numpy(float, na_value=np.nan)
-        known = ~np.isnan(found)
-        at = np.r_[at, found[known].astype(int)]
-        tile = np.r_[tile, named_in[1][known]]
+        # Every row of a named id, as Spark's join gives.
+        rows = pd.DataFrame({"id": table["id"].to_numpy(dtype=object), "at": np.arange(len(table))})
+        named = pd.DataFrame({"id": named_in[0], "tile": named_in[1]}).drop_duplicates()
+        found = rows.merge(named, on="id")
+        at = np.r_[at, found["at"].to_numpy(dtype=np.int64)]
+        tile = np.r_[tile, found["tile"].to_numpy(dtype=np.int64)]
     if not len(at):
         return table.iloc[:0].assign(_tile=np.empty(0, dtype=np.int64))
     unique = np.unique(np.column_stack([at, tile]).astype(np.int64), axis=0)

@@ -46,6 +46,7 @@ from .tiles import (
     _assign,
     _cells,
     _halo_box,
+    _near_tile,
     pick_in_tile,
 )
 
@@ -202,7 +203,8 @@ def pick_links_by_tile(
         road_junctions, segment_junctions: Optional junction points, as for
             ``pick_links``, instead of finding them among the lines.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
-        tile_m, halo_m: The tiles' smallest side and the halo, in metres.
+        tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
+            at least twice ``find_nearby_pairs``' ``radius_m``.
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
@@ -406,8 +408,16 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
         .select(F.col(_OWNER).alias(_TILE), *_BOX)
     )
     road_boxes = roads.select(F.col(_OWNER).alias(_TILE), *_BOX)
+    schema = StructType([StructField(_TILE, LongType()), *_BOX_FIELDS])
+
+    def near_tile(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        for batch in batches:
+            box = _near_tile(batch[_TILE].to_numpy(), batch[list(_BOX)].to_numpy(float), tile_m)
+            yield batch.assign(**{c: box[:, i] for i, c in enumerate(_BOX)})
+
     boxes = (
         road_boxes.unionByName(segment_boxes)
+        .mapInPandas(near_tile, schema)
         .groupBy(_TILE)
         .agg(
             F.min("x0").alias("x0"),
@@ -416,7 +426,6 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
             F.max("y1").alias("y1"),
         )
     )
-    schema = StructType([StructField(_TILE, LongType()), *_BOX_FIELDS])
 
     def widen(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
         import pandas as pd

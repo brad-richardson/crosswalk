@@ -11,6 +11,7 @@ from crosswalk_engine.tiles import (
     DEFAULT_HALO_M,
     DEFAULT_TILE_M,
     NO_TILE,
+    assign_pair_tiles,
     assign_tiles,
     pick_links_by_tile,
     regroup,
@@ -230,6 +231,52 @@ def test_a_long_road_brings_its_far_end():
         pick_links_by_tile(pairs, 0.5, keep_dropped=True, **given),
         pick_links(pairs, 0.5, keep_dropped=True, **given),
     )
+
+
+def antimeridian_pairs():
+    """Road X crosses 180 degrees; W, owned by the same tile, lies 4 km east; Y is in the
+    next tile, 55 m from X's end. X's call must get Y however W widens the tile's reach.
+    """
+    latitude = -16.8
+    roads = {
+        "X": LineString([(179.9995, latitude), (-179.9990, latitude)]),
+        "Y": LineString([(179.9990, latitude), (179.9993, latitude + 0.003)]),
+        "W": LineString([(-179.960, latitude), (-179.959, latitude)]),
+    }
+    segments = {f"s{k}": shapely.affinity.translate(v, 0, 0.00001) for k, v in roads.items()}
+    pairs = pd.DataFrame(
+        {
+            "id": list(roads),
+            "base_id": list(segments),
+            "probability": 0.9,
+            "start": 0.0,
+            "end": 1.0,
+            "base_start": 0.0,
+            "base_end": 1.0,
+            "geometry": _wkb(roads.values()).to_numpy(),
+            "base_geometry": _wkb(segments.values()).to_numpy(),
+        }
+    )
+    return pairs
+
+
+def test_a_tile_by_the_antimeridian_reaches_across_it():
+    pairs = antimeridian_pairs()
+    tiles = assign_pair_tiles(pairs)
+    assert tiles["tile"][0] == tiles["tile"][2] != tiles["tile"][1]
+    assert tiles["tile"][0] in tiles["tiles"][1], "Y goes to X's call"
+    every = pick_links_by_tile(pairs, 0.5, keep_dropped=True)
+    pd.testing.assert_frame_equal(every, pick_links(pairs, 0.5, keep_dropped=True))
+
+
+def test_every_row_of_a_named_network_id_goes_to_its_tiles(grid_pairs):
+    roads = grid_pairs[["id", "geometry"]].drop_duplicates("id")
+    # A broken first row for one id: its readable row still reaches every tile naming it.
+    broken = roads.iloc[[0]].assign(geometry=b"broken")
+    duplicated = pd.concat([broken, roads], ignore_index=True)
+    expected = pick_links(grid_pairs, 0.5, roads=roads)
+    actual = pick_links_by_tile(grid_pairs, 0.5, roads=duplicated, tile_m=500.0)
+    pd.testing.assert_frame_equal(actual, expected)
 
 
 def test_networks_and_junctions_go_to_their_tiles(grid_pairs):
