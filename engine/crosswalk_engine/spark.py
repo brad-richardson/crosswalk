@@ -79,14 +79,24 @@ _OPTIONAL_ROAD_COLUMNS = ("bridge", "tunnel", "layer", "physical_domains")
 _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 
 
-def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float) -> "DataFrame":
+def find_nearby_pairs(
+    roads: "DataFrame", segments: "DataFrame", radius_m: float, check_ids: bool = True
+) -> "DataFrame":
     """Pair every road with the segments that come within ``radius_m`` of it.
 
     Every segment within ``radius_m`` of the road is paired, and some up to about twice as
     far. Split lines that cross the antimeridian first, in both tables, giving each piece
-    its own id (``links.pick_links`` refuses one id with two lines). Otherwise they seem to
-    span the globe. Lines on opposite sides of it are never paired. Segments whose
-    ``subtype`` is given and isn't ``road`` (rail and water) are never paired.
+    its own id. Otherwise they seem to span the globe. Lines on opposite sides of it are
+    never paired. Segments whose ``subtype`` is given and isn't ``road`` (rail and water)
+    are never paired, and neither is a road or segment without a geometry (null or empty):
+    it has no pairs, so no score row. ``scoring.score_pairs`` keeps a row, with missing
+    values, for any pair it is given, and ``score_nearby_pairs`` does the same.
+
+    Each id must name one row of its table. The scores are keyed by (``id``, ``base_id``)
+    only, so a repeated id would make them impossible to join back to their lines. With
+    ``check_ids`` (the default), using the result raises an error naming a repeated id. The
+    check counts each table's ids, which reads the tables again; pass ``check_ids=False`` if
+    the ids are known to be unique.
     """
     if "subtype" in segments.columns:
         subtype = F.col("subtype")
@@ -107,7 +117,7 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
     # segment within radius_m of the road passes both. The distance has twice the margin:
     # the engine draws a long edge straight in metres, not in degrees, and the two drift a
     # few metres apart over tens of kilometres.
-    return (
+    pairs = (
         boxes.alias("road")
         .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
         .where(F.expr("ST_Distance(road.geometry, segment.geometry) <= 2 * road._margin"))
@@ -116,6 +126,29 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
             *_select_side(segments, "segment", "base_", _OPTIONAL_SEGMENT_COLUMNS),
         )
     )
+    if not check_ids:
+        return pairs
+    # A row per repeated id, whose id column raises when it is computed: the union adds
+    # no rows unless an id repeats.
+    for name, table in (("roads", roads), ("segments", segments)):
+        repeated = (
+            table.groupBy("id")
+            .count()
+            .where(F.col("count") > 1)
+            .select(
+                F.raise_error(
+                    F.concat(
+                        F.lit(f"{name} give the id '"),
+                        F.coalesce(F.col("id").cast("string"), F.lit("null")),
+                        F.lit("' to more than one row; give each line its own id"),
+                    )
+                )
+                .cast("string")
+                .alias("id")
+            )
+        )
+        pairs = pairs.unionByName(repeated, allowMissingColumns=True)
+    return pairs
 
 
 def score_nearby_pairs(

@@ -3,12 +3,15 @@
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from importlib.resources import files
 from pathlib import Path
 
+import numpy as np
 import pytest
 from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 
@@ -83,3 +86,130 @@ def test_wheels_carry_the_model():
         "spark_manifest.json",
         "spark_model.json",
     ]
+
+
+_SCORE_EXAMPLES = """
+import json, sys
+import numpy as np, pandas as pd, shapely
+sys.path.insert(0, sys.argv[1])
+import crosswalk_engine
+from crosswalk_engine.model import MatchModel
+from crosswalk_engine.scoring import pair_features, score_pairs
+examples = json.loads(open(sys.argv[2], encoding="utf-8").read())
+pairs = pd.DataFrame([e["input"] for e in examples], dtype=object)
+for column in ("geometry", "base_geometry"):
+    pairs[column] = pd.Series(list(shapely.to_wkb(shapely.from_wkt(pairs[column]))), dtype=object)
+model = MatchModel.load(open(sys.argv[3], "rb").read(), json.loads(open(sys.argv[4]).read()))
+scored = score_pairs(pairs, model)
+np.save(sys.argv[5], np.hstack([pair_features(pairs).model_matrix, scored[["probability"]]]))
+print(crosswalk_engine.__file__)
+"""
+
+
+def _read_only_home(tmp_path: Path) -> dict[str, str]:
+    """An environment without NUMBA_* or the cache opt-in, whose home can't be written."""
+    home = tmp_path / "home"
+    home.mkdir(parents=True)
+    home.chmod(0o500)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("NUMBA_") and k != "CROSSWALK_ENGINE_NUMBA_CACHE"
+    }
+    return {**env, "HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")}
+
+
+needs_permissions = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+)
+
+
+def _score_examples(package: Path, env: dict[str, str], out: Path) -> np.ndarray:
+    model = ENGINE / "crosswalk_engine" / "_model"
+    args = [
+        str(package),
+        str(ENGINE / "examples" / "scored_pairs.json"),
+        str(model / "spark_model.json"),
+        str(model / "spark_manifest.json"),
+        str(out),
+    ]
+    result = subprocess.run(
+        [sys.executable, "-c", _SCORE_EXAMPLES, *args],
+        env=env,
+        cwd=out.parent,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().startswith(str(package)), result.stdout
+    return np.load(out)
+
+
+def _read_only_copy(tmp_path: Path) -> Path:
+    installed = tmp_path / "site"
+    shutil.copytree(
+        ENGINE / "crosswalk_engine",
+        installed / "crosswalk_engine",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    for folder in (installed / "crosswalk_engine", installed):
+        folder.chmod(0o500)
+    return installed
+
+
+@needs_permissions
+def test_scores_without_any_writable_cache_and_the_cache_changes_nothing(tmp_path):
+    """The platform has no writable compile cache: the engine must run, cache or not."""
+    installed = _read_only_copy(tmp_path)
+    env = _read_only_home(tmp_path)
+    off = _score_examples(installed, env, tmp_path / "off.npy")
+    # Opting in where nothing is writable warns and compiles in memory.
+    unwritable = _score_examples(
+        installed, {**env, "CROSSWALK_ENGINE_NUMBA_CACHE": "1"}, tmp_path / "unwritable.npy"
+    )
+    cached_env = {
+        **env,
+        "CROSSWALK_ENGINE_NUMBA_CACHE": "1",
+        "NUMBA_CACHE_DIR": str(tmp_path / "numba"),
+    }
+    first = _score_examples(installed, cached_env, tmp_path / "first.npy")
+    assert any((tmp_path / "numba").rglob("*.nbi")), "the opt-in wrote no cache"
+    from_cache = _score_examples(installed, cached_env, tmp_path / "from_cache.npy")
+    for other in (unwritable, first, from_cache):
+        assert off.tobytes() == other.tobytes()
+    assert not np.isnan(off[:, -1]).all()
+
+
+@needs_permissions
+def test_runs_from_a_zip_with_the_cache_off(tmp_path):
+    """Spark's addPyFile ships a zip; with the cache off nothing needs to be written."""
+    archive = tmp_path / "engine.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for path in sorted((ENGINE / "crosswalk_engine").glob("*.py")):
+            zipped.write(path, f"crosswalk_engine/{path.name}")
+    unpacked = _score_examples(
+        _read_only_copy(tmp_path), _read_only_home(tmp_path), tmp_path / "a.npy"
+    )
+    env = {**_read_only_home(tmp_path / "zip"), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    zipped = _score_examples(archive, env, tmp_path / "zip.npy")
+    assert unpacked.tobytes() == zipped.tobytes()
+    assert not (tmp_path / "numba").exists()
+
+
+def test_the_cache_is_off_unless_asked_for(monkeypatch):
+    from crosswalk_engine import _jit
+
+    for value, expected in (("", False), ("0", False), ("1", True), ("true", True)):
+        monkeypatch.setenv(_jit.CACHE_ENV, value)
+        assert _jit.cache_requested() is expected
+    monkeypatch.delenv(_jit.CACHE_ENV)
+    assert _jit.cache_requested() is False
+
+
+def test_every_compiled_function_uses_the_engines_decorator():
+    for path in MODULES:
+        if path.stem == "_jit":
+            continue
+        text = path.read_text()
+        assert "from numba" not in text and "import numba" not in text, path.name
+        assert "cache=True" not in text, path.name

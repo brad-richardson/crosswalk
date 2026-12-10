@@ -74,6 +74,8 @@ def normalize_street_name(name: str) -> str:
     # NFKC turns full-width letters, common in Japanese and Chinese data, into plain ones.
     name = unicodedata.normalize("NFKC", name).lower().strip()
     name = name.replace(".", "").replace(",", "").replace("-", " ")
+    # "King's" and "Kings" are the same name; NFKC leaves the typographic apostrophe alone.
+    name = name.replace("'", "").replace("\u2019", "")
     name = f" {name} "
     # A leading "St" is almost always "Saint" (St Louis Ave).
     if name.startswith(" st ") and len(name.split()) >= 2:
@@ -98,6 +100,18 @@ def _pick_soundex_word(name: str) -> str:
     """Return the longest word that isn't a road type or direction."""
     words = name.split()
     return max([w for w in words if w not in _ROAD_TYPE_WORDS] or words, key=len)
+
+
+def _soundex_code(name: str) -> str:
+    """The Soundex code of a name's key word, or "" when that word doesn't start with a letter.
+
+    Soundex codes letters only: ``jellyfish.soundex("4780")`` is "4000", so numbers ("12th",
+    "1420") would all agree with each other.
+    """
+    word = _pick_soundex_word(name)
+    if not (word and word[0].isalpha()):
+        return ""
+    return jellyfish.soundex(word)
 
 
 def compute_name_similarity(name_a: str | None, name_b: str | None) -> dict[str, float]:
@@ -130,9 +144,8 @@ def compute_name_similarity(name_a: str | None, name_b: str | None) -> dict[str,
     result["token_sort_ratio"] = fuzz.token_sort_ratio(norm_a, norm_b) / 100.0
 
     if (scripts_a | scripts_b) <= {"LATIN"}:
-        soundex_a = jellyfish.soundex(_pick_soundex_word(norm_a))
-        soundex_b = jellyfish.soundex(_pick_soundex_word(norm_b))
-        # Names such as "90" have no phonetic code, which isn't a mismatch.
+        soundex_a, soundex_b = _soundex_code(norm_a), _soundex_code(norm_b)
+        # Names such as "90" or "12th" have no phonetic code, which isn't a mismatch.
         if soundex_a and soundex_b:
             result["soundex_match"] = float(soundex_a == soundex_b)
         metaphone_a, metaphone_b = jellyfish.metaphone(norm_a), jellyfish.metaphone(norm_b)
@@ -155,7 +168,11 @@ def as_struct(value: Any) -> Any:
 def extract_name_variants(names: Any) -> list[str]:
     """List every distinct name in an Overture ``names`` struct: primary, common, then rules.
 
-    ``common`` may be a mapping or a list of (language, name) pairs, as Arrow returns maps.
+    ``common`` may be a mapping, a list of (language, name) pairs (as Arrow returns maps), or
+    a list of ``{"key": language, "value": name}`` structs (Spark's ``map_entries``).
+
+    Raises:
+        ValueError: For a ``common`` entry that is none of those.
     """
     names = as_struct(names)
     if not isinstance(names, Mapping):
@@ -164,7 +181,7 @@ def extract_name_variants(names: Any) -> list[str]:
     if isinstance(common, Mapping):
         translated: list[Any] = list(common.values())
     elif isinstance(common, Iterable) and not isinstance(common, str):
-        translated = [item[1] for item in common if hasattr(item, "__len__") and len(item) == 2]
+        translated = [_common_name(item) for item in common]
     else:
         translated = []
     rules = names.get("rules")
@@ -177,6 +194,18 @@ def extract_name_variants(names: Any) -> list[str]:
         if isinstance(value, str) and value:
             variants.setdefault(value.lower(), value)
     return list(variants.values())
+
+
+def _common_name(item: Any) -> Any:
+    """The name in one entry of ``names.common`` given as a list."""
+    item = as_struct(item)
+    if isinstance(item, Mapping):
+        if "value" not in item:
+            raise ValueError(f"names.common entries need a 'value', got {sorted(item)}")
+        return item["value"]
+    if isinstance(item, str) or not hasattr(item, "__len__") or len(item) != 2:
+        raise ValueError(f"names.common entries must be (language, name) pairs, not {item!r:.60}")
+    return item[1]
 
 
 def resolve_best_name_variant(

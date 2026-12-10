@@ -220,3 +220,53 @@ def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):
     slack = 2.02 * radius_m / np.cos(np.radians(abs(latitude) + 0.2))
     assert max(distance[k] for k in paired) <= slack
     assert sum(metres > 1000 for metres in distance.values()) > 50  # in the box, now left out
+
+
+@pytest.mark.parametrize("table", ["roads", "segments"])
+def test_a_repeated_id_is_refused(sedona, table):  # noqa: F811
+    """Scores are keyed by (id, base_id): a repeated id made them join back twice over."""
+    east = ("split", "LINESTRING (179.99 0.00001, 180 0.00001)", *[None] * 4)
+    west = ("split", "LINESTRING (-180 0.00001, -179.99 0.00001)", *[None] * 4)
+    other = ("other", "LINESTRING (179.99 0, 180 0)", *[None] * 4)
+    tables = {"roads": [east, west], "segments": [other]}
+    if table == "segments":
+        tables = {"roads": [other], "segments": [east, west]}
+    roads, segments = (_create_roads(sedona, tables[name]) for name in ("roads", "segments"))
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    with pytest.raises(Exception, match=f"{table} give the id 'split' to more than one row"):
+        pairs.collect()
+    unchecked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    assert len(unchecked.collect()) == 1
+
+
+def test_unique_ids_add_no_rows(sedona):  # noqa: F811
+    road = ("road", "LINESTRING (25 70.00001, 25.003 70.00001)", *[None] * 4)
+    segment = ("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)
+    roads, segments = _create_roads(sedona, [road]), _create_roads(sedona, [segment])
+    checked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    unchecked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    assert checked.collect() == unchecked.collect()
+    assert checked.columns == unchecked.columns
+
+
+def test_a_pair_without_a_line_keeps_its_row_as_in_pandas(sedona, model_files):  # noqa: F811
+    """find_nearby_pairs can't pair a road without a line; a pair given to score keeps its row."""
+    from crosswalk_engine.model import MatchModel
+    from crosswalk_engine.scoring import score_pairs
+
+    segment = ("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)
+    roads = _create_roads(sedona, [("nothing", None, *[None] * 4)])
+    pairs = spark_functions.find_nearby_pairs(roads, _create_roads(sedona, [segment]), 50)
+    assert pairs.collect() == []
+    line = bytearray(shapely.to_wkb(shapely.from_wkt(segment[1])))
+    given = pd.DataFrame(
+        {"id": ["nothing"], "base_id": ["segment"], "geometry": [None], "base_geometry": [line]}
+    )
+    schema = "id string, base_id string, geometry binary, base_geometry binary"
+    (spark_row,) = spark_functions.score_nearby_pairs(
+        sedona.createDataFrame(given, schema), *model_files
+    ).collect()
+    model = MatchModel.load(model_files[0].encode(), json.loads(model_files[1]))
+    pandas_row = score_pairs(given.assign(base_geometry=[bytes(line)]), model).iloc[0]
+    assert spark_row["id"] == pandas_row["id"] == "nothing"
+    assert spark_row["probability"] is None and pd.isna(pandas_row["probability"])

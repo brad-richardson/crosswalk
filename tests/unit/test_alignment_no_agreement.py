@@ -102,7 +102,8 @@ def test_crossing_features_describe_no_overlap():
     assert row["heading_delta"] == pytest.approx(90, abs=1)
 
 
-# Overlaps with a stretch that agrees are exactly what they were before the fix.
+# Overlaps with a stretch that agrees are exactly what they were before the fix. The fork's
+# moved by under 1e-6 m when 2026-12-10.2 also searched from the segment's midpoint.
 UNCHANGED = {
     "segment inside a long road": (
         SEGMENT,
@@ -132,7 +133,7 @@ UNCHANGED = {
     "fork": (
         LineString([(0, 0), (200, 0), (400, 0)]),
         LineString([(0, 3), (200, 3), (400, 150)]),
-        (7.570951828133089e-05, 0.5806769104431503, 0.0, 0.5181491926433188),
+        (7.570815950082437e-05, 0.5806769098733391, 0.0, 0.518149193347423),
         False,
     ),
     "road starts at the segment's end": (

@@ -36,12 +36,12 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from .ids import check_one_line_per_id
 from .links import (
     DROPPED_COLUMN,
     OUTPUT_COLUMNS,
     _check_columns,
     _check_ids_found,
-    _check_one_line_per_id,
     _check_output_columns,
     _components,
     _first_lines,
@@ -383,7 +383,7 @@ def pick_links_by_tile(
     work = pairs.reset_index(drop=True)
     for prefix in ("", "base_"):
         lines = _read_lines(work[f"{prefix}geometry"])
-        _check_one_line_per_id(work[f"{prefix}id"], lines, "pairs")
+        check_one_line_per_id(work[f"{prefix}id"], lines, "pairs")
     for name, table, ids in (("roads", roads, work["id"]), ("segments", segments, work["base_id"])):
         if table is not None:
             _check_columns(table, ("id", "geometry"), name)

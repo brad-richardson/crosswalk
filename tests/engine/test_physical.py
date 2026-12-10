@@ -125,8 +125,46 @@ def test_tags():
         parse_domains("bridge,level")
 
 
+def _flags_overlap(flags) -> bool:
+    spans = [(0.0, 1.0) if r["between"] is None else tuple(r["between"]) for r in flags]
+    return any(
+        min(a[1], b[1]) > max(a[0], b[0]) for i, a in enumerate(spans) for b in spans[i + 1 :]
+    )
+
+
+def test_overlapping_flag_rules_add_up():
+    """A bridge rule overlapped by an earlier rule with another flag is still a bridge."""
+    flags = [
+        {"values": ["is_link"], "between": [0.2, 0.6]},
+        {"values": ["is_bridge"], "between": [0.4, 0.8]},
+    ]
+    assert segment_flag_ranges(flags) == [
+        (0.0, 0.2, frozenset()),
+        (0.2, 0.4, frozenset({"is_link"})),
+        (0.4, 0.6, frozenset({"is_link", "is_bridge"})),
+        (0.6, 0.8, frozenset({"is_bridge"})),
+        (0.8, 1.0, frozenset()),
+    ]
+    bridge_way = LineString([(0.4 * 250, 1), (0.8 * 250, 1)])
+    assert _physical(bridge_way, bridge="yes", flags=flags)["bridge_fraction_delta"] == 0.0
+
+
+def test_overlapping_level_rules_keep_the_earlier():
+    levels = [{"value": 1, "between": [0.2, 0.6]}, {"value": 2, "between": [0.4, 0.8]}]
+    assert segment_level_ranges(levels) == [
+        (0.0, 0.2, 0),
+        (0.2, 0.6, 1),
+        (0.6, 0.8, 2),
+        (0.8, 1.0, 0),
+    ]
+
+
 def test_overture_rules_like_crosswalks_reader():
-    """Gap filling and overlap priority match crosswalk's Overture reader on random rules."""
+    """Gap filling and overlap priority match crosswalk's Overture reader on random rules.
+
+    Flags only where no two rules overlap: there the engine adds the flags up, and the
+    reader keeps the earlier rule's.
+    """
     rng = random.Random(7)
     for _ in range(300):
         flags, levels = [], []
@@ -136,11 +174,12 @@ def test_overture_rules_like_crosswalks_reader():
                 {"values": rng.sample(["is_bridge", "is_tunnel", "is_link"], 2), "between": between}
             )
             levels.append({"value": rng.randrange(-2, 3), "between": between})
-        expected = [
-            (r["between"][0], r["between"][1], frozenset(r["value"]))
-            for r in parse_road_flags_lr(flags).to_dict_list()
-        ]
-        assert segment_flag_ranges(flags) == expected
+        if not _flags_overlap(flags):
+            expected = [
+                (r["between"][0], r["between"][1], frozenset(r["value"]))
+                for r in parse_road_flags_lr(flags).to_dict_list()
+            ]
+            assert segment_flag_ranges(flags) == expected
         expected = [
             (r["between"][0], r["between"][1], r["value"])
             for r in parse_level_rules_lr(levels).to_dict_list()
@@ -149,7 +188,10 @@ def test_overture_rules_like_crosswalks_reader():
 
 
 def test_same_values_as_the_july_experiment_code():
-    """The deltas equal crosswalk.features.physical's on random rules and stretches."""
+    """The deltas equal crosswalk.features.physical's on random rules and stretches.
+
+    Flag rules don't overlap here: where they do, crosswalk's reader keeps the earlier one.
+    """
     rng = random.Random(11)
     line = LineString([(0, 0), (1000, 0)])
     for _ in range(200):
@@ -160,6 +202,8 @@ def test_same_values_as_the_july_experiment_code():
             }
             for _ in range(rng.randrange(3))
         ]
+        if _flags_overlap(flags):
+            continue
         levels = [
             {"value": rng.randrange(-2, 3), "between": sorted([rng.random(), rng.random()])}
             for _ in range(rng.randrange(3))
