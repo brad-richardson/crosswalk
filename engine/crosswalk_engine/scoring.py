@@ -49,7 +49,7 @@ They give the features that the same whole-segment rules would (a rule without
 
 Without these columns every pair scores on geometry, names and classes alone, as before.
 
-The output has the same rows in the same order. Every value but the ids is missing for a pair
+The output has the same rows in the same order. Every value but the ids and versions is missing for a pair
 that can't be compared, because a line is missing, broken, empty, of zero length or not a
 LineString, or because the segment's subtype is given and isn't ``road`` (rail and water):
 

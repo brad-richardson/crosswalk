@@ -42,7 +42,7 @@ Things to know:
 - **Names** can be plain strings or Overture `names` structs. With structs, the most alike
   pair of names is compared.
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
-  keep their row, with every value missing. Coordinates that aren't in degrees raise an error.
+  keep their row, with every value missing but the ids and versions. Coordinates that aren't in degrees raise an error.
 - **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
   call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
   0.001 in probability, and 1 in 1,000 cross 0.5.
