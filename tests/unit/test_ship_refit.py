@@ -1,12 +1,15 @@
 """Shipped models: refit on all labels, refuse dirty trees, record generated metrics."""
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
+from crosswalk.config import ENGINE_PHYSICAL_FEATURES
 from crosswalk.matching.ml import MLMatcher, model_holdout
 from crosswalk.model_export import (
     MODEL_CARD_BEGIN,
@@ -238,9 +241,15 @@ def test_export_spark_ship_writes_bundle_and_card(labels_dir, tmp_path, monkeypa
         tmp_path, monkeypatch, f"# Card\n{MODEL_CARD_BEGIN}\n- old\n{MODEL_CARD_END}\nTail\n"
     )
     result = CliRunner().invoke(app, ["export-spark-model", "--labels", str(labels_dir), "--ship"])
+    assert result.exit_code == 1 and "needs the engine's OSM examples" in result.output
+    shutil.copytree(Path(__file__).parents[2] / "labels" / "auto", labels_dir / "auto")
+    result = CliRunner().invoke(app, ["export-spark-model", "--labels", str(labels_dir), "--ship"])
     assert result.exit_code == 0, result.output
     data = json.loads(manifest.read_text())
     assert data["training_metadata"]["refit"]["scope"] == "all_labels"
+    assert data["features"][-4:] == ENGINE_PHYSICAL_FEATURES
+    assert data["training_metadata"]["training_options"]["engine_physical"] is True
+    assert data["training_metadata"]["refit"]["counts"]["osm_drift"] > 40_000
     assert data["metrics"]["n_test"] > 0
     assert model.exists()
     text = card.read_text()

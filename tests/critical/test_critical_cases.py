@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.contract import ROAD_SUBTYPE
+from crosswalk_engine.contract import PHYSICAL_DOMAINS, ROAD_SUBTYPE
 from crosswalk_engine.links import pick_links
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_area_to_metres
@@ -98,8 +98,26 @@ def _osm_oneway(tags):
     return "forward" if value is None and implied else None
 
 
+def _road_flags(flags):
+    """The case's per-flag ranges as Overture ``road_flags``: disjoint ranges, all their flags."""
+    ranges = [
+        (flag, *((0.0, 1.0) if r.get("between") is None else r["between"]))
+        for flag, rs in (flags or {}).items()
+        for r in rs
+    ]
+    cuts = sorted({0.0, 1.0, *(r[1] for r in ranges), *(r[2] for r in ranges)})
+    rules = []
+    for start, end in zip(cuts, cuts[1:], strict=False):
+        values = sorted({f for f, s, e in ranges if s <= start and end <= e})
+        if values:
+            rules.append({"values": values, "between": [start, end]})
+    return rules
+
+
 def _pair_row(way, segment):
+    """One pair, as an OSM-to-Overture caller passes it: OSM ways declare every domain."""
     road_class, subclass = _osm_class(way["tags"])
+    tags = way["tags"]
     return {
         "id": way["id"],
         "base_id": segment["id"],
@@ -114,6 +132,12 @@ def _pair_row(way, segment):
         "base_subtype": segment["subtype"],
         "oneway": _osm_oneway(way["tags"]),
         "base_oneway": segment["oneway"],
+        "bridge": tags.get("bridge"),
+        "tunnel": tags.get("tunnel"),
+        "layer": tags.get("layer"),
+        "physical_domains": list(PHYSICAL_DOMAINS),
+        "base_road_flags": _road_flags(segment.get("flags")),
+        "base_level_rules": segment.get("level_rules") or [],
     }
 
 

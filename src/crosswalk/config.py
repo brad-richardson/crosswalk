@@ -5,7 +5,7 @@ import multiprocessing
 from pathlib import Path
 from typing import Literal
 
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import FEATURE_NAMES, PHYSICAL_FEATURE_NAMES
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
 
@@ -542,6 +542,15 @@ SEMANTIC_FEATURES = [
 #
 # `docs/SPARK_MODEL_CARD.md` carries the per-category verdicts.
 SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
+
+# The engine model reads the 34 above and then four physical deltas (bridge, tunnel and level
+# agreement over the aligned stretch; crosswalk_engine.physical). They aren't among the 83:
+# the native model doesn't use them, and they are NaN unless the target declares the domain
+# (an OSM way, or a dataset whose YAML maps bridge, tunnel or level columns). For labels they
+# are stored beside the 83 in labels/features by `crosswalk backfill-physical`, only for
+# datasets that declare a domain.
+ENGINE_PHYSICAL_FEATURES = list(PHYSICAL_FEATURE_NAMES)
+ENGINE_MODEL_FEATURES = [*SPARK_PORTABLE_FEATURES, *ENGINE_PHYSICAL_FEATURES]
 
 # XGBoost hyperparams tuned for the 34-feature Spark-portable model.
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,

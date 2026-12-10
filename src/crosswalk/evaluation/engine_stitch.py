@@ -87,9 +87,15 @@ def load_networks(dataset: str) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
 
 
 def find_pairs(
-    roads: gpd.GeoDataFrame, segments: gpd.GeoDataFrame, radius_m: float
+    roads: gpd.GeoDataFrame,
+    segments: gpd.GeoDataFrame,
+    radius_m: float,
+    dataset: str | None = None,
 ) -> pd.DataFrame:
-    """Every road and segment within ``radius_m`` of each other, in the engine's columns."""
+    """Every road and segment within ``radius_m`` of each other, in the engine's columns.
+
+    With ``dataset``, adds the engine's physical columns where its YAML declares a domain.
+    """
     from crosswalk_engine.projection import project_area_to_metres
 
     road_lines, segment_lines = project_area_to_metres(
@@ -109,6 +115,12 @@ def find_pairs(
         for column in _OPTIONAL:
             if column in frame.columns:
                 pairs[f"{prefix}{column}"] = frame[column].to_numpy()[index]
+    if dataset is not None:
+        from ..features.engine_physical import add_engine_physical_columns
+
+        pairs = add_engine_physical_columns(
+            pairs, dataset, roads, segments, road_index, segment_index
+        )
     logger.info(f"{len(pairs)} pairs within {radius_m:g} m")
     return pairs
 
@@ -181,7 +193,7 @@ def run_engine(
 ) -> EngineRun:
     """Pair, score and pick links on one dataset the way the platform would."""
     roads, segments = load_networks(dataset)
-    return run_on_networks(roads, segments, radius_m, min_probability, workers)
+    return run_on_networks(roads, segments, radius_m, min_probability, workers, dataset=dataset)
 
 
 def run_on_networks(
@@ -190,12 +202,17 @@ def run_on_networks(
     radius_m: float,
     min_probability: float,
     workers: int | None = None,
+    dataset: str | None = None,
 ) -> EngineRun:
-    """Pair, score and pick links between two networks (WGS84, string ``id``)."""
+    """Pair, score and pick links between two networks (WGS84, string ``id``).
+
+    With ``dataset``, roads of a dataset whose YAML declares physical domains get the
+    engine's physical inputs (``features.engine_physical``).
+    """
     from crosswalk_engine.links import pick_links
 
     workers = workers or min(8, os.cpu_count() or 1)
-    pairs = find_pairs(roads, segments, radius_m)
+    pairs = find_pairs(roads, segments, radius_m, dataset=dataset)
     scored = score(pairs, workers)
     table = pairs.join(scored.drop(columns=["id", "base_id"]))
     for name, frame, ids, prefix in (
