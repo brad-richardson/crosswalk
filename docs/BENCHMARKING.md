@@ -81,8 +81,8 @@ so a path-only `stitch` runs with the prune **off** and scores a different
 `us_boston_streets` false-FAIL of #372). Passing the name engages the same pruned
 path the floors were calibrated on.
 
-Override the invocation with `--opt matcher_cmd="matcher"` (to use a binary
-already on `PATH`) and/or `--opt repo_root=/path/to/matcher` (to point at a
+Override the invocation with `--opt crosswalk_cmd="crosswalk"` (to use a binary
+already on `PATH`) and/or `--opt repo_root=/path/to/crosswalk` (to point at a
 different checkout).
 
 ### Evaluation Modes

@@ -235,25 +235,23 @@ flag; they are not promoted merely to keep a group nonempty.
 
 ## Model Evaluation
 
-Use cross-validation or holdout evaluation for unbiased metrics:
+`crosswalk eval` takes either `--scheme` (the grouped harness) or `--model`
+(a trained model's own holdout). The old default segment-aware k-fold CV and
+`--loo` (leave one dataset out per type group) were removed on 2026-12-10:
+`--scheme seg` and `--scheme lodo` replace them.
 
 ```bash
-# Cross-validation (default: 5-fold, segment-aware splitting)
-crosswalk eval
-
-# Evaluate an existing model on 20% holdout
-crosswalk eval --model data/models/matcher_model_combined.joblib
-
-# Custom folds or seed
-crosswalk eval --cv-folds 10 --seed 123
-
-# Evaluate on specific dataset(s)
-crosswalk eval --model data/models/matcher_model_combined.joblib -d us_frisco_trails
-
 # Grouped evaluation harness: the yardstick for feature and model changes
 crosswalk eval --scheme loro                      # leave one region out (headline)
 crosswalk eval --scheme lodo --feature-set spark --seeds 3
+crosswalk eval --scheme seg -k 10                 # segment-component folds, custom k
 crosswalk eval --scheme seg --freeze-manifest     # re-freeze eval/manifests/seg-k5.json
+
+# Evaluate an existing model on its training-time holdout
+crosswalk eval --model data/models/matcher_model_combined.joblib
+
+# ...on specific dataset(s)
+crosswalk eval --model data/models/matcher_model_combined.joblib -d us_frisco_trails
 ```
 
 The harness (`src/crosswalk/evaluation/`) scores out-of-fold predictions under a

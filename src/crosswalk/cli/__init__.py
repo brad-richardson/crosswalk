@@ -35,21 +35,4 @@ app.add_typer(factory_app, name="factory")
 app.add_typer(snapshot_app, name="snapshot")
 
 
-def matcher_deprecated() -> None:
-    """Deprecated ``matcher`` console-script alias: warn, then forward to ``crosswalk``.
-
-    The project was renamed ``matcher`` -> ``crosswalk`` (2026-07-05). This shim keeps
-    the old entry point working while emitting a deprecation warning to stderr;
-    it will be removed in a future release.
-    """
-    import sys
-
-    print(
-        "warning: 'matcher' has been renamed to 'crosswalk'. The 'matcher' alias is "
-        "deprecated and will be removed in a future release; please use 'crosswalk'.",
-        file=sys.stderr,
-    )
-    app()
-
-
-__all__ = ["app", "matcher_deprecated"]
+__all__ = ["app"]

@@ -6,6 +6,7 @@ and accessible at the expected paths.
 
 import re
 
+import typer
 from typer.testing import CliRunner
 
 from crosswalk.cli import app
@@ -187,47 +188,16 @@ class TestClassCommandGroup:
         assert result.exit_code == 0
         output = strip_ansi(result.output)
         assert "discover" in output.lower()
-        assert "analyze" in output.lower()
-        assert "detect-non-roads" in output.lower()
-        assert "train-predictor" in output.lower()
-        assert "predict" in output.lower()
+        assert "update-mappings" in output.lower()
+        assert "suggest-mapping" in output.lower()
+        class_group = typer.main.get_command(app).commands["class"]
+        assert set(class_group.commands) == {"discover", "update-mappings", "suggest-mapping"}
 
     def test_class_discover_help(self):
         """Test class discover command."""
         result = runner.invoke(app, ["class", "discover", "--help"])
         assert result.exit_code == 0
         assert "Discover" in result.output
-
-    def test_class_analyze_help(self):
-        """Test class analyze command."""
-        result = runner.invoke(app, ["class", "analyze", "--help"])
-        assert result.exit_code == 0
-        assert "Analyze" in result.output or "class" in result.output.lower()
-
-    def test_class_detect_non_roads_help(self):
-        """Test class detect-non-roads command."""
-        result = runner.invoke(app, ["class", "detect-non-roads", "--help"])
-        assert result.exit_code == 0
-        assert "non-road" in result.output.lower()
-
-    def test_class_train_predictor_help(self):
-        """Test class train-predictor command."""
-        result = runner.invoke(app, ["class", "train-predictor", "--help"])
-        assert result.exit_code == 0
-        assert "Train" in result.output
-
-    def test_class_predict_help(self):
-        """Test class predict command."""
-        result = runner.invoke(app, ["class", "predict", "--help"])
-        assert result.exit_code == 0
-        assert "Apply" in result.output or "predict" in result.output.lower()
-
-    def test_class_analyze_train_predictor_option(self):
-        """Test class analyze --train-predictor option (merged from analyze-predictor)."""
-        result = runner.invoke(app, ["class", "analyze", "--help"])
-        assert result.exit_code == 0
-        # Use strip_ansi because rich/typer ANSI codes can split the option string
-        assert "--train-predictor" in strip_ansi(result.output)
 
     def test_class_update_mappings_help(self):
         """Test class update-mappings command."""

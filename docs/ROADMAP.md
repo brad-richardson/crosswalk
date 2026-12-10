@@ -133,8 +133,9 @@ Audit a sample of positives and of negatives by hand. Pin OSM versions and Overt
 - [ ] **Stale docs:** `SPARK_MODEL_CARD.md` ("78-feature … not re-measured"), `ARCHITECTURE.md` (83-feature model as production), and the Feb/July ablation doc (superseded by the new report). Refresh after 0.6.
 - [x] **`scripts/` (2026-12-09).** Moved 13 finished one-off scripts to `research/scripts/` (listed in its README) and dropped the test of one of them; 17 remain. Folding live ones into the CLI is off the critical path; do it when touched.
 - [x] **Public-repo hygiene (2026-12-09).** Replaced local absolute paths in docs, research notes and scripts (scripts take `--data-root` or default to the repo root). The `labels/stitching` rekey log still has some (label rows need Brad). Stopped tracking generated `analysis/` and `benchmarks/` outputs (now gitignored); the July ablation results moved to `research/results/ablation_2026_07/`. README counts, CLI name, issues link and tree corrected.
+- [x] **Retired features (2026-12-10, approved by Brad).** Removed the road-class predictor (`classification/`, class-confusion and non-road detection, `class analyze/detect-non-roads/train-predictor/predict`; `class discover/update-mappings/suggest-mapping` stay), the deprecated `matcher` and `cbench` console scripts, and `crosswalk eval`'s default segment CV and `--loo` (with `tests/regression/test_loo_cv.py`): `--scheme seg`/`lodo` replace them, and `--cv-folds` is now `--folds` (`-k`, harness only). The `data stitch-*` label tools all stay: `stitch-reinterpret-sets` still finds unconverted labels, and the others serve ongoing review and supervision work (3.1, 3.3).
 - [ ] **`research/`** (84 entries): add a short index (date, question, verdict). Older trials stay as history.
-- [ ] **CI:** add import-linter (1.1), parity fixtures (1.4) and `eval --smoke`.
+- [ ] **CI:** add import-linter (1.1), parity fixtures (1.4) and `eval --smoke`. Replace the cross-dataset floor that `tests/regression/test_loo_cv.py` gave (removed 2026-12-10) with a `--scheme lodo`/`loro` floor; that needs a workflow change, so Brad.
 
 ## Hand-offs to the Overture platform (Brad coordinates)
 
@@ -211,3 +212,4 @@ Single repo, so **lanes are optional**. By default one coordinating agent sessio
 - 2026-12-08: interval assignment (3.2) is in the pipeline, off by default. The comparison with a learned resolver (3.3) comes before any change of default.
   - Parallel city lines may all link to one Overture road, but a link under 10 m is dropped when a longer one covers the same stretch (2026-12-09).
 - 2026-12-09: **one definition for labels and the model: the same physical road** (Brad). Use cases that need other answers filter the links afterwards (3.5). [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md) lists the hard cases and where the answer changed.
+- 2026-12-10: **retired the road-class predictor, the `matcher`/`cbench` console scripts and `crosswalk eval`'s old segment CV and `--loo`** (Brad approved). `eval --scheme` is the only cross-validated evaluation; CI has no cross-dataset floor until one on `--scheme` is added (see 0.1). The `data stitch-*` label tools stay.

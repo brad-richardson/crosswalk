@@ -11,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 import typer
 
-from ..eval_utils import DEFAULT_QUALITY_THRESHOLD
 from .utils import console
 
 
@@ -546,417 +545,6 @@ def _eval_existing_model(
         console.print(f"\n[green]Results saved to {results_file}[/green]")
 
     console.print("[green]Evaluation complete[/green]")
-
-
-def _cross_validate(
-    labels_dir: Path,
-    output_dir: Path,
-    cv_folds: int,
-    seed: int,
-    skip_save: bool,
-    by_dataset: bool,
-    filter_datasets: list[str] | None,
-) -> None:
-    """Run k-fold cross-validation with segment-aware splitting."""
-    import numpy as np
-    from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-    from sklearn.model_selection import GroupKFold
-
-    from ..config import METRIC_AVERAGE
-    from ..labeling.label_store import LabelStore
-    from ..matching.ml import DEFAULT_XGB_PARAMS, MLMatcher, create_segment_groups
-
-    if not labels_dir.exists():
-        console.print(f"[red]Labels directory not found: {labels_dir}[/red]")
-        raise typer.Exit(1)
-
-    run_date = datetime.now(UTC)
-
-    console.print("[blue]Loading labels...[/blue]")
-    all_labels = LabelStore.load_all(labels_dir)
-    console.print(f"  Total labels: {len(all_labels)}")
-
-    # Filter to valid labels only
-    valid_labels = {"match", "no_match"}
-    all_labels = all_labels[all_labels["label"].isin(valid_labels)].copy()
-    console.print(f"  Valid labels (match/no_match): {len(all_labels)}")
-
-    # Filter to specific datasets if requested
-    if filter_datasets:
-        all_labels = all_labels[all_labels["dataset"].isin(filter_datasets)].copy()
-        console.print(f"  Filtered to datasets {filter_datasets}: {len(all_labels)}")
-
-    # Remove duplicates
-    n_before = len(all_labels)
-    all_labels = all_labels.drop_duplicates(subset=["gers_id", "target_id", "dataset"], keep="last")
-    n_dropped = n_before - len(all_labels)
-    if n_dropped > 0:
-        console.print(f"  [yellow]Dropped {n_dropped} duplicate pairs (keeping first)[/yellow]")
-
-    # Create segment groups for segment-aware CV using Union-Find
-    # Pairs sharing any segment (gers_id or target_id) are grouped together
-    groups = create_segment_groups(all_labels).values
-
-    n_groups = len(np.unique(groups))
-    actual_folds = min(cv_folds, n_groups)
-    if actual_folds < cv_folds:
-        console.print(
-            f"  [yellow]Reduced to {actual_folds} folds (only {n_groups} segment groups)[/yellow]"
-        )
-
-    console.print(f"\n[blue]Running {actual_folds}-fold cross-validation...[/blue]")
-
-    # Initialize MLMatcher to get feature extraction methods
-    matcher = MLMatcher()
-
-    # Extract features and labels once (imputation is done per-fold below)
-    X, y = matcher._extract_features_and_labels(all_labels, binary=True)
-
-    # Track metrics across folds
-    fold_metrics = {
-        "accuracy": [],
-        "f1": [],
-        "precision": [],
-        "recall": [],
-    }
-
-    # Per-dataset metrics across folds
-    dataset_fold_metrics: dict[str, dict[str, list]] = {}
-
-    gkf = GroupKFold(n_splits=actual_folds)
-
-    for fold_idx, (train_idx, test_idx) in enumerate(gkf.split(X, y, groups)):
-        console.print(f"  Fold {fold_idx + 1}/{actual_folds}...")
-
-        X_train, X_test = X[train_idx], X[test_idx]
-        y_train, y_test = y[train_idx], y[test_idx]
-
-        # Cap infinities (XGBoost handles NaN natively)
-        X_train = matcher._cap_infinities(X_train)
-        X_test = matcher._cap_infinities(X_test)
-
-        # Train model for this fold
-        from xgboost import XGBClassifier
-
-        # Compute scale_pos_weight for this fold's class balance
-        n_neg = int((y_train == 0).sum())
-        n_pos = int((y_train == 1).sum())
-        fold_spw = n_neg / n_pos if n_pos > 0 else 1.0
-
-        model = XGBClassifier(
-            **DEFAULT_XGB_PARAMS,
-            scale_pos_weight=fold_spw,
-            random_state=seed,
-            n_jobs=-1,
-        )
-        model.fit(X_train, y_train)
-
-        # Predict on test fold
-        y_pred = model.predict(X_test)
-
-        # Compute overall metrics for this fold
-        fold_metrics["accuracy"].append(accuracy_score(y_test, y_pred))
-        fold_metrics["f1"].append(f1_score(y_test, y_pred, average=METRIC_AVERAGE, zero_division=0))
-        fold_metrics["precision"].append(
-            precision_score(y_test, y_pred, average=METRIC_AVERAGE, zero_division=0)
-        )
-        fold_metrics["recall"].append(
-            recall_score(y_test, y_pred, average=METRIC_AVERAGE, zero_division=0)
-        )
-
-        # Per-dataset metrics for this fold
-        if by_dataset:
-            test_df = all_labels.iloc[test_idx]
-            for ds in test_df["dataset"].unique():
-                ds_mask = test_df["dataset"] == ds
-                ds_indices = np.where(ds_mask.values)[0]
-                if len(ds_indices) == 0:
-                    continue
-
-                y_ds = y_test[ds_indices]
-                y_ds_pred = y_pred[ds_indices]
-
-                if ds not in dataset_fold_metrics:
-                    dataset_fold_metrics[ds] = {
-                        "accuracy": [],
-                        "f1": [],
-                        "precision": [],
-                        "recall": [],
-                        "n_samples": [],
-                    }
-
-                dataset_fold_metrics[ds]["accuracy"].append(accuracy_score(y_ds, y_ds_pred))
-                dataset_fold_metrics[ds]["f1"].append(
-                    f1_score(y_ds, y_ds_pred, average=METRIC_AVERAGE, zero_division=0)
-                )
-                dataset_fold_metrics[ds]["precision"].append(
-                    precision_score(y_ds, y_ds_pred, average=METRIC_AVERAGE, zero_division=0)
-                )
-                dataset_fold_metrics[ds]["recall"].append(
-                    recall_score(y_ds, y_ds_pred, average=METRIC_AVERAGE, zero_division=0)
-                )
-                dataset_fold_metrics[ds]["n_samples"].append(len(ds_indices))
-
-    # Compute mean and std for overall metrics
-    console.print(f"\n{'=' * 60}")
-    console.print(
-        f"[bold]{actual_folds}-FOLD CROSS-VALIDATION RESULTS ({len(all_labels)} samples)[/bold]"
-    )
-    console.print("=" * 60)
-
-    console.print("\nOverall (mean ± std):")
-    overall_results = {}
-    for metric in ["accuracy", "f1", "precision", "recall"]:
-        mean_val = np.mean(fold_metrics[metric])
-        std_val = np.std(fold_metrics[metric])
-        console.print(f"  {metric.capitalize():12s} {mean_val:.3f} ± {std_val:.3f}")
-        overall_results[f"{metric}_mean"] = mean_val
-        overall_results[f"{metric}_std"] = std_val
-
-    # Per-dataset results
-    MIN_DATASET_SAMPLES = 10
-    dataset_results = {}
-    skipped_datasets = []
-    if by_dataset and dataset_fold_metrics:
-        console.print("\nPer-dataset results (mean ± std):")
-        for ds in sorted(dataset_fold_metrics.keys()):
-            ds_metrics = dataset_fold_metrics[ds]
-            f1_mean = np.mean(ds_metrics["f1"])
-            f1_std = np.std(ds_metrics["f1"])
-            acc_mean = np.mean(ds_metrics["accuracy"])
-            n_samples = sum(ds_metrics["n_samples"])
-
-            if n_samples < MIN_DATASET_SAMPLES:
-                skipped_datasets.append((ds, n_samples))
-                continue
-
-            console.print(
-                f"  {ds}: F1={f1_mean:.3f}±{f1_std:.3f}, Acc={acc_mean:.3f} (n={n_samples})"
-            )
-
-            dataset_results[ds] = {
-                "f1_mean": f1_mean,
-                "f1_std": f1_std,
-                "accuracy_mean": acc_mean,
-                "accuracy_std": np.std(ds_metrics["accuracy"]),
-                "precision_mean": np.mean(ds_metrics["precision"]),
-                "recall_mean": np.mean(ds_metrics["recall"]),
-                "n_samples": n_samples,
-            }
-
-        if skipped_datasets:
-            console.print(
-                f"\n  [yellow]Skipped {len(skipped_datasets)} dataset(s) with < "
-                f"{MIN_DATASET_SAMPLES} samples:[/yellow]"
-            )
-            for ds, n in skipped_datasets:
-                console.print(f"    {ds} (n={n})")
-
-    # Save results to CSV
-    if not skip_save:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        results_file = output_dir / "ml_cv_results.csv"
-
-        fieldnames = [
-            "run_date",
-            "dataset",
-            "cv_folds",
-            "n_samples",
-            "f1_mean",
-            "f1_std",
-            "accuracy_mean",
-            "accuracy_std",
-            "precision_mean",
-            "recall_mean",
-            "seed",
-        ]
-
-        write_header = not results_file.exists()
-
-        with open(results_file, "a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-
-            if write_header:
-                writer.writeheader()
-
-            # Write overall row
-            writer.writerow(
-                {
-                    "run_date": run_date.isoformat(),
-                    "dataset": "overall",
-                    "cv_folds": actual_folds,
-                    "n_samples": len(all_labels),
-                    "f1_mean": f"{overall_results['f1_mean']:.4f}",
-                    "f1_std": f"{overall_results['f1_std']:.4f}",
-                    "accuracy_mean": f"{overall_results['accuracy_mean']:.4f}",
-                    "accuracy_std": f"{overall_results['accuracy_std']:.4f}",
-                    "precision_mean": f"{overall_results['precision_mean']:.4f}",
-                    "recall_mean": f"{overall_results['recall_mean']:.4f}",
-                    "seed": seed,
-                }
-            )
-
-            # Write per-dataset rows
-            for ds, metrics in dataset_results.items():
-                writer.writerow(
-                    {
-                        "run_date": run_date.isoformat(),
-                        "dataset": ds,
-                        "cv_folds": actual_folds,
-                        "n_samples": metrics["n_samples"],
-                        "f1_mean": f"{metrics['f1_mean']:.4f}",
-                        "f1_std": f"{metrics['f1_std']:.4f}",
-                        "accuracy_mean": f"{metrics['accuracy_mean']:.4f}",
-                        "accuracy_std": f"{metrics['accuracy_std']:.4f}",
-                        "precision_mean": f"{metrics['precision_mean']:.4f}",
-                        "recall_mean": f"{metrics['recall_mean']:.4f}",
-                        "seed": seed,
-                    }
-                )
-
-        console.print(f"\n[green]Results saved to {results_file}[/green]")
-
-    console.print("\n[green]Cross-validation complete![/green]")
-
-
-def _loo_type_cross_validate(
-    labels_dir: Path,
-    output_dir: Path,
-    cv_folds: int,
-    seed: int,
-    skip_save: bool,
-    quality_threshold: float,
-) -> None:
-    """Run leave-one-out by type cross-validation.
-
-    Thin CLI wrapper around :func:`crosswalk.eval_utils.run_loo_by_type_cv`:
-    delegates the CV loop, then prints the summary and appends results to CSV.
-    """
-    from ..eval_utils import run_loo_by_type_cv
-
-    if not labels_dir.exists():
-        console.print(f"[red]Labels directory not found: {labels_dir}[/red]")
-        raise typer.Exit(1)
-
-    cv_result = run_loo_by_type_cv(
-        labels=labels_dir,
-        cv_folds=cv_folds,
-        seed=seed,
-        quality_threshold=quality_threshold,
-        log=console.print,
-    )
-
-    run_date = cv_result.run_date
-    all_results = cv_result.rows
-
-    if not all_results:
-        console.print("[red]No results produced - check dataset labels and type groups[/red]")
-        raise typer.Exit(1)
-
-    # Print per-type summary
-    results_df = cv_result.to_frame()
-
-    console.print(f"\n{'=' * 60}")
-    console.print(f"[bold]LOO-BY-TYPE CV SUMMARY ({cv_folds} folds)[/bold]")
-    console.print("=" * 60)
-
-    for group in sorted(results_df["type_group"].unique()):
-        group_df = results_df[results_df["type_group"] == group]
-        console.print(
-            f"\n  {group}: F1={group_df['f1'].mean():.3f}±{group_df['f1'].std(ddof=0):.3f}, "
-            f"Acc={group_df['accuracy'].mean():.3f}±{group_df['accuracy'].std(ddof=0):.3f} "
-            f"({len(group_df)} evals)"
-        )
-
-    console.print(
-        f"\n  Overall: F1={results_df['f1'].mean():.3f}±{results_df['f1'].std(ddof=0):.3f}, "
-        f"Acc={results_df['accuracy'].mean():.3f}±{results_df['accuracy'].std(ddof=0):.3f}"
-    )
-
-    # Save results to CSV
-    if not skip_save:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        results_file = output_dir / "ml_loo_cv_results.csv"
-
-        fieldnames = [
-            "run_date",
-            "fold",
-            "dataset",
-            "type_group",
-            "n_train",
-            "n_test",
-            "n_match",
-            "n_no_match",
-            "accuracy",
-            "f1",
-            "precision",
-            "recall",
-            "seed",
-            "quality_threshold",
-        ]
-
-        write_header = not results_file.exists()
-
-        with open(results_file, "a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-
-            if write_header:
-                writer.writeheader()
-
-            # Per-fold rows
-            for row in all_results:
-                fmt_row = {**row}
-                fmt_row["accuracy"] = f"{row['accuracy']:.4f}"
-                fmt_row["f1"] = f"{row['f1']:.4f}"
-                fmt_row["precision"] = f"{row['precision']:.4f}"
-                fmt_row["recall"] = f"{row['recall']:.4f}"
-                writer.writerow(fmt_row)
-
-            # Aggregate rows per type group
-            for group in sorted(results_df["type_group"].unique()):
-                group_df = results_df[results_df["type_group"] == group]
-                writer.writerow(
-                    {
-                        "run_date": run_date.isoformat(),
-                        "fold": -1,
-                        "dataset": f"agg:{group}",
-                        "type_group": group,
-                        "n_train": "",
-                        "n_test": int(group_df["n_test"].sum()),
-                        "n_match": int(group_df["n_match"].sum()),
-                        "n_no_match": int(group_df["n_no_match"].sum()),
-                        "accuracy": f"{group_df['accuracy'].mean():.4f}",
-                        "f1": f"{group_df['f1'].mean():.4f}",
-                        "precision": f"{group_df['precision'].mean():.4f}",
-                        "recall": f"{group_df['recall'].mean():.4f}",
-                        "seed": seed,
-                        "quality_threshold": quality_threshold,
-                    }
-                )
-
-            # Overall aggregate
-            writer.writerow(
-                {
-                    "run_date": run_date.isoformat(),
-                    "fold": -1,
-                    "dataset": "agg:overall",
-                    "type_group": "",
-                    "n_train": "",
-                    "n_test": int(results_df["n_test"].sum()),
-                    "n_match": int(results_df["n_match"].sum()),
-                    "n_no_match": int(results_df["n_no_match"].sum()),
-                    "accuracy": f"{results_df['accuracy'].mean():.4f}",
-                    "f1": f"{results_df['f1'].mean():.4f}",
-                    "precision": f"{results_df['precision'].mean():.4f}",
-                    "recall": f"{results_df['recall'].mean():.4f}",
-                    "seed": seed,
-                    "quality_threshold": quality_threshold,
-                }
-            )
-
-        console.print(f"\n[green]Results saved to {results_file}[/green]")
-
-    console.print("\n[green]LOO-by-type cross-validation complete![/green]")
 
 
 def register_commands(app: typer.Typer) -> None:
@@ -1667,7 +1255,7 @@ def register_commands(app: typer.Typer) -> None:
             None,
             "--model",
             "-m",
-            help="Path to existing trained model (if not provided, uses cross-validation)",
+            help="Path to an existing trained model to score on its own training-time holdout",
         ),
         labels_dir: Path = typer.Option(
             Path("labels"),
@@ -1681,17 +1269,17 @@ def register_commands(app: typer.Typer) -> None:
             "-o",
             help="Output directory for benchmark results",
         ),
-        cv_folds: int = typer.Option(
+        folds: int = typer.Option(
             5,
-            "--cv-folds",
+            "--folds",
             "-k",
-            help="Number of cross-validation folds (default: 5)",
+            help="With --scheme seg|spatial: number of folds",
         ),
         seed: int = typer.Option(
             42,
             "--seed",
             "-s",
-            help="Random seed for CV splits (with --model: only if the artifact records no split)",
+            help="With --model: holdout split seed, used only if the artifact records no split",
         ),
         skip_save: bool = typer.Option(
             False,
@@ -1701,23 +1289,13 @@ def register_commands(app: typer.Typer) -> None:
         by_dataset: bool = typer.Option(
             True,
             "--by-dataset/--overall",
-            help="Show metrics broken down by dataset",
+            help="With --model: show metrics broken down by dataset",
         ),
         dataset: list[str] = typer.Option(
             [],
             "--dataset",
             "-d",
-            help="Only evaluate on specific dataset(s). Can be repeated.",
-        ),
-        loo: bool = typer.Option(
-            False,
-            "--loo",
-            help="Run leave-one-out by type cross-validation (mutually exclusive with --model)",
-        ),
-        quality_threshold: float = typer.Option(
-            DEFAULT_QUALITY_THRESHOLD,
-            "--quality-threshold",
-            help="Quality threshold for road_good/road_poor split (only used with --loo)",
+            help="With --model: only evaluate on specific dataset(s). Can be repeated.",
         ),
         scheme: str | None = typer.Option(
             None,
@@ -1735,103 +1313,70 @@ def register_commands(app: typer.Typer) -> None:
         freeze_manifest: bool = typer.Option(
             False,
             "--freeze-manifest",
-            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k5.json from the "
+            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k<folds>.json from the "
             "current labels (version bumps when assignments change).",
         ),
     ):
-        """Evaluate ML model performance using cross-validation.
+        """Evaluate ML model performance with the grouped harness or on a model's holdout.
 
-        By default, runs k-fold cross-validation with segment-aware splitting to
-        prevent data leakage. Reports mean ± std for all metrics.
-
-        Use --model to evaluate an existing trained model on a holdout set instead.
-        Use --loo for leave-one-out by type CV that tests cross-dataset generalization.
+        --scheme runs the grouped out-of-fold harness (roadmap 0.3); loro
+        (leave one region out) is the headline. --model scores an existing
+        trained model on its own training-time holdout. One of the two is required.
 
         Examples:
-            # Cross-validation evaluation (default)
-            crosswalk eval
-            crosswalk eval --cv-folds 10
-            crosswalk eval --seed 123 --skip-save
+            # Grouped evaluation harness (roadmap 0.3)
+            crosswalk eval --scheme loro
+            crosswalk eval --scheme lodo --feature-set spark --seeds 3
+            crosswalk eval --scheme seg -k 10
+            crosswalk eval --scheme seg --freeze-manifest
 
             # Evaluate an existing model (single holdout)
             crosswalk eval --model data/models/matcher_model.joblib
             crosswalk eval -m data/models/combined.joblib -d us_frisco_trails
-
-            # Leave-one-out by type cross-validation
-            crosswalk eval --loo --cv-folds 5 --seed 42
-            crosswalk eval --loo --quality-threshold 0.3
-
-            # Grouped evaluation harness (roadmap 0.3)
-            crosswalk eval --scheme loro
-            crosswalk eval --scheme lodo --feature-set spark --seeds 3
-            crosswalk eval --scheme seg --freeze-manifest
         """
         if scheme is not None:
-            if model is not None or loo or dataset:
-                console.print(
-                    "[red]--scheme can't be combined with --model, --loo or --dataset[/red]"
-                )
+            if model is not None or dataset:
+                console.print("[red]--scheme can't be combined with --model or --dataset[/red]")
                 raise typer.Exit(1)
-            ignored = _explicit_options(ctx, ["seed", "by_dataset", "quality_threshold"])
+            ignored = _explicit_options(ctx, ["seed", "by_dataset"])
             if ignored:
                 console.print(
                     f"[red]--scheme doesn't use {ignored} (use --seeds for seed averaging)[/red]"
                 )
+                raise typer.Exit(1)
+            if scheme not in ("seg", "spatial") and _explicit_options(ctx, ["folds"]):
+                console.print("[red]--folds only applies to --scheme seg or spatial[/red]")
                 raise typer.Exit(1)
             _harness_eval(
                 labels_dir=labels_dir,
                 scheme=scheme,
                 feature_set=feature_set,
                 seeds=seeds,
-                k=cv_folds,
+                k=folds,
                 freeze=freeze_manifest,
                 output_dir=output_dir,
                 skip_save=skip_save,
             )
             return
-        harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest"])
+        harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest", "folds"])
         if harness_only:
-            console.print(f"[red]{harness_only} need --scheme[/red]")
+            console.print(f"[red]These options need --scheme: {harness_only}[/red]")
             raise typer.Exit(1)
-        if loo and model is not None:
-            console.print("[red]--loo and --model are mutually exclusive[/red]")
+        if model is None:
+            console.print(
+                "[red]Pass --scheme (e.g. --scheme loro, the headline) or --model. "
+                "The old default segment CV and --loo were removed; --scheme replaces them.[/red]"
+            )
             raise typer.Exit(1)
-
-        if loo and dataset:
-            console.print("[red]--loo and --dataset are mutually exclusive[/red]")
-            raise typer.Exit(1)
-
-        if loo:
-            _loo_type_cross_validate(
-                labels_dir=labels_dir,
-                output_dir=output_dir,
-                cv_folds=cv_folds,
-                seed=seed,
-                skip_save=skip_save,
-                quality_threshold=quality_threshold,
-            )
-        elif model is not None:
-            # Evaluate existing model on holdout
-            _eval_existing_model(
-                model=model,
-                labels_dir=labels_dir,
-                by_dataset=by_dataset,
-                dataset=dataset,
-                seed=seed,
-                output_dir=output_dir,
-                skip_save=skip_save,
-            )
-        else:
-            # Cross-validation evaluation
-            _cross_validate(
-                labels_dir=labels_dir,
-                output_dir=output_dir,
-                cv_folds=cv_folds,
-                seed=seed,
-                skip_save=skip_save,
-                by_dataset=by_dataset,
-                filter_datasets=list(dataset) if dataset else None,
-            )
+        _eval_existing_model(
+            model=model,
+            labels_dir=labels_dir,
+            by_dataset=by_dataset,
+            dataset=dataset,
+            seed=seed,
+            output_dir=output_dir,
+            skip_save=skip_save,
+        )
 
     @app.command()
     def backfill(

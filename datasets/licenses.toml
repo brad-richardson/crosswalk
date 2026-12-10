@@ -1,6 +1,6 @@
 # Publication license registry for all R2 artifacts (Milestone M5).
 #
-# The publisher (`matcher factory publish`) reads this file to decide which
+# The publisher (`crosswalk factory publish`) reads this file to decide which
 # datasets may be published. It NEVER guesses a license:
 #
 #   status = "approved"        -> dataset is published; requires `license` +
