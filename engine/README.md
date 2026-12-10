@@ -142,7 +142,7 @@ OSM-drift examples that crosswalk's 83-feature model trains on haven't been test
    isn't in git, and `data fetch` can't rebuild it: it always fetches the latest Overture
    release, and S1 is 2026-11-18.0. `scripts/fetch_snapshot.py S1` downloads it from the
    public bucket (`docs/DEVELOPMENT.md`, "Where snapshots are kept"), but 7 city files are
-   withheld for licence review and the snapshot isn't usable until they're put back. Without
+   withheld for licence reasons and the snapshot isn't usable until they're put back. Without
    them, move the labels to a new snapshot instead
    (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
    `backfill --snapshot`).
