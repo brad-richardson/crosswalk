@@ -15,9 +15,10 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
 3. Dropped: a foot or cycle way segment for a street that also has a road segment on the
    same stretch. If the road's class is unknown, the road segment must be about as likely.
 4. Two links compete when they cover the same stretch of one road, unless they are two
-   one-way segments in opposite directions on either side of it (one centreline for two
-   carriageways). Links of different roads never compete: parallel roads may all link to
-   one segment.
+   one-way segments in opposite directions, each at least 2 m to either side of it (one
+   centreline for two carriageways), and the road is known to run both ways (an
+   ``oneway`` column is given and is empty for it). Links of different roads never
+   compete: parallel roads may all link to one segment.
 5. Among competing links, keep the set with the largest sum of aligned metres times the
    probability above ``min_probability``. Solved exactly for each connected group.
 6. Dropped: a chosen link that covers under 10 m of a segment, when a longer chosen link
@@ -41,7 +42,9 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
 ``base_start``, ``base_end``           The overlap, as fractions of the segment's length
 ``oneway``, ``base_oneway``            Optional. ``"forward"`` or ``"backward"`` if the
                                        line is one-way along the overlap, relative to its
-                                       own direction; anything else means both ways
+                                       own direction; anything else means both ways.
+                                       Without ``oneway``, a road isn't known to run both
+                                       ways, so it never links to two carriageways
 =====================================  =====================================================
 
 The output has the chosen rows, with every input column and the input's index, plus two
@@ -81,6 +84,10 @@ SLIVER_FOOT_BIKE_CLASSES = frozenset(
     {"footway", "sidewalk", "path", "pedestrian", "steps", "crossing", "cycleway"}
 )
 
+# Rule 4: each carriageway is at least this far to its side of the centreline. A road
+# drawn on one carriageway is a few decimetres off it, which says nothing about its side.
+CARRIAGEWAY_MIN_OFFSET_M = 2.0
+
 # Links may share this much of a line without competing: alignments of neighbouring
 # segments overlap a little at their common end.
 SHARED_MAX_M = 5.0
@@ -110,7 +117,8 @@ class Network:
     """Every line of one network in an area, in metres.
 
     Junctions are found among these lines, so include the lines that have no candidate.
-    If an id appears twice, its last line is used.
+    Give each id once: if an id appears twice, ``pick_links_in_metres`` uses its last line.
+    (``pick_links`` builds these from WKB and refuses an id with two different lines.)
     """
 
     ids: Sequence[Any]
@@ -141,7 +149,9 @@ def pick_links(
         pairs: Scored pairs, as described in the module docstring.
         min_probability: The lowest probability a link may have.
         roads: Optional. Every road of the area: ``id``, ``geometry`` (WKB in longitude and
-            latitude) and optionally ``class``. Pairs whose road isn't here are never chosen.
+            latitude) and optionally ``class`` (without it, the classes in ``pairs`` are
+            used). Pairs whose road isn't here are never chosen, but at least one must be.
+            Ids must be of the same type as in ``pairs``.
         segments: Optional. Every segment of the area, with the same columns and optionally
             ``subtype``: segments whose subtype is given and isn't ``road`` are left out.
 
@@ -150,8 +160,10 @@ def pick_links(
 
     Raises:
         ValueError: If a column is missing or already taken by the output, a geometry isn't
-            WKB, a coordinate isn't a longitude and latitude in degrees, or the area is too
-            wide for one projection.
+            WKB, a coordinate isn't a longitude and latitude in degrees, the area is too
+            wide for one projection, one id has two different lines (in ``pairs``, in a
+            network, or between the two), or ``pairs`` isn't empty but none of its ids is
+            in ``roads`` or ``segments``.
     """
     _check_columns(pairs, PAIR_COLUMNS, "pairs")
     for name, table in (("roads", roads), ("segments", segments)):
@@ -161,14 +173,30 @@ def pick_links(
     if "base_subtype" in pairs:
         own[1][_is_other_subtype(pairs["base_subtype"])] = None
     sides = []
-    for prefix, lines, table in (("", own[0], roads), ("base_", own[1], segments)):
+    for prefix, lines, table, name in (
+        ("", own[0], roads, "roads"),
+        ("base_", own[1], segments, "segments"),
+    ):
+        pair_ids = pairs[f"{prefix}id"]
+        pair_classes = pairs.get(f"{prefix}class")
+        _check_one_line_per_id(pair_ids, lines, "pairs")
         if table is None:
-            ids, lines = pairs[f"{prefix}id"], lines
-            classes = pairs.get(f"{prefix}class")
+            ids, classes = pair_ids, pair_classes
         else:
-            ids, lines, classes = table["id"], _read_lines(table["geometry"]), table.get("class")
+            ids, table_lines = table["id"], _read_lines(table["geometry"])
+            _check_one_line_per_id(ids, table_lines, name)
+            _check_ids_found(pair_ids, ids, name)
+            _check_one_line_per_id(
+                pd.concat([ids, pair_ids], ignore_index=True),
+                np.concatenate([table_lines, lines]),
+                f"pairs and {name}",
+            )
+            classes = table.get("class")
+            if classes is None and pair_classes is not None:
+                classes = _classes_of(ids, pair_ids, pair_classes)
             if prefix and "subtype" in table:
-                lines[_is_other_subtype(table["subtype"])] = None
+                table_lines[_is_other_subtype(table["subtype"])] = None
+            lines = table_lines
         sides.append(_first_lines(ids, lines, classes))
     road_lines, segment_lines = project_area_to_metres(sides[0][1], sides[1][1])
     road_network = Network(sides[0][0], road_lines, sides[0][2])
@@ -203,6 +231,42 @@ def _check_columns(table: pd.DataFrame, required: Sequence[str], name: str) -> N
 def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
     """Segments whose subtype is given and isn't a road (see ``contract.ROAD_SUBTYPE``)."""
     return (subtypes.notna() & (subtypes != ROAD_SUBTYPE)).to_numpy(dtype=bool)
+
+
+def _check_one_line_per_id(ids: pd.Series, lines: np.ndarray, name: str) -> None:
+    """Refuse an id given with two different lines: the spans would refer to either."""
+    ids = pd.Series(ids.to_numpy(dtype=object))
+    readable = ~shapely.is_missing(lines)
+    if not ids[readable].duplicated().any():
+        return
+    codes, _ = pd.factorize(ids[readable])
+    _, first = np.unique(codes, return_index=True)
+    usable = lines[readable]
+    same = shapely.equals_exact(usable, usable[first[codes]], tolerance=0.0)
+    if not same.all():
+        example = ids[readable].iloc[int(np.argmin(same))]
+        raise ValueError(
+            f"{name} give the id {example!r} two different lines; give each line its own id"
+        )
+
+
+def _check_ids_found(pair_ids: pd.Series, ids: pd.Series, name: str) -> None:
+    """Refuse a network that has none of the pairs' ids, such as ints for strings."""
+    if len(pair_ids) == 0 or pair_ids.isin(ids).any():
+        return
+    types = sorted({type(i).__name__ for i in pair_ids} | {type(i).__name__ for i in ids})
+    raise ValueError(
+        f"none of the pairs' ids is in {name}; ids must be equal values of the same type "
+        f"(found {', '.join(types)})"
+    )
+
+
+def _classes_of(ids: pd.Series, pair_ids: pd.Series, pair_classes: pd.Series) -> pd.Series:
+    """Each id's first class given in the pairs, for a network without a ``class`` column."""
+    given = pd.Series(pair_classes.to_numpy(dtype=object), index=pair_ids.to_numpy(dtype=object))
+    given = given[given.notna()]
+    given = given[~given.index.duplicated()]
+    return pd.Series(ids.to_numpy(dtype=object)).map(given)
 
 
 def _first_lines(
@@ -286,9 +350,8 @@ def pick_links_in_metres(
     kept = np.flatnonzero(~shifted)[~fallback]
     metres = np.minimum(segment.overlap, road.overlap).clip(0.5)
     weight = metres * (confidence - min_probability + 1e-6)
-    chosen = _choose_without_short_pieces(
-        weight, _find_conflicts(segment, road), _find_short_pieces(segment)
-    )
+    conflicts = _find_conflicts(segment, road, road_oneway_known="oneway" in pairs)
+    chosen = _choose_without_short_pieces(weight, conflicts, _find_short_pieces(segment))
     links = candidates[kept[chosen]]
     components = _components(segment_ids[links], road_ids[links])
     return _with_groups(
@@ -532,7 +595,11 @@ def _directions(line: np.ndarray, middle: np.ndarray, reach: np.ndarray) -> np.n
 
 
 def _compare_lines(segment: _Side, road: _Side) -> tuple[np.ndarray, np.ndarray]:
-    """Whether the lines run the same way, and on which side of the road the segment is."""
+    """Whether the lines run the same way, and how far to the left of the road the segment is.
+
+    The offset is in metres, at the middle of the road's aligned stretch, square to the
+    road; negative is to the right. NaN where the road has no direction there.
+    """
     segment_lines, road_lines = segment.lines[segment.row], road.lines[road.row]
     middle = (road.start + road.end) / 2
     reach = np.maximum(road.overlap / 4, 1)
@@ -543,22 +610,27 @@ def _compare_lines(segment: _Side, road: _Side) -> tuple[np.ndarray, np.ndarray]
         segment_lines, shapely.line_locate_point(segment_lines, point)
     )
     offset = shapely.get_coordinates(near) - shapely.get_coordinates(point)
-    side = np.sign(heading[:, 0] * offset[:, 1] - heading[:, 1] * offset[:, 0])
-    return (heading * segment_heading).sum(axis=1) >= 0, side
+    cross = heading[:, 0] * offset[:, 1] - heading[:, 1] * offset[:, 0]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        left = cross / np.hypot(heading[:, 0], heading[:, 1])
+    return (heading * segment_heading).sum(axis=1) >= 0, left
 
 
-def _find_conflicts(segment: _Side, road: _Side) -> np.ndarray:
+def _find_conflicts(segment: _Side, road: _Side, road_oneway_known: bool = True) -> np.ndarray:
     """Rule 4: pairs of candidates that can't both be links."""
-    same_way, side = _compare_lines(segment, road)
-    travel = segment.oneway * np.where(same_way, 1, -1)
     a, b, compete, _ = _share_a_stretch(road)
-    carriageways = (
-        (road.oneway[a] == 0)
-        & (road.oneway[b] == 0)
-        & (travel[a] * travel[b] < 0)
-        & (side[a] * side[b] < 0)
-    )
-    compete &= ~carriageways
+    if road_oneway_known:
+        same_way, left = _compare_lines(segment, road)
+        travel = segment.oneway * np.where(same_way, 1, -1)
+        apart = np.minimum(np.abs(left[a]), np.abs(left[b])) >= CARRIAGEWAY_MIN_OFFSET_M
+        carriageways = (
+            (road.oneway[a] == 0)
+            & (road.oneway[b] == 0)
+            & (travel[a] * travel[b] < 0)
+            & (left[a] * left[b] < 0)
+            & apart
+        )
+        compete &= ~carriageways
     return np.stack([a[compete], b[compete]], axis=1)
 
 

@@ -86,7 +86,40 @@ def test_a_centreline_links_to_both_one_way_carriageways(north, south, links):
     segments = {"n": _line((0, 6), (100, 6)), "s": _line((100, -6), (0, -6))}
     pairs = _pairs([("t", "n", 0.9, 0, 1, 0, 1), ("t", "s", 0.8, 0, 1, 0, 1)], roads, segments)
     pairs["base_oneway"] = [north, south]
+    pairs["oneway"] = None  # the road runs both ways
     assert len(pick_links(pairs)) == links
+
+
+def _carriageways(way_offset: float, gap: float):
+    """A road drawn ``way_offset`` metres off carriageway A, with carriageway B ``gap`` away.
+
+    The two carriageways run in opposite directions. Probabilities are what the shipped model
+    gave the engine review's repro (0.3 m off, 7 m apart, the same name on all three).
+    """
+    roads = {"way": _line((0, way_offset), (150, way_offset), (300, way_offset))}
+    segments = {
+        "a": _line((0, 0), (150, 0), (300, 0)),
+        "b": _line((300, gap), (150, gap), (0, gap)),
+    }
+    pairs = _pairs([("way", "a", 1.0, 0, 1, 0, 1), ("way", "b", 0.97, 0, 1, 0, 1)], roads, segments)
+    pairs["base_oneway"] = "forward"
+    return pairs
+
+
+@pytest.mark.parametrize("way_offset", [0.0, 0.3, -0.3, 1.0, -1.0, 1.9])
+def test_a_road_on_one_carriageway_does_not_also_get_the_other(way_offset):
+    pairs = _carriageways(way_offset, gap=7)
+    pairs["oneway"] = None
+    assert pick_links(pairs)["base_id"].tolist() == ["a"]
+
+
+def test_a_centreline_needs_its_own_direction_for_two_carriageways():
+    pairs = _carriageways(3.5, gap=7)  # halfway between: a centreline
+    assert pick_links(pairs)["base_id"].tolist() == ["a"]  # without oneway, maybe one-way
+    pairs["oneway"] = None
+    assert pick_links(pairs)["base_id"].tolist() == ["a", "b"]
+    pairs["oneway"] = "forward"
+    assert pick_links(pairs)["base_id"].tolist() == ["a"]
 
 
 def test_same_links_in_degrees_as_in_metres():
@@ -221,11 +254,11 @@ def test_rail_segments_make_no_junctions():
 
 
 def test_pairs_missing_from_given_networks_are_never_chosen():
-    roads = {"t": _line((0, 0), (100, 0))}
-    segments = {"s": _line((0, 1), (100, 1))}
-    pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
-    other = pd.DataFrame({"id": ["x"], "geometry": [roads["t"].wkb]})
-    assert pick_links(pairs, roads=other).empty
+    roads = {"t": _line((0, 0), (100, 0)), "u": _line((0, 30), (100, 30))}
+    segments = {"s": _line((0, 1), (100, 1)), "v": _line((0, 31), (100, 31))}
+    pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1), ("u", "v", 0.9, 0, 1, 0, 1)], roads, segments)
+    other = pd.DataFrame({"id": ["x", "u"], "geometry": [roads["t"].wkb, roads["u"].wkb]})
+    assert pick_links(pairs, roads=other)["id"].tolist() == ["u"]
 
 
 def test_a_collision_of_group_ids_keeps_groups_apart(monkeypatch):
@@ -298,3 +331,54 @@ def test_a_tile_across_the_antimeridian_fits():
     )
     projected = project_area_to_metres(lines)[0]
     assert 10_000 < shapely.length(projected[0]) < 11_000
+
+
+def _network_tables(pairs):
+    roads = pairs[["id", "geometry"]].drop_duplicates("id")
+    segments = pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
+    return roads, segments.set_axis(["id", "geometry"], axis=1)
+
+
+def test_networks_without_classes_use_the_pairs_classes():
+    """From the engine review: without ``class`` in the networks, the pairs' were dropped."""
+    from tests.engine.test_link_examples import AREAS
+
+    for area in AREAS:
+        pairs = pd.DataFrame(area["pairs"], dtype=object)
+        for column in ("geometry", "base_geometry"):
+            pairs[column] = pd.Series(
+                list(shapely.to_wkb(shapely.from_wkt(pairs[column]))), dtype=object
+            )
+        floor = area["min_probability"]
+        expected = pick_links(pairs, floor)
+        found = pick_links(pairs, floor, *_network_tables(pairs))
+        assert found.index.tolist() == expected.index.tolist(), area["place"]
+
+
+def test_network_ids_of_another_type_are_an_error():
+    roads = {"101": _line((0, 0), (100, 0))}
+    segments = {"s": _line((0, 1), (100, 1))}
+    pairs = _pairs([("101", "s", 0.9, 0, 1, 0, 1)], roads, segments)
+    road_table, segment_table = _network_tables(pairs)
+    assert len(pick_links(pairs, roads=road_table, segments=segment_table)) == 1
+    road_table["id"] = [101]  # Spark's find_nearby_pairs casts ids to strings
+    with pytest.raises(ValueError, match="none of the pairs' ids is in roads.*int, str"):
+        pick_links(pairs, roads=road_table, segments=segment_table)
+
+
+def test_one_id_with_two_lines_is_an_error():
+    roads = {"w": _line((0, 0.5), (60, 0.5)), "w2": _line((60, 0.5), (600, 0.5))}
+    segments = {"a": _line((0, 0), (60, 0)), "b": _line((60, 0), (600, 0))}
+    pairs = _pairs([("w", "a", 1.0, 0, 1, 0, 1), ("w2", "b", 1.0, 0, 1, 0, 1)], roads, segments)
+    assert len(pick_links(pairs)) == 2
+    road_table, segment_table = _network_tables(pairs)
+    assert len(pick_links(pairs, roads=road_table, segments=segment_table)) == 2
+
+    one_id = pairs.assign(id="w")  # a way split into two pieces that keep its id
+    with pytest.raises(ValueError, match="pairs give the id 'w' two different lines"):
+        pick_links(one_id)
+    with pytest.raises(ValueError, match="roads give the id 'w' two different lines"):
+        pick_links(pairs, roads=road_table.assign(id="w"), segments=segment_table)
+    moved = road_table.assign(geometry=road_table["geometry"].iloc[::-1].to_numpy())
+    with pytest.raises(ValueError, match="pairs and roads give the id 'w' two different"):
+        pick_links(pairs, roads=moved, segments=segment_table)

@@ -26,12 +26,15 @@ score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
-`links.pick_links` then picks which pairs become links (below).
+`find_nearby_pairs` pairs every segment within the radius of a road, and few beyond it: a
+long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
+picks which pairs become links (below).
 
 Things to know:
 
-- **Geometry is WKB in longitude and latitude.** Each pair is projected to metres in the
-  segment's UTM zone. The functions below `score_pairs` expect metres.
+- **Geometry is WKB in longitude and latitude**, as bytes or hex. WKT text or shapely
+  objects raise an error. Each pair is projected to metres in the segment's UTM zone. The
+  functions below `score_pairs` expect metres.
 - **Segments must be roads.** The model knows Overture road segments only, and a tram line or
   ferry ramp can line up with a street exactly. Pass the segment's Overture subtype
   (`base_subtype` in pairs, `subtype` in a table of segments) and every segment whose subtype
@@ -102,17 +105,23 @@ links = pick_links(scored, min_probability=0.5)  # the chosen rows, with their g
 
 `scored` is the scoring table with `score_pairs`'s columns filled in, and optionally
 `oneway` and `base_oneway`: `"forward"` or `"backward"` where a line is one-way along the
-overlap. Links that share a line form a group: `group` is its id (a hash of its ids, stable
-across runs) and `component` numbers the groups of the call, which tells them apart even if
-two hashes collide. The rules, in plain words:
+overlap, anything else where it runs both ways. Without an `oneway` column a road isn't known
+to run both ways, so it never links to two carriageways (rule 4). OSM's raw `yes` or `-1`
+mean both ways here: convert them first. In Spark, give either table an `oneway` column and
+`find_nearby_pairs` carries it along (as `oneway` and `base_oneway`).
+Links that share a line form a group: `group` is its id (a hash of its ids, stable across
+runs) and `component` numbers the groups of the call, which tells them apart even if two
+hashes collide. The rules, in plain words:
 
 1. Each pair counts once, if its probability reaches the floor and it isn't a sliver
    (a road end that only touches another road in a junction).
 2. An overlap that exists only because the two networks draw the same junction a few
    metres apart isn't a link.
 3. A street that has a road segment doesn't also get the sidewalk beside it.
-4. Each stretch of a road gets one segment, except that a centreline may link to both
-   one-way carriageways of a divided road. Several parallel roads may link to one segment.
+4. Each stretch of a road gets one segment, except that a two-way centreline may link to
+   both one-way carriageways of a divided road, when each is at least 2 m to its side. A
+   road drawn on one carriageway is a few decimetres off it, which says nothing about its
+   side. Several parallel roads may link to one segment.
 5. Where segments compete, the set with the most aligned metres times probability (above the
    floor) wins, solved exactly.
 6. A piece under 10 m gives way to a longer link on the same stretch of a segment.
@@ -134,8 +143,14 @@ Things to know:
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more
   doubtful links. `pick_links(scored, roads=..., segments=...)` takes every line of each
-  network (`id`, `geometry` as WKB, optional `class`) and projects them with the pairs. With
-  lines already in metres, `pick_links_in_metres` takes the networks directly.
+  network (`id`, `geometry` as WKB, optional `class`; without it, the pairs' classes) and
+  projects them with the pairs. With lines already in metres, `pick_links_in_metres` takes
+  the networks directly.
+- **One line per id.** `pick_links` refuses an id that comes with two different lines (a way
+  split into pieces that keep its id, say), within the pairs, within a network or between
+  the two, because the overlap fractions would refer to either. It also refuses networks
+  that hold none of the pairs' ids, which is what ids of another type look like:
+  `find_nearby_pairs` casts ids to strings, so a network with integer ids never matches.
 
 | Module | What it does |
 |---|---|
@@ -159,6 +174,11 @@ Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
 The examples are 261 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
+
+numba caches the compiled functions next to the code or, failing that, in the user's cache
+folder. Where neither can be written (a read-only install on a worker whose home is
+read-only too), importing the engine fails with `cannot cache function ...: no locator
+available`. Set `NUMBA_CACHE_DIR` to a writable folder, such as one under `/tmp`.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
