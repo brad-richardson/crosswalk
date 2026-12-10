@@ -70,6 +70,8 @@ class FetchConfig(BaseModel):
     speed_limit_unit: str = "kph"  # Unit: "kph" or "mph" (normalized to kph internally)
     # Polygon-to-centerline conversion
     polygon_to_centerline: bool = False  # Convert polygon geometries to centerline LineStrings
+    # Source-specific derived columns (crosswalk.fetch.derive), e.g. a composite id
+    derive: str | None = None
 
     def physical_flag_domains(self) -> frozenset[str]:
         """Physical flag domains (``is_bridge``/``is_tunnel``) this source surveys.

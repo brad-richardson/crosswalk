@@ -43,6 +43,7 @@ from ..filenames import target_filename
 from ..utils.geometry import convert_polygons_to_centerlines, flatten_to_linestring
 from ..utils.linear_ref import create_trivial_lr
 from .arcgis import fetch_arcgis_layer
+from .derive import apply_derivation
 from .normalize import (
     default_class_for_type,
     map_column,
@@ -1006,6 +1007,11 @@ def fetch_download(
             logger.info(f"Reprojecting from {gdf.crs} to EPSG:4326")
             gdf = gdf.to_crs("EPSG:4326")
 
+        # Source-specific derived columns, on the whole file so ids don't depend on bbox
+        if fetch_config.derive:
+            gdf = apply_derivation(gdf, fetch_config.derive)
+            logger.info(f"Applied fetch.derive {fetch_config.derive!r} to {len(gdf)} features")
+
         # Apply bbox filter if requested
         if bbox_filter and bbox and len(gdf) > 0:
             xmin, ymin, xmax, ymax = bbox
@@ -1318,6 +1324,11 @@ def fetch_dataset(
 
         # Build FetchConfig - use config.fetch or create a default one
         fetch_config = config.fetch or FetchConfig(id_prefix=dataset_name)
+        if fetch_config.derive and source_type != "download":
+            raise ValueError(
+                f"{dataset_name}: fetch.derive is only supported for download sources, "
+                f"not {source_type!r}"
+            )
         # If id_prefix is not set, default to dataset_name
         if not fetch_config.id_prefix:
             fetch_config = fetch_config.model_copy(update={"id_prefix": dataset_name})
