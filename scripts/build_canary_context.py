@@ -17,15 +17,17 @@ Usage (needs the ``osmium`` command-line tool; keep its threads low on a shared 
         --osm-pbf <planet-or-highway-extract>.osm.pbf --work-dir <scratch dir>
 
 The OSM pass reads the whole planet file once (``osmium extract`` with every case's box).
-Both inputs are cut down into ``--work-dir`` and reused from there on a rerun: empty it after
-changing the radius or the cases.
-Rerunning rewrites the context files (byte for byte the same from the same data); it prints what it found per case and, for a
-``no_match`` between roads, whether the context holds the way's own segment and the
-segment's own way (from Overture's ``sources``), which shows a case whose meaning changed.
+Both inputs are cut down into ``--work-dir`` and reused on a rerun with the same inputs and
+boxes (the file names carry a hash of them). Rerunning rewrites the context files (the same
+bytes from the same data). It prints what it found per case and, for a ``no_match`` between
+roads, whether the context holds the way's own segment and the segment's own way (from
+Overture's ``sources``), which shows a case whose meaning changed; and any OSM way a context
+segment was cut from that the OSM file didn't give.
 """
 
 import argparse
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -54,6 +56,15 @@ SEGMENT_FIELDS = (
     "level_rules", "wkb_hex",
 )  # fmt: skip
 METRES_PER_DEGREE = 111_320.0
+# osmium keeps a way only if one of its nodes is in the area, so the OSM area reaches this
+# far beyond the radius: a way passing near the case between nodes far apart is still read.
+OSM_MARGIN_M = 2000.0
+
+
+def _cache_name(stem: str, suffix: str, *keys) -> str:
+    """A work-dir file name tied to its inputs, so a changed radius or case set isn't reused."""
+    digest = hashlib.sha256(json.dumps(keys, default=str).encode()).hexdigest()[:12]
+    return f"{stem}-{digest}{suffix}"
 
 
 def boxes(line: shapely.LineString, radius_m: float) -> list[tuple[float, float, float, float]]:
@@ -149,7 +160,7 @@ def load_segments(
     pattern: str, ids: set[str], all_boxes: list, threads: int, work_dir: Path
 ) -> pd.DataFrame:
     """Road segments in any box, and the case segments by id (any subtype)."""
-    out = work_dir / "context_segments.parquet"
+    out = work_dir / _cache_name("context_segments", ".parquet", pattern, sorted(ids), all_boxes)
     if not out.exists():
         where = " or ".join(
             f"(bbox.xmax >= {x0} and bbox.xmin <= {x1} and bbox.ymax >= {y0} and bbox.ymin <= {y1})"
@@ -198,7 +209,10 @@ class _Ways(osmium.SimpleHandler):
 
 
 def load_ways(pbf: Path, all_boxes: list, work_dir: Path) -> pd.DataFrame:
-    """Every highway way with a node in any box, from one pass over the planet file."""
+    """Every highway way with a node in any box, from one pass over the planet file.
+
+    Make the boxes ``OSM_MARGIN_M`` wider than the radius (see there).
+    """
     polygon = shapely.union_all([shapely.box(*b) for b in all_boxes])
     parts = list(polygon.geoms) if hasattr(polygon, "geoms") else [polygon]
     geojson = {
@@ -209,9 +223,9 @@ def load_ways(pbf: Path, all_boxes: list, work_dir: Path) -> pd.DataFrame:
             "coordinates": [shapely.geometry.mapping(p)["coordinates"] for p in parts],
         },
     }
-    area = work_dir / "context_boxes.geojson"
+    area = work_dir / _cache_name("context_boxes", ".geojson", str(pbf), all_boxes)
     area.write_text(json.dumps(geojson))
-    out = work_dir / "context.osm.pbf"
+    out = work_dir / _cache_name("context", ".osm.pbf", str(pbf), all_boxes)
     if not out.exists():
         env = {**os.environ, "OSMIUM_POOL_THREADS": os.environ.get("OSMIUM_POOL_THREADS", "3")}
         subprocess.run(
@@ -292,7 +306,14 @@ def main():
     segment_records = [segment_record(row) for _, row in segments.iterrows()]
     sources = {row["id"]: osm_sources(row) for _, row in segments.iterrows()}
     by_segment = {r["id"]: r for r in segment_records}
-    ways = load_ways(args.osm_pbf, all_boxes, args.work_dir)
+    osm_boxes = [
+        b
+        for c in pairs
+        for b in boxes(
+            shapely.from_wkb(bytes.fromhex(c["osm"][0]["wkb_hex"])), args.radius + OSM_MARGIN_M
+        )
+    ]
+    ways = load_ways(args.osm_pbf, osm_boxes, args.work_dir)
     way_records = ways.to_dict("records")
     by_way = {r["id"]: r for r in way_records}
 
@@ -330,12 +351,22 @@ def main():
             "osm": sorted(near_ways, key=lambda r: r["id"]),
             "overture": sorted(near_segments, key=lambda r: r["id"]),
         }
+        # Every OSM way a context segment was cut from, if it comes near, should be there.
+        near_ids = {r["id"] for r in near_ways} | {way["id"]}
+        cut_from = set().union(*(sources[r["id"]] for r in near_segments))
+        unread = sorted(i for i in cut_from - near_ids if i not in by_way)
+        if unread:
+            notes.append(
+                f"{case['id']}: context segments were cut from ways the OSM area lacks "
+                f"(check: deleted since Overture's build, or over {OSM_MARGIN_M:.0f} m away): "
+                f"{unread}"
+            )
         own_segments = [r["id"] for r in near_segments if way["id"] in sources[r["id"]]]
         own_ways = sorted(sources[segment["id"]] & {r["id"] for r in near_ways})
         line = (
             f"{case['id']}: {len(near_ways)} ways, {len(near_segments)} segments; "
-            f"way's own segments {len(own_segments)}; segment cut from {sorted(sources[segment['id']])}"
-            f" (in context: {own_ways})"
+            f"way's own segments {len(own_segments)}; "
+            f"segment cut from {sorted(sources[segment['id']])} (in context: {own_ways})"
         )
         print(line)
         is_road = segment["subtype"] == ROAD_SUBTYPE

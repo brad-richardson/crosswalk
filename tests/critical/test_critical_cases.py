@@ -48,7 +48,7 @@ KNOWN_FAILURES = {case: reason for case, reason in _RECORDED.items() if case != 
 ACCEPT = (
     "Canary changed state. If the change is intended, record the case's new state in "
     "tests/critical/known_failures.toml (add, update or remove its line, with a one-line "
-    "reason) in a reviewed PR. Changing its expected answer needs the repo owner."
+    "reason; test_pair_in_context's go in its [in_context] table) in a reviewed PR. Changing its expected answer needs the repo owner."
 )
 
 # A pair is a match at pick_links' default floor.
@@ -174,8 +174,8 @@ def _pick_in_area(ways, segments, model, always=()):
     )
     candidates = dict.fromkeys([*map(tuple, near.T.tolist()), *always])
     pairs = _score([_pair_row(ways[i], segments[j]) for i, j in candidates], model)
-    roads, segments = _networks(ways, segments)
-    return pick_links(pairs, FLOOR, roads=roads, segments=segments)
+    road_table, segment_table = _networks(ways, segments)
+    return pick_links(pairs, FLOOR, roads=road_table, segments=segment_table)
 
 
 @pytest.mark.parametrize("case", _cases("pair"))
@@ -191,10 +191,19 @@ def test_pair(case, model):
         assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
         return
     assert probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
-    low, high = expected["stretch"]["segment_fraction"]
-    start, end = sorted((pair["base_start"], pair["base_end"]))
-    covered = max(0.0, min(end, high) - max(start, low)) / max(high - low, 1e-9)
-    assert covered >= MIN_STRETCH_COVERED, f"overlap {start:.3f}-{end:.3f} of the segment. {ACCEPT}"
+    covered = _stretch_covered(case, [(pair["base_start"], pair["base_end"])])
+    assert covered >= MIN_STRETCH_COVERED, f"overlap {covered:.2f} of the stretch. {ACCEPT}"
+
+
+def _stretch_covered(case, spans):
+    """How much of a match's ``expected.stretch`` the segment spans cover, from 0 to 1."""
+    low, high = case["expected"]["stretch"]["segment_fraction"]
+    edges = sorted((max(min(a, b), low), min(max(a, b), high)) for a, b in spans)
+    covered, reached = 0.0, low
+    for start, end in edges:
+        covered += max(0.0, end - max(start, reached))
+        reached = max(reached, end)
+    return covered / max(high - low, 1e-9)
 
 
 @pytest.mark.parametrize("case", _cases("pair", KNOWN_IN_CONTEXT))
@@ -203,19 +212,24 @@ def test_pair_in_context(case, model):
 
     The way, the segment and every way and segment of the case's ``context`` (within its
     ``radius_m`` of the way) are paired as in a scene, and the case's own pair always.
-    ``match``: the segment is linked to the way. ``no_match``: it isn't. Lines near the
+    ``match``: the segment is linked to the way over at least 80% of ``expected.stretch``, as
+    in ``test_pair``. ``no_match``: it isn't linked. Lines near the
     context's edge have only some of their candidates, so their own competition is partial.
     """
     (way,), (segment,) = case["osm"], case["overture"]
     ways = [way, *case["context"]["osm"]]
     segments = [segment, *case["context"]["overture"]]
     links = _pick_in_area(ways, segments, model, always=[(0, 0)])
-    linked = ((links["id"] == way["id"]) & (links["base_id"] == segment["id"])).any()
+    own = links[(links["id"] == way["id"]) & (links["base_id"] == segment["id"])]
     others = sorted(set(links.loc[links["id"] == way["id"], "base_id"]) - {segment["id"]})
     if case["expected"]["verdict"] == "no_match":
-        assert not linked, f"linked in context: {case['why']} {ACCEPT}"
-    else:
-        assert linked, f"not linked in context; the way got {others}: {case['why']} {ACCEPT}"
+        assert own.empty, f"linked in context: {case['why']} {ACCEPT}"
+        return
+    assert not own.empty, f"not linked in context; the way got {others}: {case['why']} {ACCEPT}"
+    covered = _stretch_covered(case, own[["base_start", "base_end"]].to_numpy().tolist())
+    assert covered >= MIN_STRETCH_COVERED, (
+        f"linked in context over {covered:.2f} of the stretch: {case['why']} {ACCEPT}"
+    )
 
 
 @pytest.mark.parametrize("case", _cases("scene"))
@@ -279,7 +293,8 @@ def test_the_set_is_whole():
             context_lines = [*_lines(context["osm"]), *_lines(context["overture"])]
             assert all(line.geom_type == "LineString" for line in context_lines), case["id"]
             assert case["osm"][0]["id"] not in {way["id"] for way in context["osm"]}, case["id"]
-            assert case["overture"][0]["id"] not in {s["id"] for s in context["overture"]}
+            context_segments = {segment["id"] for segment in context["overture"]}
+            assert case["overture"][0]["id"] not in context_segments, case["id"]
             if case["expected"]["verdict"] == "match":
                 assert len(case["expected"]["stretch"]["segment_fraction"]) == 2, case["id"]
         if case["kind"] == "scene":

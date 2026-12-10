@@ -81,11 +81,14 @@ and `test_pair` still scores the pair alone.
 
 `test_pair_in_context` picks links in the context: every way is paired with every segment
 within 30 m, as in a scene, plus the case's own pair, and `pick_links` gets every line. A
-`match` holds when the case's segment is linked to its way, a `no_match` when it isn't. It is
-its own canary, recorded in the `[in_context]` table of `known_failures.toml`. The case's way
-has all its candidates. Other lines, and the case's segment where it reaches beyond the
-context, have only those within it, so their competition there is partial. Other network signals (whether a segment is on
-the way's path through the network, for example) can use the same context.
+`match` holds when the case's segment is linked to its way over at least 80% of
+`expected.stretch`, as in `test_pair`; a `no_match` holds when it isn't linked. It is its own
+canary, recorded in the `[in_context]` table of `known_failures.toml`. `pick_links` never
+links a pair below the floor, so it can only change state for a `match` or for a pair that
+scores 0.5 or more (the known failures above). The case's way has all its candidates. Other
+lines, and the case's segment where it reaches beyond the context, have only those within it,
+so their competition there is partial. Other network signals (whether a segment is on the
+way's path through the network, for example) can use the same context.
 
 To rebuild the context (it reads the whole OSM planet file once; `osmium` must be installed):
 
@@ -99,7 +102,9 @@ It only reads the cases, refuses to write unless it reproduces each case's own w
 segment from the data it is given, and writes the same bytes from the same data. It also
 prints, for each `no_match` between roads, whether the context holds the way's own segment
 and the segment's own way (from Overture's `sources`), which shows a case whose meaning may
-have changed. On 2026-12-10 every one did.
+have changed, and any OSM way a context segment was cut from that the OSM file didn't give.
+On 2026-12-10 every `no_match` context held both. The source ways it couldn't find were
+deleted from OSM before 2026-11-30 or are more than 3 km from the case's way (checked).
 
 ## Rail and water segments
 
