@@ -275,6 +275,66 @@ def test_run_oof_feature_subset_and_seed_average():
     assert np.isfinite(two).all()
 
 
+def test_fold_params_merge_like_ml_matcher_train():
+    """A fold's params are DEFAULT_XGB_PARAMS, then the given ones, then per-fold settings."""
+    from crosswalk.config import SPARK_PORTABLE_XGB_PARAMS
+    from crosswalk.evaluation.harness import _xgb_params
+    from crosswalk.matching.ml import DEFAULT_XGB_PARAMS
+
+    y = np.array([1, 0, 0, 0, 1, 0])
+    full = _xgb_params(None, 3, y)
+    spark = _xgb_params(SPARK_PORTABLE_XGB_PARAMS, 3, y)
+    assert {k: full[k] for k in DEFAULT_XGB_PARAMS} == DEFAULT_XGB_PARAMS
+    assert {k: spark[k] for k in SPARK_PORTABLE_XGB_PARAMS} == SPARK_PORTABLE_XGB_PARAMS
+    # Keys the Spark set doesn't name (tree_method) come from the defaults, as in train().
+    assert spark["tree_method"] == DEFAULT_XGB_PARAMS["tree_method"]
+    for p in (full, spark):
+        assert p["scale_pos_weight"] == 2.0  # negatives / positives in the training fold
+        assert p["random_state"] == 3 and p["n_jobs"] == 1
+        assert p["objective"] == "binary:logistic"
+
+
+@pytest.mark.parametrize(
+    ("feature_set", "name"),
+    [("full", "DEFAULT_XGB_PARAMS"), ("spark", "SPARK_PORTABLE_XGB_PARAMS")],
+)
+def test_feature_set_fits_with_its_own_params(feature_set, name, monkeypatch):
+    """--feature-set spark fits every fold with the shipped Spark model's parameters."""
+    import crosswalk.evaluation.harness as harness
+    import crosswalk.evaluation.report as report
+    from crosswalk.config import SPARK_PORTABLE_XGB_PARAMS
+    from crosswalk.matching.ml import DEFAULT_XGB_PARAMS
+
+    frame = _frame()
+    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir: frame)
+    monkeypatch.setattr(report, "FEATURE_SETS", {feature_set: ["signal", "noise"]})
+    fitted = []
+
+    class Spy:
+        def __init__(self, **params):
+            fitted.append(params)
+
+        def fit(self, X, y, verbose=False):
+            return self
+
+        def predict_proba(self, X):
+            return np.full((len(X), 2), 0.5)
+
+    monkeypatch.setattr("xgboost.XGBClassifier", Spy)
+    real_oof = harness.run_oof
+    monkeypatch.setattr(report, "run_oof", lambda *a, **kw: real_oof(*a, **kw, n_workers=1))
+    result = report.run_scheme_eval(Path("unused"), "lodo", feature_set=feature_set, n_boot=10)
+
+    expected = {
+        **DEFAULT_XGB_PARAMS,
+        **(SPARK_PORTABLE_XGB_PARAMS if feature_set == "spark" else {}),
+    }
+    assert len(fitted) == result.n_folds == 4
+    for params in fitted:
+        assert {k: params[k] for k in expected} == expected
+    assert result.params_name == name and result.xgb_params == expected
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -308,7 +368,7 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(
         report,
         "run_oof",
-        lambda *a, **kw: real_oof(*a, params={"n_estimators": 10, "max_depth": 2}, **kw),
+        lambda *a, **kw: real_oof(*a, **{**kw, "params": {"n_estimators": 10, "max_depth": 2}}),
     )
     monkeypatch.setattr(
         report, "summarize", lambda *a, **kw: real_summarize(*a, **{**kw, "n_boot": 20})
@@ -328,6 +388,9 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     assert summary["manifest_version"] == 1 and summary["k"] == 5 and summary["n_seeds"] == 1
     assert summary["manifest_coverage"]["pairs_in_manifest"] == 1.0
     assert len(summary["labels_sha256"]) == 64
+    assert summary["xgb_params_name"] == "DEFAULT_XGB_PARAMS"
+    assert summary["xgb_params"]["max_depth"] == 10  # DEFAULT_XGB_PARAMS, as recorded
+    assert "scale_pos_weight" in summary["xgb_per_fold"]
     ten = CliRunner().invoke(app, ["eval", "--scheme", "seg", "-k", "3", "--skip-save"])
     assert ten.exit_code == 0, ten.output
     assert "3 folds" in ten.output and "No frozen manifest" in ten.output

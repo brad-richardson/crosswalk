@@ -108,7 +108,7 @@ def _harness_eval(
             low = min(cov["pairs_in_manifest"], cov["manifest_pairs_present"]) < 0.9
             console.print(f"[yellow]{note}: consider re-freezing[/yellow]" if low else note)
     title = (
-        f"{scheme} / {feature_set}: {result.n_folds} folds, {seeds} seed(s)"
+        f"{scheme} / {feature_set} ({result.params_name}): {result.n_folds} folds, {seeds} seed(s)"
         + (f", manifest v{result.manifest_version}" if result.manifest_version else "")
         + f" | labels {result.labels_sha256[:12]}"
     )
@@ -1305,7 +1305,10 @@ def register_commands(app: typer.Typer) -> None:
             "per-dataset and per-region metrics and region-bootstrap CIs.",
         ),
         feature_set: str = typer.Option(
-            "full", "--feature-set", help="With --scheme: full (83) or spark (34)."
+            "full",
+            "--feature-set",
+            help="With --scheme: full (the 83, with DEFAULT_XGB_PARAMS) or spark (the 34, with "
+            "SPARK_PORTABLE_XGB_PARAMS, as the shipped Spark model is fitted).",
         ),
         seeds: int = typer.Option(
             1, "--seeds", help="With --scheme: average out-of-fold scores over this many seeds."
