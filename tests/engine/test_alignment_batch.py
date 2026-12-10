@@ -6,12 +6,19 @@ hold the batch to the per-pair path bit for bit, and degenerate input to what th
 before the change (main at 010d953c), including where it raised ZeroDivisionError.
 """
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import shapely
 from crosswalk_engine import alignment as A
 from crosswalk_engine.features import Roads, compute_features
 from shapely import LineString
+
+# linestring_alignment on main at 010d953c, for 204 varied pairs (parallel, reversed, crossing,
+# junction, loop, zigzag, far apart, at UTM-sized and larger coordinates), as float.hex.
+GOLDEN = Path(__file__).parents[1] / "fixtures" / "alignment_main_010d953c.json"
 
 # Lines of no length: unusable, so they get the whole of both lines (or a row of NaN).
 NO_LENGTH = {
@@ -79,7 +86,47 @@ def test_degenerate_lines_align_as_on_main(ref, target, fractions, is_reversed):
         A.linestring_alignment(_line(ref), _line(target)),
         A.align_line_arrays(np.array([_line(ref)]), np.array([_line(target)]))[0],
     ):
-        assert _fields(result) == (*fractions, is_reversed)
+        assert _bits(_fields(result)) == _bits((*fractions, is_reversed))
+
+
+def _hex(result: A.AlignmentResult) -> list:
+    return [float(v).hex() for v in _fields(result)[:4]] + [bool(result.is_reversed)]
+
+
+def test_alignments_match_main_bit_for_bit():
+    pairs = json.loads(GOLDEN.read_text())["pairs"]
+    refs = np.array([LineString(p["ref"]) for p in pairs])
+    targets = np.array([LineString(p["target"]) for p in pairs])
+    batch = A.align_line_arrays(refs, targets)
+    for pair, ref, target, result in zip(pairs, refs, targets, batch, strict=True):
+        assert _hex(A.linestring_alignment(ref, target)) == pair["expected"], pair["kind"]
+        assert _hex(result) == pair["expected"], pair["kind"]
+
+
+def test_3d_lines_as_on_main():
+    """3D lines align on their 2D positions (with 3D lengths) as before, and still raise where
+    the junction check unpacked 2D points."""
+    parallel = LineString([(0, 0, 1), (50, 0, 2), (100, 3, 30)])
+    result = A.linestring_alignment(parallel, LineString([(2, 3, 0), (60, 4, 5), (98, 6, 1)]))
+    assert _fields(result) == (0.027515662144785836, 0.9259397934115289, 0.0, 1.0, False)
+    junction = LineString([(0, 0, 1), (10, 0, 2), (20, 1, 3)])
+    for target in (LineString([(19, 1, 0), (30, 5, 9)]), LineString([(19, 1), (30, 5)])):
+        with pytest.raises(ValueError, match="too many values to unpack"):
+            A.linestring_alignment(junction, target)
+
+
+@pytest.mark.parametrize(
+    ("refs", "targets"),
+    [
+        ([LineString()], [LineString([(0, 0), (1, 0)])]),
+        ([None], [LineString([(0, 0), (1, 0)])]),
+        ([LineString([(0, 0, 0), (1, 0, 0)])], [LineString([(0, 0), (1, 0)])]),
+        ([LineString([(0, 0), (1, 0)])] * 2, [LineString([(0, 0), (1, 0)])]),
+    ],
+)
+def test_batch_rejects_what_it_cannot_align(refs, targets):
+    with pytest.raises(ValueError):
+        A.align_line_arrays(np.array(refs, dtype=object), np.array(targets, dtype=object))
 
 
 def test_batch_matches_per_pair_bit_for_bit():
@@ -159,7 +206,9 @@ def test_compiled_helpers_match_the_python_ones():
         )
         fractions = tuple(np.sort(rng.random(2))) + tuple(np.sort(rng.random(2)))
         expected = A._tighten_junction_overlap(rc, rd, rl, tc, td, tl, *fractions)
-        actual = A._tighten_junction_overlap_numba(rc, rd, rl, tc, td, tl, *fractions, A._POW_TWO)
+        actual = A._tighten_junction_overlap_numba(
+            rc, rd, rl, tc, td, tl, *fractions, True, A._POW_TWO
+        )
         assert tuple(map(float, expected)) == actual
 
 

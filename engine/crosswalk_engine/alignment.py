@@ -760,10 +760,15 @@ def _tighten_junction_overlap_numba(
     ref_end_frac: float,
     target_start_frac: float,
     target_end_frac: float,
+    planar: bool,
     two: float,
 ) -> tuple[float, float, float, float]:
     """``_tighten_junction_overlap``, compiled for the search, bit for bit (``two`` must be
-    ``_POW_TWO``). Keep the two in step; a test checks that they agree."""
+    ``_POW_TWO``). Keep the two in step; a test checks that they agree.
+
+    The coordinates are 2D here. ``planar`` says whether the caller's were: the Python version
+    raises ValueError for 3D coordinates once it gets past the checks below, and so does this.
+    """
     ref_overlap_length = (ref_end_frac - ref_start_frac) * ref_length
     target_overlap_length = (target_end_frac - target_start_frac) * target_length
 
@@ -785,6 +790,8 @@ def _tighten_junction_overlap_numba(
         or tgt_is_loop
     ):
         return ref_start_frac, ref_end_frac, target_start_frac, target_end_frac
+    if not planar:
+        raise ValueError("too many values to unpack (expected 2)")
 
     # Get overlap endpoint positions
     rs_x, rs_y = _interpolate_along_line(ref_coords, ref_distances, ref_start_frac * ref_length)
@@ -967,9 +974,19 @@ def align_line_arrays(
     """``linestring_alignment`` for each pair of two arrays of 2D LineStrings, in one call.
 
     Gives the same results, bit for bit. The lines' coordinates, distances and seed points are
-    prepared for all pairs at once, and the search runs as one compiled loop.
+    prepared for all pairs at once, and the search runs as one compiled loop. Every line must be
+    a 2D LineString (not empty); a line of no length gives the whole of both lines.
     """
     n = len(ref_lines)
+    if len(target_lines) != n:
+        raise ValueError(f"{n} reference lines but {len(target_lines)} target lines")
+    for lines in (ref_lines, target_lines):
+        if not (
+            (shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING).all()
+            and (shapely.get_num_coordinates(lines) >= 2).all()
+            and not shapely.has_z(lines).any()
+        ):
+            raise ValueError("align_line_arrays takes 2D LineStrings that are not empty")
     if n == 0:
         return []
     ref_coords, ref_starts = _flat_coords(ref_lines)
@@ -1048,7 +1065,7 @@ def _align_batch_numba(
             continue
         rs, re, ts, te, rev = _align_core(
             rc, rd, rl, tc, td, tl, proj[i, 0], proj[i, 1], proj[i, 2],
-            grid_samples, refinement_steps, detect_divergence, two,
+            grid_samples, refinement_steps, detect_divergence, True, two,
         )  # fmt: skip
         fracs[i, 0], fracs[i, 1], fracs[i, 2], fracs[i, 3] = rs, re, ts, te
         reversed_[i] = rev
@@ -1094,7 +1111,8 @@ def align_prepared_lines(
     # them) that gives NaN or infinity, as it always did; Python numbers raise, as they did.
     for length in (ref_length, target_length):
         if length == 0 and not isinstance(length, np.generic):
-            raise ZeroDivisionError("float division by zero")
+            0.0 / length  # raises ZeroDivisionError, with Python's own message
+    planar = ref_coords.shape[1] == 2 and target_coords.shape[1] == 2
     rs, re, ts, te, rev = _align_core(
         np.ascontiguousarray(ref_coords[:, :2], dtype=np.float64),
         np.ascontiguousarray(ref_distances, dtype=np.float64),
@@ -1103,7 +1121,7 @@ def align_prepared_lines(
         np.ascontiguousarray(target_distances, dtype=np.float64),
         float(target_length),
         float(proj_start), float(proj_mid), float(proj_end),
-        int(grid_samples), int(refinement_steps), bool(detect_divergence), _POW_TWO,
+        int(grid_samples), int(refinement_steps), bool(detect_divergence), planar, _POW_TWO,
     )  # fmt: skip
     return AlignmentResult(rs, re, ts, te, rev)
 
@@ -1191,12 +1209,14 @@ def _align_core(
     grid_samples: int,
     refinement_steps: int,
     detect_divergence: bool,
+    planar: bool,
     two: float,
 ) -> tuple[float, float, float, float, bool]:
     """``align_prepared_lines``, compiled.
 
     Returns overture start and end, dataset start and end, and whether the target runs the
-    other way. ``two`` must be ``_POW_TWO``.
+    other way. ``planar`` says whether the caller's coordinates were 2D (these are), as
+    ``_tighten_junction_overlap_numba`` needs. ``two`` must be ``_POW_TWO``.
     """
     buffer_distance_for_seed = (
         _SEED_BUFFER_FRACTION
@@ -1245,7 +1265,8 @@ def _align_core(
     ref_start_frac, ref_end_frac, target_start_frac, target_end_frac = (
         _tighten_junction_overlap_numba(
             ref_coords, ref_distances, ref_length, used_target_coords, used_target_distances,
-            target_length, ref_start_frac, ref_end_frac, target_start_frac, target_end_frac, two,
+            target_length, ref_start_frac, ref_end_frac, target_start_frac, target_end_frac,
+            planar, two,
         )
     )  # fmt: skip
 
@@ -1262,7 +1283,7 @@ def _align_core(
             # not an overlap at all: the lines cross, or the search missed where they meet.
             return _realign_at_closest_approach(
                 ref_coords, ref_distances, ref_length, target_coords, target_distances,
-                target_length, buffer_distance, is_forward, two,
+                target_length, buffer_distance, is_forward, planar, two,
             )  # fmt: skip
 
         # Short overlaps keep their ends, as before. Only apply truncation if it actually
@@ -1311,6 +1332,7 @@ def _realign_at_closest_approach(
     target_length: float,
     buffer_distance: float,
     was_forward: bool,
+    planar: bool,
     two: float,
 ) -> tuple[float, float, float, float, bool]:
     """Align two lines by sliding the target so that their closest points meet.
@@ -1352,7 +1374,8 @@ def _realign_at_closest_approach(
             target_end = (ref_end * ref_length - offset) / target_length
             ref_start, ref_end, target_start, target_end = _tighten_junction_overlap_numba(
                 ref_coords, ref_distances, ref_length, coords, distances, target_length,
-                ref_start, ref_end, _py_max(0.0, target_start), _py_min(1.0, target_end), two,
+                ref_start, ref_end, _py_max(0.0, target_start), _py_min(1.0, target_end),
+                planar, two,
             )  # fmt: skip
             found = True
             best_score = score
