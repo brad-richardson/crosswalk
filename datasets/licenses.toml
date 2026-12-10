@@ -394,7 +394,10 @@ note = "Panel exclude (see research/license_burndown_2026_07.md): The dossier's 
 
 [datasets.us_austin_sidewalks]
 display_name = "Austin Sidewalks"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Austin, Texas — Open Data Portal (data.austintexas.gov)"
 likely_license = "Public Domain (City of Austin Open Data Terms of Use)"
 license_url = "https://data.austintexas.gov/stories/s/City-of-Austin-Open-Data-Terms-of-Use/ranj-cccq/"
 source_url = "https://services.arcgis.com/0L95CJ0VTaxqcmED/ArcGIS/rest/services/Completed_Sidewalks/FeatureServer/0"
@@ -403,6 +406,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.8
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The license conclusion is substantively correct: City of Austin municipal open data is public domain / \"offered free and without restriction,\" works of City employees are \"not subject to copyright protection,\" and the City places no controls on end use — verified independently via the OSM wiki, which reproduces the exact terms and whose license-strict community accepted Austin data for import."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the fetched layer's item metadata says reproduction needs permission, and the owner chose to treat it as public domain anyway."
 
 [datasets.us_boston_bike_network]
 display_name = "Boston Bicycle Network 2024"
@@ -448,7 +452,10 @@ note = "Panel approve (see research/license_burndown_2026_07.md): The dossier's 
 
 [datasets.us_fort_collins_sidewalks]
 display_name = "Fort Collins Sidewalks"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Fort Collins, Colorado — GIS open data"
 likely_license = "custom terms of use (ArcGIS Hub \"open data\" free-use statement + City GIS liability disclaimer; no named license, no explicit redistribution/derivatives grant)"
 license_url = "https://city-of-fort-collins-gis-fcgov.hub.arcgis.com/pages/open-data"
 source_url = "https://services1.arcgis.com/dLpFH5mwVvxSN4OE/arcgis/rest/services/Sidewalks/FeatureServer/0"
@@ -456,10 +463,14 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.86
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): I could not refute the dossier; the needs_human verdict holds. The claimed license_url is live and canonical, and the evidence_quote is substantively accurate (independently corroborated by multiple search snippets and by the Sidewalks FeatureServer JSON, which has empty copyrightText and no licenseInfo)."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a liability disclaimer."
 
 [datasets.us_fort_collins_streets]
 display_name = "Fort Collins Streets"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Fort Collins, Colorado — GIS open data"
 likely_license = "No explicit license (City of Fort Collins GIS internal-use liability disclaimer only)"
 license_url = "https://www.arcgis.com/sharing/rest/content/items/f6380ef587ac4e54aaf988b15d8d1746?f=pjson"
 source_url = "https://services1.arcgis.com/dLpFH5mwVvxSN4OE/arcgis/rest/services/Street_Centerlines/FeatureServer/0"
@@ -467,6 +478,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.85
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The dossier's core evidence checks out. The evidence_quote matches the ArcGIS item licenseInfo field (item f6380ef587ac4e54aaf988b15d8d1746) character-for-character; it is a pure liability/hold-harmless disclaimer (\"developed for use by the City of Fort Collins for its internal purposes only... AS IS, WITH ALL FAULTS\"), not a rights grant."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a liability disclaimer."
 
 [datasets.us_fresno_roads]
 display_name = "Fresno County Roads"
@@ -495,7 +507,10 @@ note = "Panel needs_human (see research/license_burndown_2026_07.md): Verified a
 
 [datasets.us_frisco_trails]
 display_name = "Frisco Trails"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Frisco, Texas — GIS open data"
 likely_license = "Custom terms of use (Texas Public Information Act release + warranty disclaimer; no named open license, no explicit redistribution/derivative grant)"
 license_url = "https://maps.friscotexas.gov/gis/rest/services/Public/Search_Layers/MapServer/info/metadata"
 source_url = "https://maps.friscotexas.gov/gis/rest/services/Public/FriscoCommunityMaps/FeatureServer/10"
@@ -503,6 +518,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.86
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The dossier holds up under adversarial verification. The claimed license_url exists and returns the evidence_quote verbatim (public-download notice + \"AT YOUR OWN RISK\" + full warranty disclaimer). The Trail layer (FeatureServer/10) confirmed with empty copyrightText/description and no licenseInfo."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a public-download notice and a warranty disclaimer."
 
 [datasets.us_gwinnett_roads]
 display_name = "Gwinnett County Street Centerlines"
@@ -527,20 +543,22 @@ note = "Montana State Library MSDI framework data is published in the public dom
 [datasets.us_montana_helena]
 display_name = "Montana Roads (Helena)"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "US-PD"
 attribution = "Montana State Library (MSDI Transportation Framework)"
 source_url = "https://gisservicemt.gov/arcgis/rest/services/MSDI_Framework/MontanaTransportation/MapServer/0"
 note = "Montana State Library MSDI framework data is published in the public domain."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the Montana State Library public-domain statement covers its own content, and this framework data is compiled from counties and tribes."
 
 [datasets.us_montana_missoula]
 display_name = "Montana Roads (Missoula)"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "US-PD"
 attribution = "Montana State Library (MSDI Transportation Framework)"
 source_url = "https://gisservicemt.gov/arcgis/rest/services/MSDI_Framework/MontanaTransportation/MapServer/0"
 note = "Montana State Library MSDI framework data is published in the public domain."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the Montana State Library public-domain statement covers its own content, and this framework data is compiled from counties and tribes."
 
 [datasets.us_philadelphia_sidewalks]
 display_name = "Philadelphia Sidewalks"
