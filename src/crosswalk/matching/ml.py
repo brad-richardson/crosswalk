@@ -37,6 +37,7 @@ from sklearn.metrics import confusion_matrix as sklearn_confusion_matrix
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 
 from ..config import (
+    ENGINE_PHYSICAL_FEATURES,
     FEATURE_COLUMNS,
     FEATURE_VERSION,
     METRIC_AVERAGE,
@@ -831,6 +832,24 @@ def _json_safe(value: Any) -> Any:
 _TRAINING_ROW_KEY = ["dataset", "gers_id", "target_id"]
 
 
+def _fold_weights(
+    rows: np.ndarray, n_human: int, osm_groups: np.ndarray | None
+) -> dict[str, np.ndarray]:
+    """``fit`` kwargs for a fold of human rows (first ``n_human``) and OSM rows after them.
+
+    Without ``osm_groups`` (anything but the engine model) folds stay unweighted, as before.
+    """
+    if osm_groups is None:
+        return {}
+    from ..labeling.osm_physical import osm_weights
+
+    rows = np.asarray(rows)
+    human = rows < n_human
+    weights = np.ones(len(rows), np.float32)
+    weights[~human] = osm_weights(osm_groups[rows[~human] - n_human], int(human.sum()))
+    return {"sample_weight": weights}
+
+
 def _with_osm_groups(groups: pd.Series, osm_groups: np.ndarray) -> pd.Series:
     """Human segment groups followed by the OSM-drift examples' own groups."""
     return pd.Series([*(f"human:{g}" for g in groups), *(f"osm:{g}" for g in osm_groups)])
@@ -1076,6 +1095,7 @@ class MLMatcher:
         refit_full: bool = False,
         osm_examples: bool = False,
         exclude_holdout: bool = False,
+        engine_physical: bool = False,
         **kwargs,
     ) -> dict[str, Any]:
         """Train the model on labeled data.
@@ -1140,6 +1160,13 @@ class MLMatcher:
                   ``model_holdout`` rebuilds the same split. ``crosswalk train`` sets
                   it unless ``--ship`` or ``--include-holdout``; the default (False)
                   is what shipping uses.
+            engine_physical: Train the engine model's way (``export-spark-model``): add
+                  the four physical deltas (``config.ENGINE_PHYSICAL_FEATURES``) after the
+                  other features, and with ``osm_examples`` train on the engine's OSM rows
+                  (``labeling.osm_physical``: the drift examples plus the study's OSM pairs,
+                  physical values hidden on half of them), weighted to total the human
+                  rows' weight. The calibrator is fit on the human rows' out-of-fold
+                  scores only, and every fit uses the weights.
             **kwargs: Additional XGBoost parameters
 
         Returns:
@@ -1201,6 +1228,11 @@ class MLMatcher:
                 f"({len(self.feature_names)} features remaining)"
             )
 
+        if engine_physical:
+            self.feature_names = [*self.feature_names, *ENGINE_PHYSICAL_FEATURES]
+            if agent_weight > 0:
+                raise ValueError("engine_physical doesn't take agent labels")
+
         # Datasets whose human and agent labels stay out: exclude_datasets, plus the
         # feature-study holdout when asked. OSM-drift countries follow exclude_datasets only.
         label_exclusions = sorted(set(exclude_datasets or []) | _holdout_datasets(exclude_holdout))
@@ -1246,6 +1278,10 @@ class MLMatcher:
             max_hausdorff_m=max_hausdorff_m,
         )
         df = _canonicalize_training_frame(df, source="Human")
+        if engine_physical:
+            # Physical inputs are for OSM targets only: human (city) labels read NaN, even
+            # if a column were stored (the presence effect, decided 2026-12-10).
+            df[ENGINE_PHYSICAL_FEATURES] = np.nan
 
         # Load agent labels if agent_weight > 0. They are intentionally NOT
         # merged into the human label DataFrame: the train/test split below is
@@ -1397,16 +1433,19 @@ class MLMatcher:
 
         osm_df = None
         if osm_examples:
-            from ..labeling.osm_drift import load_osm_drift_examples
+            exclude_countries = {name.split("_")[0] for name in exclude_datasets or []}
+            if engine_physical:
+                from ..labeling.osm_physical import load_engine_osm_examples
 
-            osm_df = load_osm_drift_examples(
-                labels_dir,
-                exclude_countries={name.split("_")[0] for name in exclude_datasets or []},
-            )
+                osm_df = load_engine_osm_examples(labels_dir, exclude_countries=exclude_countries)
+            else:
+                from ..labeling.osm_drift import load_osm_drift_examples
+
+                osm_df = load_osm_drift_examples(labels_dir, exclude_countries=exclude_countries)
             # No _validate_training_pairs: its Hausdorff cut catches stale geometry
             # lookups, and here a short way beside a very long segment is legitimate.
             osm_df = _canonicalize_training_frame(osm_df, source="OSM-drift")
-            logger.info(f"Loaded {len(osm_df)} automatic OSM-drift examples for training only")
+            logger.info(f"Loaded {len(osm_df)} automatic OSM examples for training only")
 
         # Extract features (NaN preserved — XGBoost handles missing values natively)
         # Human labels only — agent labels are appended to X_train below.
@@ -1526,7 +1565,9 @@ class MLMatcher:
             X_osm, y_osm, groups_osm = X_osm[keep], y_osm[keep], groups_osm[keep]
             X_train = np.concatenate([X_train, X_osm], axis=0)
             y_train = np.concatenate([y_train, y_osm])
-            weights_train = np.concatenate([weights_train, np.ones(len(osm_df), np.float32)])
+            weights_train = np.concatenate(
+                [weights_train, self._osm_row_weights(osm_df, len(train_idx), engine_physical)]
+            )
             training_rows_df = pd.concat([training_rows_df, osm_df], ignore_index=True, sort=False)
             training_sources.extend(["osm_drift"] * len(osm_df))
             logger.info(
@@ -1542,6 +1583,9 @@ class MLMatcher:
         if binary:
             n_neg = (y_train == 0).sum()
             n_pos = (y_train == 1).sum()
+            if engine_physical:  # weighted rows: balance the classes by weight
+                n_neg = weights_train[y_train == 0].sum()
+                n_pos = weights_train[y_train == 1].sum()
             scale_pos_weight = n_neg / n_pos if n_pos > 0 else 1.0
             logger.info(
                 f"Class balance: {n_pos} positive, {n_neg} negative, scale={scale_pos_weight:.2f}"
@@ -1634,6 +1678,7 @@ class MLMatcher:
                 "allow_stale_features": allow_stale_features,
                 **({"osm_examples": True} if osm_examples else {}),
                 **({"exclude_holdout": True} if exclude_holdout else {}),
+                **({"engine_physical": True} if engine_physical else {}),
             },
             "model_params": _json_safe(params),
             "runtime_versions": {
@@ -1651,7 +1696,7 @@ class MLMatcher:
         self.model = xgb.XGBClassifier(**params)
 
         # Prepare sample_weight for training (only use if we have mixed weights)
-        use_sample_weight = agent_weight > 0 and len(weights_train) > 0
+        use_sample_weight = (agent_weight > 0 or engine_physical) and len(weights_train) > 0
         fit_kwargs = {}
         if use_sample_weight:
             fit_kwargs["sample_weight"] = weights_train
@@ -1685,10 +1730,13 @@ class MLMatcher:
             X_cv = X[train_idx]
             y_cv = y[train_idx]
             n_cv_human = len(X_cv)
+            osm_cv_groups = None
             if osm_df is not None:
                 X_cv = np.concatenate([X_cv, X_osm], axis=0)
                 y_cv = np.concatenate([y_cv, y_osm])
                 groups_train = _with_osm_groups(groups_train, groups_osm)
+                if engine_physical:
+                    osm_cv_groups = osm_df["osm_group"].to_numpy()
             n_cv_groups = groups_train.nunique()
             # Out-of-fold predicted P(match) for every training row, used to fit
             # the probability calibrator without leakage: each row's calibration
@@ -1706,7 +1754,11 @@ class MLMatcher:
                     # Train and score this fold (n_jobs=1 to avoid thread
                     # oversubscription since folds run sequentially)
                     cv_model = xgb.XGBClassifier(**{**params, "n_jobs": 1})
-                    cv_model.fit(X_cv_train, y_cv_train)
+                    cv_model.fit(
+                        X_cv_train,
+                        y_cv_train,
+                        **_fold_weights(cv_train_idx, n_cv_human, osm_cv_groups),
+                    )
                     y_cv_pred = cv_model.predict(X_cv_test)
                     # OOF P(match) is only meaningful for the binary classifier;
                     # calibration is skipped for multiclass models (see below).
@@ -1736,7 +1788,9 @@ class MLMatcher:
             # calibration is undefined for a multiclass model, so it is skipped
             # (predict() then returns raw scores).
             if binary:
-                self.calibrator = fit_isotonic_oof(oof_probs, y_cv)
+                # The engine model's calibrator describes human-labelled pairs only.
+                n_cal = n_cv_human if engine_physical else len(y_cv)
+                self.calibrator = fit_isotonic_oof(oof_probs[:n_cal], y_cv[:n_cal])
                 raw_test_probs = self.model.predict_proba(X_test)[:, 1]
                 results["ece_raw"] = expected_calibration_error(raw_test_probs, y_test)
                 results["brier_raw"] = brier_score(raw_test_probs, y_test)
@@ -1857,6 +1911,7 @@ class MLMatcher:
                 binary=binary,
                 recompute_scale_pos_weight="scale_pos_weight" not in kwargs,
                 results=results,
+                engine_physical=engine_physical,
             )
 
         print("\nFeature Importance (top 5):")
@@ -1884,6 +1939,15 @@ class MLMatcher:
         "brier_raw",
         "brier_calibrated",
     )
+
+    @staticmethod
+    def _osm_row_weights(osm_df: pd.DataFrame, n_human: int, engine_physical: bool) -> np.ndarray:
+        """Weight 1 per OSM-drift example, or the engine model's group weights."""
+        if not engine_physical:
+            return np.ones(len(osm_df), np.float32)
+        from ..labeling.osm_physical import osm_weights
+
+        return osm_weights(osm_df["osm_group"].to_numpy(), n_human)
 
     def _osm_example_arrays(
         self, osm_df: pd.DataFrame | None, *, binary: bool
@@ -1914,6 +1978,7 @@ class MLMatcher:
         binary: bool,
         recompute_scale_pos_weight: bool,
         results: dict[str, Any],
+        engine_physical: bool = False,
     ) -> None:
         """Replace the 80% model with one fit on every label (see ``train(refit_full=)``)."""
         metadata = self.training_metadata
@@ -1947,11 +2012,16 @@ class MLMatcher:
             sources.extend(["agent"] * len(agent_df))
             n_agent = len(agent_df)
         X_cal, y_cal = X_human, y
+        osm_cal_groups = None
         if osm_df is not None:
             X_osm, y_osm, groups_osm = self._osm_example_arrays(osm_df, binary=binary)
             X_fit = np.concatenate([X_fit, X_osm], axis=0)
             y_fit = np.concatenate([y_fit, y_osm])
-            weights = np.concatenate([weights, np.ones(len(osm_df), np.float32)])
+            weights = np.concatenate(
+                [weights, self._osm_row_weights(osm_df, len(X_human), engine_physical)]
+            )
+            if engine_physical:
+                osm_cal_groups = osm_df["osm_group"].to_numpy()
             rows_df = pd.concat([rows_df, osm_df], ignore_index=True, sort=False)
             sources.extend(["osm_drift"] * len(osm_df))
             X_cal = np.concatenate([X_human, X_osm], axis=0)
@@ -1963,6 +2033,9 @@ class MLMatcher:
             # Mirror train(): set only when both classes give a positive ratio.
             n_pos = int((y_fit == 1).sum())
             spw = float((y_fit == 0).sum()) / n_pos if n_pos > 0 else 1.0
+            if engine_physical:  # weighted rows: balance the classes by weight
+                n_pos = float(weights[y_fit == 1].sum())
+                spw = float(weights[y_fit == 0].sum()) / n_pos if n_pos > 0 else 1.0
             if spw:
                 full_params["scale_pos_weight"] = spw
             else:
@@ -1976,12 +2049,14 @@ class MLMatcher:
             oof = np.full(len(X_cal), np.nan)
             for tr, te in GroupKFold(n_splits=min(5, n_groups)).split(X_cal, y_cal, groups):
                 fold = xgb.XGBClassifier(**{**full_params, "n_jobs": 1})
-                fold.fit(X_cal[tr], y_cal[tr])
+                fold.fit(X_cal[tr], y_cal[tr], **_fold_weights(tr, len(X_human), osm_cal_groups))
                 oof[te] = fold.predict_proba(X_cal[te])[:, 1]
-            calibrator = fit_isotonic_oof(oof, y_cal)
+            # The engine model's calibrator describes human-labelled pairs only.
+            n_cal = len(X_human) if engine_physical else len(y_cal)
+            calibrator = fit_isotonic_oof(oof[:n_cal], y_cal[:n_cal])
 
         model = xgb.XGBClassifier(**full_params)
-        fit_kwargs = {"sample_weight": weights} if n_agent else {}
+        fit_kwargs = {"sample_weight": weights} if n_agent or engine_physical else {}
         model.fit(X_fit, y_fit, verbose=False, **fit_kwargs)
         self.model = model
         self.calibrator = calibrator
@@ -2016,7 +2091,7 @@ class MLMatcher:
             ),
             "calibration": (
                 f"isotonic on {min(5, n_groups)}-fold segment-grouped OOF over all human rows"
-                + (" and OSM-drift examples" if osm_df is not None else "")
+                + (" and OSM-drift examples" if osm_df is not None and not engine_physical else "")
                 if calibrator is not None
                 else None
             ),

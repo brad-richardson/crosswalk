@@ -209,6 +209,10 @@ _MATCH_FEATURES = {
     "offset_over_expected_halfwidth": 0.1,
     "post_node_continuation_m": 10.0,
     "endpoint_heading_divergence": 2.0,
+    "bridge_fraction_delta": 0.0,
+    "tunnel_fraction_delta": 0.0,
+    "vertical_nonzero_fraction_delta": 0.0,
+    "vertical_sign_delta": 0.0,
 }
 _NON_MATCH_FEATURES = {
     "hausdorff_distance_m": 500.0,
@@ -245,6 +249,11 @@ _NON_MATCH_FEATURES = {
     "offset_over_expected_halfwidth": 10.0,
     "post_node_continuation_m": 0.0,
     "endpoint_heading_divergence": 90.0,
+    # Physical deltas: the same road on the same level, and a road on another deck.
+    "bridge_fraction_delta": 1.0,
+    "tunnel_fraction_delta": 0.0,
+    "vertical_nonzero_fraction_delta": 1.0,
+    "vertical_sign_delta": 0.5,
 }
 
 

@@ -5,7 +5,7 @@ import multiprocessing
 from pathlib import Path
 from typing import Literal
 
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import FEATURE_NAMES, PHYSICAL_FEATURE_NAMES
 from pydantic import ConfigDict, Field
 from pydantic_settings import BaseSettings
 
@@ -288,7 +288,7 @@ DATA_VERSION = f"v{SCHEMA_VERSION}.{TRANSFORM_VERSION}"  # e.g., "v1.0"
 # Version string for feature computation. Bump this when feature computation
 # logic changes to track which features were computed with which code version.
 # Format: YYYY-MM-DD or semantic version (e.g., "1.0.0")
-FEATURE_VERSION = "2026-12-06.1"
+FEATURE_VERSION = "2026-12-10.1"  # alignment: crossings and line-end rounding
 
 # Version of the post-scoring optimizer/export decision contract. Bump whenever
 # grouping, assignment, review demotion, pruning, or bridge-publication logic
@@ -542,6 +542,14 @@ SEMANTIC_FEATURES = [
 #
 # `docs/SPARK_MODEL_CARD.md` carries the per-category verdicts.
 SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
+
+# The engine model reads the 34 above and then four physical deltas (bridge, tunnel and level
+# agreement over the aligned stretch; crosswalk_engine.physical). They aren't among the 83:
+# the native model doesn't use them. They are given for OSM targets only (the automatic OSM
+# rows in labels/auto); city datasets' labels have none, so the model reads them as NaN,
+# even where a dataset's YAML maps bridge, tunnel or level columns (decided 2026-12-10).
+ENGINE_PHYSICAL_FEATURES = list(PHYSICAL_FEATURE_NAMES)
+ENGINE_MODEL_FEATURES = [*SPARK_PORTABLE_FEATURES, *ENGINE_PHYSICAL_FEATURES]
 
 # XGBoost hyperparams tuned for the 34-feature Spark-portable model.
 # Retuned 2026-08-07 via `scripts/tune_model.py --feature-set spark` (Optuna,

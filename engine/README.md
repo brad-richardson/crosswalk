@@ -44,8 +44,50 @@ Things to know:
 - **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
   call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
   0.001 in probability, and 1 in 1,000 cross 0.5.
-- **The model must match the code.** Loading fails if the model expects other features, or
-  was saved by a newer XGBoost.
+- **Bridges, tunnels and levels** are optional inputs (below). Without them the scores are
+  what they would be for a road with no physical tags at all.
+- **The model must match the code.** Loading fails if the model expects other features, was
+  trained on another feature version, or was saved by a newer XGBoost.
+
+## Bridges, tunnels and levels
+
+A road on a bridge and the street under it line up in plan. Four features compare them over
+the stretch where the two lines overlap: `bridge_fraction_delta`, `tunnel_fraction_delta`,
+`vertical_nonzero_fraction_delta` and `vertical_sign_delta` (the share of the aligned stretch
+where one side is on a bridge, in a tunnel, off level 0, or on the other side of level 0, and
+the other isn't). The inputs, all optional:
+
+| Column | Side | What |
+|---|---|---|
+| `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Earlier rules win where ranges overlap; a stretch no rule covers has no flag and level 0 |
+| `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road: `bridge`/`tunnel` any value but `no`, `layer` an integer (OSM's tags, for example) |
+| `physical_domains` | road | Which of `bridge`, `tunnel`, `layer` the road's source records, as a list or a comma-separated string |
+
+**A feature is computed only where the road declares its domain.** `physical_domains` says
+the source records that domain, so a missing tag means "not a bridge". Without the
+declaration a missing tag means "unknown", and the feature stays missing: a city's road
+table that never records bridges must not look like ground level everywhere. `layer`
+declares the two level features. Without Overture's columns too, all four are missing.
+
+**Declare domains for OSM ways only** (decided 2026-12-10). The model learned the four
+features from OSM pairs. Given to city road tables that do record bridges or levels, they
+cost recall through their mere presence: with values for Helsinki, Utah and Sydney, missed
+matches there rose from 44 to 85, and 40 of the 43 newly missed pairs had all four deltas at
+exactly 0. Without them, across the cities, the model made 241 wrong matches and missed 303
+(F1 0.8862), against 219 and 315 with them. So leave `physical_domains` empty for any road
+that isn't an OSM way, even where its source records the domain.
+
+Things to know:
+
+- **Ranges are clipped to the alignment.** A segment whose bridge covers 116–134 m of 250 m
+  is on a bridge only where the road overlaps that part. The road's tags cover the whole
+  road; a road whose tags change along its length should be split first.
+- **Relations aren't supported.** A target that is a chain of members, each with its own
+  tags, can't be described by one set of whole-road tags.
+- **Values are missing** where the two lines have no aligned stretch.
+- In Spark, give the road table `bridge`, `tunnel`, `layer` and `physical_domains` columns
+  and the segment table `road_flags` and `level_rules`; `find_nearby_pairs` carries them
+  along. Struct values may arrive as dicts or as Spark `Row`s.
 
 ## Picking links
 
@@ -78,7 +120,7 @@ two hashes collide. The rules, in plain words:
 Things to know:
 
 - **The floor is your policy.** Crosswalk uses 0.5 with its 83-feature model. The
-  34-feature model's probabilities aren't on the same scale, so set the floor from your own
+  engine model's probabilities aren't on the same scale, so set the floor from your own
   labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. In Spark, group the scored pairs by area or tile and run it with
@@ -103,7 +145,8 @@ Things to know:
 | `model` | Loads the model and calibrates its scores |
 | `projection` | Longitude and latitude to metres, per pair or per area |
 | `features` | Aligned pairs to a feature matrix |
-| `contract` | The 34 feature names, in model order, and the segment subtype it takes |
+| `contract` | The feature names in model order (34 pair-local and 4 physical), the feature version, and the segment subtype it takes |
+| `physical` | The bridge, tunnel and level features |
 | `alignment` | Finds the overlap between two lines |
 | `geometry`, `names`, `road_classes` | The features themselves |
 | `kernels` | Compiled helpers |
@@ -113,9 +156,9 @@ Things to know:
 Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
 (`spark_model.json` and `spark_manifest.json`), and the two files in `examples/`.
 
-The examples are 171 made-up pairs with the expected output, features and raw score. They
-cover reversed, partial, curved and very short roads, the far north, the antimeridian and
-unusable input. `tests/engine/test_examples.py` shows how to check against them.
+The examples are 261 made-up pairs with the expected output, features and raw score. They
+cover reversed, partial, curved and very short roads, the far north, the antimeridian,
+unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
@@ -132,12 +175,16 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
-**What the model was trained on.** 4,976 human-labelled pairs from 33 datasets (road,
-sidewalk, cycleway and trail layers from 6 continents) against Overture segments
-(`training_metadata.refit` in the manifest). No automatic examples: the 1,287
-OSM-drift examples that crosswalk's 83-feature model trains on haven't been tested with these
-34 features. Feature version `2026-12-06.1`, features computed from the pinned snapshot S1
-(Overture release 2026-11-18.0). Details: `docs/SPARK_MODEL_CARD.md`.
+**What the model was trained on** (since 2026-12-10). 4,985 human-labelled pairs from 34
+datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
+segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
+together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
+physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
+layer; their physical values are hidden on half of them, so the model also learns to judge
+a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.1`,
+features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
+`docs/SPARK_MODEL_CARD.md`.
 
 **How to retrain** (from a crosswalk checkout; reshipping needs the repo owner's approval):
 
@@ -151,7 +198,7 @@ OSM-drift examples that crosswalk's 83-feature model trains on haven't been test
    them, move the labels to a new snapshot instead
    (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
    `backfill --snapshot`).
-2. `crosswalk export-spark-model --ship`: refits on all labels, writes `spark_model.json` and
+2. `crosswalk export-spark-model --ship`: refits on all labels and the OSM rows, writes `spark_model.json` and
    `spark_manifest.json` into `src/crosswalk/_model/`, and regenerates the model card's
    metrics. It refuses a tree with tracked changes.
 3. `uv run python scripts/build_engine_examples.py`, so `examples/scored_pairs.json` matches
@@ -171,10 +218,8 @@ Overture's transportation jobs run Sedona 1.7.2. `crosswalk_engine.spark` has no
 with it.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
-`contract.FEATURE_NAMES`, or that was saved by a newer XGBoost (or another major version). It
-does not check the manifest's `feature_version`, so a manifest from another feature version
-with the same 34 names loads without an error. Check it yourself if you keep models apart
-from this code.
+`contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from
+`contract.FEATURE_VERSION`, or that was saved by a newer XGBoost (or another major version).
 
 ## Rules for changes
 
@@ -184,7 +229,8 @@ from this code.
   numba cache (`find src engine -name '*.nb[ic]' -delete`). Compiled code in `src` that calls
   it isn't rebuilt by itself.
 - Crosswalk trains on these same functions. A change to any feature value needs a
-  `FEATURE_VERSION` bump and a retrained model.
+  `FEATURE_VERSION` bump (crosswalk's and `contract.FEATURE_VERSION`, kept equal by a test)
+  and a retrained model.
 - After a feature change or a new Spark model, run `scripts/build_engine_examples.py`.
 - Crosswalk's canary cases (`tests/critical/`) fail on any change in the engine's answers.
   Accept a change in `known_failures.toml`, as their README says. Never tune the engine on

@@ -4,6 +4,7 @@ import json
 from importlib.resources import files
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import shapely
@@ -13,6 +14,9 @@ from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: 
 spark_functions = pytest.importorskip("crosswalk_engine.spark")
 
 NAMES = "struct<primary: string, common: map<string, string>>"
+ROAD_FLAGS = "array<struct<values: array<string>, between: array<double>>>"
+LEVEL_RULES = "array<struct<value: int, between: array<double>>>"
+PHYSICAL_ROAD = ("bridge", "tunnel", "layer", "physical_domains")
 
 
 @pytest.fixture(scope="module")
@@ -77,6 +81,37 @@ def test_pairs_only_road_segments(sedona):  # noqa: F811
     assert sorted(row["base_id"] for row in pairs.collect()) == ["road", "x"]
 
 
+def test_physical_columns_reach_the_workers(sedona, model_files):  # noqa: F811
+    """Overture's rules and the road's tags and domains travel with the pairs and are used."""
+    from crosswalk_engine.scoring import pair_features
+
+    road = "LINESTRING (25 70.00001, 25.003 70.00001)"
+    roads = _create_roads(sedona, [("road", road, None, None, "primary", None)]).selectExpr(
+        "*",
+        "'yes' AS bridge",
+        "CAST(NULL AS string) AS tunnel",
+        "'1' AS layer",
+        "array('bridge', 'tunnel', 'layer') AS physical_domains",
+    )
+    segments = _create_roads(
+        sedona, [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
+    ).selectExpr(
+        "*",
+        "array(named_struct('values', array('is_bridge'), 'between', array(0.0D, 0.5D)))"
+        " AS road_flags",
+        "array(named_struct('value', 1, 'between', CAST(NULL AS array<double>))) AS level_rules",
+    )
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    assert {"bridge", "tunnel", "layer", "physical_domains"} <= set(pairs.columns)
+    assert {"base_road_flags", "base_level_rules"} <= set(pairs.columns)
+    for arrow in ("true", "false"):  # without Arrow, structs arrive as Rows
+        sedona.conf.set("spark.sql.execution.arrow.pyspark.enabled", arrow)
+        physical = pair_features(pairs.toPandas()).physical
+        np.testing.assert_allclose(physical, [[0.5, 0.0, 0.0, 0.0]], atol=1e-6, err_msg=arrow)
+    (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
+    assert score["probability"] == score["probability"]  # scored
+
+
 @pytest.mark.parametrize("latitude", [70, -70])
 def test_radius_is_in_metres_on_every_side(sedona, latitude):  # noqa: F811
     metre = 1 / 111_400
@@ -104,12 +139,21 @@ def test_matches_the_published_examples(sedona, model_files):  # noqa: F811
         for column in ("names", "base_names"):
             if isinstance(row[column], str):
                 row[column] = {"primary": row[column], "common": None}
+        # The physical inputs, where an example has them (one Spark type per column).
+        domains = row.get("physical_domains")
+        row["physical_domains"] = domains.split(",") if isinstance(domains, str) else domains
+        for column in (*PHYSICAL_ROAD, "base_road_flags", "base_level_rules"):
+            row.setdefault(column, None)
         rows.append(row)
     sides = [
         f"{p}id string, {p}geometry binary, {p}names {NAMES}, {p}class string, {p}subclass string"
         for p in ("", "base_")
     ]
-    pairs = sedona.createDataFrame(rows, ", ".join(sides)).repartition(3)
+    physical = [
+        "bridge string, tunnel string, layer string, physical_domains array<string>",
+        f"base_road_flags {ROAD_FLAGS}, base_level_rules {LEVEL_RULES}",
+    ]
+    pairs = sedona.createDataFrame(rows, ", ".join([*sides, *physical])).repartition(3)
     scored = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
     actual = {row["id"]: row.asDict() for row in scored}
     assert len(actual) == len(examples)

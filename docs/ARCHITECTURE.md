@@ -25,7 +25,7 @@ There are two implementations of this, sharing the alignment and pair-local feat
 | | The engine | The lab pipeline |
 |---|---|---|
 | Code | `engine/crosswalk_engine/` | `src/crosswalk/` (`crosswalk stitch`, `crosswalk factory`) |
-| Features | 34 pair-local (`crosswalk_engine.contract.FEATURE_NAMES`) | 83 (`config.FEATURE_COLUMNS`): the 34 plus network context |
+| Features | 38 (`crosswalk_engine.contract.MODEL_FEATURE_NAMES`): 34 pair-local plus 4 physical | 83 (`config.FEATURE_COLUMNS`): the 34 plus network context |
 | Model | `spark_model.json` + `spark_manifest.json` | `matcher_model_combined.joblib` |
 | Link picking | interval assignment (`links.pick_links`) | grouping optimizer (default) or the engine's interval assignment |
 | Runs on | pandas, or Spark workers | one machine, with a process pool |
@@ -41,10 +41,20 @@ The lab computes the 34 pair-local features with the engine's own functions
 2026-12-08). It never imports `crosswalk`, and ships inside the `crosswalk-py` wheel. Its own
 [README](../engine/README.md) is the reference; in short:
 
-- **Pair-local.** Each score depends only on the two lines, their names and their classes. No
-  network, spatial index or file access, so pairs can be split across Spark workers freely.
+- **Pair-local.** Each score depends only on the two lines, their names and their classes,
+  and optionally their bridge, tunnel and level values. No network, spatial index or file
+  access, so pairs can be split across Spark workers freely.
+- **Physical features** (`physical.py`, 2026-12-10): the share of the aligned stretch where
+  one side is on a bridge, in a tunnel, off level 0 or across level 0 and the other isn't.
+  Overture's `road_flags`/`level_rules` ranges are clipped to the alignment; the road's
+  `bridge`/`tunnel`/`layer` tags cover the whole road. Each is computed only where the road
+  declares the domain (`physical_domains`), otherwise missing. Only OSM ways declare it
+  (the presence effect, decided 2026-12-10): in the lab, only the automatic OSM rows in
+  `labels/auto` carry physical values, and city labels read NaN in training and evaluation
+  even where a dataset's YAML maps bridge, tunnel or level columns. The 83-feature model
+  doesn't use them.
 - `scoring.score_pairs(pairs, model)` takes WKB lines in longitude and latitude, projects each
-  pair to metres in the segment's UTM zone, aligns it, computes the 34 features, and returns
+  pair to metres in the segment's UTM zone, aligns it, computes the 38 features, and returns
   `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`).
 - **It always calibrates.** `probability` is the raw score through the manifest's isotonic map
   (`model.MatchModel.calibrate`). The manifest's `calibration.applied: false` only says the
@@ -52,7 +62,7 @@ The lab computes the 34 pair-local features with the engine's own functions
 - `spark.find_nearby_pairs` and `spark.score_nearby_pairs` do the same from two Spark tables
   with Sedona.
 - `links.pick_links` picks links among the scored pairs of one area (see "Link picking").
-- `engine/examples/` holds 171 made-up pairs with expected features, raw scores and
+- `engine/examples/` holds 261 made-up pairs with expected features, raw scores and
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
@@ -63,16 +73,16 @@ the engine.
 ## The two models
 
 Both are committed under `src/crosswalk/_model/`, ship in the wheel, and carry
-`feature_version` 2026-12-06.1. CI keeps them in step with `config.FEATURE_VERSION`
+`feature_version` 2026-12-10.1. CI keeps them in step with `config.FEATURE_VERSION`
 (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
 below are from each artifact's `training_metadata`.
 
-| | 83-feature model | 34-feature (Spark) model |
+| | 83-feature model | Engine (Spark) model, 38 features |
 |---|---|---|
 | File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
 | Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
-| Trained on | 4,976 human labels from 33 datasets **and** 1,287 automatic OSM-drift examples (6,263 rows) | the same 4,976 human labels only |
-| Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows |
+| Trained on | 4,985 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,272 rows) | the same 4,985 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
+| Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of human rows only |
 | Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
 | Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
 | Description | this document | [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md) |
@@ -84,7 +94,10 @@ Things to know:
 - **The OSM-drift examples** (`labels/auto/osm_drift`, decided 2026-12-07) are pairs of an OSM
   way that changed between July and November 2026 and an Overture segment, with the verdict
   taken from OSM history and Overture's `sources`. Nobody labelled them. They never enter a
-  holdout or the evaluation harness. They haven't been tested with the 34 features.
+  holdout. Since 2026-12-10 the engine model trains on them too, with the physical-feature
+  study's OSM pairs (`labels/auto/osm_physical`, `labeling/osm_physical.py`);
+  `crosswalk eval --feature-set spark` adds those rows to every fold's training set, never
+  from a region the fold scores.
 - **The 83-feature model stays in production for now** (Brad, 2026-12-07). The plan is to
   retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
   harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned

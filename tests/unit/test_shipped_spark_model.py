@@ -7,7 +7,7 @@ the package (``from crosswalk.spark import spark_model_json, spark_manifest``)
 instead of hand-copying stale files.
 
 The danger mirrors the combined-model case (``test_shipped_model.py``): if
-``FEATURE_VERSION`` or ``SPARK_PORTABLE_FEATURES`` change without re-exporting,
+``FEATURE_VERSION`` or ``ENGINE_MODEL_FEATURES`` change without re-exporting,
 the shipped Spark artifact scores against a stale feature contract with no
 runtime guard (the Spark scorer just broadcasts ``manifest["features"]``).
 
@@ -24,8 +24,8 @@ import numpy as np
 import pytest
 
 from crosswalk.config import (
+    ENGINE_MODEL_FEATURES,
     FEATURE_VERSION,
-    SPARK_PORTABLE_FEATURES,
     SPARK_PORTABLE_XGB_PARAMS,
     bundled_spark_manifest_path,
     bundled_spark_model_path,
@@ -61,16 +61,16 @@ def test_shipped_spark_manifest_feature_version_in_lockstep(shipped_manifest):
 
 
 def test_shipped_spark_manifest_features_match_config(shipped_manifest):
-    """Feature list must be exactly SPARK_PORTABLE_FEATURES, order preserved.
+    """Feature list must be exactly ENGINE_MODEL_FEATURES, order preserved.
 
     The Spark scorer broadcasts this list as the column order for the DMatrix,
     so any drift silently misaligns features to the booster.
     """
-    assert shipped_manifest.get("features") == SPARK_PORTABLE_FEATURES, (
-        "Shipped Spark manifest features differ from config.SPARK_PORTABLE_FEATURES "
+    assert shipped_manifest.get("features") == ENGINE_MODEL_FEATURES, (
+        "Shipped Spark manifest features differ from config.ENGINE_MODEL_FEATURES "
         f"(order-sensitive). {_RESHIP}"
     )
-    assert shipped_manifest.get("n_features") == len(SPARK_PORTABLE_FEATURES)
+    assert shipped_manifest.get("n_features") == len(ENGINE_MODEL_FEATURES)
 
 
 def test_shipped_spark_manifest_hyperparams_match_config(shipped_manifest):

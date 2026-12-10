@@ -5,24 +5,13 @@
 # with a one-line reason, in a reviewed PR; that doesn't need the repo owner. Changing a
 # case's expected answer, or adding or removing cases, does (see README.md).
 
-# Stacked roads: the model has no bridge, tunnel, layer or level feature, so roads that line
-# up in plan score as the same road.
-bridge-shanghai-yanan-elevated = "Stacked: the Yan'an elevated expressway above Yan'an Middle Road"
-bridge-cairo-15may-over-26july = "Stacked: the 15 May Bridge above 26 July Street"
+# Stacked roads that still line up as the same road. Since 2026-12-10 the model compares
+# bridge, tunnel and level over the aligned stretch; these remain wrong with the case's tags.
 bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
 bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
-bridge-bangkok-expressway-over-street = "Stacked: the Chaloem Maha Nakhon expressway above Chuea Phloeng Road"
-bridge-capetown-mandela-over-deklerk = "Stacked: Nelson Mandela Boulevard's viaduct above F W de Klerk Boulevard"
-tunnel-casablanca-almohades = "Stacked: Boulevard des Almohades above the Tunnel des Almohades"
 tunnel-casablanca-almohades-rev = "Stacked: the Tunnel des Almohades below Boulevard des Almohades"
-tunnel-santiago-costanera = "Stacked: the Costanera Norte tunnel below Avenida Santa María"
-tunnel-barcelona-ronda-del-mig = "Stacked: Ronda del General Mitre above the covered Ronda del Mig"
-tunnel-montreal-villemarie = "Stacked: Boulevard Robert-Bourassa above the Ville-Marie tunnel"
 samename-chicago-upper-lower-wacker = "Stacked: Upper and Lower Wacker Drive share a name and a plan"
 samename-chicago-lower-upper-wacker = "Stacked: Lower and Upper Wacker Drive share a name and a plan"
-
-# Other.
-samename-beijing-picai-hutong-cycleway = "A cycle track beside the street, with the street's name; the cycle-to-street class penalty is too mild"
 
 # Pair and scene failures go above this point: a line added below the [in_context] header
 # belongs to that table.
@@ -30,5 +19,5 @@ samename-beijing-picai-hutong-cycleway = "A cycle track beside the street, with 
 # test_pair_in_context: each pair case's verdict when links are picked with its context, a
 # canary of its own (README.md). Same rules: a pair case here is recorded as failing in
 # context, and a change in either direction fails CI. Empty on 2026-12-10: every pair holds in
-# context, including the 14 above, where each way's own segment wins.
+# context, including the 5 above, where each way's own segment wins.
 [in_context]

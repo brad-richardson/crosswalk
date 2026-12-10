@@ -1,30 +1,67 @@
-# Spark-Portable 34-Feature XGBoost Model
+# Spark-Portable Engine Model (34 + 4 features)
 
 ## Purpose
 
 Scores a candidate pair (a road and an Overture segment) as match or no match, from the two
-lines and their names and classes alone. It is the model inside `crosswalk_engine`: load it
+lines, their names and classes, and (where given) their bridge, tunnel and level values. It is the model inside `crosswalk_engine`: load it
 with `crosswalk_engine.model.MatchModel.load` and score with `crosswalk_engine.scoring.score_pairs`,
 or with `crosswalk_engine.spark` on Spark workers (see [`engine/README.md`](../engine/README.md)).
 `crosswalk stitch` doesn't use it: the lab's pipeline uses the 83-feature model.
 
-Trained on human labels only. The shipped model was refit on all 4,976 human labels from 33
-datasets; the 1,287 automatic OSM-drift examples that the 83-feature model also trains on
-haven't been tested with these 34 features (`spark_manifest.json`, `training_metadata.refit`).
+Since 2026-12-10 it has 38 features: the 34 pair-local ones below and 4 physical deltas
+(`bridge_fraction_delta`, `tunnel_fraction_delta`, `vertical_nonzero_fraction_delta`,
+`vertical_sign_delta`, from `crosswalk_engine.physical`). The physical ones compare Overture's
+`road_flags`/`level_rules` with the road's bridge/tunnel/layer tags over the aligned stretch,
+and are given for OSM ways only (engine README, "Bridges, tunnels and levels"); elsewhere
+they are missing and the model uses the other 34.
+
+**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,985 human labels
+from 34 datasets, plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
+(`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
+physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
+the human rows (half drift, half source-linked), and their physical values are hidden on
+half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human (city)
+rows have no physical values, even for datasets whose YAML maps bridge, tunnel or level
+columns. The calibration map is fitted on human rows only. The "48764
+labels" in the generated block counts the OSM rows; the holdout and CV numbers are on human
+rows.
+
+**Gates at the 2026-12-10 reship** (3 seeds, LORO, feature-study holdout excluded, raw scores
+at 0.5; city rows are the 4,066 pairs every run scores):
+
+| | Before (34 features, human only) | Alignment fixes only | Physical for city datasets too (not shipped) | This model (physical for OSM only) |
+|---|---|---|---|---|
+| City wrong matches / missed / F1 | 300 / 262 / 0.8849 | 316 / 261 / 0.8822 | 219 / 315 / 0.8875 | 241 / 303 / 0.8862 |
+| OSM drift wrong / missed (production 282 wrong) | | | 171 / 106 | 129 / 159 |
+| OSM ref-chain wrong (production 140) | | | 51 | 34 |
+| OSM source-linked wrong (stacked negatives) | | | 592 (49) | 400 (28) |
+| Canary pair cases failing | 14 | | 10 | 5 |
+
+"Alignment fixes only" is the 34 features at feature version 2026-12-10.1, human labels only.
+**Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
+level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
+physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
+and those matches lost 0.109 in probability on average from the values' presence alone (the
+presence effect in the study's proxy check; in training the values mostly come with OSM
+rows). Without them the model makes 22 more wrong city matches but misses 12 fewer, makes
+fewer wrong matches on every OSM set (drift recall drops from 0.972 to 0.958), and passes
+more canaries. The drift and chain numbers come from
+`research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
+values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
 
 ## Model Details
 
 - **Algorithm:** XGBoost binary classifier
 <!-- BEGIN GENERATED METRICS (crosswalk export-spark-model --ship) -->
 - **Trees:** 168, max_depth 9
-- **Holdout match F1:** 0.926 raw / 0.923 production (seed-42 segment-grouped holdout, test_size 0.2)
-- **CV F1 (match class):** 0.926 ± 0.010 (segment-grouped CV, training rows only)
-- **Calibration (holdout ECE):** 0.0361 raw -> 0.0258 isotonic
-- **Shipped model:** refit on all 4976 labels (4976 human, 0 agent); the holdout and CV numbers above come from the reporting model trained on 3964 of 4976 human labels
-- **Datasets:** 33
-- **Feature version:** 2026-12-06.1
-- **Contract version:** 34f-5f053f5dbaf3
-- **Source commit:** 4857211fc8d7c3a5b0a46db308cfb470e78b4264 (exported 2026-12-06)
+- **Holdout match F1:** 0.922 raw / 0.921 production (seed-42 segment-grouped holdout, test_size 0.2)
+- **CV F1 (match class):** 0.915 ± 0.012 (segment-grouped CV, training rows only)
+- **Calibration (holdout ECE):** 0.0283 raw -> 0.0182 isotonic
+- **Shipped model:** refit on all 48764 labels (4985 human, 0 agent); the holdout and CV numbers above come from the reporting model trained on 3996 of 4985 human labels
+- **Datasets:** 36
+- **Feature version:** 2026-12-10.1
+- **Contract version:** 38f-f9c92f1bd9ee
+- **Source commit:** 2d61c177e43d112a804d27115a3f9f9ac1d20b49 (exported 2026-12-10)
 <!-- END GENERATED METRICS -->
 
 Measured separately (not regenerated by the export):

@@ -141,11 +141,23 @@ def compute_name_similarity(name_a: str | None, name_b: str | None) -> dict[str,
     return result
 
 
+def as_struct(value: Any) -> Any:
+    """A struct as a plain dict: Spark ``Row`` objects (from ``toPandas`` without Arrow) too.
+
+    A ``Row`` is a tuple with ``asDict``; nested rows become dicts as well. Anything else is
+    returned unchanged.
+    """
+    if not isinstance(value, Mapping) and callable(getattr(value, "asDict", None)):
+        return value.asDict(recursive=True)
+    return value
+
+
 def extract_name_variants(names: Any) -> list[str]:
     """List every distinct name in an Overture ``names`` struct: primary, common, then rules.
 
     ``common`` may be a mapping or a list of (language, name) pairs, as Arrow returns maps.
     """
+    names = as_struct(names)
     if not isinstance(names, Mapping):
         return []
     common = names.get("common")
@@ -158,7 +170,7 @@ def extract_name_variants(names: Any) -> list[str]:
     rules = names.get("rules")
     if not isinstance(rules, Iterable) or isinstance(rules, str):
         rules = ()
-    ruled = [rule.get("value") for rule in rules if isinstance(rule, Mapping)]
+    ruled = [r.get("value") for r in map(as_struct, rules) if isinstance(r, Mapping)]
 
     variants: dict[str, str] = {}
     for value in [names.get("primary"), *translated, *ruled]:
@@ -175,6 +187,7 @@ def resolve_best_name_variant(
     This lets a road named in Chinese and English match a source that has only one of them.
     When a side has no names, the other side's primary name is returned.
     """
+    ref_names, target_names = as_struct(ref_names), as_struct(target_names)
     best_ref = ref_names.get("primary") if isinstance(ref_names, Mapping) else None
     best_target = target_names.get("primary") if isinstance(target_names, Mapping) else None
     ref_variants, target_variants = (

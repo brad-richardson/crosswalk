@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import shapely
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import MODEL_FEATURE_NAMES, PHYSICAL_DOMAINS
 from crosswalk_engine.features import PairFeatures, Roads, compute_features
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
@@ -133,6 +133,7 @@ def build_pairs() -> pd.DataFrame:
                         "base_subclass": base_subclass,
                     }
                 )
+    rows += physical_rows(rng)
     for case, wkt in {
         "missing": None,
         "empty": "LINESTRING EMPTY",
@@ -147,18 +148,84 @@ def build_pairs() -> pd.DataFrame:
     return pairs.where(pairs.notna(), None)
 
 
+# Physical evidence (crosswalk_engine.physical): a 250 m segment with a bridge at level 1 over
+# 116-134 m, against roads over its ground part or its bridge, with and without tags, and with
+# only some domains declared. Rows without these columns score as before.
+SEGMENT_FLAGS = [{"values": ["is_bridge"], "between": [116 / 250, 134 / 250]}]
+SEGMENT_LEVELS = [{"value": 1, "between": [116 / 250, 134 / 250]}]
+PHYSICAL_ROADS = {
+    "ground_way_on_ground_part": ([(-20, 1.5), (40, 2.5), (100, 1.5)], None, None, None),
+    "bridge_way_on_bridge": ([(105, 1.5), (125, 2.5), (145, 1.5)], "yes", None, "1"),
+    "ground_way_under_bridge": ([(105, 1.5), (125, 2.5), (145, 1.5)], None, None, None),
+    "tunnel_way_under_bridge": ([(105, 1.5), (125, 2.5), (145, 1.5)], None, "yes", "-1"),
+    "whole_street": ([(0, 1.5), (250, 1.5)], None, None, None),
+}
+DECLARED = {
+    "osm": list(PHYSICAL_DOMAINS),
+    "bridge_only": "bridge",
+    "layer_only": ["layer"],
+    "nothing": None,
+}
+
+
+def physical_rows(rng: random.Random) -> list[dict]:
+    rows = []
+    segment = LineString([(0, 0), (250, 0)])
+    for place_name in ("mid_latitude", "far_north"):
+        angle = rng.uniform(0, 360)
+        base = rotate(segment, angle, origin=(0, 0))
+        for road_name, (coords, bridge, tunnel, layer) in PHYSICAL_ROADS.items():
+            road = rotate(LineString(coords), angle, origin=(0, 0))
+            for declared_name, domains in DECLARED.items():
+                rows.append(
+                    {
+                        "case": f"physical/{place_name}/{road_name}/{declared_name}",
+                        "geometry": to_degrees(road, PLACES[place_name]).wkt,
+                        "base_geometry": to_degrees(base, PLACES[place_name]).wkt,
+                        "names": None,
+                        "base_names": None,
+                        "class": "primary",
+                        "base_class": "primary",
+                        "subclass": None,
+                        "base_subclass": None,
+                        "bridge": bridge,
+                        "tunnel": tunnel,
+                        "layer": layer,
+                        "physical_domains": domains,
+                        "base_road_flags": SEGMENT_FLAGS,
+                        "base_level_rules": SEGMENT_LEVELS,
+                    }
+                )
+    return rows
+
+
 def to_json_value(value):
     """Return plain JSON types, with null for anything missing."""
     if isinstance(value, np.generic):
         value = value.item()
-    return None if value is pd.NA or value != value else value
+    if isinstance(value, (list, dict)):
+        return value
+    return None if value is None or value is pd.NA or value != value else value
 
 
 def compute_pairs(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame) -> PairFeatures:
-    """Compute the features of projected lines, with names and classes from ``pairs``."""
+    """Compute the features of lines already projected to metres, with the other columns."""
+
+    def column(name):
+        return pairs[name].to_list() if name in pairs else None
+
     return compute_features(
-        Roads(ref, *(pairs[f"base_{c}"].to_list() for c in ("names", "class", "subclass"))),
-        Roads(target, *(pairs[c].to_list() for c in ("names", "class", "subclass"))),
+        Roads(
+            ref,
+            *(column(f"base_{c}") for c in ("names", "class", "subclass")),
+            road_flags=column("base_road_flags"),
+            level_rules=column("base_level_rules"),
+        ),
+        Roads(
+            target,
+            *(column(c) for c in ("names", "class", "subclass")),
+            **{c: column(c) for c in ("bridge", "tunnel", "layer", "physical_domains")},
+        ),
     )
 
 
@@ -178,7 +245,11 @@ def find_stable(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame, model:
             for a in result.alignments
         ]
         return np.column_stack(
-            [model.predict_raw_scores(result.matrix), np.array(overlaps), result.matrix]
+            [
+                model.predict_raw_scores(result.model_matrix),
+                np.array(overlaps),
+                result.model_matrix,
+            ]
         )
 
     def shake(lines, size):
@@ -186,7 +257,7 @@ def find_stable(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame, model:
 
     expected = measure(ref, target)
     # A third of what tests/engine/test_examples.py allows, for scores and overlaps, then features.
-    tolerance = np.repeat([3e-7, 3e-5], [5, len(FEATURE_NAMES)])
+    tolerance = np.repeat([3e-7, 3e-5], [5, len(MODEL_FEATURE_NAMES)])
     stable = np.ones(len(pairs), dtype=bool)
     for i in range(DRAWS):
         size = (2e-9, 2e-8)[i % 2]
@@ -210,17 +281,17 @@ def main() -> None:
     for column in ("geometry", "base_geometry"):
         pairs[column] = shapely.to_wkb(shapely.from_wkt(pairs[column])).astype(object)
     scored = score_pairs(pairs, model)
-    matrix = compute_pairs(ref, target, pairs).matrix
+    matrix = compute_pairs(ref, target, pairs).model_matrix
     raw_scores = model.predict_raw_scores(matrix)
 
     records = []
     for i, row in enumerate(inputs.to_dict("records")):
         case = row.pop("case")
         expected = scored.iloc[i].drop(["id", "base_id"]).to_dict()
-        features = dict(zip(FEATURE_NAMES, matrix[i], strict=True))
+        features = dict(zip(MODEL_FEATURE_NAMES, matrix[i], strict=True))
         record = {
             "case": case,
-            "input": row,
+            "input": {k: to_json_value(v) for k, v in row.items()},
             "output": {k: to_json_value(v) for k, v in expected.items()},
             "raw_score": to_json_value(raw_scores[i]),
             "features": {k: to_json_value(v) for k, v in features.items()},

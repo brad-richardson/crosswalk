@@ -119,4 +119,6 @@ done
 uv run python research/osm_drift_examples_2026-12/select_examples.py labels/auto/osm_drift/data.parquet
 ```
 
+To keep the committed examples and only recompute their features (after a `FEATURE_VERSION` bump), run `refresh_features.py labels/auto/osm_drift/data.parquet` instead of `select_examples.py`.
+
 Planet files and Overture releases go offline after a while, so keep the extracts. The evaluation scripts aren't in the repo: they read local snapshots and planet extracts.

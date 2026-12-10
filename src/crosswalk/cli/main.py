@@ -1398,10 +1398,13 @@ def register_commands(app: typer.Typer) -> None:
             "tracked changes.",
         ),
     ):
-        """Train and export a Spark-portable XGBoost model for Overture matching.
+        """Train and export the engine's (Spark-portable) XGBoost model.
 
-        Trains on config.SPARK_PORTABLE_FEATURES (34 of 83) and exports as
-        XGBoost-native JSON loadable by the Spark MatchLayerToNetworkV2 job.
+        Trains on config.ENGINE_MODEL_FEATURES: the 34 pair-local features of the 83
+        (config.SPARK_PORTABLE_FEATURES) and the engine's 4 physical deltas. Training rows
+        are the human labels and the engine's automatic OSM rows (labels/auto/osm_drift and
+        labels/auto/osm_physical: weighted to total the human rows' weight, with physical
+        values hidden on half of them). Exports XGBoost-native JSON for crosswalk_engine.
 
         Those 34 are a value-selected subset of the ~45 features computable from
         aligned geometry pairs alone; being omitted does not mean a feature is
@@ -1422,6 +1425,7 @@ def register_commands(app: typer.Typer) -> None:
         import xgboost as xgb
 
         from ..config import (
+            ENGINE_MODEL_FEATURES,
             FEATURE_COLUMNS,
             SPARK_PORTABLE_FEATURES,
             SPARK_PORTABLE_XGB_PARAMS,
@@ -1437,7 +1441,7 @@ def register_commands(app: typer.Typer) -> None:
         exclude_features = [f for f in FEATURE_COLUMNS if f not in SPARK_PORTABLE_FEATURES]
 
         console.print(
-            f"[blue]Training Spark-portable model ({len(SPARK_PORTABLE_FEATURES)} features)...[/blue]"
+            f"[blue]Training the engine model ({len(ENGINE_MODEL_FEATURES)} features)...[/blue]"
         )
         console.print(
             f"[dim]Excluding {len(exclude_features)} features requiring topology/graph/spatial-index[/dim]"
@@ -1451,6 +1455,21 @@ def register_commands(app: typer.Typer) -> None:
                 console.print(f"[red]--ship needs the model card at {card}[/red]")
                 raise typer.Exit(1)
 
+        from ..labeling.osm_physical import engine_osm_examples_present
+
+        osm_examples = engine_osm_examples_present(labels_dir)
+        if not osm_examples:
+            if ship:
+                console.print(
+                    f"[red]--ship needs the engine's OSM examples under {labels_dir}/auto "
+                    "(osm_drift and osm_physical)[/red]"
+                )
+                raise typer.Exit(1)
+            console.print(
+                f"[yellow]No engine OSM examples under {labels_dir}/auto: "
+                "training on human labels only[/yellow]"
+            )
+
         # Train with Spark-portable hyperparams (tuned for the 34-feature subset)
         matcher = MLMatcher()
         metrics = matcher.train(
@@ -1460,6 +1479,8 @@ def register_commands(app: typer.Typer) -> None:
             exclude_features=exclude_features,
             seed=seed,
             refit_full=ship,
+            osm_examples=osm_examples,
+            engine_physical=True,
             **SPARK_PORTABLE_XGB_PARAMS,
         )
 

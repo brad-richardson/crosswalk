@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
-from ..config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
-from .folds import Fold, make_folds
+from ..config import ENGINE_PHYSICAL_FEATURES, FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
+from .folds import KFOLD_SCHEMES, Fold, make_folds
 from .holdout import check_no_holdout_city_overlap, excluded_datasets
 from .regions import dataset_geography
 
@@ -32,11 +32,42 @@ class EvalFrame:
     y: np.ndarray
     feature_names: list[str]
 
-    def columns(self, names: list[str]) -> np.ndarray:
+    def columns(self, names: list[str]) -> np.ndarray:  # noqa: D102
         missing = [n for n in names if n not in self.feature_names]
         if missing:
             raise ValueError(f"Features not in the frame: {missing}")
         return np.array([self.feature_names.index(n) for n in names])
+
+
+@dataclass
+class ExtraTrainingRows:
+    """Rows that only ever train (the engine model's automatic OSM rows), never score.
+
+    ``X`` has the frame's ``feature_names`` columns. A fold leaves out the rows whose
+    ``region`` is the region of any of its test rows, so no OSM area near a held-out city
+    trains its fold. Each fold weighs them with ``labeling.osm_physical.osm_weights``
+    against its own human training rows.
+    """
+
+    X: np.ndarray
+    y: np.ndarray
+    region: np.ndarray
+    group: np.ndarray
+
+
+def engine_osm_rows(labels_dir: str | Path, feature_names: list[str]) -> ExtraTrainingRows:
+    """The engine model's OSM training rows (physical values hidden on half), as extra rows."""
+    from ..labeling.osm_physical import load_engine_osm_examples
+    from ..matching.ml import MLMatcher
+
+    rows = load_engine_osm_examples(labels_dir)
+    X = MLMatcher()._cap_infinities(rows.reindex(columns=feature_names).to_numpy(np.float32))
+    return ExtraTrainingRows(
+        X=X,
+        y=(rows["label"] == "match").astype(int).to_numpy(),
+        region=rows["region"].astype(str).to_numpy(),
+        group=rows["osm_group"].to_numpy(),
+    )
 
 
 def _pair_midpoints(labels_dir: Path, meta: pd.DataFrame) -> pd.DataFrame:
@@ -113,7 +144,10 @@ def load_eval_frame(
     df = _canonicalize_training_frame(df, source="Evaluation").reset_index(drop=True)
 
     # Like train(): a missing feature column is an error unless it is pending backfill.
-    missing = sorted(set(names) - set(df.columns) - PENDING_BACKFILL_FEATURES)
+    # The engine's physical features are for OSM targets only: city labels read NaN.
+    df[ENGINE_PHYSICAL_FEATURES] = np.nan
+    optional = PENDING_BACKFILL_FEATURES
+    missing = sorted(set(names) - set(df.columns) - optional)
     if missing:
         raise ValueError(
             f"Labels are missing {len(missing)} features: {missing}. Run crosswalk backfill."
@@ -172,14 +206,38 @@ def _xgb_params(base: dict[str, Any] | None, seed: int, y_train: np.ndarray) -> 
 
 
 def _fit_fold(
-    X, y, fold: Fold, cols: np.ndarray, params, seed: int
+    X,
+    y,
+    fold: Fold,
+    cols: np.ndarray,
+    params,
+    seed: int,
+    extra: ExtraTrainingRows | None = None,
+    test_regions: frozenset[str] = frozenset(),
 ) -> tuple[np.ndarray, np.ndarray]:
     import xgboost as xgb
 
     if not len(fold.test_idx) or len(np.unique(y[fold.train_idx])) < 2:
         return fold.test_idx, np.full(len(fold.test_idx), np.nan)
-    model = xgb.XGBClassifier(**_xgb_params(params, seed, y[fold.train_idx]))
-    model.fit(X[np.ix_(fold.train_idx, cols)], y[fold.train_idx], verbose=False)
+    X_train, y_train = X[np.ix_(fold.train_idx, cols)], y[fold.train_idx]
+    fit_kwargs = {}
+    if extra is not None:
+        from ..labeling.osm_physical import osm_weights
+
+        keep = ~np.isin(extra.region, list(test_regions))
+        weights = np.concatenate(
+            [np.ones(len(y_train), np.float32), osm_weights(extra.group[keep], len(y_train))]
+        )
+        X_train = np.concatenate([X_train, extra.X[np.ix_(keep, cols)]])
+        y_train = np.concatenate([y_train, extra.y[keep]])
+        fit_kwargs["sample_weight"] = weights
+    params = _xgb_params(params, seed, y_train)
+    if extra is not None:  # balance classes by weight, as train() does by count
+        positive = fit_kwargs["sample_weight"][y_train == 1].sum()
+        negative = fit_kwargs["sample_weight"][y_train == 0].sum()
+        params["scale_pos_weight"] = float(negative / positive) if positive else 1.0
+    model = xgb.XGBClassifier(**params)
+    model.fit(X_train, y_train, verbose=False, **fit_kwargs)
     return fold.test_idx, model.predict_proba(X[np.ix_(fold.test_idx, cols)])[:, 1]
 
 
@@ -193,11 +251,13 @@ def run_oof(
     k: int = 5,
     manifest: dict | None = None,
     n_workers: int | None = None,
+    extra: ExtraTrainingRows | None = None,
 ) -> np.ndarray:
     """Seed-averaged out-of-fold P(match) for every row of ``frame`` under ``scheme``.
 
     Raw (uncalibrated) probabilities, so feature and parameter comparisons aren't
-    confounded by calibration.
+    confounded by calibration. ``extra`` rows join every fold's training (see
+    :class:`ExtraTrainingRows`).
     """
     import os
 
@@ -205,12 +265,26 @@ def run_oof(
 
     if not seeds:
         raise ValueError("run_oof needs at least one seed")
+    if extra is not None and scheme in KFOLD_SCHEMES:
+        raise ValueError(
+            f"extra rows are kept out of a fold by region; {scheme} folds span every region"
+        )
     cols = frame.columns(list(features or frame.feature_names))
     folds = make_folds(frame, scheme, k=k, manifest=manifest)
     workers = n_workers or min(8, os.cpu_count() or 1)
     jobs = [(fold, seed) for seed in seeds for fold in folds]
     results = Parallel(n_jobs=workers)(
-        delayed(_fit_fold)(frame.X, frame.y, fold, cols, params, seed) for fold, seed in jobs
+        delayed(_fit_fold)(
+            frame.X,
+            frame.y,
+            fold,
+            cols,
+            params,
+            seed,
+            extra,
+            frozenset(frame.meta["region"].to_numpy()[fold.test_idx].astype(str)),
+        )
+        for fold, seed in jobs
     )
     total = np.zeros(len(frame.y))
     count = np.zeros(len(frame.y))

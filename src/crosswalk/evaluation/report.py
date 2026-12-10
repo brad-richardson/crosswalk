@@ -10,13 +10,16 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from loguru import logger
 
 from ..config import (
+    ENGINE_MODEL_FEATURES,
+    ENGINE_PHYSICAL_FEATURES,
     FEATURE_COLUMNS,
     FEATURE_VERSION,
-    SPARK_PORTABLE_FEATURES,
     SPARK_PORTABLE_XGB_PARAMS,
 )
+from ..labeling.osm_physical import engine_osm_examples_present
 from .folds import (
     KFOLD_SCHEMES,
     build_manifest,
@@ -26,14 +29,16 @@ from .folds import (
     pair_keys,
     without_datasets,
 )
-from .harness import base_xgb_params, load_eval_frame, run_oof
+from .harness import base_xgb_params, engine_osm_rows, load_eval_frame, run_oof
 from .holdout import excluded_datasets, holdout_record
 from .metrics import summarize
 
-FEATURE_SETS = {"full": list(FEATURE_COLUMNS), "spark": list(SPARK_PORTABLE_FEATURES)}
+FEATURE_SETS = {"full": list(FEATURE_COLUMNS), "spark": list(ENGINE_MODEL_FEATURES)}
 #: The XGBoost parameters each feature set is fitted with, by name: the 83 with the native
-#: model's ``DEFAULT_XGB_PARAMS``, the 34 with ``SPARK_PORTABLE_XGB_PARAMS`` over those
-#: defaults, as ``crosswalk export-spark-model`` fits the shipped Spark model.
+#: model's ``DEFAULT_XGB_PARAMS``, the engine's 38 with ``SPARK_PORTABLE_XGB_PARAMS`` over
+#: those defaults, as ``crosswalk export-spark-model`` fits the shipped Spark model. The
+#: spark set also trains each fold on the engine's automatic OSM rows, as that model does
+#: (``harness.ExtraTrainingRows``); only human labels are scored.
 FEATURE_SET_PARAMS: dict[str, tuple[str, dict[str, Any] | None]] = {
     "full": ("DEFAULT_XGB_PARAMS", None),
     "spark": ("SPARK_PORTABLE_XGB_PARAMS", dict(SPARK_PORTABLE_XGB_PARAMS)),
@@ -127,9 +132,26 @@ def run_scheme_eval(
         raise ValueError(f"Unknown feature set {feature_set!r}; choose from {list(FEATURE_SETS)}")
     if n_seeds < 1:
         raise ValueError("--seeds must be at least 1")
-    frame = load_eval_frame(labels_dir, include_holdout=include_holdout)
-    holdout = holdout_record(labels_dir, include_holdout)
+    frame = load_eval_frame(
+        labels_dir,
+        feature_names=[*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES],
+        include_holdout=include_holdout,
+    )
     kfold = scheme in KFOLD_SCHEMES
+    extra = None
+    if feature_set == "spark":
+        if kfold:
+            # OSM rows are kept out of a fold by region, and a k-fold test fold spans every
+            # region: almost none would remain, at the whole OSM weight.
+            logger.warning(
+                f"--scheme {scheme} trains on human labels only; the engine model also "
+                "trains on OSM rows, so use --scheme loro, locity or lodo to measure it"
+            )
+        elif engine_osm_examples_present(labels_dir):
+            extra = engine_osm_rows(labels_dir, frame.feature_names)
+        else:
+            logger.warning(f"No engine OSM examples under {labels_dir}/auto: human labels only")
+    holdout = holdout_record(labels_dir, include_holdout)
     mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
     manifest = load_manifest(mpath) if kfold else None
     # Left-out datasets' frozen pairs are absent on purpose, not "no longer labelled".
@@ -144,11 +166,13 @@ def run_scheme_eval(
         seeds=seeds,
         k=k,
         manifest=manifest,
+        extra=extra,
     )
     scored = np.isfinite(probs)
     meta, y, p = frame.meta[scored].reset_index(drop=True), frame.y[scored], probs[scored]
     summary = summarize(meta, y, p, n_boot=n_boot)
     summary["n_unscored"] = int((~scored).sum())
+    summary["osm_training_rows"] = 0 if extra is None else int(len(extra.y))
     oof = frame.meta[["dataset", "gers_id", "target_id", "region", "city"]].copy()
     oof["pair_key"] = pair_keys(frame.meta)
     oof["label"] = frame.y
@@ -190,7 +214,12 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "xgb_params_name": result.params_name,
         "xgb_params": result.xgb_params,
         "xgb_per_fold": "objective binary:logistic, eval_metric logloss, random_state = seed, "
-        "n_jobs 1, scale_pos_weight = negatives / positives in the training fold",
+        "n_jobs 1, scale_pos_weight = negatives / positives in the training fold"
+        + (
+            " (by weight); the engine's OSM rows train every fold outside their region"
+            if result.feature_set == "spark"
+            else ""
+        ),
         "n_seeds": result.n_seeds,
         "k": result.k,
         "threshold": 0.5,
@@ -204,6 +233,7 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "manifest_coverage": result.manifest_coverage,
         **result.holdout,
         "n_unscored": s["n_unscored"],
+        "osm_training_rows": s.get("osm_training_rows", 0),
         "n_regions": s["n_regions"],
         "n_datasets": s["n_datasets"],
         "pooled": s["pooled"],

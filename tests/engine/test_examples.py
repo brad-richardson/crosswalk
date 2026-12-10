@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
@@ -60,16 +60,35 @@ def test_features_and_raw_scores(examples, pairs, model):
             for column in ("base_geometry", "geometry")
         )
     )
+
+    def column(name):
+        return pairs[name].to_list()
+
     matrix = compute_features(
-        Roads(ref, *(pairs[f"base_{c}"].to_list() for c in ("names", "class", "subclass"))),
-        Roads(target, *(pairs[c].to_list() for c in ("names", "class", "subclass"))),
-    ).matrix
-    for k, name in enumerate(FEATURE_NAMES):
+        Roads(
+            ref,
+            *(column(f"base_{c}") for c in ("names", "class", "subclass")),
+            road_flags=column("base_road_flags"),
+            level_rules=column("base_level_rules"),
+        ),
+        Roads(
+            target,
+            *(column(c) for c in ("names", "class", "subclass")),
+            **{c: column(c) for c in ("bridge", "tunnel", "layer", "physical_domains")},
+        ),
+    ).model_matrix
+    for k, name in enumerate(MODEL_FEATURE_NAMES):
         expected = np.array([example["features"][name] for example in examples], dtype=float)
         message = f"{name}: {REGENERATE}"
         np.testing.assert_allclose(matrix[:, k], expected, rtol=1e-6, atol=1e-4, err_msg=message)
     raw_scores = np.array([example["raw_score"] for example in examples], dtype=float)
     np.testing.assert_allclose(model.predict_raw_scores(matrix), raw_scores, atol=1e-6)
+
+
+def test_physical_examples_are_present(examples):
+    physical = [e for e in examples if e["input"].get("physical_domains") is not None]
+    assert physical, REGENERATE
+    assert any(e["features"]["bridge_fraction_delta"] is not None for e in physical)
 
 
 def test_batches_do_not_affect_results(pairs, model):
