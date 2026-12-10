@@ -612,6 +612,27 @@ SPARK_PORTABLE_XGB_PARAMS: dict[str, float | int] = {
     "max_bin": 164,
 }
 
+# XGBoost ``scale_pos_weight`` (the weight on the match class), pinned per model.
+#
+# Training used to recompute it as no_match / match from the labels it was given
+# (by row weight for the engine model), so every round of label corrections moved
+# it. Correcting a match to no_match raises that ratio, and with it the weight on
+# match: each round of no_match corrections made the model lean further towards
+# match, against the corrections themselves. (After #545 the wide-audit
+# corrections moved the engine's refit weight from 1.33 to 1.37, and source-linked
+# wrong matches went up, not down.) The weight is a modelling choice, not a fact
+# of the label mix: it must not move when labels are corrected. Change it
+# deliberately, with a readout, never as a side effect of relabelling.
+#
+# Values: the weights #545's shipped models (85b72550) were refit with, read from
+# their artifacts (native: the joblib's training_metadata.refit.model_params;
+# engine: spark_manifest.json hyperparams). ``MLMatcher.train()`` uses them for
+# the reporting fit, its CV/calibration folds and the refit on all labels; the
+# OSM study's ship_readout uses the engine's. Pass ``scale_pos_weight=`` to
+# train() to override for one run; training_metadata records the value used.
+NATIVE_SCALE_POS_WEIGHT = 0.9926914521766762
+ENGINE_SCALE_POS_WEIGHT = 1.3255984885206515
+
 
 def default_worker_count() -> int:
     """Number of parallel workers, reserving ~10% of cores for other processes."""
