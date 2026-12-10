@@ -56,7 +56,8 @@ if TYPE_CHECKING:
 
 SCORE_SCHEMA = (
     "id string, base_id string, probability double, start double, end double, "
-    "base_start double, base_end double, is_reversed boolean, raw_score double, "
+    "base_start double, base_end double, is_reversed boolean, physical_conflict boolean, "
+    "raw_score double, "
     "engine_version string, model_version string, feature_version string"
 )
 _SCORE_TYPES = {
@@ -68,6 +69,7 @@ _SCORE_TYPES = {
     "base_start": DoubleType(),
     "base_end": DoubleType(),
     "is_reversed": BooleanType(),
+    "physical_conflict": BooleanType(),
     "raw_score": DoubleType(),
     "engine_version": StringType(),
     "model_version": StringType(),
@@ -201,6 +203,7 @@ def pick_links_by_tile(
     road_junctions: "DataFrame | None" = None,
     segment_junctions: "DataFrame | None" = None,
     keep_dropped: bool = False,
+    allow_physical_conflict: bool = False,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
 ) -> "DataFrame":
@@ -225,6 +228,7 @@ def pick_links_by_tile(
         road_junctions, segment_junctions: Optional junction points, as for
             ``pick_links``, instead of finding them among the lines.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
+        allow_physical_conflict: As for ``pick_links``: link stacked ways too.
         tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
             at least twice ``find_nearby_pairs``' ``radius_m``.
 
@@ -306,6 +310,7 @@ def pick_links_by_tile(
             owned,
             min_probability,
             keep_dropped=True,
+            allow_physical_conflict=allow_physical_conflict,
             **found,
         )
         return _plain(every.reindex(columns=schema.fieldNames()))

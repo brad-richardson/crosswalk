@@ -367,6 +367,7 @@ def pick_links_by_tile(
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
+    allow_physical_conflict: bool = False,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
 ) -> pd.DataFrame:
@@ -417,7 +418,14 @@ def pick_links_by_tile(
             for name, table in tables.items()
         }
         parts.append(
-            pick_in_tile(work.iloc[rows], owned, min_probability, keep_dropped=True, **given)
+            pick_in_tile(
+                work.iloc[rows],
+                owned,
+                min_probability,
+                keep_dropped=True,
+                allow_physical_conflict=allow_physical_conflict,
+                **given,
+            )
         )
     every = pd.concat(parts) if parts else _empty_output(work)
     every = every.sort_index()
@@ -504,6 +512,7 @@ def pick_in_tile(
     min_probability: float,
     *,
     keep_dropped: bool,
+    allow_physical_conflict: bool = False,
     roads: pd.DataFrame | None = None,
     segments: pd.DataFrame | None = None,
     road_junctions: pd.DataFrame | None = None,
@@ -531,6 +540,7 @@ def pick_in_tile(
             road_junctions=road_junctions,
             segment_junctions=segment_junctions,
             keep_dropped=True,
+            allow_physical_conflict=allow_physical_conflict,
         )
     every = every[np.asarray(owned, dtype=bool)]
     return (

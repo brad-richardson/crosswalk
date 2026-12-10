@@ -53,6 +53,12 @@ PHYSICAL_FEATURE_NAMES = (
     "vertical_sign_delta",
 )
 
+# Stacked ways (``physical.physical_conflict``, the ``physical_conflict`` score column): the
+# road declares a domain and the two lines disagree on bridge, tunnel or level over more than
+# this share of the aligned stretch. Not a feature: the model never reads it, and
+# ``links.pick_links`` never links such a pair unless the caller allows it.
+PHYSICAL_CONFLICT_SHARE = 0.5
+
 # Every column the model reads, in order.
 MODEL_FEATURE_NAMES = FEATURE_NAMES + PHYSICAL_FEATURE_NAMES
 

@@ -392,3 +392,57 @@ def test_geometry_may_be_hex_wkb():
     pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
     as_hex = pairs.assign(**{c: [g.hex() for g in pairs[c]] for c in ("geometry", "base_geometry")})
     assert pick_links(as_hex).index.tolist() == pick_links(pairs).index.tolist() == [0]
+
+
+class TestStackedWays:
+    """Rule 0: a pair flagged ``physical_conflict`` (a viaduct over a street) is never a link."""
+
+    ROADS = {"viaduct": _line((0, 0), (100, 0))}
+    SEGMENTS = {"street": _line((0, 1), (100, 1)), "deck": _line((0, 2), (100, 2))}
+
+    def _pairs(self, conflicts):
+        pairs = _pairs(
+            [("viaduct", "street", 0.9, 0, 1, 0, 1), ("viaduct", "deck", 0.7, 0, 1, 0, 1)],
+            self.ROADS,
+            self.SEGMENTS,
+        )
+        pairs["physical_conflict"] = conflicts
+        return pairs
+
+    def test_the_stacked_pair_gives_way_to_the_other(self):
+        pairs = self._pairs([True, False])
+        assert pick_links(pairs)["base_id"].tolist() == ["deck"]
+        every = pick_links(pairs, keep_dropped=True)
+        assert every["drop_reason"].tolist() == ["physical_conflict", None]
+
+    def test_it_wins_over_the_floor_as_a_reason(self):
+        pairs = self._pairs([True, False])
+        every = pick_links(pairs, min_probability=0.95, keep_dropped=True)
+        assert every["drop_reason"].tolist() == ["physical_conflict", "below_floor"]
+
+    def test_the_caller_may_allow_it(self):
+        pairs = self._pairs([True, False])
+        links = pick_links(pairs, allow_physical_conflict=True)
+        assert links["base_id"].tolist() == ["street"]
+        assert links["physical_conflict"].tolist() == [True]
+
+    @pytest.mark.parametrize(
+        "conflicts",
+        [
+            [False, False],
+            [None, None],
+            pd.array([pd.NA, False], dtype="boolean"),
+            np.array([None, False], dtype=object),
+        ],
+    )
+    def test_missing_or_false_changes_nothing(self, conflicts):
+        bare = pick_links(self._pairs([False, False]).drop(columns="physical_conflict"))
+        assert pick_links(self._pairs(conflicts))["base_id"].tolist() == bare["base_id"].tolist()
+
+    def test_the_tiled_picker_applies_it_too(self):
+        from crosswalk_engine.tiles import pick_links_by_tile
+
+        pairs = self._pairs([True, False])
+        assert pick_links_by_tile(pairs)["base_id"].tolist() == ["deck"]
+        allowed = pick_links_by_tile(pairs, allow_physical_conflict=True)
+        assert allowed["base_id"].tolist() == ["street"]

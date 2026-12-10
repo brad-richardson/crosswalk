@@ -5,7 +5,8 @@ For each region R, an engine model is trained the way ``crosswalk eval --scheme 
 plus the engine's OSM rows outside R: ``labeling.osm_physical``, weighted, physical hidden
 on half) and scores, inside R: the city labels, every drift pair (committed examples and the
 study's), the source-linked pairs and the ref chains, all with their physical values. Mean
-of 3 seeds, raw probability at 0.5, as in this study's README.
+of 3 seeds, raw probability at 0.5, as in this study's README; a stacked pair
+(``physical_conflict``) counts as no match, as ``pick_links`` never links it.
 
 The ref chains are scored with the study's own physical values (see ``frames``).
 Usage: ship_readout.py <data dir of run_all.sh> <out json> [workers]
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from crosswalk_engine.physical import physical_conflict
 from experiment import STACK_HAUSDORFF_M, STACK_MIN_COVERAGE, STACK_MIN_OVERLAP_M, metrics
 from joblib import Parallel, delayed
 
@@ -100,7 +102,11 @@ def fold(train, readout, region, seed):
     m = xgb.XGBClassifier(**params)
     m.fit(tr[FEATURES].to_numpy(np.float32), y, sample_weight=w, verbose=False)
     te = np.flatnonzero((readout.region == region).to_numpy())
-    return te, m.predict_proba(readout[FEATURES].to_numpy(np.float32)[te])[:, 1]
+    prob = m.predict_proba(readout[FEATURES].to_numpy(np.float32)[te])[:, 1]
+    # As a consumer sees it: pick_links never links stacked ways (physical_conflict), so
+    # they count as no match whatever the model's probability, which the engine leaves as is.
+    stacked = physical_conflict(readout[ENGINE_PHYSICAL_FEATURES].to_numpy()[te])
+    return te, np.where(stacked, 0.0, prob)
 
 
 def main() -> None:

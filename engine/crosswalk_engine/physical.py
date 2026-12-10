@@ -31,7 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from .contract import PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
+from .contract import PHYSICAL_CONFLICT_SHARE, PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
 from .names import as_struct
 
 _FLAG_OF_DOMAIN = {"bridge": "is_bridge", "tunnel": "is_tunnel"}
@@ -301,3 +301,24 @@ def whole_segment_level_rules(layer: Any) -> list[dict[str, Any]]:
     """
     level = layer_value(layer)
     return [{"value": level}] if level else []
+
+
+def physical_conflict(physical: np.ndarray) -> np.ndarray:
+    """Stacked ways: pairs whose declared bridge, tunnel or level says they are two ways.
+
+    True where the road declares the domain (the value is present) and the two lines
+    disagree over more than ``contract.PHYSICAL_CONFLICT_SHARE`` of the aligned stretch: one
+    is on a bridge, in a tunnel or off level 0 and the other isn't, or they are on opposite
+    sides of level 0. A viaduct over a street, or a subway passage under a sidewalk, is a
+    different way however well the lines coincide (MI-1, MI-4). Missing values never
+    conflict. This is evidence for the caller's policy, not a change to the probability:
+    ``links.pick_links`` drops these pairs unless told not to.
+
+    Args:
+        physical: One row per pair, columns in ``PHYSICAL_FEATURE_NAMES`` order.
+    """
+    physical = np.asarray(physical, dtype=np.float64).reshape(-1, len(PHYSICAL_FEATURE_NAMES))
+    with np.errstate(invalid="ignore"):
+        off_ground = np.fmax.reduce(physical[:, :3], axis=1) > PHYSICAL_CONFLICT_SHARE
+        opposite_sides = physical[:, 3] > PHYSICAL_CONFLICT_SHARE
+    return off_ground | opposite_sides

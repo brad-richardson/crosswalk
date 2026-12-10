@@ -59,6 +59,12 @@ LineString, or because the segment's subtype is given and isn't ``road`` (rail a
 ``start``, ``end``                     The overlap, as fractions (0-1) of the road's length
 ``base_start``, ``base_end``           The overlap, as fractions of the segment's length
 ``is_reversed``                        Whether the two lines run in opposite directions
+``physical_conflict``                  Stacked ways: the road declares a domain and the two
+                                       disagree on bridge, tunnel or level over most of the
+                                       overlap (``physical.physical_conflict``). Evidence,
+                                       not part of ``probability``: ``links.pick_links``
+                                       never links these pairs unless told to. False when
+                                       the road declares nothing
 ``raw_score``                          The model's score before calibration
 ``engine_version``                     ``crosswalk_engine.__version__``
 ``model_version``                      ``MatchModel.version``, a hash of the model's files
@@ -91,7 +97,7 @@ from .contract import FEATURE_VERSION, ROAD_SUBTYPE
 from .features import PairFeatures, Roads, compute_features
 from .ids import check_one_line_per_id
 from .model import MatchModel
-from .physical import whole_segment_level_rules, whole_segment_road_flags
+from .physical import physical_conflict, whole_segment_level_rules, whole_segment_road_flags
 from .projection import project_pairs_to_metres
 
 # The output's columns, before any pass-through ones.
@@ -104,6 +110,7 @@ OUTPUT_COLUMNS = (
     "base_start",
     "base_end",
     "is_reversed",
+    "physical_conflict",
     "raw_score",
     "engine_version",
     "model_version",
@@ -130,6 +137,7 @@ def score_pairs(
     result = pair_features(pairs)
     overlaps = np.full((len(pairs), 4), np.nan)
     is_reversed = pd.array([None] * len(pairs), dtype="boolean")
+    conflict = pd.array(physical_conflict(result.physical), dtype="boolean")
     for i, alignment in enumerate(result.alignments):
         if alignment is not None:
             overlaps[i] = (
@@ -139,6 +147,8 @@ def score_pairs(
                 alignment.overture_end_frac,
             )
             is_reversed[i] = alignment.is_reversed
+        else:
+            conflict[i] = pd.NA
     raw_scores = model.predict_raw_scores(result.model_matrix)
     return pd.DataFrame(
         {
@@ -150,6 +160,7 @@ def score_pairs(
             "base_start": overlaps[:, 2],
             "base_end": overlaps[:, 3],
             "is_reversed": is_reversed,
+            "physical_conflict": conflict,
             "raw_score": raw_scores,
             "engine_version": pd.Series(__version__, index=pairs.index, dtype=object),
             "model_version": pd.Series(model.version, index=pairs.index, dtype=object),
