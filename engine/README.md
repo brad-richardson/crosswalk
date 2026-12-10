@@ -140,7 +140,9 @@ OSM-drift examples that crosswalk's 83-feature model trains on haven't been test
    `labels/features/` are already at the current `FEATURE_VERSION`, so a retrain on the same
    labels can skip this. Recomputing needs the snapshot's data in `data/snapshots/S1`, which
    isn't in git, and `data fetch` can't rebuild it: it always fetches the latest Overture
-   release, and S1 is 2026-11-18.0. Without it, move the labels to a new snapshot instead
+   release, and S1 is 2026-11-18.0. `scripts/fetch_snapshot.py S1` downloads it from the
+   public bucket (`docs/DEVELOPMENT.md`, "Where snapshots are kept"), except the city files
+   still withheld for licence review. Without those, move the labels to a new snapshot instead
    (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
    `backfill --snapshot`).
 2. `crosswalk export-spark-model --ship`: refits on all labels, writes `spark_model.json` and

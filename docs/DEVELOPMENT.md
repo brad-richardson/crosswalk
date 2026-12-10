@@ -274,6 +274,21 @@ Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored g
 get no features and are left out of training and evaluation until someone re-verifies them;
 there is no review queue for that yet.
 
+### Where snapshots are kept
+
+S0 and S1 are in the public `crosswalk-bridges` R2 bucket under `snapshots/<id>/`, with a
+README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` downloads one into
+`data/snapshots/S1/` and checks every file against the manifest in `labels/snapshots/`.
+
+- The Overture segments and connectors are there for all 34 datasets.
+- City files are there only where `datasets/licenses.toml` approves publishing the geometry
+  (21 of 34 as of 2026-12-10). The rest stay on the machine that built the snapshot until
+  their licences are reviewed; the bucket's README lists them, and the script reports them
+  as missing.
+- Upload a new snapshot the same way: the Overture files always, a city file only when its
+  `geometry_status` is `approved`, plus the manifest. Check the upload against the manifest
+  hashes.
+
 ## Tuning a dataset's prune floor
 
 The confidence-drop prune (ARCHITECTURE.md, "Link picking") only applies to datasets in
