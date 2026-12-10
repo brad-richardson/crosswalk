@@ -76,6 +76,7 @@ The city draws two carriageways that merge into one short line at each junction.
 
 - **Why it's hard:** one centreline may match both carriageways (MI-2), but these pieces are only a few metres long and lie between them.
 - **Now:** interval drops links under 10 m when a longer city line covers the same stretch. Brad also questioned these links, so dropping them fits.
+- **Labels (2026-12-10):** MI-2 now says that where one network draws a single line and the other two carriageways, the single line matches both, including the short pieces inside a junction. Whether to link such a piece is still the link step's call.
 - **Examples:** To Kwa Wan Road and Oi Shun Road, Hong Kong.
 
 ### 8. A roundabout
@@ -118,6 +119,7 @@ Brad kept two overlaps under 5 m as matches, both between footpaths. One reason 
 | 2026-12-08 | How far apart the same junction may be (case 1) | 20 m | 10 m |
 | 2026-12-08 | Two city lines along one road (case 9) | Link only the better one | Link both |
 | 2026-12-09 | 31 short pieces labelled `match`, mostly inside junctions (cases 1, 3 and 4) | All match | 26 no match at first look and 3 after a closer one; 2 stay match |
+| 2026-12-10 | 94 human pair labels an LLM audit of 264 flagged as likely wrong, mostly where the model disagreed with the label; MI-1 to MI-4 clarified the same day | 86 match, 8 no match | 81 match → no match, 6 no match → match, 7 confirmed |
 
 Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The label changes are in #507, which waits for the next retrain.
 

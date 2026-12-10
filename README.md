@@ -63,12 +63,15 @@ Matching is constrained by the segment's role in the network.
 |----------|--------|-----|
 | Different segmentation points | Match | Same road, just split differently between datasets |
 | Split carriageways vs single centerline | M:N Match | Carriageway modeling and segmentation may differ between datasets |
+| One network draws one line for the road, the other two carriageways | M:N Match, both carriageways | The single line stands for the whole road, wherever in its width it is drawn; where both draw two, each matches only its nearer counterpart |
 | Road vs parallel sidewalk | No Match | Different physical features, even if close together |
+| Road vs a separately drawn cycleway or footway, where that network also draws the roadway | No Match | The roadway line is the road's counterpart, however close the other line is drawn |
 | Same road, different names | Match | Names are a signal, not a requirement |
 | Opposite carriageways of divided road | No Match | Different physical traveled ways, even if part of the same road |
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
+| Crosswalk meets sidewalk at a corner | No Match | They share only the corner; a crosswalk-tagged line lying on a sidewalk-tagged one for most of its length is a match |
 | Short overlap at intersection | Match, except the next row | Same traveled way. The link step usually drops it when it covers under half of each line (a tenth for two foot or cycle ways) and under 5 m ([details](docs/ARCHITECTURE.md#short-links)) |
-| Overlap only because the same junction is drawn a few metres apart | No Match when under 10 m and under half of both lines | The two lines are neighboring blocks |
+| Overlap only because the same junction, split point or road end is drawn a few metres apart | No Match when under 10 m and under half of both lines | The two lines are consecutive pieces; an overlap covering more than half of either line is not this case |
 | Short colinear overlap near node | Match | Same traveled way for that subsegment; the same short-link rule applies to the link |
 
 ### Intersection Rule
