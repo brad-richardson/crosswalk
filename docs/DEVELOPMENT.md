@@ -236,8 +236,10 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
-- Every fold uses the 83-feature model's default parameters (`DEFAULT_XGB_PARAMS`), also with
-  `--feature-set spark`. To compare parameter sets, call
+- Each feature set is fitted with its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`,
+  `spark` with `SPARK_PORTABLE_XGB_PARAMS`, as `export-spark-model` fits the shipped Spark model.
+  `summary.json` records them; `spark` runs from before 2026-12-10 used `DEFAULT_XGB_PARAMS`.
+  To compare parameter sets, call
   `crosswalk.evaluation.harness.run_oof(..., params=...)` from Python.
 - Compare numbers only within one split-manifest version and one label set
   (`manifest_version`, `labels_sha256` in `summary.json`). Use `paired_cluster_bootstrap`

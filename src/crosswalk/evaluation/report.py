@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from ..config import FEATURE_COLUMNS, FEATURE_VERSION, SPARK_PORTABLE_FEATURES
+from ..config import (
+    FEATURE_COLUMNS,
+    FEATURE_VERSION,
+    SPARK_PORTABLE_FEATURES,
+    SPARK_PORTABLE_XGB_PARAMS,
+)
 from .folds import (
     KFOLD_SCHEMES,
     build_manifest,
@@ -20,10 +25,17 @@ from .folds import (
     manifest_coverage,
     pair_keys,
 )
-from .harness import load_eval_frame, run_oof
+from .harness import base_xgb_params, load_eval_frame, run_oof
 from .metrics import summarize
 
 FEATURE_SETS = {"full": list(FEATURE_COLUMNS), "spark": list(SPARK_PORTABLE_FEATURES)}
+#: The XGBoost parameters each feature set is fitted with, by name: the 83 with the native
+#: model's ``DEFAULT_XGB_PARAMS``, the 34 with ``SPARK_PORTABLE_XGB_PARAMS`` over those
+#: defaults, as ``crosswalk export-spark-model`` fits the shipped Spark model.
+FEATURE_SET_PARAMS: dict[str, tuple[str, dict[str, Any] | None]] = {
+    "full": ("DEFAULT_XGB_PARAMS", None),
+    "spark": ("SPARK_PORTABLE_XGB_PARAMS", dict(SPARK_PORTABLE_XGB_PARAMS)),
+}
 DEFAULT_MANIFEST_DIR = Path("eval/manifests")
 
 
@@ -64,6 +76,8 @@ class SchemeResult:
     manifest_file: str | None = None
     manifest_coverage: dict[str, float] | None = None
     labels_sha256: str = ""
+    params_name: str = "DEFAULT_XGB_PARAMS"
+    xgb_params: dict[str, Any] = field(default_factory=dict)
 
 
 def labels_fingerprint(meta: pd.DataFrame) -> str:
@@ -94,8 +108,15 @@ def run_scheme_eval(
     mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
     manifest = load_manifest(mpath) if kfold else None
     seeds = tuple(range(n_seeds))
+    params_name, params = FEATURE_SET_PARAMS[feature_set]
     probs = run_oof(
-        frame, scheme, features=FEATURE_SETS[feature_set], seeds=seeds, k=k, manifest=manifest
+        frame,
+        scheme,
+        features=FEATURE_SETS[feature_set],
+        params=params,
+        seeds=seeds,
+        k=k,
+        manifest=manifest,
     )
     scored = np.isfinite(probs)
     meta, y, p = frame.meta[scored].reset_index(drop=True), frame.y[scored], probs[scored]
@@ -118,6 +139,8 @@ def run_scheme_eval(
         manifest_file=str(mpath) if manifest is not None else None,
         manifest_coverage=manifest_coverage(frame.meta, manifest),
         labels_sha256=labels_fingerprint(frame.meta),
+        params_name=params_name,
+        xgb_params=base_xgb_params(params),
     )
 
 
@@ -136,6 +159,10 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "scheme": result.scheme,
         "feature_set": result.feature_set,
         "feature_version": FEATURE_VERSION,
+        "xgb_params_name": result.params_name,
+        "xgb_params": result.xgb_params,
+        "xgb_per_fold": "objective binary:logistic, eval_metric logloss, random_state = seed, "
+        "n_jobs 1, scale_pos_weight = negatives / positives in the training fold",
         "n_seeds": result.n_seeds,
         "k": result.k,
         "threshold": 0.5,
