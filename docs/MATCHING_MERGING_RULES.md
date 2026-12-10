@@ -63,18 +63,18 @@ expanded prose rather than a copied block. This detects textual drift; review
 is still responsible for judging whether two English statements agree.
 
 <!-- BEGIN MATCH_IDENTITY_RUBRIC -->
-CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-10+3082e7a0a445)
+CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-10+943f22020652)
 Apply these rules to each candidate pair before considering group-level conflicts:
 MI-1. Identity and role: a match requires the aligned portions to represent the same physical traveled way with the same network role. ALONG matches ALONG on the same facility; ACROSS matches only the same dedicated transverse crossing; TURN/CONNECTOR matches only the same facility or hierarchy transition. A regular turn through an ordinary intersection remains ALONG, as does a through facility that merely passes over or under another facility. Judge the role over the aligned stretch, not over the whole line: one line may be a sidewalk for part of its length and a crosswalk for the rest. A crosswalk and a sidewalk that meet at a corner share only the corner and do not match. A crosswalk or sidewalk tag alone does not make the roles differ: when the two lines coincide over most of the shorter one, the tag is a class difference (MI-2). Treat role compatibility as the default identity gate; document any real-world exception explicitly in this canonical contract rather than inferring one from geometry alone.
 MI-2. Representation differences: segmentation points, segment lengths, names, and class tags may differ. One abstract centerline may match each constituent split carriageway as M:N, but the physically separate opposite carriageways do not match each other. Do not force a 1:1 mapping. To tell the two cases apart, look at every line each network draws for the road across the aligned stretch, not at the pair alone. If one network draws a single line and the other draws two one-way carriageways, the single line stands for the whole road and matches both carriageways, wherever in the road's width it is drawn, including the short pieces inside a junction. If both networks draw two lines, each line matches only its nearer counterpart. A link, slip road or service road beside the road is not one of its carriageways (MI-1, MI-4). The same holds for a single stub that stands for a loop drawn around the island of a cul-de-sac.
-MI-3. Intersections and short overlaps: length alone never decides identity. A short same-direction, same-role subline on the same traveled way is a match and may become a junction anchor. A mere endpoint touch, perpendicular crossing, or different-role overlap is not a match. If both networks show the same junction, split point or road end a few metres apart, an overlap between consecutive pieces that exists only because of that shift is not a match when it is under 10 m and under half of both lines. An overlap that covers more than half of either line is not a shift overlap, however short that line is.
+MI-3. Intersections and short overlaps: length alone never decides identity. A short same-direction, same-role subline on the same traveled way is a match and may become a junction anchor. A mere endpoint touch, perpendicular crossing, or different-role overlap is not a match. An overlap at a junction, split point or road end that is under 10 m and under half of both lines raises the shift question; the numbers only raise it, and the counterpart test answers it. (a) If each line has another line in the other network that carries it on past the overlap, so that consecutive pieces each have their own match, it is a shift overlap and not a match. (b) If one line has no other counterpart, the pair is a match only when the roles agree, the two lines are in the same place (not drawn offset or on the other side of a carriageway) and the overlap is that line's largest share; an only counterpart that is offset or on the other side is not a match. (c) A short piece that straddles the other network's single node, whatever its shares and including a junction piece between two carriageways (MI-2), matches the line that carries its clearly larger share, and neither line when the shares are near-even.
 MI-4. Parallel features: laterally separate carriageways, frontage/service roads, sidewalks, separated cycle tracks, and other neighboring facilities are not matches merely because they are parallel or share a name. A painted, sharrow, or flexpost-separated bike lane on the same pavement matches the road rather than a separately mapped cycleway; a raised or curbed cycle track is a separate feature and matches the corresponding cycleway rather than the road. When one network draws both the roadway and a separate cycleway, footway or sidewalk line on or beside it, a road line in the other network matches the roadway line only: the separate line is not a match for it, whatever the pavement and however close to the roadway it is drawn. The same-pavement reading below is for a bike-lane or route line, and for a network that draws no separate roadway line. When the identity decision between such a bike or pedestrian facility and a roadway candidate hinges on whether it is same-pavement or physically separated, apply the structural and access evidence first: if naming continuity, endpoint topology, or a clean coverage partition (aligned fractions tiling either side to ~1.0) supports the match, or, where access data is present, it affirms shared use — motor vehicles allowed on the aligned roadway while the coincident facility is a cycle lane, signed route, or itinerary overlay rather than separately-built infrastructure — accept it. A route or lane designation that follows a road is the road, and the mere absence of separation attributes, offset metrics, or imagery does not defeat this; shared-pavement facilities are the common case, so with no affirmative sign of separation the same-pavement reading stands. Where access data is present, it describes mode and role (who may use the way), not geometry — use it to decide which representation a coincident facility belongs to, never as standalone proof of physical separation. Treat identity as unresolved (unsure per PL-3 at the pair level, or insufficient-evidence NONE per SA-5 at the stitch level) only when there is a positive indication that the facility may be physically separate — a visible lateral offset from the roadway centerline, a conflicting layer/bridge/tunnel stack over the aligned span, tagged (not class-default) access marking the facility as a distinct-mode way while the roadway carries motor traffic, a competing role-compatible representation of the same corridor such as a separately mapped path or footway that also matches, or a segment too short or fragmentary for the structural tests to apply — and that indication is not itself resolved by the rest of the evidence.
 MI-5. Evidence, not verdicts: geometry, direction, topology, names, classes, model scores, overlap lengths, and SLIVER/BORDERLINE tags are evidence. No single tag, score, name, class mismatch, or overlap threshold overrides physical identity and network role. Small offsets from GPS or digitization are acceptable when the paths represent the same way.
 MI-6. Replacement test: if replacing one aligned subline with the other would change movement intent (for example ALONG becomes ACROSS or a mainline becomes a ramp), the pair is not a match.
 <!-- END MATCH_IDENTITY_RUBRIC -->
 
 <!-- BEGIN PAIR_LABEL_RUBRIC -->
-PAIR-LABEL OUTPUT CONTRACT (version 2026-12-10+3082e7a0a445)
+PAIR-LABEL OUTPUT CONTRACT (version 2026-12-10+943f22020652)
 PL-1. match: the pair satisfies the canonical match-identity rubric.
 PL-2. no_match: the pair represents different physical features or roles, or has no plausible aligned subline after ordinary data noise.
 PL-3. unsure: the available evidence cannot determine physical identity or network role reliably. Use uncertainty instead of guessing.
@@ -82,7 +82,7 @@ PL-4. Pair labels record identity, not the final link: label a same-role identit
 <!-- END PAIR_LABEL_RUBRIC -->
 
 <!-- BEGIN STITCH_ASSIGNMENT_RUBRIC -->
-STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-10+3082e7a0a445)
+STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-10+943f22020652)
 SA-1. Judge identity first: apply the canonical match-identity rubric independently to every displayed candidate edge. Graph resolution may decide which identity-compatible edges coexist; it must not redefine different features or roles as matches.
 SA-2. Preserve legitimate M:N structure: keep all mutually consistent identity edges created by different segmentation or centerline/carriageway representation. Do not prefer a smaller set merely because it is simpler.
 SA-3. Resolve actual conflicts only after role-incompatible and different-feature candidates are removed. Among the remaining mutually exclusive identity matches, consider neighborhood support, corridor continuity, and aligned coverage together. No single signal is a universal ordering: longer overlap must not by itself override stronger structural evidence, and a supported short same-way edge may remain as a junction anchor. When the evidence does not establish an exact final set, choose NONE for human review.
@@ -181,10 +181,12 @@ Examples: highway off-ramps, slip roads, bike turn pockets at facility transitio
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
 | Crosswalk meets sidewalk at a corner | No Match | They share only the corner: ACROSS vs ALONG (MI-1) |
 | Crosswalk-tagged line lying on a sidewalk-tagged line for most of its length | Match | Same way; the tags are a class difference (MI-1, MI-2) |
-| Short overlap at intersection | Match, except the next row | Same traveled way; graph-level resolution evaluates consistency |
-| Overlap only because the same junction, split point or road end is drawn a few metres apart | No Match when under 10 m and under half of both lines (MI-3) | The two lines are consecutive pieces; moving one network by the shift removes the overlap |
-| Short piece more than half covered by the other line | Match, if it is the same way | Not a shift overlap: the limits in the row above do not apply (MI-3) |
-| Short colinear overlap near node | Match, except a shift overlap (MI-3, two rows above) | Same traveled way for that subsegment; graph-level resolution resolves |
+| Short overlap at intersection | Match, except the next three rows | Same traveled way; graph-level resolution evaluates consistency |
+| Overlap at a junction, split point or road end where each line has another counterpart that carries it on past the overlap | No Match (MI-3) | Shift overlap: consecutive pieces each have their own match. Under 10 m and under half of both lines only raises the question |
+| Such an overlap where one line has no other counterpart | Match only if the roles agree, the lines are in the same place and the overlap is that line's largest share (MI-3) | An only counterpart drawn offset or on the other side of a carriageway is still No Match |
+| Short piece straddling the other network's single node | Match the line carrying its clearly larger share; No Match for both when the shares are near-even (MI-3) | A wrong match costs more than a missed one |
+| Short piece more than half covered by the other line | Match, if it is the same way | Not a shift question (MI-3), unless the piece straddles a single node (row above) |
+| Short colinear overlap near node | Match, except a shift overlap (MI-3, rows above) | Same traveled way for that subsegment; graph-level resolution resolves |
 | Road mainline vs slip road/ramp | No Match | Different roles: ALONG vs TURN |
 | Bike lane on same pavement as road | Match (to road) | Same physical surface, ALONG + ALONG |
 | Separated cycle track (raised/curbed) | No Match (to road) | Different physical feature |
@@ -197,11 +199,31 @@ Geometric overlap at an intersection is not sufficient when roles differ. Many d
 
 #### Same-Role Overlaps Near Intersections
 
-If any subsegment represents the same physical traveled way, it is a match regardless of length, except for an overlap between consecutive pieces that exists only because both networks show the same junction, split point or road end a few metres apart, and that is under 10 m and under half of both lines (MI-3). Otherwise, length alone is not a disqualifier in pair matching; short overlaps are resolved at the graph level. Small gaps from GPS noise, digitization offset, or simplification do not disqualify.
+If any subsegment represents the same physical traveled way, it is a match regardless of length, except for a shift overlap and a near-even straddling piece (MI-3). Otherwise, length alone is not a disqualifier in pair matching; short overlaps are resolved at the graph level. Small gaps from GPS noise, digitization offset, or simplification do not disqualify.
 
 For same-role overlaps near intersection nodes:
 1. If the segments share a subsegment along the same direction, they are a match, unless the MI-3 exception for a shifted junction applies
 2. Graph-level resolution decides whether to keep, demote, or reject based on neighborhood context
+
+#### Shift Overlaps (MI-3)
+
+An overlap at a junction, split point or road end that is under 10 m and under half of both lines raises the question; the numbers don't answer it. Look at every line each network draws around the overlap:
+
+1. **Each line is carried on by another line** in the other network past the overlap, so consecutive pieces each have their own match: shift overlap, No Match.
+2. **One line has no other counterpart:** Match only when the roles agree, the two lines are in the same place (not drawn offset or on the other side of a carriageway) and the overlap is that line's largest share.
+3. **The only counterpart is offset or on the other side:** still No Match.
+4. **A piece straddles the other network's single node:** it matches the line carrying its clearly larger share. When the shares are near-even, neither: a wrong match costs more than a missed one.
+
+Precedents from the 2026-12-10 wide label audit (label ids in `labels/corrections/2026-12-10_wide_individual*.csv`):
+
+| Case | Result | Label ids |
+|------|--------|-----------|
+| Junction slice whose only counterpart is the other line | Match | `ea211b12f1f1`, `c4dd983e4f57` |
+| Two pieces of the same roundabout ring, same role | Match | `8422e1aefa56`, `aff93736f794` |
+| Digitisation split on the same traversal | Match | `3828c32f304b` |
+| Only counterpart, but drawn offset or on the other side | No Match | `f381c358f33a`, `c9055c2ccb26` |
+| Another line carries more of it | No Match | `d725962d92fd`, `2412d6266414` |
+| Crosswalk against sidewalk | No Match | Roles differ (MI-1) |
 
 ### Pair Matching Scope (PL-4)
 

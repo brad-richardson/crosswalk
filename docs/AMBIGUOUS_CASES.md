@@ -33,7 +33,7 @@ The plan is to tag unclear links with a reason, such as "next block" or "short p
 Both lines are on the same street, but they are neighbouring blocks. They overlap only because the two networks draw the junction a few metres apart.
 
 - **Why it's hard:** name, class and direction all agree, and the lines do touch. It looks like a match until you ask whether the two *pieces* cover the same stretch.
-- **Now:** labels and interval say no match when the overlap is under 10 m and under half of both lines (MI-3). Grouping drops these only under 5 m.
+- **Now:** labels say no match when each line has another line in the other network that carries it on past the overlap; under 10 m and under half of both lines only raises the question (MI-3, rewritten 2026-12-10 after the wide audit). Interval still drops these by the numbers; grouping only under 5 m.
 - **Example:** Gascoigne Road, Sydney, 7 m.
 
 ### 2. A larger shift
@@ -54,7 +54,7 @@ One network has a single junction where the other has several, or a fork where t
 Overture draws a divided road as two lines, with a short piece of the cross street between them. The city draws one line, so its junction falls in the middle of that piece.
 
 - **Why it's hard:** the city has no equivalent piece. Each of the two city blocks covers about half of it, so a few centimetres can decide which side of the 50% limit a block falls on.
-- **Now:** labels and interval say no match for a block that covers less than half of the piece and under 10 m. Where no other city line runs along the piece, it can end up with no link. Grouping drops these only under 5 m.
+- **Now:** labels match the piece to the block that carries its clearly larger share, and to neither when the shares are near-even (MI-3). Interval drops a block that covers less than half of the piece and under 10 m, so where no other city line runs along the piece it can end up with no link. Grouping drops these only under 5 m.
 - **Example:** Choa Chu Kang Avenue 3, Singapore, 43% of a 13 m piece.
 
 ### 5. A city piece across a junction
@@ -121,8 +121,10 @@ Brad kept two overlaps under 5 m as matches, both between footpaths. One reason 
 | 2026-12-09 | 31 short pieces labelled `match`, mostly inside junctions (cases 1, 3 and 4) | All match | 26 no match at first look and 3 after a closer one; 2 stay match (labels pending a later audit, except those the 2026-12-10 wide batch decided) |
 | 2026-12-10 | 94 human pair labels an LLM audit of 264 flagged as likely wrong, mostly where the model disagreed with the label; MI-1 to MI-4 clarified the same day | 86 match, 8 no match | 81 match → no match, 6 no match → match, 7 confirmed |
 | 2026-12-10 | 85 pairs a wide, rule-driven LLM audit put in a batch, approved by rule: 81 shift overlaps at a junction, split point or road end (MI-3), 4 crosswalk–sidewalk corners (MI-1) | All match | All no match |
+| 2026-12-10 | What answers the shift question (cases 1 and 4) | Under 10 m and under half of both lines | The counterpart test (MI-3); the numbers only raise the question |
+| 2026-12-10 | 112 more pairs from the wide audit, decided by Brad one by one or by the counterpart test | 109 match, 3 no match | 87 match → no match, 9 match → unsure, 1 no match → match, 13 confirmed, 2 already no match from the batch |
 
-Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The 2026-12-10 audit's changes are in `labels/corrections/2026-12-10_audit.csv` (confirmations in `2026-12-10_audit_confirmed.csv`), applied and retrained on the same day. Of the 2026-12-07 review's 59 no matches, 52 were applied on 2026-12-10 through `labels/corrections/2026-12-07_short_overlap.csv`; the other 7 were already corrected by the audit (`2026-12-07_short_overlap_confirmed.csv`). Of the 140 labels the same-junction rule picked on 2026-12-08 and 2026-12-09 (draft #507, not merged), 60 were decided in the wide audit's batch (`labels/corrections/2026-12-10_wide_batch.csv`); the other 80 keep their labels until a later audit, listed in `labels/corrections/pending/short_overlap_rule_2026-12-08.csv`.
+Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The 2026-12-10 audit's changes are in `labels/corrections/2026-12-10_audit.csv` (confirmations in `2026-12-10_audit_confirmed.csv`), applied and retrained on the same day. Of the 2026-12-07 review's 59 no matches, 52 were applied on 2026-12-10 through `labels/corrections/2026-12-07_short_overlap.csv`; the other 7 were already corrected by the audit (`2026-12-07_short_overlap_confirmed.csv`). Of the 140 labels the same-junction rule picked on 2026-12-08 and 2026-12-09 (draft #507, not merged), 60 were decided in the wide audit's batch (`labels/corrections/2026-12-10_wide_batch.csv`); 36 more were decided with the wide audit's other pairs (`labels/corrections/2026-12-10_wide_individual.csv`, confirmations in `2026-12-10_wide_individual_confirmed.csv`); the other 44 keep their labels until a later audit, listed in `labels/corrections/pending/short_overlap_rule_2026-12-08.csv`.
 
 ## Using this page
 
