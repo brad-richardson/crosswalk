@@ -1,0 +1,276 @@
+{
+ "category": "same_name_other_road",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "samename-chicago-upper-lower-wacker",
+   "kind": "pair",
+   "category": "same_name_other_road",
+   "place": {
+    "city": "Chicago",
+    "country": "United States"
+   },
+   "lon": -87.62366,
+   "lat": 41.888195,
+   "why": "East Upper Wacker Drive runs directly above East Lower Wacker Drive; nearly the same name and the same line in plan.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w124538329",
+     "version": 24,
+     "tags": {
+      "highway": "secondary",
+      "name": "East Upper Wacker Drive",
+      "bridge": "yes",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000900000047b4780ceae755c06a3b5c61b0f1444038a91e1fe3e755c02375f16db0f144407d96e7c1dde755c06b27ef88aff14440211ff46cd6e755c02ae27492adf14440583b8a73d4e755c0d126e208adf144402a1f82aad1e755c0ae98b624acf1444082583673c8e755c00f513bb2a8f1444091ed2186c2e755c040f5b468a6f14440107a36abbee755c005c99640a5f14440"
+    }
+   ],
+   "overture": [
+    {
+     "id": "2cf3e551-93f4-4008-b077-600db12abef6",
+     "version": 2,
+     "subtype": "road",
+     "class": "trunk",
+     "subclass": null,
+     "names": {
+      "primary": "East Lower Wacker Drive"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": -1,
+       "between": null
+      }
+     ],
+     "wkb_hex": "010200000005000000bb4560acefe755c07687b949b1f14440df8ecb13e3e755c0992f8a79b1f14440ca30934ddee755c0d505bcccb0f14440b537537cd7e755c0ac5e341aaff1444081165cbdd4e755c00caf2479aef14440"
+    }
+   ]
+  },
+  {
+   "id": "samename-chicago-lower-upper-wacker",
+   "kind": "pair",
+   "category": "same_name_other_road",
+   "place": {
+    "city": "Chicago",
+    "country": "United States"
+   },
+   "lon": -87.62366,
+   "lat": 41.888225,
+   "why": "The lower deck way against the upper deck segment.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w124538338",
+     "version": 12,
+     "tags": {
+      "highway": "trunk",
+      "name": "East Lower Wacker Drive",
+      "tunnel": "covered",
+      "layer": "-1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000600000065eda5dff4e755c016516e36b1f14440bb4560acefe755c07687b949b1f14440df8ecb13e3e755c0992f8a79b1f14440ca30934ddee755c0d505bcccb0f14440b537537cd7e755c0ac5e341aaff1444081165cbdd4e755c00caf2479aef14440"
+    }
+   ],
+   "overture": [
+    {
+     "id": "8733bb4c-9030-42df-8c94-b9ebe9a50f7e",
+     "version": 1,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "East Upper Wacker Drive"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": null
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": null
+      }
+     ],
+     "wkb_hex": "010200000006000000df1edf39efe755c02f51bd35b0f1444047b4780ceae755c06a3b5c61b0f1444038a91e1fe3e755c02375f16db0f144407d96e7c1dde755c06b27ef88aff14440211ff46cd6e755c02ae27492adf14440583b8a73d4e755c0d126e208adf14440"
+    }
+   ]
+  },
+  {
+   "id": "samename-chicago-lower-wacker-service",
+   "kind": "pair",
+   "category": "same_name_other_road",
+   "place": {
+    "city": "Chicago",
+    "country": "United States"
+   },
+   "lon": -87.619542,
+   "lat": 41.887835,
+   "why": "Lower Wacker Drive above the Lower Wacker service drive, a third level below the street.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w931237163",
+     "version": 11,
+     "tags": {
+      "highway": "trunk",
+      "name": "East Lower Wacker Drive",
+      "tunnel": "covered",
+      "layer": "-1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000400000087003b92a6e755c0eda06d90a4f14440dae731cab3e755c0c862f60da7f14440d99942e7b5e755c0ec66eb85a7f14440adf71bedb8e755c0bcc8a942a8f14440"
+    }
+   ],
+   "overture": [
+    {
+     "id": "cf450e4c-1630-485c-8636-20f0a9e6df68",
+     "version": 2,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": {
+      "primary": "East Wacker Service Drive"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": null
+       }
+      ]
+     },
+     "level_rules": [
+      {
+       "value": -2,
+       "between": [
+        0.2611,
+        1.0
+       ]
+      }
+     ],
+     "wkb_hex": "01020000000c0000009aba8674d3e755c0e08f91a284f144404c625ae5d3e755c0debded539ff144403a3c84f1d3e755c0a026440aaff14440cf262c96c7e755c0af70dc73aaf14440ee878ed3c6e755c061495e42aaf1444000dcd1a4b9e755c0b1f215eea6f14440d3dc0a61b5e755c06aea2bfea5f1444098b0ec38b4e755c0b18284cda5f14440f0315871aae755c0e2b034f0a3f1444069577c9e9ae755c01e8d9eb6a1f14440dfce746586e755c0a8be98d29ff14440fea83c7084e755c05b971aa19ff14440"
+    }
+   ]
+  },
+  {
+   "id": "samename-madrid-castellana-lateral",
+   "kind": "pair",
+   "category": "same_name_other_road",
+   "place": {
+    "city": "Madrid",
+    "country": "Spain"
+   },
+   "lon": -3.691584,
+   "lat": 40.445577,
+   "why": "The side carriageway of Paseo de la Castellana has the same name as the central carriageway 15 m away.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w163805454",
+     "version": 17,
+     "tags": {
+      "highway": "service",
+      "name": "Paseo de la Castellana",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000012000000b37e33315d880dc031adf2a9083944403a3476d377880dc0f10b546b063944405b82e7397d880dc022122add02394440d44334ba83880dc084b64192fe3844402e11b92a9a880dc07925242df03844400cdd369dae880dc03eae0d15e338444039e2da9abe880dc0c10de7d0d838444053701d88d1880dc015c78157cb384440f67ccd72d9880dc08305e6d7c538444047f3b688de880dc0d2c20a5cc33844402005f467e4880dc03838c76fc0384440b6b1231f05890dc0e5b7e864a9384440734c16f71f890dc060e97c7896384440a17197b32d890dc0fc016ac592384440f6f873c064890dc0d19be50d8b384440858ec29a6f890dc00e92f41f88384440b713db9376890dc0ce380d5185384440cba722707f890dc04df6cfd380384440"
+    }
+   ],
+   "overture": [
+    {
+     "id": "9d2ad38b-675c-4c89-a5d9-f2dcbfece518",
+     "version": 3,
+     "subtype": "road",
+     "class": "trunk",
+     "subclass": null,
+     "names": {
+      "primary": "Paseo de la Castellana"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000b000000637ac2120f880dc0c354e9dd0e39444005a161d630880dc0ec095c68f83844400e32c9c859880dc0e81ec830dd384440f3171f0b76880dc086b07504cb384440f2f7414c78880dc05e7fb7e5c838444015a353fc84880dc019e59997c33844405e1c4b0e8e880dc0ac055152bb3844406c104130a2880dc04871e9f3ac3844400dfd135cac880dc07093f6aba5384440c1406bd9b5880dc063f030ed9b384440823eece0bb880dc0e8c64f3e98384440"
+    }
+   ]
+  },
+  {
+   "id": "samename-beijing-picai-hutong-cycleway",
+   "kind": "pair",
+   "category": "same_name_other_road",
+   "place": {
+    "city": "Beijing",
+    "country": "China"
+   },
+   "lon": 116.366296,
+   "lat": 39.913364,
+   "why": "A separate cycle track named Picai Hutong runs 9 m beside the street of the same name.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w1128446925",
+     "version": 4,
+     "tags": {
+      "highway": "cycleway",
+      "name": "辟才胡同",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000e000000cd77f01387175d404c0f54d7ebf44340b0c6d97484175d401c295b24edf443405e471cb281175d404aa7bfa8eef44340fff3ead275175d4046dc52bdebf44340f629c76471175d40acad3319e9f44340ddc0d31a39175d403660ebaddcf4434019dc20a438175d40832b4597dcf44340145333b536175d40665a5139dcf443402d5c566133175d40d1e231a8dbf4434035f4aa2924175d40c76efa0ed9f443402a3b585a21175d40e4b5b700d9f443403ab01c2103175d4014820b68d8f4434050e850e1e3165d40321180c9d7f44340d4fd52f5e1165d4038166fbfd7f44340"
+    }
+   ],
+   "overture": [
+    {
+     "id": "4d7a084e-5abf-41d5-ac28-f085f7e71aa1",
+     "version": 3,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "辟才胡同",
+      "common": {
+       "zh-Hans": "辟才胡同",
+       "en": "Picai Hutong",
+       "zh-Hant": "闢才胡同",
+       "zh": "辟才胡同"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000700000044f0092387175d402f5e3d38e9f4434051bea08584175d40f944436beaf44340c9fa720b82175d405ec2fc70ebf44340cf0715666b175d40d2a92b9fe5f4434049d4b0845a175d40e07dfa74e1f44340bf06e9ce38175d400816d1c0d9f443407f935cb436175d4091138145d9f44340"
+    }
+   ]
+  }
+ ]
+}

@@ -3,6 +3,8 @@
 
 ``roads`` and ``segments`` both have ``id`` and ``geometry`` (a Sedona geometry in longitude
 and latitude), and optionally ``names``, ``class`` and ``subclass``, as in ``scoring``.
+``segments`` may also have Overture's ``subtype``: only ``road`` segments are paired. Without
+it, pass road segments only.
 """
 
 import json
@@ -12,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from pyspark.sql import functions as F
 
+from .contract import ROAD_SUBTYPE
 from .model import MatchModel
 from .scoring import score_pairs
 
@@ -31,8 +34,12 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
     """Pair every road with the segments that come within ``radius_m`` of its bounding box.
 
     Split lines that cross the antimeridian first, in both tables. Otherwise they seem to span
-    the globe. Lines on opposite sides of it are never paired.
+    the globe. Lines on opposite sides of it are never paired. Segments whose ``subtype`` is
+    given and isn't ``road`` (rail and water) are never paired.
     """
+    if "subtype" in segments.columns:
+        subtype = F.col("subtype")
+        segments = segments.where(subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE)))
     degrees = radius_m / _METRES_PER_DEGREE
     widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")
     margin = F.lit(degrees) / F.cos(F.radians(F.least(widest_latitude + degrees, F.lit(89.0))))

@@ -1,0 +1,1065 @@
+{
+ "category": "riverside_water",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "riverside-paris-quai-mitterrand",
+   "kind": "scene",
+   "category": "riverside_water",
+   "place": {
+    "city": "Paris",
+    "country": "France"
+   },
+   "lon": 2.33654,
+   "lat": 48.859389,
+   "why": "Quai Francois Mitterrand runs along the Seine above the Rives de Seine tunnel, with the river boat route 40 m away.",
+   "expected": {
+    "w123461259": {
+     "must": [
+      "d4114aa1-3151-433d-82a8-e33098816706"
+     ],
+     "must_not": [
+      "4ce9920b-0564-4d33-8a4e-e8f364ca5901",
+      "cfdd24df-3f57-4757-9e55-8c4daef69045"
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w4294224",
+     "version": 76,
+     "tags": {
+      "highway": "service",
+      "name": "Tunnel des Tuileries",
+      "tunnel": "yes",
+      "layer": "-1",
+      "oneway": "no"
+     },
+     "wkb_hex": "010200000009000000d8f6d104e5a10240ce5c96653e6e48401bca9aa26da602400b896a00256e48402a464c3f97af0240ce273cb2036e48409e5c5320b3b302404bde4ac0f96d4840b62bf4c132b60240e7dc92c1f66d48401718682dbbb602408e69b7a7f56d4840d30e249463b702402aaa7ea5f36d4840d50451f701b802406d01a1f5f06d48407836f5cb71b802402d1e83baed6d4840"
+    },
+    {
+     "id": "w54201552",
+     "version": 10,
+     "tags": {
+      "highway": "service"
+     },
+     "wkb_hex": "01020000000800000058e36c3a02b802407e4cb560f36d48400ae7093a10b802406d01a1f5f06d4840490966f107b80240fc1de5bbef6d4840241e9ac3ffb70240c17bfdffee6d48403c1570cff3b70240215624cbee6d48403d1867c2e5b7024092c94ee4ee6d4840b2e54b5e53b60240d82725a9f16d4840917af42b42b60240d9ff4af8ef6d4840"
+    },
+    {
+     "id": "w123461259",
+     "version": 53,
+     "tags": {
+      "highway": "primary",
+      "name": "Quai François Mitterrand",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000012000000c659c7a7b6aa0240ee8623fe176e48405100208205ab0240e20cb4f1166e4840f637b23c59ab0240bf2264c5156e484065bc523b68ab0240f57ddd8e156e48405c72dc291dac02405c4fbeea126e48408b355ce49eae024007cce8ec096e48408c625eec62af02402cae3b27076e4840981e03684ab10240ee1e4542006e48407b38375c9ab102403c044477ff6d4840d8e610829fb202405aad5d24fe6d48402b436678fdb302406d382c0dfc6d48405adf76572cb40240029cdec5fb6d48404606b98b30b5024051b52792f96d4840ba7e66b565b502405730e01bf96d484082bdd3ae53b602407621b138f76d4840f1df17f263b702404dc2e0f5f46d4840defc2bd093b70240a73bf482f46d484058e36c3a02b802407e4cb560f36d4840"
+    }
+   ],
+   "overture": [
+    {
+     "id": "cfdd24df-3f57-4757-9e55-8c4daef69045",
+     "version": 7,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": {
+      "primary": "Parc Rives de Seine - Georges Pompidou"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": [
+         0.1349,
+         0.5141
+        ]
+       },
+       {
+        "between": [
+         0.7485,
+         0.7627
+        ]
+       },
+       {
+        "between": [
+         0.8857,
+         0.8996
+        ]
+       }
+      ]
+     },
+     "level_rules": [
+      {
+       "value": -1,
+       "between": [
+        0.1349,
+        0.5141
+       ]
+      },
+      {
+       "value": -1,
+       "between": [
+        0.7485,
+        0.7627
+       ]
+      },
+      {
+       "value": -1,
+       "between": [
+        0.8857,
+        0.8996
+       ]
+      }
+     ],
+     "wkb_hex": "010200000027000000ae03311a439a0240608f8994666e4840112a82493b9f0240500aa9914c6e4840d8f6d104e5a10240ce5c96653e6e48401bca9aa26da602400b896a00256e48402a464c3f97af0240ce273cb2036e48409e5c5320b3b302404bde4ac0f96d4840b62bf4c132b60240e7dc92c1f66d48401718682dbbb602408e69b7a7f56d4840d30e249463b702402aaa7ea5f36d4840d50451f701b802406d01a1f5f06d48407836f5cb71b802402d1e83baed6d484031e5e896c2b802402e6c729deb6d4840c4318111eab80240f9ce79d7ea6d48401c959ba8a5b902404eab329de76d4840e9955753feba02405cdb25bbe36d4840ca3a771618bd0240296a7a9add6d48405c4aa7bfa8be0240eb36a8fdd66d484003160a229cc00240796c150ece6d48403c269c27e8c002403ee4d29dcc6d4840632992af04c2024088049d5ac76d4840932c712e0fc302408bba206cc26d4840faf25da516c50240479c0425bb6d48409857097140c60240b5087bc9b56d48405df7fb6ab3c60240451152b7b36d4840cc46e7fc14c7024099e7d209b26d48402e09ab0c3ec802404e48c6c5ac6d484082a2c38da5c90240c377ac63a66d4840caf32a7cc7ca024090769263a16d48401c2b8c88bdcb02406f42c6489b6d4840112dc3c947cc0240b8b87cda976d484087c0914083cd02407a85aa3d916d48401eaf9bad17ce024040bbe8d08e6d48408f6335a7dcce0240187cf54c8a6d484013ded4f665cf0240ebaddc66856d484057a2a2a0cacf0240b81c5487816d484036ddfcd016d10240aa735655796d4840d7b90e7adbd102401df3f054766d484041b3902518d302408061f9f36d6d48409324bec925d40240f06316eb656d4840"
+    },
+    {
+     "id": "10aa8012-bdce-42a5-b4f3-fc3ac495910c",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": {
+      "primary": "Port du Louvre",
+      "common": {
+       "zh": "卢浮码头"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000700000087d970fd60b5024019e9a0a6f16d4840917af42b42b60240d9ff4af8ef6d48406ceee87fb9b60240c17bfdffee6d484050c9946afab7024022a413aeec6d48409879612129b80240da53724eec6d4840b66f496991b80240c3fd367aeb6d4840c4318111eab80240f9ce79d7ea6d4840"
+    },
+    {
+     "id": "ab8c10ea-cf5e-4fde-8c73-0c76b945d7b4",
+     "version": 2,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000800000058e36c3a02b802407e4cb560f36d48400ae7093a10b802406d01a1f5f06d4840490966f107b80240fc1de5bbef6d4840241e9ac3ffb70240c17bfdffee6d48403c1570cff3b70240215624cbee6d48403d1867c2e5b7024092c94ee4ee6d4840b2e54b5e53b60240d82725a9f16d4840917af42b42b60240d9ff4af8ef6d4840"
+    },
+    {
+     "id": "e2e592ed-ad35-4be0-9899-0c33725ee4e2",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000bb8674d3c1b502406700b90e1f6e484023788da72fb50240150ecef11b6e4840"
+    },
+    {
+     "id": "658debae-7ad3-467a-b368-5ea2170003dd",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000400000023788da72fb50240150ecef11b6e4840676902a0e5b4024000e72043226e4840345d990178b502409a71642f256e4840bb8674d3c1b502406700b90e1f6e4840"
+    },
+    {
+     "id": "a761f02e-71a0-48f9-ba1f-547f7369fe2f",
+     "version": 2,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": [
+         0.3976,
+         0.6736
+        ]
+       }
+      ]
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000600000023788da72fb50240150ecef11b6e48407069eb96d3b402403f709527106e4840294d94ced1b4024075cb0ef10f6e484041930e208db4024049ad41a9076e4840734ddc8541b40240a2cfec5ffe6d4840ab7246393db402400753ded8fd6d4840"
+    },
+    {
+     "id": "11b1d53f-33d6-4aba-8136-39c4af0d79df",
+     "version": 3,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000090000007079ac1919b4024069c9e369f96d48405adf76572cb40240029cdec5fb6d48409b5b7c6539b40240780ec061fd6d4840ab7246393db402400753ded8fd6d4840829b7bfe6ab4024049b8358efd6d4840adacc8433ab70240c2e6d2aef86d484071d52b1b8cb70240b724ac32f86d484088e6f0ff99b70240162de521f86d48403fa7c585a8b70240ecad3720f86d4840"
+    },
+    {
+     "id": "cf21b5d4-c545-4879-9ec8-a3dd074c1622",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000020000005e279aacf6b502403744cb70f26d4840b79a75c6f7b50240b9ac1d20f36d4840"
+    },
+    {
+     "id": "f3eae639-06f0-419c-affb-b24480aa4f82",
+     "version": 2,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000d000000129b34b2d0b302408ce77d2df96d48405dab98a5f8b3024051fdde01f96d484079967bdc12b402405dab98a5f86d484059bf99982eb40240ab1ace46f86d4840212baee06db402400ae18739f76d4840360cd58338b50240949cb8c1f56d4840467a51bb5fb50240e83eef7cf56d48404261ab5f44b602409bef969af36d4840ef7d607df2b6024007640a31f26d484089cc012780b702402b6e371cf16d4840c7eb66eb85b702406c713216f26d4840defc2bd093b70240a73bf482f46d48407c8967bfa4b702407b82c476f76d4840"
+    },
+    {
+     "id": "682ff073-d6e7-4b5d-8471-016c4acea95f",
+     "version": 2,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000020000008599b67f65b50240c5122054f36d484087d970fd60b5024019e9a0a6f16d4840"
+    },
+    {
+     "id": "2bd9b6c7-1fc5-4580-b3e4-ae43890f1e98",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000005000000471e882cd2b402401268b0a9f36d484069006f8104b502402a06a3edf36d48408599b67f65b50240c5122054f36d48405e279aacf6b502403744cb70f26d4840f2930fe61bb60240c6a28e33f26d4840"
+    },
+    {
+     "id": "c54db719-31fb-4786-ac36-e8d42d666210",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000f2930fe61bb60240c6a28e33f26d484003e89c4429b602406c713216f26d4840"
+    },
+    {
+     "id": "7f53bbcb-3c0e-4606-9a21-2dd8637e97a1",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000200000003e89c4429b602406c713216f26d4840b2e54b5e53b60240d82725a9f16d4840"
+    },
+    {
+     "id": "c91ecbf2-1740-437f-99eb-0ce97bfa783d",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000020000004261ab5f44b602409bef969af36d48406ccceb8843b60240add05158f36d4840"
+    },
+    {
+     "id": "bc5bb987-5127-4578-b55c-57c040d91360",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000004000000b79a75c6f7b50240b9ac1d20f36d48403807191241b60240efd984c5f26d4840e9edcf4543b60240a76f3e1af36d48406ccceb8843b60240add05158f36d4840"
+    },
+    {
+     "id": "1a37d3c0-4d04-4160-8874-22abb34a6343",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": "sidewalk",
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000a4857071f9b4024029a44632f56d4840360cd58338b50240949cb8c1f56d4840"
+    },
+    {
+     "id": "7245b119-3006-42fb-9063-bb2eab84fc27",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000006000000a4857071f9b4024029a44632f56d4840be2374e151b402402f47d96cf66d48400609f6042eb40240f94784ebf66d48402a7a3b1d23b40240645a9bc6f66d4840918d51e806b40240e766c92df76d484026c3f17c06b40240996d5d20f76d4840"
+    },
+    {
+     "id": "04880607-ef3c-43a5-9c28-439fb9b75c8e",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000020000007079ac1919b4024069c9e369f96d4840908a5af514b40240b60a07e7f86d4840"
+    },
+    {
+     "id": "0920c6fc-a981-464a-9551-000ded6ae240",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000200000079967bdc12b402405dab98a5f86d484015a930b610b40240450da661f86d4840"
+    },
+    {
+     "id": "042b72be-9e39-4024-9bb1-5948d0a4a9f7",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000908a5af514b40240b60a07e7f86d484079967bdc12b402405dab98a5f86d4840"
+    },
+    {
+     "id": "4ebaeda5-925d-4816-aa5e-8e53d24ec566",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000020000007e16f0d709b402406f78e68af76d48404a511d6107b402405edfe23cf76d4840"
+    },
+    {
+     "id": "062e7af5-9b68-409b-99ba-b36d6289212f",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000e1e35d3f0eb402405df34f15f86d48407e16f0d709b402406f78e68af76d4840"
+    },
+    {
+     "id": "9f9ef967-431b-47b3-bcc1-b0ebfe63eeda",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000200000015a930b610b40240450da661f86d4840e1e35d3f0eb402405df34f15f86d4840"
+    },
+    {
+     "id": "43557df4-c00d-4e76-b843-4287f1b77f83",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000040000004a511d6107b402405edfe23cf76d4840918d51e806b40240e766c92df76d48407b5fa637edb302400438bd8bf76d484061d1634adab30240165bf745f86d4840"
+    },
+    {
+     "id": "332b9875-7544-40e7-995f-350152f9bebd",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000200000061d1634adab30240165bf745f86d4840d9380774cbb3024022c1f979f86d4840"
+    },
+    {
+     "id": "bf6e1be2-ee2b-4c7d-9d82-cea7b608c1dd",
+     "version": 2,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": "sidewalk",
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000003000000129b34b2d0b302408ce77d2df96d48400d874ac8acb30240f8f99408f96d4840d9380774cbb3024022c1f979f86d4840"
+    },
+    {
+     "id": "0cad05bb-7a7c-487f-a641-469e8c98b771",
+     "version": 1,
+     "subtype": "road",
+     "class": "unknown",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000004000000f68df9cacdb102407672e19b016e4840d6b37b4d6ab302405a79138dff6d48407ffc00ffefb30240548ec9e2fe6d4840734ddc8541b40240a2cfec5ffe6d4840"
+    },
+    {
+     "id": "1ddced27-edbb-48b9-aadc-3f52abfacf0b",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000040000000d874ac8acb30240f8f99408f96d48404154d0a398b202401be4e434fa6d484018096d3997b20240da9832cbf96d4840f57a415596b2024015f99a8af96d4840"
+    },
+    {
+     "id": "f834e9e4-2e6a-43a8-a3ef-304ebcb8f8c6",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000003000000694d98d5e0b2024098f15b19f96d4840d434de0cedb2024039bb1006f96d48402ec896e5ebb20240c8618b38f86d4840"
+    },
+    {
+     "id": "2bfc8d8e-c276-4dce-b3f1-e168d6e504b0",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000f57a415596b2024015f99a8af96d4840694d98d5e0b2024098f15b19f96d4840"
+    },
+    {
+     "id": "ca836be4-abfc-41a1-998a-edd83eb6e312",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000030000002df246414bb20240bc5175d9f96d4840d101ee1e45b202407a90f9dbf96d4840012a66ce44b20240f2f4a512f96d4840"
+    },
+    {
+     "id": "5d62fea4-6c90-4a24-88d2-756a367b156e",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000f57a415596b2024015f99a8af96d48402df246414bb20240bc5175d9f96d4840"
+    },
+    {
+     "id": "f1c69968-fb28-431f-937b-c6250da1ee3b",
+     "version": 3,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": {
+      "primary": "Pont des Arts",
+      "common": {
+       "zh": "艺术桥"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [
+       {
+        "between": [
+         0.005,
+         1.0
+        ]
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": [
+        0.005,
+        1.0
+       ]
+      }
+     ],
+     "wkb_hex": "010200000003000000498b8e3facb202409dec0b8dcc6d484042ae79faadb20240689192c3cc6d484026c3f17c06b40240996d5d20f76d4840"
+    },
+    {
+     "id": "45b26f30-7d45-48d5-9e79-081d8b8c7961",
+     "version": 2,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": {
+      "primary": "Place du Carrousel",
+      "common": {
+       "zh": "卡鲁塞尔广场",
+       "ru": "площадь Каррузель"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000001000000010d3197332ac0240655c27e4396e48405ac3a0a75cac0240f4160fef396e4840cd1e680586ac02406beb4c463a6e4840787fbc57adac02400c9b5ce73a6e4840657fea69d1ac0240ed670cce3b6e48403dab1622f1ac02406a55a6f33c6e484042823d810bad02408768194e3e6e4840376277cb1fad0240df652bd43f6e484030a248522dad024026547078416e48400f71bdb733ad0240cc780030436e48409fe925c632ad02405a5bc2eb446e48402c05ee8a2aad0240ac81f79f466e4840eca8c53b1bad02404c73863d486e4840e591e45e05ad0240ab7587b9496e48406b76ee87e9ac02400f4f65074b6e48409fe40e9bc8ac024015c4e51d4c6e4840"
+    },
+    {
+     "id": "7d5bc07d-5739-4fbf-b123-69bde2240be9",
+     "version": 2,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": {
+      "primary": "Place du Carrousel",
+      "common": {
+       "zh": "卡鲁塞尔广场",
+       "ru": "площадь Каррузель"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000050000005b4af14cc3ab02405f23ee563b6e48404150244eddab0240caabcec53a6e484051a1bab9f8ab024077233d563a6e4840075f984c15ac024024c9bd0a3a6e484010d3197332ac0240655c27e4396e4840"
+    },
+    {
+     "id": "18f1131c-09b3-4f78-871a-937b5b52f108",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": {
+      "primary": "Port du Louvre"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": [
+         0.0,
+         0.0121
+        ]
+       },
+       {
+        "between": [
+         0.5921,
+         0.6484
+        ]
+       }
+      ]
+     },
+     "level_rules": [
+      {
+       "value": -1,
+       "between": [
+        0.0,
+        0.0121
+       ]
+      }
+     ],
+     "wkb_hex": "010200000018000000169ba0979b990240c8ae59d3616e484078bfc062c39902406964a1e7606e484075b6db89ed9902408797f100606e48404ee5fe34ff9902403b8a181b5f6e4840a7125443d1a20240abb184b5316e4840b51b7dcc07a402406d08e9842b6e4840f6c484e2d8a40240227d4919276e4840dc3bb4d9a2a602404a496afc1d6e4840accec53ab0a702401c19f55a1a6e484044f57b07e4a702403a18fbdc1a6e4840b427dc86aca902402b4f20ec146e48401f49490f43ab0240b74a0bf20e6e4840e7b9cf3b5fad024002017c01076e48406e5cb521b5af02403c7a0d0bff6d48408164952dedaf0240d1819b7bfe6d4840249639025db00240d2b5e512fd6d48403ad109fc3cb10240038871edfa6d48404f1ebbb0dab1024009efbc9ef96d4840012a66ce44b20240f2f4a512f96d48402ec896e5ebb20240c8618b38f86d4840085e8830d9b3024082fd7c00f76d4840eef4392d2eb40240d08657edf56d4840471e882cd2b402401268b0a9f36d484087d970fd60b5024019e9a0a6f16d4840"
+    },
+    {
+     "id": "55921803-719e-4331-ab55-dd75f1c84f36",
+     "version": 2,
+     "subtype": "road",
+     "class": "service",
+     "subclass": null,
+     "names": {
+      "primary": "Place du Carrousel",
+      "common": {
+       "zh": "卡鲁塞尔广场",
+       "ru": "площадь Каррузель"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": [
+         0.1443,
+         0.2613
+        ]
+       }
+      ]
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000a000000c659c7a7b6aa0240ee8623fe176e48408cbfed0912ab02409f2523c21a6e48406b8e626f18ab0240168497851b6e48406ae514d33bab024002abd9b91f6e4840e8f120e28bab0240277c009c286e4840f456b840ddab0240a5c63a0b316e48400dc51d6ff2ab0240da2fe939336e484006e8082af4ab02403f993567336e4840ca422a7b01ac0240446adac5346e484010d3197332ac0240655c27e4396e4840"
+    },
+    {
+     "id": "ef2371af-2b3e-4716-835e-59440b923821",
+     "version": 1,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000002000000e8fb04ab45af0240694b6771106e484074f7efb03faf0240fe24e3bd0f6e4840"
+    },
+    {
+     "id": "d4114aa1-3151-433d-82a8-e33098816706",
+     "version": 4,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "Quai François Mitterrand",
+      "common": {
+       "zh": "弗朗索瓦·密特朗堤岸",
+       "ru": "набережная Франсуа Миттеран"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000002000000015be631d33a502404f37f5262b6e4840cb5e5be443a50240919c4cdc2a6e4840b4a4486359a502409745178a2a6e484035dc3642f5a502405cd77965286e4840f1bd1afbeda6024040400812256e4840acfb6c8901a702405221c3cf246e4840a55824dc1aa70240700c5c79246e4840217f1fc484a70240b301220e236e4840f46107df45a902409800570d1d6e48405fc5f363dda90240873f790e1b6e4840233dfb80f6a90240cfa9bfb91a6e48400fe37f3c05aa0240ecc26a871a6e4840803859b44aaa0240947da191196e4840b657d58162aa02404628113c196e4840c659c7a7b6aa0240ee8623fe176e48405100208205ab0240e20cb4f1166e4840f637b23c59ab0240bf2264c5156e484065bc523b68ab0240f57ddd8e156e48405c72dc291dac02405c4fbeea126e48408b355ce49eae024007cce8ec096e48408c625eec62af02402cae3b27076e4840981e03684ab10240ee1e4542006e48407b38375c9ab102403c044477ff6d4840d8e610829fb202405aad5d24fe6d48402b436678fdb302406d382c0dfc6d48405adf76572cb40240029cdec5fb6d48404606b98b30b5024051b52792f96d4840ba7e66b565b502405730e01bf96d484082bdd3ae53b602407621b138f76d4840f1df17f263b702404dc2e0f5f46d4840defc2bd093b70240a73bf482f46d484058e36c3a02b802407e4cb560f36d4840"
+    },
+    {
+     "id": "612d6c7d-c315-4e30-bcc0-01339613ff96",
+     "version": 1,
+     "subtype": "road",
+     "class": "path",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000080000008b355ce49eae024007cce8ec096e48403b191c25afae02402cae3b27076e4840fbf6bf6db7ae02406ea301bc056e4840c86eb081beae0240e67d7786046e48406f18bb33c9ae0240fed9eacd036e4840a897ce3ddaae0240e63bf889036e4840679c86a8c2af02400c0adeebff6d48408164952dedaf0240d1819b7bfe6d4840"
+    },
+    {
+     "id": "4ce9920b-0564-4d33-8a4e-e8f364ca5901",
+     "version": 1,
+     "subtype": "water",
+     "class": NaN,
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000f2000000d6404ef3e9cc024078cf81e5086d4840651069650ccd024043fe3e88096d4840ed3c3b2a48cd02409c2f9ba5096d48403427d4788ecd024066eec627096d4840be5eab4e18ce02403e33d29c066d48409cc3b5dac3ce02408733bf9a036d48403df779e7abcf02405312c8db006d484072929c024fd0024019761893fe6c4840a49872744bd10240d9ac9fa3fa6c4840316aad1ee6d10240ecad3720f86c4840202345099fd202408864c8b1f56c4840456dd1b826d30240f596bc4bf36c4840352e77c13bd402402dd6cb4aee6c484059e9a4ad00d50240702dee9aeb6c48408d81d0d5b1d50240125f37b6e86c4840c31cf3f054d60240a8fc6b79e56c48405eb0654348d702400ba7bba1df6c48402dcce78134d80240aef8e17bda6c4840d2f3b8b942d90240e004f060d56c48403618343eddda0240fc1c1f2dce6c4840646fce2d19dc0240d52b1b8cc76c4840e3344415fedc02401e407562c56c484009a4c4aeeddd02407542435abe6c4840260b4e3393de02402fa2ed98ba6c4840373234434fdf02400e68e90ab66c4840b61490f63fe00240f452b131af6c484071283229f4e00240444a58c0a96c4840cdb1176591e102407009c03fa56c48403769bf5a5ae2024091f8cbdd9d6c48408a6654cf38e3024008d8fd19946c4840fc05161b4ee402407ea3c27d896c4840d2af085971e50240073cd5c67d6c4840de567a6d36e60240f403b232756c48406ab125f5afe602404c12f0106b6c48404620031ebde6024056bf2db3636c4840db38bde6b0e602409858cfff616c484075b405df8fe60240f4119d0a5d6c4840bf034d9539e7024059d70d805d6c4840066a8c310be8024001f4a0455b6c4840f7281202a8e80240b6b0b849566c4840a18e7d7f39e90240e333d93f4f6c48403ae2355431ea0240c59bebea446c484001aa132bfeea024059f0ec3c3b6c484046860b2f77ec0240e02b5f3c286c4840ebaddc6685ed0240c91a9a571a6c4840f63efacb93f00240e7dc92c1f66b484062218491a8f10240dc798780e86b484069458ab784f202401008cfdfdf6b4840cf3ddaeed4f20240a629029cde6b4840662fdb4e5bf30240a629029cde6b48407a9164b1a8f302400a174dc2e06b484066c86768f2f302407fc575e7e46b48406a62cb3c03f40240acdb453de96b4840c344285bc9f302407acf3758ee6b4840804177eee2f2024081e3d7b4f76b4840f0eda710d9f102404011305f036c4840aef5a0fbcdef02404c135be6196c48408a77dbe09fed0240d2bc2da2376c4840e9ba4b3d66eb0240356e7bcc516c4840729bba3ce7e80240ce2c53dd6d6c484098e0d40792e70240022379f87c6c484041b04fa50be6024088e3af7f8d6c4840d808693288e4024020ad7b759f6c48408e45894cafe3024076a15e95b06c4840fe4d83fd32e302401c3ff960be6c484080cddebeb3e202403e1b5eb5d76c484025e07c8f9fe202401f5be03ce66c48406da818e76fe2024046cb2665f76c4840ed5b525a24e20240244cace7ff6c48404b992f8a79e102402b1ecd47086d48406d44e68013e00240449d5ece116d4840d503e62153de0240aa7180aa1b6d4840e5153e117adc02407bdcb75a276d4840fdcdd5a079da024081d07af8326d48405c8dec4acbd80240acd4a2f43b6d4840af3e1efaeed60240ca6c9049466d4840e912697638d502400d3dbdad4f6d4840e0e0664c1cd40240804f070d586d4840e869c020e9d302408e88731e5f6d4840d852f64ce5d302404512bd8c626d4840294d39155fd3024052989c7f606d4840c4c661d5c5d20240aac3c029626d484054d3e4187fd10240b11f18f66a6d48404b5af10d85cf0240a440553b796d4840071a7d1695ce0240b203f8b8806d48408683ceb579cd02407aaa436e866d484076be4461bccb02401b0de02d906d4840b708313c9bca0240ee5bad13976d4840ae8f3d31a1c80240a2cd16b5a06d484020f35c3a41c60240cd470845a96d4840143fc6dcb5c4024081b971e6b26d4840047a3c88f8c20240001e51a1ba6d4840385783e629c10240a8e73812c36d48408802c7af69bf0240d5873fd4c76d48409e9f3df262bc0240dcaf4c09d26d484043739d465aba0240a9cb18d5d86d484070e2f5aadfb6024068e503a7e36d484006f93482e8b40240dca16131ea6d4840bfe4901ed0b3024045bc75feed6d4840a20e2bdcf2b10240dd408177f26d4840ffbdca9019ae02403eb48f15fc6d4840b8184d7853ab0240c2453877056e48405e5617a6a5a802409a65aabb0d6e48403db9a64066a702401aa2afc5136e4840afec82c135a70240303a6a96156e4840217711a628a70240e82510c0176e484073993f4bfca60240cb6ec1ad166e484020bea7cd93a60240590f046d176e4840ae26f49fdaa502407017505e1a6e4840d421815028a50240f7ac6bb41c6e4840be5d407969a40240a38e33f21e6e48404c74f112f7a30240baf8db9e206e4840b1b3d771b2a30240a759a0dd216e4840baf0283a37a20240c625d8c92a6e4840ff9da34401a10240a0dbf060306e4840135a7b44f19f0240859be7e3356e48406901da56b39e0240b149230b3d6e48401ab67757879d024078d6c974436e4840956588635d9c024093d79475496e48401ee27a6f679a0240fed87ff8546e4840b131af230e990240b9b76cbe5b6e4840f6ee8ff7aa950240d43142d36d6e4840eae34636fc930240235a3c06756e4840e9c6aaf70a91024033d6a315846e4840078662e1da8f02404f39cbd1886e4840dced1fb0178f02406bbccf4c8b6e484093f07332278e024010a7ddf98f6e484014927131ab8c02409a290879986e4840aa1496d3f98b0240109ce9149a6e4840ba85ae44a08a0240109ce9149a6e484062a1d634ef880240a070766b996e484050132285578702407196ed9e976e48401c5602733e860240295ab917986e48407e1b62bce6850240af9bad179e6e484061f3bbfac2850240beeb7df4976e48400dde57e542850240c40a1236976e4840e12538f581840240d7619687966e484052ea37b819830240660811ba956e4840bd40a43a7881024025d7039c946e4840ce1374209080024020bea7cd936e48409bedc0ef957f02407965cd7e936e484039e1140c9d7d02403e4d1c2f936e484096708d74ab7c02402625f37e926e4840863c821b297b024050ec57f0916e48404622d9c81a7a0240446cb070926e484083499638977702408cc28943916e48405376fa415d7402409900b2c68f6e48406ef717e6a97302409900b2c68f6e4840b8793e5ea370024016f4835f8f6e4840183f8d7bf36b0240d51e9b898e6e4840739eb12fd96802408e5e68098d6e4840784e69b3a066024001b0f0e4896e48407086d162df640240740179c0866e4840cb3c03345b630240bef33059816e48403f0a8d1656600240e2f4e450756e48405bc3561a425f024008814bb6706e48404128942af65c0240af665364636e484092e3f32fee5b02405f6633e25d6e48408f4c2c955c5a024042c01028516e4840c644944094590240edc67196486e4840efe945483858024013921678386e48401eabef575c5702404d3ff2182f6e4840be62b25d4656024006d26aed226e48402659e25c1e560240619fa5d01e6e4840535e865a2e560240abbf6f8d196e484000732d5a80560240bf2264c5156e484005357c0beb560240f0da4a54146e4840084b862d875702405b7dd00e136e48406157ee601f5802405622f543116e48403dc1b45ec2570240fb3a1515166e4840d61c2098a3570240b767f1bd1a6e4840b8a2de9dc6570240743ee1911d6e484094c72eac76580240056ad6be256e4840003620425c5902403b1680eb2f6e484054707841445a0240541f48de396e48404700378b175b02402b5327fb426e484072193735d05c024029649de0516e4840de6f592a145e0240ba75edc15a6e48403baa9a20ea5e024028ebdc59606e48404c384fd081600240720ee896676e484053646314ba6102401ce43fee6c6e48402fd0a40348630240d047742a746e484059164cfc51640240109b2386786e48402155b9f53f650240fcf5af517b6e4840c5bb6df0cf660240c5bcd8c57e6e4840cf0a56e6f7670240c440d7be806e4840c75c63e135690240b2176591816e484098eab8d04b6b02406aef9de2826e48408350dec7d16c024004108821836e48401fbaa0be656e024028e66a75836e4840f558e9a4ad700240f2e615f4836e48403dd7529b93720240ce52b29c846e4840a76e788bd17402409f72f15c846e484092d49d825776024016bdf847846e48409453967c47780240e0bda3c6846e484009f9a067b37a0240564a2aae856e48405688fd54cb7c0240a900ce41866e48403a1e3350197f02404421b880866e4840c2e8a85956800240d96ac5ed866e48409198a0866f810240cd8ef925876e48405bb05417f0820240f7274c73866e4840ffe1f8eb5f8302400ae764f3826e484049f25cdf8783024077d7d9907f6e4840ea8c94d2d88302406f08fab0836e4840c41a78ff6984024097a949f0866e4840404e98309a850240918ab5ae876e48402cbccb457c870240918ab5ae876e48400542fc0d24890240f67d3848886e484054fcdf11158a02400831e1e1876e48403369f8bb1c8b0240d309b2af866e48400fbb4ad2908c02402920ed7f806e48402e77c13b548e0240da8129b9796e4840c58abf92508f024077ce609d746e48401b96500b6f90024055f08057706e48409755d80c7091024004bc163e6c6e4840452bf702b392024019af7955676e484096992db4ce930240f155e185636e4840c3c8dcc6b0940240811c3977606e48404d648b4924960240af9f596d596e484085a636829e970240350c1f11536e4840559808652b990240e6cfb7054b6e4840b9f13856739a0240129557f8446e4840fc636bc71e9b0240bb5bfee8406e48406166e954439c02408347c08d396e484003ca4ba36e9c0240a310b7f9356e484041069733809c02401c391ca7326e4840780b24287e9c0240595d3ddd2f6e48406836340aee9c024046d26ef4316e484017ea5509bb9d02403b44920f306e4840c7bd54c7859e0240b99ff8d62c6e48405bfd22b2599f0240e67805a2276e4840742e200fd8a002400f6503441c6e484010392284eca1024012071a7d166e48409383239232a3024039ad252e116e4840102ed3e583a40240d00e13680b6e4840b9669714c4a5024020ec14ab066e4840bdbe7becd3a602405853fe5a036e4840dfc2baf1eea80240a2e991abfd6d484023d6879a8daa0240f26a6fa6f86d48403b0785f70bac0240843d377ef26d48401cee23b726ad0240298128f3ea6d4840b062a70ea8ad024053735e08de6d4840"
+    },
+    {
+     "id": "fdc1e097-d0cb-462c-b884-b0b2afe19bef",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000009000000a76906a7f4b2024009336dffca6d48409a780778d2b20240cd2e2988cb6d48400ac3dbdec9b202407a443b5dcc6d484042ae79faadb20240689192c3cc6d484016acccef8fb20240d960e124cd6d484008b8d6cd7bb202407fd360bfcc6d48402e69d6636cb202409d7642f9cc6d4840e4535b45dab10240606cc60ecf6d4840111f33abd2b10240f6173037ce6d4840"
+    },
+    {
+     "id": "397eca07-9a83-4473-9066-57e48a534946",
+     "version": 3,
+     "subtype": "road",
+     "class": "steps",
+     "subclass": null,
+     "names": {
+      "primary": "Pont des Arts",
+      "common": {
+       "ko": "아르교",
+       "zh": "艺术桥"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000200000007efab72a1b202408ce3761ecb6d4840498b8e3facb202409dec0b8dcc6d4840"
+    },
+    {
+     "id": "3f6af733-1a07-47ed-aad1-403e0ff18939",
+     "version": 1,
+     "subtype": "water",
+     "class": NaN,
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000024000000b062a70ea8ad024053735e08de6d4840a61d4828c7ae024043931f4ce56d48403226587787af0240136ba79ce56d4840e54e9fd3e2b20240b60f79cbd56d4840e6194520a8b40240b5b810f5cc6d4840dc7d33d6a3b50240487da367c46d4840a604696be9b602407768588cba6d48406ef9484a7ab802407f5cd19cab6d4840289b728577b9024036cf6cb2a16d4840d74e948444ba0240d5c5b7c19a6d4840e921bf23cfba0240a8fdd64e946d48401bd1e231a8bb0240c655c098886d48400a75a26eb1bc02405719d709796d484074b8b1344bbd0240dea5796c706d4840439259bdc3bd0240f30ea6176b6d4840acd568835dbe024090ffb8b3656d484010d0d8f225bf0240bedefdf15e6d4840545227a089c002408ec7b19a536d4840b16774acf7c0024048838021506d48405c12b1d2eec10240aa5be26d4a6d4840a1e69ab80bc302402abd80a8456d4840d1cc936b0ac4024032e884d0416d484098b9652c3fc5024076a73b4f3c6d48408b49247612c60240d1feac9e386d4840fa804067d2c6024009241752346d484008f4d3c963c702401dcfc2f92f6d4840198744ebf2c70240eae115d22b6d48405c68f86063c80240f72576c8286d4840bbc50d0929c90240120a5bfd226d484077f69507e9c90240749a05da1d6d4840754f68a384ca0240161406651a6d48404ecd8a4dd0cb02403e22a644126d4840cb4d2f8c4fcc02406fe0c4460f6d4840b35b70abc5cc0240ca935ade0b6d484055a2ec2de5cc0240d1faa58f0a6d4840d6404ef3e9cc024078cf81e5086d4840"
+    }
+   ]
+  },
+  {
+   "id": "riverside-stpete-palace-embankment-own",
+   "kind": "pair",
+   "category": "riverside_water",
+   "place": {
+    "city": "Saint Petersburg",
+    "country": "Russia"
+   },
+   "lon": 30.313293,
+   "lat": 59.941445,
+   "why": "Palace Embankment against its own segment, beside the Neva.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.066,
+      0.746
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w237296235",
+     "version": 18,
+     "tags": {
+      "highway": "secondary",
+      "name": "Дворцовая набережная",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000004000000875858cbf8503e401263e30ba4f84d40d5731c89e1503e40a2293bfda0f84d40188dc6eb0b503e4075a213f879f84d40870959ccbe4f3e4070fc3f3d6cf84d40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "670137c1-130f-49b9-a018-2adf22f8207d",
+     "version": 2,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "Дворцовая набережная",
+      "common": {
+       "ru": "Дворцовая набережная"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000b00000092cd55f31c513e4016a4198ba6f84d40421b255415513e4087bb1f5ca6f84d40875858cbf8503e401163e30ba4f84d40d4731c89e1503e40a2293bfda0f84d40188dc6eb0b503e4074a213f879f84d40870959ccbe4f3e406ffc3f3d6cf84d4049f7cec3644f3e402a87bb1f5cf84d4065b3d9475d4f3e406072a3c85af84d40aaba4736574f3e406707019e59f84d40c40ebe8b524f3e401a14cd0358f84d40ef3db72b4f4f3e40574c5b1256f84d40"
+    }
+   ]
+  },
+  {
+   "id": "water-istanbul-car-ferry-ramp",
+   "kind": "pair",
+   "category": "riverside_water",
+   "place": {
+    "city": "Istanbul",
+    "country": "Turkey"
+   },
+   "lon": 28.977639,
+   "lat": 41.016772,
+   "why": "The Sirkeci-Harem car ferry route starts where the ramp road ends: an end touch between a road and a ferry line.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w303877427",
+     "version": 8,
+     "tags": {
+      "highway": "service"
+     },
+     "wkb_hex": "01020000000e0000005de5643d10fa3c40766d6fb724824440dbca01710dfa3c40faade7b523824440ca935ade0bfa3c4059d0c5f02282444071d8c7540bfa3c408912e3eb21824440114020860cfa3c40fb157ce42082444087f4801e0ffa3c40f6a0fbcd1f8244407a820e0412fa3c40857588241f8244408494e9e115fa3c400ea14acd1e824440d753066921fa3c400fa782401d8244409a1540e724fa3c400e87a5811f8244408051387128fa3c4001bf469220824440397aa12534fa3c4024eb15bb2282444074c9dd8c3ffa3c40645ea2d524824440cac8b49146fa3c4088bebb9525824440"
+    }
+   ],
+   "overture": [
+    {
+     "id": "a12958c2-a9d1-4e48-a703-31137727fdd7",
+     "version": 2,
+     "subtype": "water",
+     "class": NaN,
+     "subclass": null,
+     "names": {
+      "primary": "Sirkeci - Harem"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000010000000b973bc5d8a023d404a73d0ca62814440f7802f3b7a023d40260747246581444079a97ddf64023d40b88663a769814440a81b28f04e023d401900aab871814440a5d93c0e83013d4018a36428dd8144405e9cf86a47013d40b97e0bfcf28144401eceb2ddf3003d407bfbce8a03824440678cc5257dfe3c409b98897d5d824440cd6d0c4b4dfe3c409e5dbef56182444051db865110fe3c40c7bc8e38648244401f9617aaacfb3c40f682aa2c65824440dce742f68bfb3c40322bca5b648244407e607df266fb3c409fed2cd560824440d0436d1b46fb3c40e3f49ac35a824440dc93d11275fa3c40a6fa84a22f824440cac8b49146fa3c4088bebb9525824440"
+    }
+   ]
+  },
+  {
+   "id": "water-tromso-kystruten-under-bridge",
+   "kind": "pair",
+   "category": "riverside_water",
+   "place": {
+    "city": "Tromso",
+    "country": "Norway"
+   },
+   "lon": 18.978978,
+   "lat": 69.651066,
+   "why": "The Hurtigruten coastal ferry route passes under Tromso Bridge at 69.6 N.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w38705387",
+     "version": 42,
+     "tags": {
+      "highway": "primary",
+      "name": "Tromsøbrua",
+      "bridge": "yes",
+      "layer": "1"
+     },
+     "wkb_hex": "010200000019000000b09a9dfb61fc3240cd3571178669514065cd7e935cfc3240735a01cf87695140b03500c056fc3240d78f036589695140c5a464de4ffc3240f4e791f58a69514088a5dcd847fc32401d6107848c695140ab86b3113efc32401684f23e8e6951408c3045b934fc32405d4425bf8f6951405ca32fce29fc32405006fd3b91695140af9811de1efc3240b5f6e39b92695140090fe4ea11fc32409692e52494695140411768d201fc3240ef8ff7aa95695140e3a194b5f2fb3240e83fb50b9769514039c3c36ae2fb324035d7c45d98695140824aa654d3fb32401d0588829969514044e68013c0fb32406f8a7db89a695140abed26f8a6fb3240c26b97369c695140f3a1557776fb3240384e0af39e695140e36f7b82c4fa3240f75388eca869514049ff81284efa32407d64ce8eaf695140b57867a329f93240c23577f4bf6951401484e11236f832404f6331a0cd695140e719fb928df7324021ee450fd7695140b385d6790af732400b20216fde69514000112c58f4f63240f980e5addf695140e1babdffeaf63240e1df5630e0695140"
+    }
+   ],
+   "overture": [
+    {
+     "id": "349ba333-94cf-4d65-8fa0-2573c8b88b61",
+     "version": 1,
+     "subtype": "water",
+     "class": NaN,
+     "subclass": null,
+     "names": {
+      "primary": "Kystruten"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000007a000000963fdf162cf9314045dac69fa84e5140bd9069c8d3f73140714683caae4e51409cacacc843f63140ba5adda0ac4e5140154bdb0940f53140e29f0898af4e514075d65d8f78f43140c0db72e4b74e51405b6fe5362bf4314027d0717fbf4e5140eaa408ba07f43140af71a202cc4e5140e12b15af0df43140386ff7cdd84e5140d4bda9a33ef43140dbe67c67ea4e5140695dfe9eb3f4314061ec736b084f5140dfc5562b6ef53140b37dc85b2e4f51409df2e84658f6314075d31c0f6c4f5140898e2e803af73140448c32769d4f514007c2042450f93140d87b968c08505140b3017dc795f9314035423f532f505140e35fbaff7ef9314054dbf2365b50514001fc53aa44f931401865918197505140d9a0e52fe3f83140e6ef390bd6505140ae3c92dcabf83140f19e03cb1151514012691b7fa2f8314014909b864d515140d78bfc55dbf831404adeef0687515140e3ef28df7df93140dea40e97415251407dd5253ed2f931401ef57c72b952514070b54e5c8ef93140fc00a436f15251400e96fb2eb6f831400ad7a3703d5351404e9cdcef50f831409351651877535140078f801b73f8314071cd78b6a25351402931be1e02f9314011f12087d2535140f3fba31419fa314022e17b7f03545140f028df7d9ffb3140a90fc9352a545140fb46cf882d0a3240db13c9fc485551405504ee2f71103240e12131e6d35551408a07ef062c1432404912842b20565140a0a86c58531532408a100d4144565140ccb73eac37163240ea36f28a71565140b080f8af62173240b95a82e7b956514093c83ec8b21832402d21c43afa565140a489778027193240e4045c46205751402b2dc83b2c19324004e9bd8c3d57514083b0091f001932409a7b48f85e57514049731a587d183240705cc64d8d5751400c8a308f46173240bba6f6d8cc57514017597c540d16324077c311ff0b585140bcee0802bf153240874ecfbb31585140e65ebb0f9b153240283e88ae555851402ce1bf2fe4153240c4cda96480585140064257c7961632406f096586b2585140630edd47c9183240ea12c42f2b595140aa93d85a041b3240757808e3a7595140db0132cfa51d3240ea0198d7365a5140296be56f8c1e324093ad8960775a5140b9420e000b1f32400a9865f4c85a5140d600a5a1461f3240b8b5e0a0185b5140b6d782de1b1f3240e3079dc6ac5b5140d3fdf73b6f1e3240c88b964d4a5c5140037ee8ddb31d32404f2ad0dde45c51403bde89fe751d3240c4d155ba3b5d51402c7c22f4d81d32403bd39519805d5140be7dc27ef41e324095c9bac9b95d514036a49b0eae203240fea5fbeff75d51408bcae1ee072332404289e0c9385e5140322dfbbf342632403354200e6d5e51408c5363f83e293240ae5b4e53955e51408552c59e873e324001518b1c7d5f514071e25064524c324007e3f1fe09605140b1636d9dc96e3240d74345e65b6151401669e21de09332400a12dbdd8362514019a99c9bdbaf3240c70dbf9b6e6351403fee1120f9b5324010e61b7684635140b41c8de843bc3240994e46f09a6351405e471cb281c0324071d696f0ba6351409488f02f82c232403b3f202bd3635140c443183f8dc5324053437639006451403cab60af0bc8324070e18ad530645140ff2be1bf2fd032403d821b29db6451408800964b99d832402e9512dd8e655140fca65599cedb324075e4edaded655140164acbed03eb32402f8507cdae675140ffd53e7848f0324033c170ae61685140ba49b148b8f5324050036102126951407ddb5db1d0f632406cc94f4f4469514030ce84cbcff632402e3d9aea496951402049a4c8b5f63240a2a30ba04e695140384a5e9d63f63240d498b5b956695140c2bd326fd5f5324034db15fa60695140da006c4084f63240010baa575b69514080666bd84af7324062928087586951402e008dd2a5f73240373e497059695140a9ef46301ff8324011c64fe35e6951409d741195fcf832405eb46c527669514040eac083b0fa3240541c075ead6951407eb6c480dbfd32402f34d769246a5140aa0ce36e10033340f945ae40196b5140fe2cf1db6b08334024f664590b6c514093b71270be09334004d89134496c51401ae9fb5f640a3340946ea69d756c514083ac0210d20a33407659a725b16c51406255736f340c334031653b3a896d5140524a630f480d3340d619df17176e5140af152301590e33408fe62384a26e5140e89fe062450f3340c6c958c8376f514049fce5eece0f3340d7193ad1896f514056b6b4bf581033408d0354ddc86f51401f97827f5b113340178f41ddf66f514036e103e044133340a7ecf4833a70514082209b3f01153340d3b540cc6f7051405650acae9e1633402b80ce499470514098816f3f851833407c4a2943b0705140373c180c091b3340b004ad1bca705140df1f4a0f9e203340653b3a0900715140fe4465c39a2433409e98f56228715140a02cc60ac834334015319177b3715140d8a7d205ab3a334024e131f2e87151401b5eb5d7274533409f1221bf48725140d4f36e2c28503340b42a78c0ab725140ad623b29dd5b33408b85c6b807735140131736b9ce6b3340f16a14ed857351408c09d6dde1753340618fe44dd9735140ec014e4a9c86334037ce5c96657451404ad1cabdc09833400cdccbc7ff74514089a8d3cb39ac3340600c9bb7a075514084cd4aa47ebc3340fe7bf0da25765140"
+    }
+   ]
+  },
+  {
+   "id": "riverside-budapest-embankment-own",
+   "kind": "pair",
+   "category": "riverside_water",
+   "place": {
+    "city": "Budapest",
+    "country": "Hungary"
+   },
+   "lon": 19.042758,
+   "lat": 47.495737,
+   "why": "Friedrich Born rakpart along the Danube against its own segment.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.448,
+      0.759
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w464432627",
+     "version": 13,
+     "tags": {
+      "highway": "secondary",
+      "name": "Friedrich Born rakpart"
+     },
+     "wkb_hex": "010200000008000000ad2fb720000b3340b225506969bf47405d216239f80a3340df910c946fbf47408bd8ccc6ef0a3340a047d62b76bf474027bca9edcb0a33400129fbf895bf474069df81a6ca0a33409558631a97bf47404c080c48b10a334053b70e69afbf474099f8fe61a60a3340e338f06ab9bf4740bf95911f960a3340dab4087bc9bf4740"
+    }
+   ],
+   "overture": [
+    {
+     "id": "4366c131-6b08-4439-aa04-c2a416ff766e",
+     "version": 2,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "Friedrich Born rakpart"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000170000002c5f3c28cd0b3340428de7d8e6be474069c4cc3e8f0b33407d5237610cbf474037195586710b33402c161ae31ebf4740d99a0876570b33409a4ccbfe2fbf474059277854460b33400007488f3abf4740e2bc491d2e0b33407b0b900d49bf474025b847252b0b3340031775f74abf47400fc4680c290b3340806033654cbf47407cba151d240b334042226de34fbf474021b64f221d0b33404c1aa37554bf4740ad2fb720000b3340b225506969bf47405d216239f80a3340df910c946fbf47408bd8ccc6ef0a3340a047d62b76bf474027bca9edcb0a33400129fbf895bf474069df81a6ca0a33409558631a97bf47404c080c48b10a334053b70e69afbf474099f8fe61a60a3340e338f06ab9bf4740bf95911f960a3340dab4087bc9bf47405a6b836e8a0a3340fc6d4f90d8bf474002b3e7d77b0a33401d4f7056e9bf4740a6b915c26a0a3340fafa100a00c04740d615d808690a3340995c31c802c0474006c545a45c0a3340f5914a6716c04740"
+    }
+   ]
+  }
+ ]
+}

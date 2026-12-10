@@ -1,0 +1,674 @@
+{
+ "category": "bridge_over_road",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "bridge-shanghai-yanan-elevated",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Shanghai",
+    "country": "China"
+   },
+   "lon": 121.450327,
+   "lat": 31.22559,
+   "why": "The Yan'an elevated expressway runs directly above Yan'an Middle Road for hundreds of metres; on a flat map they coincide.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w11635095",
+     "version": 20,
+     "tags": {
+      "highway": "trunk",
+      "name": "延安高架路",
+      "bridge": "yes",
+      "layer": "2",
+      "oneway": "yes"
+     },
+     "wkb_hex": "0102000000070000008a52e7f6b75c5e4097c9703c9f393f407ef2c17cc35c5e4023a30392b0393f40ded5613bce5c5e40b11875adbd393f406fd6e07dd55c5e405531957ec2393f402ef36789df5c5e4006402663c6393f406b03c12de95c5e4011ba956fc7393f40a8a0ec77f25c5e40db300a82c7393f40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "820a364f-b917-4800-95fb-932d4e60c3f4",
+     "version": 1,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "延安中路",
+      "common": {
+       "en": "Middle Yan'an Road"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000005000000ce4d40b8a75c5e40735d9d0887393f404001ca95b05c5e408ba2ac8493393f405422e417b95c5e40cd3e8f519e393f40a51133fbbc5c5e40f4ed13f6a3393f401d9fda2ad25c5e408679eaecbf393f40"
+    }
+   ]
+  },
+  {
+   "id": "bridge-shanghai-yanan-own",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Shanghai",
+    "country": "China"
+   },
+   "lon": 121.449224,
+   "lat": 31.225273,
+   "why": "The elevated expressway way against its own bridge segment, with the street below in the way.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.419,
+      1.0
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w11635095",
+     "version": 20,
+     "tags": {
+      "highway": "trunk",
+      "name": "延安高架路",
+      "bridge": "yes",
+      "layer": "2",
+      "oneway": "yes"
+     },
+     "wkb_hex": "0102000000070000008a52e7f6b75c5e4097c9703c9f393f407ef2c17cc35c5e4023a30392b0393f40ded5613bce5c5e40b11875adbd393f406fd6e07dd55c5e405531957ec2393f402ef36789df5c5e4006402663c6393f406b03c12de95c5e4011ba956fc7393f40a8a0ec77f25c5e40db300a82c7393f40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "798ca285-9f42-4060-a3f2-0e6112026bdc",
+     "version": 1,
+     "subtype": "road",
+     "class": "trunk",
+     "subclass": null,
+     "names": {
+      "primary": "延安高架路",
+      "common": {
+       "en": "Yan'an Elevated Road"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": null
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 2,
+       "between": null
+      }
+     ],
+     "wkb_hex": "01020000000b000000337dc04d905c5e40d48a259b61393f40b073d3669c5c5e40a8a0ec7772393f4079854f849e5c5e40f3e90ce775393f406539645ea25c5e40674a46297c393f408a52e7f6b75c5e4097c9703c9f393f407ef2c17cc35c5e4023a30392b0393f40ded5613bce5c5e40b11875adbd393f406fd6e07dd55c5e405531957ec2393f402ef36789df5c5e4006402663c6393f406b03c12de95c5e4011ba956fc7393f40a8a0ec77f25c5e40db300a82c7393f40"
+    }
+   ]
+  },
+  {
+   "id": "bridge-cairo-15may-over-26july",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Cairo",
+    "country": "Egypt"
+   },
+   "lon": 31.231136,
+   "lat": 30.056152,
+   "why": "The 15 May Bridge flyover runs straight above 26 July Street in Zamalek; different roads at different levels.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w174550558",
+     "version": 13,
+     "tags": {
+      "highway": "motorway",
+      "name": "كوبرى 15 مايو",
+      "bridge": "yes",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000e000000bc32b962903b3f40104c24873e0e3e40dfaef25f7b3b3f40d6be25a5450e3e401f6ba1bf2b3b3f403a9e85f35f0e3e40d05c4cd8233b3f400f13680b630e3e400932022a1c3b3f407ed64686660e3e404968cbb9143b3f4088e821646a0e3e405e7b0b900d3b3f40864c439e6e0e3e40c7e8cab1063b3f404e83fd32730e3e4060b24c1afe3a3f40bbf2b4577a0e3e4059ccbee1f43a3f40b2310add800e3e4082b28410eb3a3f40bbc7e3b3860e3e40cf5ac0bae03a3f40b33a83d08b0e3e40344289e0c93a3f4013245b02950e3e400874266daa3a3f4090060143a00e3e40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "2a295f22-2e76-4389-b9d7-dc007a2448c4",
+     "version": 2,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "شارع 26 يوليو",
+      "common": {
+       "ar": "شارع 26 يوليو",
+       "en": "26th July Street",
+       "fr": "26 Juillet"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000007000000e7165f590e3b3f40835f3475680e3e401aa8e738123b3f40dd3aa4bd660e3e406b7af596173b3f409d6bf35a640e3e403fbb8d171c3b3f4080ce4994620e3e407d5ef1d4233b3f409a4a9a9a5f0e3e4091e2d2e7593b3f4020c88b964d0e3e409c5bd71eac3b3f40e0f25833320e3e40"
+    }
+   ]
+  },
+  {
+   "id": "bridge-mexico-urbana-over-periferico",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Mexico City",
+    "country": "Mexico"
+   },
+   "lon": -99.202836,
+   "lat": 19.427703,
+   "why": "The Autopista Urbana Norte second deck runs above the Anillo Periferico for ~700 m; stacked motorways.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w844061974",
+     "version": 4,
+     "tags": {
+      "highway": "motorway",
+      "name": "Autopista Urbana Norte",
+      "bridge": "viaduct",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000001d000000e74e5546c8cc58c03c495fad7f6c3340575aeb30cbcc58c0ab71db638e6c334070dfb42ad3cc58c0b4024356b76c3340188c5b16ddcc58c041f74086e96c33405de4f967e1cc58c00cdccbc7ff6c3340d3533fcae3cc58c0a142bf000c6d3340484a1f5fe7cc58c0a3a8d83d1e6d3340eddba4fdeacc58c0d5eeb2ba306d3340afc85466efcc58c076b0b442476d3340d7b15b15f2cc58c06947bb1b556d33404145d5aff4cc58c0daa38169626d3340f90269b5f6cc58c0b16197f26b6d33402e9dc541f8cc58c0600894a8726d3340f1bdbf41fbcc58c07ee200fa7d6d3340bae64471fdcc58c004ae2b66846d334000732d5a00cd58c01e7baccf8b6d33407b9c0e0904cd58c03c8963b8956d3340bb206cc207cd58c00d0e40b4a06d33401363997e09cd58c07b698a00a76d33405a3ad5100bcd58c0dd5ed218ad6d3340edd632190ecd58c0d78a36c7b96d334081ecf5ee0fcd58c0263d6766c16d33401aa54bff12cd58c0df516342cc6d33402416e75e16cd58c06281afe8d66d3340aae4ad041ccd58c0728115f1e76d3340ac240dc924cd58c07c1574d6026e3340a27a6b602bcd58c000dea74f176e3340d42afa4333cd58c0e2fec8192f6e3340264e93be35cd58c0673a85a6366e3340"
+    }
+   ],
+   "overture": [
+    {
+     "id": "58a0686b-97e1-413f-8280-f7dfba6aca60",
+     "version": 2,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Anillo Periférico"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": [
+       {
+        "between": [
+         0.2249,
+         1.0
+        ]
+       }
+      ]
+     },
+     "level_rules": [
+      {
+       "value": -1,
+       "between": [
+        0.2249,
+        1.0
+       ]
+      }
+     ],
+     "wkb_hex": "0102000000210000000bc2cbc28dcc58c035f0a31af66b3340c3f5285c8fcc58c0671998cbfc6b3340cef9ced490cc58c0ab9910ce026c33403274eca092cc58c013f06b24096c3340660badf394cc58c0573c9a8f106c33406b1b351598cc58c09a547e63196c3340bd55d7a19acc58c0b5f9241c1f6c3340eb88e87c9dcc58c0cf9ecbd4246c334001778f22a1cc58c02c8f24f72a6c334006e6d7c5a3cc58c089e711482e6c3340e64d8fb7a6cc58c07c759f2d316c3340d1b3b4aeaccc58c020eae346366c33402e7997e6b1cc58c0831376f63a6c33403e65ebcfb4cc58c021b715b13e6c33402b36412fb7cc58c0f63f65a1426c33409b2d6a41b9cc58c05308e412476c3340e2ed9cc1bacc58c0ce8de9094b6c3340e188a4ccbccc58c006a85fd8506c33406f3d5464becc58c093acc3d1556c33404b8f4bc1bfcc58c03d821b295b6c334091668753c1cc58c08cd82780626c33406d59be2ec3cc58c005d6bb896b6c3340f23bf2acc9cc58c0be1017258d6c33403b14aa40d2cc58c0a18be145ba6c3340bccf4c8bd5cc58c0d3bd4eeacb6c3340babda431dacc58c0fd063763e26c33408c907010e3cc58c08ea3833f0d6d33406c6b555ce6cc58c098d244e91c6d33400ccd751ae9cc58c01a5245f12a6d334075b6db89edcc58c0435376fa416d3340a1dae044f4cc58c0f7e406e8636d3340c31db97ff6cc58c0928433ae6e6d3340d122dbf9fecc58c02f42c2418c6d3340"
+    }
+   ]
+  },
+  {
+   "id": "bridge-mexico-periferico-under-urbana",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Mexico City",
+    "country": "Mexico"
+   },
+   "lon": -99.19804,
+   "lat": 19.422703,
+   "why": "The same stack the other way round: the ground-level Periferico must not take the elevated deck's segment.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w364707784",
+     "version": 11,
+     "tags": {
+      "highway": "motorway",
+      "name": "Anillo Periférico",
+      "tunnel": "yes",
+      "layer": "-1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000013000000d1b3b4aeaccc58c020eae346366c33402e7997e6b1cc58c0831376f63a6c33403e65ebcfb4cc58c021b715b13e6c33402b36412fb7cc58c0f63f65a1426c33409b2d6a41b9cc58c05308e412476c3340e2ed9cc1bacc58c0ce8de9094b6c3340e188a4ccbccc58c006a85fd8506c33406f3d5464becc58c093acc3d1556c33404b8f4bc1bfcc58c03d821b295b6c334091668753c1cc58c08cd82780626c33406d59be2ec3cc58c005d6bb896b6c3340f23bf2acc9cc58c0be1017258d6c33403b14aa40d2cc58c0a18be145ba6c3340bccf4c8bd5cc58c0d3bd4eeacb6c3340babda431dacc58c0fd063763e26c33408c907010e3cc58c08ea3833f0d6d33406c6b555ce6cc58c098d244e91c6d33400ccd751ae9cc58c01a5245f12a6d334075b6db89edcc58c0435376fa416d3340"
+    }
+   ],
+   "overture": [
+    {
+     "id": "177e77ae-b54d-4652-8329-a24c08b640e9",
+     "version": 1,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Autopista Urbana Norte"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": null
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": [
+        0.0,
+        0.5702
+       ]
+      },
+      {
+       "value": 2,
+       "between": [
+        0.5702,
+        0.6127
+       ]
+      },
+      {
+       "value": 1,
+       "between": [
+        0.6127,
+        1.0
+       ]
+      }
+     ],
+     "wkb_hex": "0102000000210000008d21a57e83cc58c006bea25baf6b3340f5d6c05689cc58c00e637726d96b3340e8082af48bcc58c0f3870be5e96b33403ad09e268ecc58c06b515557f46b33400458e4d78fcc58c0bb0386f6fb6b334020add62e92cc58c0042159c0046c334079c1f1c693cc58c01ec6ff780a6c3340d18ab9b596cc58c05bd9f456136c3340cf98ee1a99cc58c082e49d43196c33401bf9179c9ccc58c0cc35bba4206c33402b86ab03a0cc58c00ab144b1266c3340d0002890a3cc58c0d29f47d62b6c334058ad4cf8a5cc58c0b3c2e3912e6c3340ba601514abcc58c0b62bf4c1326c334076bb03e1afcc58c0613596b0366c334052216816b2cc58c0dd369dae386c33409efaf664b4cc58c0f33ee99f3b6c33407fc16ed8b6cc58c0a44d7a843f6c33404289e0c9b8cc58c078d6c974436c33407c6aab48bbcc58c0b1f03f43496c3340225e8da2bdcc58c02bb28cc34f6c3340bcee0802bfcc58c07c702d49546c334038d906eec0cc58c0bfbc5bb45b6c3340e4a66153c2cc58c0e0c215ab616c33408439306fc4cc58c03a73b44f6c6c3340e74e5546c8cc58c03c495fad7f6c3340575aeb30cbcc58c0ab71db638e6c334070dfb42ad3cc58c0b4024356b76c3340188c5b16ddcc58c041f74086e96c33405de4f967e1cc58c00cdccbc7ff6c3340d3533fcae3cc58c0a142bf000c6d3340484a1f5fe7cc58c0a3a8d83d1e6d3340eddba4fdeacc58c0d5eeb2ba306d3340"
+    }
+   ]
+  },
+  {
+   "id": "bridge-bangkok-expressway-over-street",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Bangkok",
+    "country": "Thailand"
+   },
+   "lon": 100.552844,
+   "lat": 13.720534,
+   "why": "The Chaloem Maha Nakhon expressway is built directly above Chuea Phloeng Road.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w27768660",
+     "version": 16,
+     "tags": {
+      "highway": "motorway",
+      "name": "ทางพิเศษเฉลิมมหานคร",
+      "bridge": "yes",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000c000000750470b37823594098d1d9136e6f2b40dcc47f707423594090566b17896f2b409c82a1b371235940d377c8de9c6f2b406273c4106f2359404c7ed5dbb06f2b40c356bf886c235940a5bbeb6cc86f2b40e3af24d467235940838b70ee0a702b40a88306ac662359409934a1a41b702b401afd6838652359401fca068838702b40de5a817c64235940af54617d4d702b406eeaf29c6323594041118b1876702b403afd45755f235940e87816ce7f712b40f4250ae35d235940e5396c6cc0712b40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "a7181d29-f8c1-48ea-921e-3d7fb275caae",
+     "version": 1,
+     "subtype": "road",
+     "class": "tertiary",
+     "subclass": null,
+     "names": {
+      "primary": "ถนนเชื้อเพลิง",
+      "common": {
+       "th": "ถนนเชื้อเพลิง",
+       "en": "Chuea Phloeng Road"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000300000079083e6164235940bbaafde77a702b409efefd73622359407cf54c8aea702b40694d98d560235940b56e83da6f712b40"
+    }
+   ]
+  },
+  {
+   "id": "bridge-prague-nusle-over-ciklova",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Prague",
+    "country": "Czechia"
+   },
+   "lon": 14.430559,
+   "lat": 50.063969,
+   "why": "The Nusle Bridge crosses about 40 m above Ciklova street in the valley; they only cross in plan.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w115927375",
+     "version": 43,
+     "tags": {
+      "highway": "primary",
+      "name": "Nuselský most",
+      "bridge": "yes",
+      "layer": "2",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000007000000e178e34977dc2c408d0dddec0f0849408e0af72576dc2c4059993ad917084940249639025ddc2c40eb0d08beb30849400c827d2a5ddc2c404fb39b74b6084940fa2af9d85ddc2c4030f0dc7bb80849406ab290ca5edc2c4089d349b6ba084940b1169f0260dc2c408e2e2581bc084940"
+    }
+   ],
+   "overture": [
+    {
+     "id": "68e3a3b6-ad7f-45f4-9e53-f2daf86502fe",
+     "version": 3,
+     "subtype": "road",
+     "class": "tertiary",
+     "subclass": null,
+     "names": {
+      "primary": "Čiklova"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000f00000076b7fcd181da2c40edbab7223108494006fa9f5797da2c405224045031084940e09d7c7a6cdb2c4075c69c0c330849409111ab9a7bdb2c402d003219330849405e5eca0a8fdb2c402dd21ff532084940fd5aa846f9db2c400411f3f6310849409c6d6e4c4fdc2c40887f7d19310849404819710168dc2c4005453d8e30084940ecf2525678dc2c40e71725e82f084940ff5bc98e8ddc2c403673edb02e08494088090f3fa4dc2c406026e5492d0849407ef156a714dd2c4093aef43526084940756506e055dd2c408f45e40522084940b00bf5aa84dd2c406d05a8041f084940beac3f78a3dd2c40c784f3041d084940"
+    }
+   ]
+  },
+  {
+   "id": "bridge-prague-nusle-own",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Prague",
+    "country": "Czechia"
+   },
+   "lon": 14.430469,
+   "lat": 50.066191,
+   "why": "The Nusle Bridge carriageway way against its own bridge segment.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.023,
+      0.814
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w115927375",
+     "version": 43,
+     "tags": {
+      "highway": "primary",
+      "name": "Nuselský most",
+      "bridge": "yes",
+      "layer": "2",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000007000000e178e34977dc2c408d0dddec0f0849408e0af72576dc2c4059993ad917084940249639025ddc2c40eb0d08beb30849400c827d2a5ddc2c404fb39b74b6084940fa2af9d85ddc2c4030f0dc7bb80849406ab290ca5edc2c4089d349b6ba084940b1169f0260dc2c408e2e2581bc084940"
+    }
+   ],
+   "overture": [
+    {
+     "id": "db1c8490-b1db-4340-92c5-59726cf33055",
+     "version": 7,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "Nuselský most"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": [
+         0.0227,
+         0.8139
+        ]
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 2,
+       "between": [
+        0.0227,
+        0.8139
+       ]
+      },
+      {
+       "value": 1,
+       "between": [
+        0.8139,
+        1.0
+       ]
+      }
+     ],
+     "wkb_hex": "010200000015000000aabb0dc578dc2c40124658f90a084940e178e34977dc2c408d0dddec0f0849408e0af72576dc2c4059993ad917084940249639025ddc2c40eb0d08beb30849400c827d2a5ddc2c404fb39b74b6084940fa2af9d85ddc2c4030f0dc7bb80849406ab290ca5edc2c4089d349b6ba084940b1169f0260dc2c408e2e2581bc084940338d261763dc2c404aeb6f09c00849400e97660465dc2c4008aef204c20849404214820b68dc2c409c1fda22c4084940b13385ce6bdc2c40be79bb6fc608494043e1b37570dc2c402efb1aeec80849404f08782d7cdc2c403102cf62ce084940d998d71187dc2c40c3393476d30849403b1e8e098cdc2c400437f7fcd5084940e022410290dc2c4026bfea6dd80849404fb2d5e594dc2c40fb8ff1cddb084940a0b82ddb98dc2c4088e244aade084940ce78115c9bdc2c402211644ee1084940f77bbd569ddc2c40d3533fcae3084940"
+    }
+   ]
+  },
+  {
+   "id": "bridge-capetown-mandela-over-deklerk",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Cape Town",
+    "country": "South Africa"
+   },
+   "lon": 18.432121,
+   "lat": -33.918187,
+   "why": "The elevated Nelson Mandela Boulevard runs above F.W. de Klerk Boulevard on the Foreshore.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w259008112",
+     "version": 5,
+     "tags": {
+      "highway": "motorway",
+      "name": "Nelson Mandela Boulevard",
+      "bridge": "yes",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "0102000000020000005b69087d9f6e324038cf222587f540c0aff83c354d6e32404bc4002e6df540c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "c3ec6c4e-adee-4bbd-946b-deb20531812a",
+     "version": 1,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "F.W. de Klerk Boulevard"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000004000000bcf14982cb6e32402062838593f540c028efe3688e6e3240b998558e7ff540c0f68b2320706e32401708a7aa75f540c023371ec76a6e3240a167b3ea73f540c0"
+    }
+   ]
+  },
+  {
+   "id": "bridge-lisbon-25abril-own",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Lisbon",
+    "country": "Portugal"
+   },
+   "lon": -9.178012,
+   "lat": 38.693995,
+   "why": "The 25 de Abril Bridge road deck way against its own segment.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.025,
+      0.974
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w22286596",
+     "version": 44,
+     "tags": {
+      "highway": "motorway",
+      "name": "Ponte 25 de Abril",
+      "bridge": "viaduct",
+      "layer": "4",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000016000000e42373767c5922c04521133af95643404f0bb9ad885922c0ebf2f79c055743408fcc7e38a35922c07731282e225743405bf6da221f5a22c0caeda87bae574340706880c1245b22c0e6dbcc32d55843407f11d9ac9f5b22c098b4f347625943406b1cfba3b95b22c0c5eaeae97e5943405d0c2fd2d55b22c09eee3cf19c594340ef46d565e75b22c0b0ad9ffeb3594340e01923c8f75b22c046c71f56c9594340e376c311ff5b22c0ed8d10d4df5943405a2327b8fd5b22c0f38a4c65f659434096f0df17f25b22c00b9755d80c5a434060b1868bdc5b22c078d503e6215a4340c65c0828c35b22c0137ea99f375a4340fc7a74d99e5b22c0c121af624c5a434048252b757f5b22c0c21f3471615a43406557b5ff5c5b22c082e673ee765a434065b84b2c3a5b22c01d6107848c5a4340606e9cb92c5b22c05b046b41945a4340d318085d1d5b22c02b9db415a05a434007793d98145b22c0d85f1b96ab5a4340"
+    }
+   ],
+   "overture": [
+    {
+     "id": "e4f04ff8-6015-4d20-bc5c-f4a0428db181",
+     "version": 4,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Ponte 25 de Abril"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": [
+         0.0249,
+         0.9741
+        ]
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 4,
+       "between": [
+        0.0249,
+        0.9741
+       ]
+      }
+     ],
+     "wkb_hex": "0102000000190000000850f811645922c010c01770e0564340409248916b5922c09be61da7e8564340e42373767c5922c04521133af95643404f0bb9ad885922c0ebf2f79c055743408fcc7e38a35922c07731282e225743405bf6da221f5a22c0caeda87bae574340706880c1245b22c0e6dbcc32d55843407f11d9ac9f5b22c098b4f347625943406b1cfba3b95b22c0c5eaeae97e5943405d0c2fd2d55b22c09eee3cf19c594340ef46d565e75b22c0b0ad9ffeb3594340e01923c8f75b22c046c71f56c9594340e376c311ff5b22c0ed8d10d4df5943405a2327b8fd5b22c0f38a4c65f659434096f0df17f25b22c00b9755d80c5a434060b1868bdc5b22c078d503e6215a4340c65c0828c35b22c0137ea99f375a4340fc7a74d99e5b22c0c121af624c5a434048252b757f5b22c0c21f3471615a43406557b5ff5c5b22c082e673ee765a434065b84b2c3a5b22c01d6107848c5a4340606e9cb92c5b22c05b046b41945a4340d318085d1d5b22c02b9db415a05a434007793d98145b22c0d85f1b96ab5a43405e2adb2c035b22c07da4d299c55a4340"
+    }
+   ]
+  },
+  {
+   "id": "bridge-seoul-seobinggo-overpass",
+   "kind": "pair",
+   "category": "bridge_over_road",
+   "place": {
+    "city": "Seoul",
+    "country": "South Korea"
+   },
+   "lon": 127.001398,
+   "lat": 37.523425,
+   "why": "The Seobinggo overpass (gogachado) runs directly above Seobinggo-ro.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w183272556",
+     "version": 6,
+     "tags": {
+      "highway": "trunk_link",
+      "name": "서빙고고가차도",
+      "bridge": "yes",
+      "layer": "2",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000f0000005227a08930c05f40615bf56f4dc342401e62cd122ec05f4070d9d77047c34240a30d767929c05f40b82638503bc34240960854ff20c05f40d8b5622420c3424047b5e3e118c05f40cd075ff305c34240c7d79e5912c05f40200835e8f0c24240ab2924f40ec05f406baa381fe8c24240188dc6eb0bc05f401cde6234e1c24240ddf016a309c05f406b73ad07ddc242405b1833d307c05f40fcafce8cd9c24240ce4f166305c05f40d4fa1175d5c2424028a14f3f03c05f40ee1a3e33d2c24240fab2599a00c05f40c074fffdcec24240fb79ae4afdbf5f408063cf9ecbc24240e08618aff9bf5f40d59bacacc8c24240"
+    }
+   ],
+   "overture": [
+    {
+     "id": "768189b5-0e23-4834-a18f-4cc58214ee65",
+     "version": 1,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "서빙고로",
+      "common": {
+       "en": "Seobinggo-ro",
+       "ko": "서빙고로",
+       "ko-Hani": "西氷庫路",
+       "ja": "西氷庫路"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000c0000009753a7a81fc05f40d2e4bdc51ec34240aa543f251dc05f40adb13a2817c342403c6fbe6c16c05f40e2e6543200c342404a850c3f13c05f400f22beb8f9c24240cfa3e2ff0ec05f4079c3c771f1c242402bd615d808c05f40d732198ee7c24240e5bc5a4906c05f402c859be7e3c242404ee5fe34ffbf5f406c79e57adbc24240c830dddaf8bf5f402efe5b6ed5c2424029d25856f5bf5f40d662a6a3d2c2424001a1f5f0e5bf5f40f9bf7ee3c6c24240cc704dcbd9bf5f4028d9452cbdc24240"
+    }
+   ]
+  }
+ ]
+}
