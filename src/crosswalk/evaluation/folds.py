@@ -20,6 +20,7 @@ Leave-one-out schemes hold out one value of a geography column from
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -121,7 +122,27 @@ def assign_kfold(
     return folds
 
 
-def build_manifest(frame: EvalFrame, scheme: str, k: int = 5, previous: dict | None = None) -> dict:
+def without_datasets(manifest: dict | None, datasets: Collection[str]) -> dict | None:
+    """``manifest`` with the assignments of ``datasets`` dropped (same version)."""
+    if manifest is None or not datasets:
+        return manifest
+    drop = set(datasets)
+    kept = {
+        key: fold
+        for key, fold in manifest.get("assignments", {}).items()
+        if key.split("\t", 1)[0] not in drop
+    }
+    return {**manifest, "assignments": kept, "n_pairs": len(kept)}
+
+
+def build_manifest(
+    frame: EvalFrame,
+    scheme: str,
+    k: int = 5,
+    previous: dict | None = None,
+    *,
+    carry_datasets: Collection[str] = (),
+) -> dict:
     """Freeze the current pair -> fold assignment as a manifest dict (JSON-serialisable).
 
     With ``previous``, existing pairs keep their frozen folds and new pairs
@@ -129,7 +150,17 @@ def build_manifest(frame: EvalFrame, scheme: str, k: int = 5, previous: dict | N
     version. The version bumps when an existing pair changes fold or disappears,
     or when new labels link components frozen in different folds; then every
     fold is re-hashed from scratch.
+
+    ``carry_datasets`` are datasets left out of ``frame`` on purpose (the feature-study
+    holdout): their frozen assignments in ``previous`` are copied unchanged and don't
+    count as removed pairs.
     """
+    carried: dict[str, int] = {}
+    if previous is not None and carry_datasets:
+        old = previous.get("assignments", {})
+        rest = without_datasets(previous, carry_datasets) or {}
+        carried = {key: fold for key, fold in old.items() if key not in rest["assignments"]}
+        previous = rest
     today = datetime.now(UTC).date().isoformat()
     try:
         folds = assign_kfold(frame.meta, scheme, k, manifest=previous)
@@ -148,6 +179,7 @@ def build_manifest(frame: EvalFrame, scheme: str, k: int = 5, previous: dict | N
             version += 1
         elif old == assignments:
             created = previous.get("created", today)
+    assignments.update(carried)
     return {
         "schema": MANIFEST_SCHEMA,
         "scheme": scheme,

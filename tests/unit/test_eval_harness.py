@@ -306,7 +306,7 @@ def test_feature_set_fits_with_its_own_params(feature_set, name, monkeypatch):
     from crosswalk.matching.ml import DEFAULT_XGB_PARAMS
 
     frame = _frame()
-    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir: frame)
+    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir, **kw: frame)
     monkeypatch.setattr(report, "FEATURE_SETS", {feature_set: ["signal", "noise"]})
     fitted = []
 
@@ -361,7 +361,7 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     import crosswalk.evaluation.report as report
 
     frame = _frame()
-    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir: frame)
+    monkeypatch.setattr(report, "load_eval_frame", lambda labels_dir, **kw: frame)
     monkeypatch.setattr(report, "FEATURE_SETS", {"full": ["signal", "noise"]})
     # Keep it fast: small boosters, few bootstrap draws.
     real_oof, real_summarize = report.run_oof, report.summarize
@@ -419,9 +419,10 @@ def test_real_labels_have_no_segment_leakage(real_frame):
 
 
 def test_real_frame_rows_match_the_label_store(real_frame):
+    from crosswalk.evaluation import HOLDOUT_DATASETS
     from crosswalk.labeling.label_store import LabelStore
 
-    raw = LabelStore.load_all(REPO / "labels")
+    raw = LabelStore.load_all(REPO / "labels", exclude_datasets=HOLDOUT_DATASETS)
     raw = raw[raw["label"].isin({"match", "no_match"})].astype({"gers_id": str, "target_id": str})
     key = ["dataset", "gers_id", "target_id"]
     joined = real_frame.meta[key].merge(raw, on=key, how="left", validate="1:1")
@@ -437,7 +438,7 @@ def test_missing_feature_column_raises(tmp_path, monkeypatch):
     import crosswalk.labeling.label_store as store
     from crosswalk.evaluation import load_eval_frame
 
-    def fake_load_all(labels_dir, skip_errors=False):
+    def fake_load_all(labels_dir, skip_errors=False, **kw):
         return pd.DataFrame(
             {"dataset": ["a"], "gers_id": ["g"], "target_id": ["t"], "label": ["match"]}
         )

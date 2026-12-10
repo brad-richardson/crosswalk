@@ -24,8 +24,10 @@ from .folds import (
     make_folds,
     manifest_coverage,
     pair_keys,
+    without_datasets,
 )
 from .harness import base_xgb_params, load_eval_frame, run_oof
+from .holdout import HOLDOUT_DATASETS, holdout_record
 from .metrics import summarize
 
 FEATURE_SETS = {"full": list(FEATURE_COLUMNS), "spark": list(SPARK_PORTABLE_FEATURES)}
@@ -50,14 +52,29 @@ def load_manifest(path: Path) -> dict | None:
 
 
 def freeze_manifest(
-    labels_dir: Path, scheme: str, k: int = 5, manifest_dir: Path = DEFAULT_MANIFEST_DIR
+    labels_dir: Path,
+    scheme: str,
+    k: int = 5,
+    manifest_dir: Path = DEFAULT_MANIFEST_DIR,
+    *,
+    include_holdout: bool = False,
 ) -> tuple[Path, dict]:
-    """Write the current fold assignment for a k-fold scheme; bump the version on change."""
+    """Write the current fold assignment for a k-fold scheme; bump the version on change.
+
+    Without ``include_holdout`` the holdout's labels aren't loaded, and its frozen
+    assignments in the existing manifest are carried over unchanged.
+    """
     if scheme not in KFOLD_SCHEMES:
         raise ValueError(f"Only k-fold schemes have manifests ({KFOLD_SCHEMES}), not {scheme!r}")
-    frame = load_eval_frame(labels_dir)
+    frame = load_eval_frame(labels_dir, include_holdout=include_holdout)
     path = manifest_path(scheme, k, manifest_dir)
-    manifest = build_manifest(frame, scheme, k, previous=load_manifest(path))
+    manifest = build_manifest(
+        frame,
+        scheme,
+        k,
+        previous=load_manifest(path),
+        carry_datasets=() if include_holdout else HOLDOUT_DATASETS,
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     return path, manifest
@@ -78,6 +95,8 @@ class SchemeResult:
     labels_sha256: str = ""
     params_name: str = "DEFAULT_XGB_PARAMS"
     xgb_params: dict[str, Any] = field(default_factory=dict)
+    #: What the run did with the feature-study holdout (see ``holdout.holdout_record``).
+    holdout: dict[str, Any] = field(default_factory=dict)
 
 
 def labels_fingerprint(meta: pd.DataFrame) -> str:
@@ -97,16 +116,25 @@ def run_scheme_eval(
     k: int = 5,
     manifest_dir: Path = DEFAULT_MANIFEST_DIR,
     n_boot: int = 1000,
+    include_holdout: bool = False,
 ) -> SchemeResult:
-    """Out-of-fold scoring of one feature set under one scheme, with summary metrics."""
+    """Out-of-fold scoring of one feature set under one scheme, with summary metrics.
+
+    The feature-study holdout is left out unless ``include_holdout``; the result's
+    ``holdout`` records which.
+    """
     if feature_set not in FEATURE_SETS:
         raise ValueError(f"Unknown feature set {feature_set!r}; choose from {list(FEATURE_SETS)}")
     if n_seeds < 1:
         raise ValueError("--seeds must be at least 1")
-    frame = load_eval_frame(labels_dir)
+    frame = load_eval_frame(labels_dir, include_holdout=include_holdout)
+    holdout = holdout_record(labels_dir, include_holdout)
     kfold = scheme in KFOLD_SCHEMES
     mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
     manifest = load_manifest(mpath) if kfold else None
+    if not include_holdout:
+        # The holdout's frozen pairs are absent on purpose, not "no longer labelled".
+        manifest = without_datasets(manifest, HOLDOUT_DATASETS)
     seeds = tuple(range(n_seeds))
     params_name, params = FEATURE_SET_PARAMS[feature_set]
     probs = run_oof(
@@ -141,6 +169,7 @@ def run_scheme_eval(
         labels_sha256=labels_fingerprint(frame.meta),
         params_name=params_name,
         xgb_params=base_xgb_params(params),
+        holdout=holdout,
     )
 
 
@@ -174,6 +203,7 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "manifest_file": result.manifest_file,
         "manifest_version": result.manifest_version,
         "manifest_coverage": result.manifest_coverage,
+        **result.holdout,
         "n_unscored": s["n_unscored"],
         "n_regions": s["n_regions"],
         "n_datasets": s["n_datasets"],

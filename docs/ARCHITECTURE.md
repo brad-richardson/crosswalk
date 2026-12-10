@@ -274,7 +274,10 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
-The harness uses human labels only (no OSM-drift examples). Each feature set is fitted with
+The harness uses human labels only (no OSM-drift examples), and leaves out the feature-study
+holdout (7 regions, 9 datasets, listed in `evaluation/holdout.py`) unless `--include-holdout`
+is passed; `summary.json` records `holdout_included` and the list. `eval --model` drops the
+holdout's rows from the model's own split in the same way. Each feature set is fitted with
 its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`, `spark` with
 `SPARK_PORTABLE_XGB_PARAMS` over those defaults, as `export-spark-model` fits the shipped Spark
 model (`scale_pos_weight` comes from each training fold's class balance). `summary.json`

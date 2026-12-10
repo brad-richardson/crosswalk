@@ -236,6 +236,17 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
+- **The feature-study holdout is left out by default** (7 regions, 9 datasets: Berlin, Tokyo,
+  Bogotá, Seattle, Geneva, Frisco, Nairobi; `crosswalk.evaluation.holdout` is the list, and
+  `research/feature_study_2026-12/holdout.json` the frozen record it must match). Every scheme,
+  both feature sets and `eval --model` (which drops those rows from the model's own split) skip
+  them and print how many label rows and datasets were left out; their labels aren't even
+  loaded for `--scheme`. A labelled dataset in a holdout city that isn't in the list is refused.
+  `--include-holdout` uses them, warns, and records `holdout_included: true` in `summary.json`
+  (`eval --model` notes it in the results CSV). That spends the holdout reserved for
+  [`FEATURE_STUDY.md`](FEATURE_STUDY.md)'s stage-4 read, so don't pass it for development
+  numbers. `--freeze-manifest` keeps the holdout's frozen fold assignments as they are.
+  Harness runs before 2026-12-10 included the holdout (their `labels_sha256` differs).
 - Each feature set is fitted with its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`,
   `spark` with `SPARK_PORTABLE_XGB_PARAMS`, as `export-spark-model` fits the shipped Spark model.
   `summary.json` records them; `spark` runs from before 2026-12-10 used `DEFAULT_XGB_PARAMS`.

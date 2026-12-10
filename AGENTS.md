@@ -60,6 +60,7 @@ uv run crosswalk --help
 - **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.
 - **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
   - The headline metric is held-out-dataset (or held-out-region) performance, not segment CV.
+  - `crosswalk eval` leaves out the feature-study holdout (`crosswalk.evaluation.holdout`, 7 regions) by default; never pass `--include-holdout` for development numbers, since it spends the stage-4 read.
   - Compare harness numbers only within one split-manifest version and one label set: `summary.json` records `manifest_version` and `labels_sha256`. A model's single holdout (`eval --model`) is not comparable across label versions.
 - **Labels and data:**
   - **Label rows** (`labels/human`, `labels/agent`, `labels/stitching`, `labels/votes`) are curated ground truth. Never add, delete or rewrite them without asking Brad.
