@@ -117,7 +117,8 @@ def test_rubric_version_is_content_addressed_to_full_matching_contract():
 
 
 def test_runtime_rubrics_expose_stable_rule_ids():
-    assert re.findall(r"\bMI-\d+\b", MATCH_IDENTITY_RUBRIC) == [
+    # Rule headings, one per line; a rule may cite another, e.g. "(MI-2)".
+    assert re.findall(r"^MI-\d+(?=\.)", MATCH_IDENTITY_RUBRIC, flags=re.M) == [
         "MI-1",
         "MI-2",
         "MI-3",
@@ -125,13 +126,13 @@ def test_runtime_rubrics_expose_stable_rule_ids():
         "MI-5",
         "MI-6",
     ]
-    assert re.findall(r"\bPL-\d+\b", PAIR_LABEL_RUBRIC) == [
+    assert re.findall(r"^PL-\d+(?=\.)", PAIR_LABEL_RUBRIC, flags=re.M) == [
         "PL-1",
         "PL-2",
         "PL-3",
         "PL-4",
     ]
-    assert re.findall(r"\bSA-\d+\b", STITCH_ASSIGNMENT_RUBRIC) == [
+    assert re.findall(r"^SA-\d+(?=\.)", STITCH_ASSIGNMENT_RUBRIC, flags=re.M) == [
         "SA-1",
         "SA-2",
         "SA-3",
