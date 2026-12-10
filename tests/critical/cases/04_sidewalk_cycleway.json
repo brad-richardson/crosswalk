@@ -1,0 +1,393 @@
+{
+ "category": "sidewalk_cycleway",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "cycleway-paris-champs-elysees",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Paris",
+    "country": "France"
+   },
+   "lon": 2.314514,
+   "lat": 48.867463,
+   "why": "A separate cycle track named Avenue des Champs-Elysees runs 12 m from the avenue's centreline.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w704899450",
+     "version": 11,
+     "tags": {
+      "highway": "cycleway",
+      "name": "Avenue des Champs-Élysées",
+      "oneway": "yes",
+      "cycleway": "on_street"
+     },
+     "wkb_hex": "01020000000c000000fa9f5797ae7b0240518e5dfd336f48403fd69d38ca7b024039944671336f4840c8cd70033e7f02400690ebf0216f48403edd8a0e927f0240c6a69542206f4840f7730af2b3810240310c5872156f4840329fbd44068302404c80ab860e6f4840be55325b0d840240540d0c6a096f4840b3ebde8ac4840240623dff87056f4840cda090532a870240bc992c49f96e48406458c51b998702404c74f112f76e484066ef31fdb7870240ffc23c75f66e48408f519e79398c0240bd7f3d70df6e4840"
+    }
+   ],
+   "overture": [
+    {
+     "id": "c2bbebf5-c187-4da3-b14e-5b194428c807",
+     "version": 4,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "Avenue des Champs-Élysées",
+      "common": {
+       "ru": "Елисейские поля",
+       "pt": "Avenida dos Campos Elísios",
+       "ko": "샹젤리제 거리",
+       "eo": "Avenuo de la Elizeaj Kampoj",
+       "zh": "香榭丽舍大街",
+       "es": "Campos Elíseos",
+       "zh-Hans": "香榭丽舍大街",
+       "ar": "الشانزلزيه",
+       "zh-Hant": "香榭麗舍大道",
+       "vi": "Đại lộ Champs-Élysées",
+       "fa": "خیابان شانزلیزه",
+       "pl": "Pola Elizejskie"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000f00000047448c32768d0240c4d21b49dd6e4840d0e2d6ee688d024047b1378cdd6e4840acfa01b4528d0240c4b876fddd6e4840b61ac8693e8d024047c5a464de6e4840d80462235a8c024015014eefe26e48408ee5023c0e8802404597dccdf86e484070da4246f687024027da5548f96e4840b8dcaa35de870240091dcfc2f96e4840236d3e09c787024003a21639fa6e4840f30afac1af870240fd265eaffa6e4840fbffdda74f870240f0726c98fc6e4840d4e7b4b810850240c0dda348086f4840fcd86eccfc840240196b24ae086f4840a5886764eb84024025ff3806096f4840a4784b2833840240c474c69c0c6f4840"
+    }
+   ]
+  },
+  {
+   "id": "cycleway-groningen-stationsweg",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Groningen",
+    "country": "Netherlands"
+   },
+   "lon": 6.567506,
+   "lat": 53.211684,
+   "why": "A separate cycleway carrying the street's own name runs beside Stationsweg.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w95745806",
+     "version": 13,
+     "tags": {
+      "highway": "cycleway",
+      "name": "Stationsweg",
+      "oneway": "no"
+     },
+     "wkb_hex": "01020000000b000000302b14e97e461a4096500b6f209b4a4048f8dedfa0451a409996fd5f1a9b4a404404d2b47a451a40bdfc4e93199b4a400161f1e54f451a40f9d280e6189b4a409622f94a20451a4065897379189b4a40c8f19e5e84441a40c40776fc179b4a4030229bf573441a40776a2e37189b4a40f155e18563441a40597f958d189b4a40bba6f6d84c441a402f5c0cd4189b4a4026dcd039e4431a404742b687189b4a401a9826b6cc431a40a0450081189b4a40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "aae1ee24-2476-4dd4-aac7-d19a757b7cf9",
+     "version": 1,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "Stationsweg"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000002f00000010d0d8f2253f1a40b6508df2279b4a4025bec925443f1a40875c5fda269b4a40a62666625f3f1a401c08c902269b4a404e64e602973f1a408e812b8f249b4a40478bd8ccc63f1a40b25d4656239b4a409539a7a32d401a405bc2908b209b4a40673d21e0b5401a40869565e31c9b4a408b7ca87eef401a40755ebe501b9b4a400daf7f3221411a409307d8fd199b4a407e74eaca67411a40c40776fc179b4a400ae764f382411a407d5bb054179b4a40c1519731aa411a4048beb78e169b4a40767f06e5c7411a40a70ea8ed159b4a4075d3c155f9411a402578431a159b4a401b0a44f410421a4019e42ec2149b4a40f8b5e4a727421a404307b87b149b4a40e8a221e351421a403d789219149b4a4080ff9c386f421a403d4a80f5139b4a4058bb37d08d421a403d1c6ed1139b4a4031242713b7421a408be7c7ba139b4a4011dec3ca0d431a40ba9976d6139b4a402d1c52561d431a40fc5af2d3139b4a405a3edc1f39431a40911ac9d4139b4a404161f5ec5e431a408510ebe8139b4a4034e895fc99431a40f07e260c149b4a404983dbdac2431a40cc327a24149b4a4040a4dfbe0e441a4025c0fa89149b4a401d54878153441a403126fdbd149b4a407bf8325184441a4055cecded149b4a400c5fbaa4c5441a402bab4434159b4a405cbdd41929451a40aeb7729b159b4a401635f33f54451a40ddc545ff159b4a40470ec7a98c451a40656199c8169b4a4091fe4ddeb6451a40063fbb8d179b4a40e9c8db5bdb451a40ac21cc48189b4a408755174bec451a408e36339f189b4a40033e3f8c10461a40b7c94d79199b4a40314bf1a77c461a40a4ae10b11c9b4a4005871744a4461a401492ccea1d9b4a401cb5c2f4bd461a40c77ebb911e9b4a40d4ec269ded461a400d6d0036209b4a40cb47f71851471a40a1206750239b4a4008a23891aa471a40a58faff3259b4a40b08806cebe471a40e003858b269b4a40a0c8ee5dde471a408742ba8e279b4a40405c284f0f481a406efab31f299b4a40e675c4211b481a40dfc90281299b4a40"
+    }
+   ]
+  },
+  {
+   "id": "sidewalk-moscow-prospekt-mira",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Moscow",
+    "country": "Russia"
+   },
+   "lon": 37.632177,
+   "lat": 55.776827,
+   "why": "A mapped sidewalk runs 10 m beside Prospekt Mira.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w483653470",
+     "version": 16,
+     "tags": {
+      "highway": "footway",
+      "footway": "sidewalk"
+     },
+     "wkb_hex": "0102000000120000009afa8a7fe9d042401e728e95f3e24b405a1135d1e7d04240c9ec87331ae34b40251818c3e6d0424065c977842ee34b406691dc50e7d04240f4b171b32ee34b408add8838e7d042402ed8576831e34b409c340d8ae6d04240b2248ada47e34b40a239fc7fe6d042404a33ccbf4ce34b40072d7f19e7d042405473b9c150e34b40b9eb5b9ce7d04240c498f4f752e34b4089f1f510e8d04240d4afbecb56e34b40950f41d5e8d04240f4b578c25ce34b4076a8a624ebd04240fdc45cad6ee34b40f8808af4ecd04240ea6ae1687de34b40985eacb9edd0424086167e1585e34b404bc164f4edd042403e30366387e34b406ec5596ceed04240dc43673e8ce34b401418fc47f0d042400266be839fe34b406dbf21f9efd04240e47a25da9fe34b40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "da059245-658e-4371-9d0c-77dd3474799e",
+     "version": 2,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "проспект Мира",
+      "common": {
+       "uk": "проспект Миру"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000011000000a8d19ad5f1d04240650a8cab80e34b4049111956f1d0424001518b1c7de34b40a9c36570efd04240fd964a896ee34b405c12b1d2eed04240596abddf68e34b40bc7c467dedd04240b9cbd9965ce34b4040619a33ecd04240ad7603bb50e34b409f3bc1feebd04240e5f791b64ce34b40ab73b10eecd04240299da3e947e34b4099ee1a99ecd0424044a9184229e34b4087df4db7ecd04240aa32422e27e34b408d6e7319edd042405bae23b31fe34b40e6fbf37eedd0424081261d401ae34b4068925852eed042408131112510e34b4080ba8102efd04240c334c291f6e24b4020b24813efd04240896a0025f4e24b405669e624efd04240cc7fa378f0e24b40fd378a07efd042407bd56fcbece24b40"
+    }
+   ]
+  },
+  {
+   "id": "cycleway-warsaw-marszalkowska",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Warsaw",
+    "country": "Poland"
+   },
+   "lon": 21.007616,
+   "lat": 52.236205,
+   "why": "A separate cycleway runs 14 m beside Marszalkowska.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w385739281",
+     "version": 11,
+     "tags": {
+      "highway": "cycleway"
+     },
+     "wkb_hex": "01020000002300000065f1aceea201354004352152781e4a4094e5da06a401354087d1bd98771e4a407c2d4377a4013540abef575c771e4a40ff678302a50135400aca7e27771e4a40cf9b2f9ba5013540649fb6fc761e4a40c9aaad7da6013540177838cb761e4a40bcfcf3d9a6013540a0ff1ebc761e4a40f23dc857a7013540d588aaa9761e4a4033897ac1a701354046cec29e761e4a40984eeb36a8013540b713db93761e4a40cc13beadaa0135407c293c68761e4a40736c98fcaa013540d52c8661761e4a4061b9ef62ab01354046729e56761e4a40d2883ec4ab0135408e38094a761e4a4007ca1242ac01354005831035761e4a404210d6b5ac013540d5d06119761e4a40d759e322ad01354029a1aaf8751e4a408f1daf9bad013540edb60bcd751e4a408974e4edad0135402f4a75a6751e4a4095dae621ae01354041594288751e4a407dc62a4aae01354065a5ee6f751e4a4095922fb2ae013540d68ee21c751e4a40d6390664af01354030dae385741e4a40d5a99784b001354095d39e92731e4a407c53a236bb0135402f13ea8e6a1e4a4004f57700d501354040f61f3e551e4a40b8335d9901023540f926f2c92f1e4a40bd4cb96702023540182c30bf2e1e4a400afe6d050302354096af70372d1e4a401c695f2f030235405464becd2c1e4a40a5a88eb003023540de054a0a2c1e4a403e33d29c06023540c182458f291e4a40625ae5531102354025dde055201e4a40613a0895130235402687f4801e1e4a403653c66416023540c20f73ee1b1e4a40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "c1d6d98f-37f1-4fc2-b392-eba8db56324c",
+     "version": 2,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "Marszałkowska"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000f0000004c361e6cb10135406d97ec8e7b1e4a408408ddcab701354040530a15771e4a403c3c3a64b90135401d3ba8c4751e4a40d56a5908bc013540e3cc0aa0731e4a402771b1fdbf0135400ea0dff76f1e4a4055d57036c201354045a56cec6d1e4a40b361a81ec4013540da3c693c6c1e4a4006e4011bc60135404150c9946a1e4a406bf5300ff4013540ae45b016441e4a40af8916eafa0135404bac8c463e1e4a40e74dea7019023540648cb4f9241e4a40743ee1911d023540d781188d211e4a40312f76b11f0235400ee3c9c91f1e4a40c5b4caa7220235403221414c1d1e4a40f32cf7b8250235404622d9c81a1e4a40"
+    }
+   ]
+  },
+  {
+   "id": "sidewalk-hiroshima-rijo-dori",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Hiroshima",
+    "country": "Japan"
+   },
+   "lon": 132.458241,
+   "lat": 34.397455,
+   "why": "A sidewalk runs 11 m beside Rijo-dori.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w826964275",
+     "version": 5,
+     "tags": {
+      "highway": "footway",
+      "footway": "sidewalk"
+     },
+     "wkb_hex": "01020000000a000000f47002d3a98e6040c8abbd99e2324140eb8b29fda98e6040b7eadf9ae032414014ddc4daa98e6040ff12a749df324140093543aaa88e6040175234c5d2324140a738b302a88e60400342ebe1cb324140b95e89f6a78e6040e542e55fcb324140ec94fda9a78e604070a82913c83241404b13002da78e6040e4198fadc23241401f72e94ea68e60402aa33616b93241409397eb23a68e604019106b3bb7324140"
+    }
+   ],
+   "overture": [
+    {
+     "id": "cbc12e03-a0bc-4eb8-90cf-45293d7b5d41",
+     "version": 8,
+     "subtype": "road",
+     "class": "trunk",
+     "subclass": null,
+     "names": {
+      "primary": "鯉城通り",
+      "common": {
+       "en": "Rijo-Dori Avenue",
+       "ja": "鯉城通り"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000050000008eaf3db3a48e6040fd101b2c9c324140f76a91fea88e6040d4c3865dca324140ac06bc27aa8e60409ec7725cd73241404cb6cbc8aa8e60400b09185dde32414064c7eb66ab8e6040d9107750e4324140"
+    }
+   ]
+  },
+  {
+   "id": "sidewalk-athens-syngrou-reverse",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Athens",
+    "country": "Greece"
+   },
+   "lon": 23.730105,
+   "lat": 37.967249,
+   "why": "The street against the sidewalk segment beside it (the reverse direction of the usual case).",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w173394350",
+     "version": 37,
+     "tags": {
+      "highway": "trunk",
+      "name": "Ανδρέα Συγγρού",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000500000078f1d995f1ba37405356783cd2fb4240953d53f9e8ba37403d201a27cffb4240d94fb5ccd8ba37403aa9d491c8fb4240302aa913d0ba37405aa0dd21c5fb4240c05fcc96acba374067dbc424b7fb4240"
+    }
+   ],
+   "overture": [
+    {
+     "id": "ac7566f6-9f52-402f-ac41-a7477f6ab03f",
+     "version": 1,
+     "subtype": "road",
+     "class": "footway",
+     "subclass": "sidewalk",
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000090000001323f02ce6ba37408eca4dd4d2fb4240a2f77c83e5ba3740dcc9f154d1fb42400eae6f16e5ba374066998fb5d0fb4240cdb85ff4cbba37404186e9d6c6fb4240dfe00b93a9ba37405a83f755b9fb4240a120c20996ba3740672cf587c1fb4240410c193499ba3740375a69adc3fb424054fc8458a2ba3740e31cd02dcffb42406ca92803acba3740259f0dafdafb4240"
+    }
+   ]
+  },
+  {
+   "id": "sidewalk-murmansk-kominterna",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Murmansk",
+    "country": "Russia"
+   },
+   "lon": 33.067907,
+   "lat": 68.969979,
+   "why": "A sidewalk runs 13 m beside ulitsa Kominterna, at 69 N.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w81076748",
+     "version": 28,
+     "tags": {
+      "highway": "footway",
+      "footway": "sidewalk"
+     },
+     "wkb_hex": "01020000001c00000018528f7e45884040d5867945a63d51409559ceef458840407b979c24a73d51401c7920b248884040ba43d48eac3d51405c1d007157884040fe45d098c93d5140bf5afff85c8840408807dedad33d514046d67503608840401a53b0c6d93d5140aad72d02638840400b934ec9de3d5140dd20ff7167884040a74c20dbe83d5140a77dce386888404070eb6e9eea3d5140c03b9e3b66884040528a0c61eb3d51406a87bf266b8840408159a148f73d5140198ae02472884040a49c7983f93d514034d3629577884040c7551b52fb3d5140e0e8746a788840406c04e275fd3d514044a275f97b88404023748698013e5140b4999e0b7e884040e7dfd341033e5140d3ef0c6487884040f7e2303d063e5140dc4f21b2a38840407b01ac440f3e5140d3bc885baa884040a5f386a00f3e5140c592cdb0ac88404098fd158d103e51408dddf41db2884040328bf5b2123e514099d36531b18840403773a323143e5140d06ee305c78840401dc06c4c193e5140e4254921da8840407ad0a22d1d3e5140d586d4fe18894040153c855c293e5140cf4d9b711a894040cd19f620293e5140bc5ef5db3289404011bf0754243e51405685611b4c89404043f9275d1f3e5140"
+    }
+   ],
+   "overture": [
+    {
+     "id": "ccbf0c80-1e72-4c9b-927f-c2369c501a70",
+     "version": 11,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "улица Коминтерна",
+      "common": {
+       "en": "Komintern Street",
+       "ru": "улица Коминтерна"
+      }
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000e0000007cf31b261a8940408aed49bb2c3e514098593ad510894040205734e72a3e514000ec9227ff884040fe75b867273e5140ab73b10eec884040e814e467233e51401ca1551cbd884040f39ce392193e5140014f5ab8ac884040b4493437153e514000e48409a38840405605b4be123e5140b722d6879a88404045ba9f53103e514003df7e0a91884040b8393a530d3e51406c15b3147f884040d9c6e935073e514011d5a59075884040347a7fcd033e51403f2ab4626e884040718a332b003e5140b253628d69884040d2ccee24fd3d514055432cac658840404bde4ac0f93d5140"
+    }
+   ]
+  },
+  {
+   "id": "cycleway-budapest-embankment",
+   "kind": "pair",
+   "category": "sidewalk_cycleway",
+   "place": {
+    "city": "Budapest",
+    "country": "Hungary"
+   },
+   "lon": 19.04209,
+   "lat": 47.496765,
+   "why": "A cycleway runs 8 m beside Friedrich Born rakpart on the Danube embankment.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w418388108",
+     "version": 20,
+     "tags": {
+      "highway": "cycleway"
+     },
+     "wkb_hex": "01020000001500000061832adac10b33408fdc3fbbe8be4740a0426447990b33401165b9b601bf4740918ab5ae870b3340facf3f660cbf4740516dcbdb6c0b3340684ea8f11cbf4740f3cc261b6a0b3340023b48991ebf47406d85faa7650b3340f56cb13621bf4740ef3db72b4f0b33407d676ac82ebf4740147c2eae4c0b33402f68c64730bf4740a6cfb3fe3b0b33403b67b04e3abf47406ec328081e0b3340b5bbac2e4cbf47404bb1fe2a1b0b334061133e004ebf4740b4154559090b3340611cb7f358bf47405268b4b0020b33400b20216f5ebf47402524d236fe0a334015600e7162bf4740b3035372f30a3340bd0f51966bbf4740aa08dc5fe20a334014387e4d7bbf47403e5dddb1d80a3340ec996f8e84bf4740adb2a5fdc50a3340faad426f96bf474006346cefae0a3340d2e4620cacbf4740a66a717ca30a33407f37386cb6bf4740a15115aea20a3340fc9a9b25b7bf4740"
+    }
+   ],
+   "overture": [
+    {
+     "id": "4366c131-6b08-4439-aa04-c2a416ff766e",
+     "version": 2,
+     "subtype": "road",
+     "class": "secondary",
+     "subclass": null,
+     "names": {
+      "primary": "Friedrich Born rakpart"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000170000002c5f3c28cd0b3340428de7d8e6be474069c4cc3e8f0b33407d5237610cbf474037195586710b33402c161ae31ebf4740d99a0876570b33409a4ccbfe2fbf474059277854460b33400007488f3abf4740e2bc491d2e0b33407b0b900d49bf474025b847252b0b3340031775f74abf47400fc4680c290b3340806033654cbf47407cba151d240b334042226de34fbf474021b64f221d0b33404c1aa37554bf4740ad2fb720000b3340b225506969bf47405d216239f80a3340df910c946fbf47408bd8ccc6ef0a3340a047d62b76bf474027bca9edcb0a33400129fbf895bf474069df81a6ca0a33409558631a97bf47404c080c48b10a334053b70e69afbf474099f8fe61a60a3340e338f06ab9bf4740bf95911f960a3340dab4087bc9bf47405a6b836e8a0a3340fc6d4f90d8bf474002b3e7d77b0a33401d4f7056e9bf4740a6b915c26a0a3340fafa100a00c04740d615d808690a3340995c31c802c0474006c545a45c0a3340f5914a6716c04740"
+    }
+   ]
+  }
+ ]
+}
