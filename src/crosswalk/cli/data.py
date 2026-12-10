@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import typer
 from rich.markup import escape
 
-from ..evaluation.holdout import label_partitions, partition_dataset
+from ..evaluation.holdout import excluded_datasets, label_partitions, partition_dataset
 from ..utils.frames import set_cell
 from .utils import console
 
@@ -2342,9 +2342,10 @@ def _generate_stitch_batch_for_dataset(
     # Attach prior-label delta metadata to PARTIALLY-covered queued groups so
     # the review UI can show the coverage banner, prefill kept ∩ current, and
     # highlight new-since-label members. Pure annotation — never changes which
-    # groups were selected.
+    # groups were selected. Not for the feature-study holdout or the reserved datasets:
+    # the delta prefills an earlier verdict (crosswalk.evaluation.holdout).
     n_delta = 0
-    for g in selected:
+    for g in selected if ds_name not in excluded_datasets() else ():
         cov = coverage.get(str(g.get("group_id")))
         if cov is not None and not cov.fully_covered:
             g[PRIOR_LABEL_KEY] = cov.to_batch_dict()

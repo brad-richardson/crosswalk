@@ -227,3 +227,46 @@ def test_stitch_labels_and_resolver_specs_leave_them_out(tmp_path):
 def test_stitch_eval_refuses_them(tmp_path, ds):
     result = CliRunner().invoke(app, ["agent", "stitch-eval", "--batch", str(tmp_path), "-d", ds])
     assert result.exit_code == 1 and "holdout" in result.output
+
+
+def test_stitch_review_queue_withholds_prior_label_delta(monkeypatch):
+    """The human stitching queue never prefills an excluded dataset's earlier verdict."""
+    from types import SimpleNamespace
+
+    from crosswalk.labeling import stitch_coverage
+    from crosswalk.web import services
+
+    class FakeStore:
+        def __init__(self, dataset_id, *a, **k):
+            pass
+
+        def load(self, dataset_id=None):
+            return pd.DataFrame()
+
+    partial = SimpleNamespace(fully_covered=False, to_batch_dict=lambda: {"kept": ["r1"]})
+    full = SimpleNamespace(fully_covered=True, to_batch_dict=lambda: {})
+    covers = {"g_partial": partial, "g_full": full}
+    monkeypatch.setattr("crosswalk.labeling.stitching_store.StitchingLabelStore", FakeStore)
+    monkeypatch.setattr(
+        stitch_coverage,
+        "compute_prior_coverage",
+        lambda groups, df: {
+            g["group_id"]: covers[g["group_id"]] for g in groups if g["group_id"] in covers
+        },
+    )
+    monkeypatch.setattr(services, "excluded_datasets", lambda: frozenset({"ds_held"}))
+    key = stitch_coverage.PRIOR_LABEL_KEY
+
+    def queue(ds):
+        groups = [
+            {"group_id": gid, "dataset_id": ds, key: {"stale": True}}
+            for gid in ("g_partial", "g_full", "g_fresh")
+        ]
+        return services.get_unreviewed_stitch_groups(ds, groups)
+
+    held = queue("ds_held")
+    assert [g["group_id"] for g in held] == ["g_partial", "g_fresh"]
+    assert all(key not in g for g in held)
+    open_ = queue("ds_open")
+    assert [g["group_id"] for g in open_] == ["g_partial", "g_fresh"]
+    assert open_[0][key] == {"kept": ["r1"]}

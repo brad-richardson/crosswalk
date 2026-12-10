@@ -116,7 +116,8 @@ class TestModelEvaluation:
                 matchers["ci-trained"].train(**recipe)
 
         # Load all labels
-        all_labels = LabelStore.load_all(labels_dir, skip_errors=False)
+        # The frame the shipped recipe splits: the holdout in, the reserved datasets out.
+        all_labels = LabelStore.load_all(labels_dir, skip_errors=False, purpose="ship")
 
         if len(all_labels) == 0:
             pytest.skip("No labels found for evaluation")

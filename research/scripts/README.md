@@ -24,4 +24,4 @@ The label loaders now leave out the feature-study holdout and the reserved datas
 - `research/spark_name_block_loo.py`, `research/spark_retune_candidates.py` and `research/spark_feature_expansion.py`;
 - `research/jev_decision_model_trial_2026-09-21/build_corpus.py`.
 
-Their committed results predate the guard and pooled every human label, so a re-run won't reproduce them exactly. `class_sim_ablation.py` keeps its documented opt-in (`include_holdout=True`): its recorded numbers pooled the holdout, and the reserved datasets stay out.
+Their committed results predate the guard and pooled every human label, so a re-run won't reproduce them exactly. `class_sim_ablation.py` leaves both out too; its `--include-holdout` flag uses the holdout again (and spends the stage-4 read), but the reserved datasets stay out either way.

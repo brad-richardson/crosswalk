@@ -459,6 +459,8 @@ def compute_voter_stats(
 def load_vote_provenance(
     data_root: str | Path = ".",
     dataset: str | None = None,
+    *,
+    include_holdout: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Load committed vote/consensus provenance from ``labels/votes/dataset=*``.
 
@@ -468,12 +470,13 @@ def load_vote_provenance(
     """
     root = Path(data_root) / "labels" / "votes"
     # The feature-study holdout and the reserved datasets are left out
-    # (crosswalk.evaluation.holdout); naming one is an error.
+    # (crosswalk.evaluation.holdout); naming one is an error. include_holdout keeps the
+    # holdout's ballots (voter monitoring on frozen history); the reserved never.
     if dataset is not None:
-        refuse_excluded([dataset])
+        refuse_excluded([dataset], include_holdout=include_holdout)
         vote_dirs = [root / f"dataset={dataset}"]
     else:
-        vote_dirs = label_partitions(root)
+        vote_dirs = label_partitions(root, include_holdout=include_holdout)
 
     vote_frames: list[pd.DataFrame] = []
     cons_frames: list[pd.DataFrame] = []
@@ -509,6 +512,8 @@ def _evidence_row(record: dict) -> dict:
 def load_evidence_provenance(
     data_root: str | Path = ".",
     dataset: str | None = None,
+    *,
+    include_holdout: bool = False,
 ) -> pd.DataFrame:
     """Load per-group evidence context from ``labels/votes/dataset=*/evidence.csv``.
 
@@ -523,10 +528,10 @@ def load_evidence_provenance(
     """
     root = Path(data_root) / "labels" / "votes"
     if dataset is not None:
-        refuse_excluded([dataset])
+        refuse_excluded([dataset], include_holdout=include_holdout)
         dirs = [root / f"dataset={dataset}"]
     else:
-        dirs = label_partitions(root)
+        dirs = label_partitions(root, include_holdout=include_holdout)
 
     frames: list[pd.DataFrame] = []
     for d in dirs:

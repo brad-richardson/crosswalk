@@ -282,9 +282,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     `research/spark_retune_candidates.py`, `research/spark_feature_expansion.py`,
     `research/scripts/ablation_study.py`, `research/scripts/tier_penalty_evidence.py`,
     `research/jev_decision_model_trial_2026-09-21/build_corpus.py`) no longer read the
-    holdout or the reserved datasets; their committed results predate that. The one frozen
-    exception is `research/scripts/class_sim_ablation.py`, which passes `include_holdout=True`
-    explicitly to keep its recorded inputs (the reserved datasets stay out).
+    holdout or the reserved datasets; their committed results predate that. So does
+    `research/scripts/class_sim_ablation.py`, which used to opt in unconditionally; its
+    `--include-holdout` flag now does that explicitly (the reserved datasets stay out).
 - **The label loaders enforce it** (2026-12-10). `LabelStore.load_all`, `load_human_labels`,
   `load_agent_labels`, `FeatureStore.load_all`, `StitchingLabelStore.load_all` and
   `crosswalk.evaluation.holdout.label_partitions` take `purpose=` (default `"development"`)

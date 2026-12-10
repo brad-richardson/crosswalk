@@ -11,6 +11,8 @@ These tests validate that the label storage architecture is consistent:
 
 These tests run against real label data if available, or skip if not present.
 They are intended for CI to catch schema drift or missing features.
+They check every partition, the feature-study holdout and the reserved datasets included
+(purpose="label_maintenance"), and assert on structure only, never on a verdict.
 """
 
 from pathlib import Path
@@ -40,7 +42,7 @@ class TestFeatureStoreSchema:
         """Load all features, skip if no data."""
         if not FEATURES_DIR.exists():
             pytest.skip("No features directory found")
-        df = FeatureStore.load_all(FEATURES_DIR)
+        df = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No features data found")
         return df
@@ -175,7 +177,7 @@ class TestHumanLabelSchema:
         """Load human labels, skip if no data."""
         if not HUMAN_DIR.exists():
             pytest.skip("No human labels directory found")
-        df = LabelStore.load_human_labels(HUMAN_DIR)
+        df = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No human labels found")
         return df
@@ -211,7 +213,7 @@ class TestAgentLabelSchema:
         """Load agent labels, skip if no data."""
         if not AGENT_DIR.exists():
             pytest.skip("No agent labels directory found")
-        df = LabelStore.load_agent_labels(AGENT_DIR)
+        df = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No agent labels found")
         return df
@@ -246,8 +248,8 @@ class TestLabelFeatureParity:
         if not HUMAN_DIR.exists() or not FEATURES_DIR.exists():
             pytest.skip("Normalized label directories not found")
 
-        labels = LabelStore.load_human_labels(HUMAN_DIR)
-        features = FeatureStore.load_all(FEATURES_DIR)
+        labels = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
+        features = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         # Labels parked by a snapshot migration deliberately have no features.
         labels = drop_parked_labels(labels, LABELS_DIR, strict=True)
 
@@ -354,7 +356,7 @@ class TestTargetIdFormat:
         """Human label target_ids use H3-suffixed format."""
         if not HUMAN_DIR.exists():
             pytest.skip("No human labels directory found")
-        df = LabelStore.load_human_labels(HUMAN_DIR)
+        df = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No human labels found")
 
@@ -373,7 +375,7 @@ class TestTargetIdFormat:
         """Agent label target_ids use H3-suffixed format."""
         if not AGENT_DIR.exists():
             pytest.skip("No agent labels directory found")
-        df = LabelStore.load_agent_labels(AGENT_DIR)
+        df = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No agent labels found")
 
@@ -392,7 +394,7 @@ class TestTargetIdFormat:
         """Feature store target_ids use H3-suffixed format."""
         if not FEATURES_DIR.exists():
             pytest.skip("No features directory found")
-        df = FeatureStore.load_all(FEATURES_DIR)
+        df = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No features found")
 
@@ -465,7 +467,7 @@ class TestFeatureDataQuality:
         """Load all features, skip if no data."""
         if not FEATURES_DIR.exists():
             pytest.skip("No features directory found")
-        df = FeatureStore.load_all(FEATURES_DIR)
+        df = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No features data found")
         return df
@@ -474,7 +476,7 @@ class TestFeatureDataQuality:
         """Zero match-labeled pairs with hausdorff_distance_m > 1000m."""
         if "hausdorff_distance_m" not in features_df.columns:
             pytest.skip("hausdorff_distance_m not in features")
-        labels = LabelStore.load_human_labels(HUMAN_DIR)
+        labels = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
         matches = features_df.merge(
             labels[labels["label"] == "match"][["gers_id", "target_id"]],
             on=["gers_id", "target_id"],
@@ -510,8 +512,8 @@ class TestCrossStoreReferentialIntegrity:
         if not AGENT_DIR.exists() or not FEATURES_DIR.exists():
             pytest.skip("Agent or features directory not found")
 
-        labels = LabelStore.load_agent_labels(AGENT_DIR)
-        features = FeatureStore.load_all(FEATURES_DIR)
+        labels = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
+        features = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         labels = drop_parked_labels(labels, LABELS_DIR, strict=True)
 
         if len(labels) == 0:
@@ -569,7 +571,7 @@ class TestCrossStoreReferentialIntegrity:
         missing_human = 0
         total_labels = 0
         if HUMAN_DIR.exists():
-            human = LabelStore.load_human_labels(HUMAN_DIR)
+            human = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
             if len(human) > 0:
                 total_labels += len(human)
                 human_keys = self._make_keys(human)
@@ -578,7 +580,7 @@ class TestCrossStoreReferentialIntegrity:
         # Check agent labels
         missing_agent = 0
         if AGENT_DIR.exists():
-            agent = LabelStore.load_agent_labels(AGENT_DIR)
+            agent = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
             if len(agent) > 0:
                 total_labels += len(agent)
                 agent_keys = self._make_keys(agent)
@@ -604,7 +606,7 @@ class TestNoDuplicatePairs:
         """No duplicate pairs in human labels per dataset."""
         if not HUMAN_DIR.exists():
             pytest.skip("No human labels directory found")
-        df = LabelStore.load_human_labels(HUMAN_DIR)
+        df = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No human labels found")
 
@@ -618,7 +620,7 @@ class TestNoDuplicatePairs:
         """No duplicate pairs in agent labels per dataset."""
         if not AGENT_DIR.exists():
             pytest.skip("No agent labels directory found")
-        df = LabelStore.load_agent_labels(AGENT_DIR)
+        df = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No agent labels found")
 
@@ -632,7 +634,7 @@ class TestNoDuplicatePairs:
         """No duplicate pairs in feature store per dataset."""
         if not FEATURES_DIR.exists():
             pytest.skip("No features directory found")
-        df = FeatureStore.load_all(FEATURES_DIR)
+        df = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No features found")
 
@@ -668,7 +670,7 @@ class TestNoConflictingLabels:
         """Same pair should not have different human label values."""
         if not HUMAN_DIR.exists():
             pytest.skip("No human labels directory found")
-        df = LabelStore.load_human_labels(HUMAN_DIR)
+        df = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No human labels found")
 
@@ -684,7 +686,7 @@ class TestNoConflictingLabels:
         """Same pair should not have different agent label values."""
         if not AGENT_DIR.exists():
             pytest.skip("No agent labels directory found")
-        df = LabelStore.load_agent_labels(AGENT_DIR)
+        df = LabelStore.load_agent_labels(AGENT_DIR, purpose="label_maintenance")
         if len(df) == 0:
             pytest.skip("No agent labels found")
 
@@ -786,8 +788,8 @@ class TestMatchLabelFeatureQuality:
         if not HUMAN_DIR.exists() or not FEATURES_DIR.exists():
             pytest.skip("Labels or features directory not found")
 
-        labels = LabelStore.load_human_labels(HUMAN_DIR)
-        features = FeatureStore.load_all(FEATURES_DIR)
+        labels = LabelStore.load_human_labels(HUMAN_DIR, purpose="label_maintenance")
+        features = FeatureStore.load_all(FEATURES_DIR, purpose="label_maintenance")
 
         if len(labels) == 0:
             pytest.skip("No human labels found")

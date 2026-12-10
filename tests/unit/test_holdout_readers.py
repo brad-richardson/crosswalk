@@ -33,7 +33,7 @@ ALLOWLIST = Path(__file__).with_name("holdout_reader_allowlist.toml")
 SCANNED = ("src", "scripts", "research")
 
 _PATH = re.compile(r"labels/(human|agent|features|stitching|votes|data|ground_truth)\b|dataset=")
-_SUBDIRS = {"human", "agent", "features", "stitching", "votes"}
+_SUBDIRS = {"human", "agent", "features", "stitching", "votes", "ground_truth"}
 _STORES = {"LabelStore", "FeatureStore", "StitchingLabelStore"}
 _JOINS = {"join", "joinpath", "Path", "PurePath"}
 WHOLE_SET_PURPOSES = {"backfill", "snapshot", "label_maintenance"}

@@ -2502,6 +2502,12 @@ def eval_agent_sweep(
         raise typer.Exit(1)
 
     gt_df = pd.read_csv(gt_path, dtype=str)
+    # Batches built before the holdout guard may hold holdout or reserved ground truth.
+    if "dataset" in gt_df.columns:
+        exit_if_excluded(
+            sorted(set(gt_df["dataset"].dropna())),
+            why="This batch predates the holdout guard; rebuild it without them.",
+        )
     gt_df["key"] = gt_df["ref_id"] + "__" + gt_df["target_id"]
     console.print(f"[blue]Ground truth: {len(gt_df)} candidates[/blue]")
     console.print(f"  Labels: {gt_df['label'].value_counts().to_dict()}")

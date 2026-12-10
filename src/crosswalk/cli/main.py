@@ -494,20 +494,20 @@ def _eval_existing_model(
                 console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
-    in_study_holdout = test_df["dataset"].isin(HOLDOUT_DATASETS)
-    study_holdout_datasets = sorted(set(test_df.loc[in_study_holdout, "dataset"]))
     if include_holdout:
+        in_study_holdout = test_df["dataset"].isin(HOLDOUT_DATASETS)
+        study_holdout_datasets = sorted(set(test_df.loc[in_study_holdout, "dataset"]))
         _print_holdout_record(
             {"holdout_included": True, "holdout_datasets_present": study_holdout_datasets}
         )
         study_holdout_note = "feature-study holdout included"
     else:
+        # model_holdout already dropped them; it reports counts only.
         console.print(
-            f"Left out the feature-study holdout: {int(in_study_holdout.sum()):,} of the "
-            f"model's test rows from {len(study_holdout_datasets)} dataset(s) "
+            f"Left out the feature-study holdout: {holdout.holdout_rows_dropped:,} of the "
+            f"model's test rows from {len(holdout.holdout_datasets_dropped)} dataset(s) "
             "(--include-holdout to score them)."
         )
-        test_df = test_df[~in_study_holdout].copy()
         study_holdout_note = "feature-study holdout excluded"
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
         console.print(

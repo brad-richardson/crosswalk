@@ -2769,6 +2769,10 @@ class ModelHoldout(NamedTuple):
     # Requested datasets that train() excluded entirely; all their rows are
     # out-of-sample and are included in test_df.
     excluded_datasets: tuple[str, ...] = ()
+    # Test rows from feature-study holdout datasets left out of test_df (without
+    # include_holdout), and their datasets: counts and names only.
+    holdout_rows_dropped: int = 0
+    holdout_datasets_dropped: tuple[str, ...] = ()
 
 
 def model_holdout(
@@ -2794,7 +2798,8 @@ def model_holdout(
     Requested datasets that training excluded are scored on all their rows; a
     feature-study holdout dataset only with ``include_holdout``, and a reserved
     dataset never. The split itself is rebuilt with the holdout if the model trained
-    on it (a shipped model); the caller drops those rows unless ``include_holdout``.
+    on it (a shipped model); its test rows are dropped from ``test_df`` unless
+    ``include_holdout`` (counted in ``holdout_rows_dropped``).
     """
     from ..labeling.label_store import LabelStore
 
@@ -2889,6 +2894,16 @@ def model_holdout(
                 [test_df, excluded_labels[excluded_labels["dataset"].isin(datasets)]]
             )
         test_df = test_df.copy()
+    # The split needs the holdout's rows; the result only carries them when asked.
+    dropped: tuple[str, ...] = ()
+    n_dropped = 0
+    if not include_holdout:
+        from ..evaluation.holdout import HOLDOUT_DATASETS
+
+        held = test_df["dataset"].isin(HOLDOUT_DATASETS)
+        n_dropped = int(held.sum())
+        dropped = tuple(sorted(set(test_df.loc[held, "dataset"])))
+        test_df = test_df[~held].copy()
     counts = metadata.get("counts") or {}
     expected_n = counts.get("human_labeled")
     return ModelHoldout(
@@ -2899,4 +2914,6 @@ def model_holdout(
         verified=verified,
         expected_n_labels=int(expected_n) if expected_n is not None else None,
         excluded_datasets=tuple(requested_excluded),
+        holdout_rows_dropped=n_dropped,
+        holdout_datasets_dropped=dropped,
     )

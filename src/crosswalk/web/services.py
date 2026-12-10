@@ -1244,11 +1244,18 @@ def get_unreviewed_stitch_groups(dataset_id: str, groups: list[dict]) -> list[di
         for gid, cov in compute_prior_coverage(ds_groups, labels_df).items():
             coverage[(ds, gid)] = cov
 
+    # No prior-label delta for the feature-study holdout or the reserved datasets: it
+    # prefills an earlier verdict (crosswalk.evaluation.holdout).
+    withheld = excluded_datasets()
     out: list[dict] = []
     for g in groups:
         ds = g.get("dataset_id") or dataset_id
         cov = coverage.get((ds, str(g.get("group_id"))))
-        if cov is None:
+        if ds in withheld:
+            g.pop(PRIOR_LABEL_KEY, None)
+            if cov is None or not cov.fully_covered:
+                out.append(g)
+        elif cov is None:
             # No mapping: serve as-is, dropping any stale build-time delta.
             g.pop(PRIOR_LABEL_KEY, None)
             out.append(g)

@@ -94,6 +94,23 @@ def test_eval_model_rebuilds_a_default_models_split(labels_dir, tmp_path, fast_x
     assert set(held.test_df["dataset"]) == {HELD} and len(held.test_df) == N
 
 
+def test_model_holdout_drops_a_ship_models_holdout_rows(labels_dir, tmp_path, fast_xgb):
+    # A model trained on the holdout (as --ship does) splits it; model_holdout rebuilds
+    # that split but hands back the holdout's test rows only with include_holdout.
+    out = tmp_path / "m.joblib"
+    args = ["train", "--labels", str(labels_dir), "-o", str(out), "--no-osm-examples"]
+    result = CliRunner().invoke(app, [*args, "--include-holdout"])
+    assert result.exit_code == 0, result.output
+    kept = model_holdout(_load(out), labels_dir, include_holdout=True)
+    n_held = int((kept.test_df["dataset"] == HELD).sum())
+    assert n_held > 0
+    dropped = model_holdout(_load(out), labels_dir)
+    assert HELD not in set(dropped.test_df["dataset"])
+    assert dropped.holdout_rows_dropped == n_held
+    assert dropped.holdout_datasets_dropped == (HELD,)
+    assert len(dropped.test_df) == len(kept.test_df) - n_held
+
+
 def test_train_include_holdout_warns_and_records_it(labels_dir, tmp_path, fast_xgb):
     out = tmp_path / "m.joblib"
     args = ["train", "--labels", str(labels_dir), "-o", str(out), "--no-osm-examples"]

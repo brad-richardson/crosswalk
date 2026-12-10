@@ -794,7 +794,9 @@ def test_cli_panel_stats_surfaces_optimizer_anchor_and_era_note(tmp_path, monkey
     reason="committed vote provenance not present",
 )
 def test_real_data_agy_trips_position_anchor():
-    votes_df, consensus_df = load_vote_provenance(REPO_ROOT)
+    # The agy-era batches include two feature-study holdout datasets; this reads only their
+    # ballots' option letters, so it opts in.
+    votes_df, consensus_df = load_vote_provenance(REPO_ROOT, include_holdout=True)
     # Freeze the sample to the batches agy actually voted in (agy was retired from
     # the default panel afterwards), so later waves can't shift these exact counts.
     agy_era = {"boston_test5", "de_berlin_roads_w0707", "us_seattle_sidewalks_w0707"}

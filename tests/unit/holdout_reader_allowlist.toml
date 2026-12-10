@@ -67,12 +67,13 @@
 "src/crosswalk/cli/agent.py::generate_stitch_batch" = "agent batch: refuses excluded datasets"
 "src/crosswalk/cli/agent.py::eval_stitch_panel" = "refuses excluded datasets"
 "src/crosswalk/cli/agent.py::stitch_expressibility" = "refuses excluded datasets"
+"src/crosswalk/cli/agent.py::eval_agent_sweep" = "a sweep batch's ground truth; refuses a batch holding excluded datasets"
 "src/crosswalk/cli/agent.py::panel_stats" = "message text; panel_monitor refuses or skips excluded datasets"
 "src/crosswalk/agent_labeling/panel_monitor.py::load_vote_provenance" = "label_partitions; refuses a named excluded dataset"
 "src/crosswalk/agent_labeling/panel_monitor.py::load_evidence_provenance" = "label_partitions; refuses a named excluded dataset"
 "src/crosswalk/agent_labeling/stitch_diagnostic.py::_strict_human_labels" = "called only for datasets outside excluded_datasets()"
 "src/crosswalk/agent_labeling/stitch_diagnostic.py::analyze_diagnostic" = "skips labels of excluded datasets and records them"
-"src/crosswalk/agent_labeling/runner.py::select_few_shot_examples" = "a batch's own ground_truth.csv; batches are built by the guarded commands"
+"src/crosswalk/agent_labeling/runner.py::select_few_shot_examples" = "batches' ground truth, minus excluded datasets' rows"
 "src/crosswalk/agent_labeling/panel_routing.py::<module>" = "default path constant"
 "src/crosswalk/cli/data.py::stitch_pair_bridge" = "label_partitions and guarded loader"
 "src/crosswalk/cli/data.py::stitch_pairwise_revisit" = "label_partitions (re-review queue)"
@@ -88,8 +89,8 @@
 "src/crosswalk/web/services.py::update_review_label" = "refuses excluded datasets"
 "src/crosswalk/web/services.py::delete_review_label" = "refuses excluded datasets"
 "src/crosswalk/web/services.py::get_pairwise_revisit_groups" = "skips excluded datasets"
-"src/crosswalk/web/services.py::get_dataset_metrics" = "dashboard counts; no verdict mix for reserved"
-"src/crosswalk/web/services.py::get_dataset_detail" = "dashboard counts; no verdict mix for reserved"
+"src/crosswalk/web/services.py::get_dataset_metrics" = "dashboard: per-dataset aggregate match/no_match counts (holdout included, no pairs); no verdict mix for reserved"
+"src/crosswalk/web/services.py::get_dataset_detail" = "dashboard: per-dataset aggregate match/no_match counts (holdout included, no pairs); no verdict mix for reserved"
 
 # --- Labelling (new labels, not development) ---------------------------------------------
 "src/crosswalk/web/services.py::get_unlabeled_candidates" = "labelling UI: hides already-labelled pairs"
@@ -99,12 +100,12 @@
 "src/crosswalk/web/services.py::_generate_batch_from_label_store" = "audit-batch views; generate_audit_batch refuses excluded datasets"
 "src/crosswalk/web/services.py::get_dataset_label_counts" = "label counts per dataset"
 "src/crosswalk/web/services.py::get_dataset_stitching_counts" = "stitching label counts per dataset"
-"src/crosswalk/web/services.py::get_unreviewed_stitch_groups" = "labelling UI: hides reviewed groups"
+"src/crosswalk/web/services.py::get_unreviewed_stitch_groups" = "labelling UI: hides reviewed groups; no prior-label delta for excluded datasets"
 "src/crosswalk/web/services.py::record_partial_identity_progress" = "labelling UI: writes progress"
 "src/crosswalk/web/services.py::record_stitching_label" = "labelling UI: writes a label"
 "src/crosswalk/web/routes/batch.py::generate_audit_batch" = "URL text; refuses excluded datasets"
 "src/crosswalk/web/routes/labeling.py::refresh_candidates" = "URL text, no read"
-"src/crosswalk/cli/data.py::_generate_stitch_batch_for_dataset" = "human stitching review queue: hides reviewed groups"
+"src/crosswalk/cli/data.py::_generate_stitch_batch_for_dataset" = "human stitching review queue: hides reviewed groups; no prior-label delta for excluded datasets"
 "src/crosswalk/cli/data.py::compute_features" = "label counts to pick datasets needing labels"
 
 # --- Not labels: factory and publication partitions --------------------------------------
@@ -162,6 +163,8 @@
 "src/crosswalk/labeling/stitching_store.py::StitchingLabelStore.load_all include_holdout=include_holdout" = "the guard"
 "src/crosswalk/labeling/stitching_store.py::StitchingLabelStore.load_all purpose=purpose" = "the guard"
 "src/crosswalk/cli/utils.py::exit_if_excluded include_holdout=include_holdout" = "the guard's CLI wrapper"
+"src/crosswalk/agent_labeling/panel_monitor.py::load_vote_provenance include_holdout=include_holdout" = "include_holdout argument (default False); ballots only"
+"src/crosswalk/agent_labeling/panel_monitor.py::load_evidence_provenance include_holdout=include_holdout" = "include_holdout argument (default False); ballots only"
 
 # --- An explicit --include-holdout flag (warns, records it; reserved stay out) -----------
 "src/crosswalk/cli/main.py::_harness_eval include_holdout=include_holdout" = "eval --scheme --include-holdout"
@@ -180,6 +183,7 @@
 "scripts/tune_model.py::run_tuning include_holdout=include_holdout" = "--include-holdout flag"
 "scripts/physical_feature_experiment.py::run_experiment include_holdout=include_holdout" = "--include-holdout flag"
 "scripts/physical_feature_experiment.py::main include_holdout=args.include_holdout" = "--include-holdout flag"
+"research/scripts/class_sim_ablation.py::main include_holdout=include_holdout" = "--include-holdout flag (off by default)"
 "research/scripts/run_codex_stitch_diagnostic.py::_analyze include_holdout=args.include_holdout" = "the diagnostic's own sealed cohort, not the feature-study holdout"
 
 # --- Shipping and split reconstruction ---------------------------------------------------
@@ -188,8 +192,6 @@
 "src/crosswalk/matching/ml.py::_holdout_datasets include_holdout=not exclude_holdout" = "the same exclusion as train()"
 "src/crosswalk/matching/ml.py::model_holdout include_holdout=True" = "rebuilds a model's own split (a shipped model trained on the holdout); the CLI drops holdout rows unless --include-holdout; reserved stay out"
 
-# --- Frozen research exception -----------------------------------------------------------
-"research/scripts/class_sim_ablation.py::main include_holdout=True" = "documented frozen exception (DEVELOPMENT.md): its recorded numbers pooled the holdout; reserved stay out"
 
 [whole_set_opt_ins]
 "src/crosswalk/cli/main.py::register_commands.backfill purpose='backfill'" = "backfill recomputes features for every label, reserved included"
