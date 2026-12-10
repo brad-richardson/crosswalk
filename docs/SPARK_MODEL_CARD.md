@@ -26,22 +26,26 @@ columns. The calibration map is fitted on human rows only. The "48764
 labels" in the generated block counts the OSM rows; the holdout and CV numbers are on human
 rows.
 
-**Gates at the 2026-12-10 reship** (3 seeds, LORO, holdout excluded, raw scores at 0.5; city
-rows are the 4,066 pairs every run scores):
+**Gates at the 2026-12-10 reship** (3 seeds, LORO, feature-study holdout excluded, raw scores
+at 0.5; city rows are the 4,066 pairs every run scores):
 
-| | Before (34 features, human only) | Alignment fixes only | This model |
-|---|---|---|---|
-| City LORO wrong matches / missed / F1 | 300 / 262 / 0.8849 | 316 / 261 / 0.8822 | 219 / 315 / 0.8875 |
-| OSM drift wrong matches (production 282) | | | 171 |
-| OSM ref-chain wrong matches (production 140) | | | 51 |
-| Canary pair cases failing | 14 | | 10 |
+| | Before (34 features, human only) | Alignment fixes only | Physical for city datasets too (not shipped) | This model (physical for OSM only) |
+|---|---|---|---|---|
+| City wrong matches / missed / F1 | 300 / 262 / 0.8849 | 316 / 261 / 0.8822 | 219 / 315 / 0.8875 | 241 / 303 / 0.8862 |
+| OSM drift wrong / missed (production 282 wrong) | | | 171 / 106 | 129 / 159 |
+| OSM ref-chain wrong (production 140) | | | 51 | 34 |
+| OSM source-linked wrong (stacked negatives) | | | 592 (49) | 400 (28) |
+| Canary pair cases failing | 14 | | 10 | 5 |
 
 "Alignment fixes only" is the 34 features at feature version 2026-12-10.1, human labels only.
-Where a city declares physical domains, the physical features also cost recall: missed
-matches in Helsinki, Utah and Sydney rose from 44 to 85 together. It isn't physical
-disagreement: 40 of the 43 newly missed matches have all four deltas at exactly 0. The model
-scores a city pair lower when physical values are present at all (the presence effect in the
-study's proxy check), since in training they mostly come with OSM rows. The drift and chain numbers come from
+**Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
+level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
+physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
+and those matches lost 0.109 in probability on average from the values' presence alone (the
+presence effect in the study's proxy check; in training the values mostly come with OSM
+rows). Without them the model makes 22 more wrong city matches but misses 12 fewer, makes
+fewer wrong matches on every OSM set (drift recall drops from 0.972 to 0.958), and passes
+more canaries. The drift and chain numbers come from
 `research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
 values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
 
