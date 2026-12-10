@@ -128,9 +128,10 @@ reason. It is recorded state, with no expectation that these get fixed. They run
 does. Every canary failure message says how to accept the change: add, update or remove the case's
 line, with a one-line reason, in a reviewed PR.
 
-Today's 5 are all stacked roads: the Autopista Urbana Norte deck above the Anillo
-Periférico in Mexico City (both directions), the Tunnel des Almohades below its boulevard
-in Casablanca, and Upper and Lower Wacker Drive in Chicago (both directions). These still
+Today's 4 are all stacked roads: the Autopista Urbana Norte deck above the Anillo
+Periférico in Mexico City (both directions), and Upper and Lower Wacker Drive in Chicago
+(both directions). The Tunnel des Almohades below its boulevard in Casablanca was a fifth
+until the 2026-12-10 short-overlap refit, which scores it just under 0.5. These still
 score as the same road: the model compares bridge, tunnel and level over the aligned
 stretch since FEATURE_VERSION 2026-12-10.1 (#535), and the four physical features fixed 9
 of the 14 cases that failed before, the Beijing same-name cycle track among them (roadmap,
