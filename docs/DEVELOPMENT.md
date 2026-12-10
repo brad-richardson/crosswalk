@@ -249,6 +249,24 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   [`FEATURE_STUDY.md`](FEATURE_STUDY.md)'s stage-4 read, so don't pass it for development
   numbers. `--freeze-manifest` keeps the holdout's frozen fold assignments as they are.
   Harness runs before 2026-12-10 included the holdout (their `labels_sha256` differs).
+- **The other development paths leave it out too** (2026-12-10), with the same
+  `--include-holdout` opt-in, warning and holdout-city refusal:
+  - `crosswalk train` (without `--ship`) leaves it out of training, the 20% test split, the CV
+    and `--refit-full`, records `training_options.exclude_holdout` and a
+    `feature_study_holdout` block in the artifact's `training_metadata`, and `eval --model`
+    rebuilds that split. OSM-drift examples from holdout countries still train (no area is
+    near a holdout city). `train --ship` and `export-spark-model --ship` are unchanged: they
+    train on every label after measuring their split, and `train --ship` refuses
+    `--include-holdout`. So a default `crosswalk train` no longer reproduces the shipped
+    model's reporting split; `tests/regression/test_model_evaluation.py` rebuilds that model
+    itself when CI's artifact left the holdout out.
+  - `crosswalk analyze errors`, `scripts/tune_model.py`, `scripts/physical_feature_experiment.py`
+    and `eval_utils.run_loo_by_type_cv` (`include_holdout=True` to opt in). Tuning's split is
+    now the default `crosswalk train` split, not the shipped models'.
+  - `mbench run-batch` skips datasets marked `holdout = true` in `mbench/datasets.toml`
+    (see [BENCHMARKING.md](BENCHMARKING.md)).
+  - Frozen `research/` scripts keep their recorded inputs: `research/scripts/class_sim_ablation.py`
+    passes `include_holdout=True` explicitly.
 - Each feature set is fitted with its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`,
   `spark` with `SPARK_PORTABLE_XGB_PARAMS`, as `export-spark-model` fits the shipped Spark model.
   `summary.json` records them; `spark` runs from before 2026-12-10 used `DEFAULT_XGB_PARAMS`.

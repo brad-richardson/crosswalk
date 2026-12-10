@@ -22,7 +22,7 @@ the common case needs only a tool and a dataset name:
 # Run crosswalk on a dataset (reference/target/labels come from datasets.toml)
 mbench run crosswalk us_boston_streets -c mbench/datasets.toml
 
-# Run every configured dataset
+# Run every configured dataset except the feature-study holdout
 mbench run-batch crosswalk -c mbench/datasets.toml
 
 # Explicit paths still override the config
@@ -49,6 +49,16 @@ mbench compare mbench_results.jsonl
 # List available tool adapters
 mbench list-tools
 ```
+
+#### The feature-study holdout
+
+Datasets marked `holdout = true` in `mbench/datasets.toml` (`us_frisco_trails`,
+`us_seattle_sidewalks`, `de_berlin_roads`) belong to the feature-study holdout
+([FEATURE_STUDY.md](FEATURE_STUDY.md)), reserved for its stage-4 read. `run-batch`
+skips them and says so; `--include-holdout` runs them with a warning, and naming one
+with `--dataset` needs the flag too. `mbench run <tool> <dataset>` still runs one by
+name. mbench doesn't import crosswalk, so a crosswalk test keeps the marks equal to
+`crosswalk.evaluation.holdout`. `list-datasets` shows the marks.
 
 #### Working directory and path resolution
 

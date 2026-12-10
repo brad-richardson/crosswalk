@@ -726,6 +726,7 @@ def test_loo_harness_reproduces_eval_utils_on_full_feature_set():
 
     from crosswalk.config import FEATURE_COLUMNS
     from crosswalk.eval_utils import MIN_LOO_LABELS, run_loo_by_type_cv
+    from crosswalk.evaluation.holdout import HOLDOUT_DATASETS
     from crosswalk.labeling.label_store import LabelStore
 
     labels_dir = _repo_root() / "labels"
@@ -734,7 +735,8 @@ def test_loo_harness_reproduces_eval_utils_on_full_feature_set():
 
     module = _load_research_module()
 
-    labels = LabelStore.load_all(labels_dir)
+    # Without the feature-study holdout, which run_loo_by_type_cv leaves out by default.
+    labels = LabelStore.load_all(labels_dir, exclude_datasets=HOLDOUT_DATASETS)
     labels = labels[labels["label"].isin({"match", "no_match"})]
     counts = labels.groupby("dataset").size()
     eligible = counts[counts >= MIN_LOO_LABELS].sort_values()

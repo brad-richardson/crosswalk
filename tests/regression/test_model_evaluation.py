@@ -69,6 +69,22 @@ class TestModelEvaluation:
         # CI's, and its decisions are compared with a refit trained here.
         bundled_metadata = matchers["bundled"].training_metadata or {}
         bundled_refit = bundled_metadata.get("refit")
+        ci_options = (matcher.training_metadata or {}).get("training_options") or {}
+        if ci_options.get("exclude_holdout"):
+            # `crosswalk train` leaves the feature-study holdout out by default, but the
+            # shipped recipe splits every label, holdout included. Rebuild CI's 80%
+            # artifact here with that recipe so the comparisons below stay like for like.
+            split = bundled_metadata.get("split") or {}
+            matcher = MLMatcher()
+            matcher.train(
+                labels_dir=str(labels_dir),
+                seed=int(split.get("random_state", 42)),
+                test_size=float(split.get("test_size", 0.2)),
+                osm_examples=bool(
+                    (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
+                ),
+            )
+            matchers["ci-trained"] = matcher
 
         # Load all labels
         all_labels = LabelStore.load_all(labels_dir, skip_errors=False)
