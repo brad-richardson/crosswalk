@@ -51,7 +51,8 @@ chains 34–37 → 36–39, source-linked 390–409 → 413–432.
 labels and the wide audit's 85-pair batch (see the roadmap) changed from match to no match, so
 the city rows again have a different truth: city wrong / missed / F1 190 / 180 / 0.9167. On the
 OSM sets: drift 131 wrong / 149 missed, ref chains 40 wrong, source-linked 444 wrong (25 stacked
-negatives). Six single-seed fits on each label set: drift wrong 133–141 → 126–130, ref chains
+negatives). Six single-seed fits on each label set (the 3-seed figures average probabilities, so
+they can fall outside these ranges): drift wrong 133–141 → 126–130, ref chains
 36–39 → 38–43, source-linked 413–432 → 441–464. Canary pair cases failing: 6, one new
 (`tunnel-casablanca-almohades`, 0.508).
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
