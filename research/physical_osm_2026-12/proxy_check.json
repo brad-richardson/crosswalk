@@ -1,0 +1,229 @@
+{
+ "city_with_physical": {
+  "B": {
+   "n": 831,
+   "matches": 450,
+   "false_matches": 103,
+   "missed_matches": 57,
+   "false_match_rate": 0.27034120734908135,
+   "precision": 0.7923387096774194,
+   "recall": 0.8733333333333333,
+   "f1": 0.8308668076109937,
+   "auc": 0.8882531350247885,
+   "logloss": 0.4365518402747357
+  },
+  "C": {
+   "n": 831,
+   "matches": 450,
+   "false_matches": 86,
+   "missed_matches": 99,
+   "false_match_rate": 0.22572178477690288,
+   "precision": 0.8032036613272311,
+   "recall": 0.78,
+   "f1": 0.7914317925591883,
+   "auc": 0.8795625546806649,
+   "logloss": 0.45020066284611626
+  },
+  "C_nan": {
+   "n": 831,
+   "matches": 450,
+   "false_matches": 119,
+   "missed_matches": 30,
+   "false_match_rate": 0.3123359580052493,
+   "precision": 0.7792207792207793,
+   "recall": 0.9333333333333333,
+   "f1": 0.8493427704752275,
+   "auc": 0.8975853018372704,
+   "logloss": 0.4453106005957145
+  },
+  "Cm": {
+   "n": 831,
+   "matches": 450,
+   "false_matches": 91,
+   "missed_matches": 89,
+   "false_match_rate": 0.2388451443569554,
+   "precision": 0.7986725663716814,
+   "recall": 0.8022222222222222,
+   "f1": 0.8004434589800443,
+   "auc": 0.881143190434529,
+   "logloss": 0.44164460623560076
+  },
+  "Cm_nan": {
+   "n": 831,
+   "matches": 450,
+   "false_matches": 111,
+   "missed_matches": 44,
+   "false_match_rate": 0.29133858267716534,
+   "precision": 0.7852998065764023,
+   "recall": 0.9022222222222223,
+   "f1": 0.8397104446742502,
+   "auc": 0.8920909886264217,
+   "logloss": 0.43223100584721924
+  },
+  "datasets": {
+   "au_sydney_roads": 219,
+   "gb_london_roads": 183,
+   "us_utah_slc_roads": 177,
+   "hk_hongkong_roads": 173,
+   "fi_helsinki_roads": 72,
+   "nl_amsterdam_roads": 7
+  }
+ },
+ "city_with_physical_nonzero_delta": {
+  "B": {
+   "n": 29,
+   "matches": 15,
+   "false_matches": 3,
+   "missed_matches": 1,
+   "false_match_rate": 0.21428571428571427,
+   "precision": 0.8235294117647058,
+   "recall": 0.9333333333333333,
+   "f1": 0.8749999999999999,
+   "auc": 0.9,
+   "logloss": 0.3523634650579384
+  },
+  "C": {
+   "n": 29,
+   "matches": 15,
+   "false_matches": 2,
+   "missed_matches": 4,
+   "false_match_rate": 0.14285714285714285,
+   "precision": 0.8461538461538461,
+   "recall": 0.7333333333333333,
+   "f1": 0.7857142857142856,
+   "auc": 0.8999999999999999,
+   "logloss": 0.43544491784055694
+  },
+  "C_nan": {
+   "n": 29,
+   "matches": 15,
+   "false_matches": 3,
+   "missed_matches": 0,
+   "false_match_rate": 0.21428571428571427,
+   "precision": 0.8333333333333334,
+   "recall": 1.0,
+   "f1": 0.9090909090909091,
+   "auc": 0.9238095238095237,
+   "logloss": 0.32625383044541084
+  },
+  "Cm": {
+   "n": 29,
+   "matches": 15,
+   "false_matches": 3,
+   "missed_matches": 4,
+   "false_match_rate": 0.21428571428571427,
+   "precision": 0.7857142857142857,
+   "recall": 0.7333333333333333,
+   "f1": 0.7586206896551724,
+   "auc": 0.8952380952380952,
+   "logloss": 0.39497698375304696
+  },
+  "Cm_nan": {
+   "n": 29,
+   "matches": 15,
+   "false_matches": 3,
+   "missed_matches": 0,
+   "false_match_rate": 0.21428571428571427,
+   "precision": 0.8333333333333334,
+   "recall": 1.0,
+   "f1": 0.9090909090909091,
+   "auc": 0.919047619047619,
+   "logloss": 0.331634361960915
+  },
+  "datasets": {
+   "hk_hongkong_roads": 14,
+   "au_sydney_roads": 5,
+   "fi_helsinki_roads": 3,
+   "nl_amsterdam_roads": 3,
+   "gb_london_roads": 2,
+   "us_utah_slc_roads": 2
+  }
+ },
+ "city_without_physical": {
+  "B": {
+   "n": 3212,
+   "matches": 1939,
+   "false_matches": 116,
+   "missed_matches": 273,
+   "false_match_rate": 0.09112333071484682,
+   "precision": 0.9349046015712682,
+   "recall": 0.8592057761732852,
+   "f1": 0.8954582101585595,
+   "auc": 0.9619976445775249,
+   "logloss": 0.27710628769234663
+  },
+  "C": {
+   "n": 3212,
+   "matches": 1939,
+   "false_matches": 178,
+   "missed_matches": 150,
+   "false_match_rate": 0.13982717989002358,
+   "precision": 0.909506863243518,
+   "recall": 0.9226405363589479,
+   "f1": 0.9160266257040451,
+   "auc": 0.9581845664325154,
+   "logloss": 0.25601146898024896
+  },
+  "C_nan": {
+   "n": 3212,
+   "matches": 1939,
+   "false_matches": 178,
+   "missed_matches": 150,
+   "false_match_rate": 0.13982717989002358,
+   "precision": 0.909506863243518,
+   "recall": 0.9226405363589479,
+   "f1": 0.9160266257040451,
+   "auc": 0.9581845664325154,
+   "logloss": 0.25601146898024896
+  },
+  "Cm": {
+   "n": 3212,
+   "matches": 1939,
+   "false_matches": 129,
+   "missed_matches": 228,
+   "false_match_rate": 0.10133542812254517,
+   "precision": 0.9298913043478261,
+   "recall": 0.8824136152656008,
+   "f1": 0.9055305636411749,
+   "auc": 0.961998859965799,
+   "logloss": 0.2622949101664988
+  },
+  "Cm_nan": {
+   "n": 3212,
+   "matches": 1939,
+   "false_matches": 129,
+   "missed_matches": 228,
+   "false_match_rate": 0.10133542812254517,
+   "precision": 0.9298913043478261,
+   "recall": 0.8824136152656008,
+   "f1": 0.9055305636411749,
+   "auc": 0.961998859965799,
+   "logloss": 0.2622949101664988
+  },
+  "datasets": {
+   "us_boston_streets": 601,
+   "us_philadelphia_sidewalks": 308,
+   "us_boston_sidewalks": 273,
+   "us_fort_collins_sidewalks": 230,
+   "us_fort_collins_streets": 199,
+   "tn_tunis_ml_roads": 186,
+   "us_montana_helena": 185,
+   "sg_singapore_roads": 169,
+   "nl_amsterdam_roads": 163,
+   "in_mumbai_streets": 159,
+   "ke_kisumu_roads": 103,
+   "br_sao_paulo_roads": 93,
+   "us_austin_sidewalks": 93,
+   "au_melbourne_roads": 87,
+   "us_usfs_lolo": 87,
+   "us_boston_bike_network": 83,
+   "ca_toronto_roads": 73,
+   "sg_singapore_footpaths": 53,
+   "us_usfs_flathead": 46,
+   "gb_london_roads": 8,
+   "us_utah_slc_roads": 6,
+   "hk_hongkong_roads": 4,
+   "fi_helsinki_roads": 3
+  }
+ }
+}
