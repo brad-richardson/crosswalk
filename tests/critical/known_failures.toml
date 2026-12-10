@@ -7,6 +7,7 @@
 
 # Stacked roads that still line up as the same road. Since 2026-12-10 the model compares
 # bridge, tunnel and level over the aligned stretch; these remain wrong with the case's tags.
+bridge-shanghai-yanan-elevated = "Stacked: the Yan'an elevated expressway above Yan'an Middle Road (0.55 with the bridge tags)"
 bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
 bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
 bridge-capetown-mandela-over-deklerk = "Stacked: Nelson Mandela Boulevard's viaduct above F W de Klerk Boulevard"
@@ -25,5 +26,5 @@ samename-beijing-picai-hutong-cycleway = "A cycle track beside the street, with 
 # test_pair_in_context: each pair case's verdict when links are picked with its context, a
 # canary of its own (README.md). Same rules: a pair case here is recorded as failing in
 # context, and a change in either direction fails CI. Empty on 2026-12-10: every pair holds in
-# context, including the 9 above, where each way's own segment wins.
+# context, including the 10 above, where each way's own segment wins.
 [in_context]
