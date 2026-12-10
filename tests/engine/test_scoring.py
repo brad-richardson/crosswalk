@@ -133,6 +133,12 @@ class TestScorePairs:
         assert result["probability"].isna().tolist() == [True, False, True]
         assert result.drop(columns=["id", "base_id"]).iloc[[0, 2]].isna().all(axis=None)
 
+    def test_only_road_segments_are_compared(self, model):
+        pairs = _pairs([ROAD] * 4, [ROAD] * 4, base_subtype=["road", "rail", "water", None])
+        result = score_pairs(pairs, model)
+        assert result["probability"].isna().tolist() == [False, True, True, False]
+        assert result.drop(columns=["id", "base_id"]).iloc[[1, 2]].isna().all(axis=None)
+
     def test_one_bad_coordinate_only_affects_its_own_row(self, model):
         infinite = LineString([(0, 0), (np.inf, 0)])
         past_180 = LineString([(179.999, 0), (180.0000001, 0)])

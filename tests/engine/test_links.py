@@ -190,6 +190,36 @@ def test_whole_networks_show_the_junctions(whole_networks):
     assert links.empty == whole_networks  # the shifted junction is only seen with every line
 
 
+def test_rail_and_water_segments_are_never_chosen():
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"tram": _line((0, 0.5), (100, 0.5)), "s": _line((0, 3), (100, 3))}
+    pairs = _pairs([("t", "tram", 0.99, 0, 1, 0, 1), ("t", "s", 0.6, 0, 1, 0, 1)], roads, segments)
+    assert pick_links(pairs)["base_id"].tolist() == ["tram"]
+    assert pick_links(pairs.assign(base_subtype=["rail", "road"]))["base_id"].tolist() == ["s"]
+    table = pd.DataFrame(
+        {
+            "id": list(segments),
+            "geometry": [line.wkb for line in segments.values()],
+            "subtype": ["water", None],
+        }
+    )
+    assert pick_links(pairs, segments=table)["base_id"].tolist() == ["s"]
+
+
+def test_rail_segments_make_no_junctions():
+    roads, segments = _junctions(0), _junctions(8)
+    pairs = _pairs([("east", "west", 0.9, 0, 0.08, 0.92, 1)], roads, segments)
+
+    def table(lines, subtypes):
+        geometry = [line.wkb for line in lines.values()]
+        return pd.DataFrame({"id": list(lines), "geometry": geometry, "subtype": subtypes})
+
+    networks = {"roads": table(roads, None), "segments": table(segments, ["road"] * 3)}
+    assert pick_links(pairs, **networks).empty
+    networks["segments"] = table(segments, ["road", "road", "rail"])
+    assert len(pick_links(pairs, **networks)) == 1  # the side street is a tram line
+
+
 def test_pairs_missing_from_given_networks_are_never_chosen():
     roads = {"t": _line((0, 0), (100, 0))}
     segments = {"s": _line((0, 1), (100, 1))}
