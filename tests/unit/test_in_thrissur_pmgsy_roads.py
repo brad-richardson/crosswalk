@@ -13,6 +13,7 @@ from shapely.geometry import LineString
 
 from crosswalk.datasets.schema import get_dataset_config
 from crosswalk.fetch.target import _transform_download_data
+from crosswalk.utils.spatial_id import compute_spatial_suffix
 
 DATASET = "in_thrissur_pmgsy_roads"
 
@@ -92,6 +93,7 @@ def test_road_parts_in_one_h3_cell_collapse(fetch_config):
         LineString([(76.2000, 10.5000), (76.2010, 10.5000)]),
         LineString([(76.2010, 10.5000), (76.2020, 10.5000)]),
     ]
+    assert compute_spatial_suffix(parts[0]) == compute_spatial_suffix(parts[1])
     result = _transform(_rows([1, 1], ["RR(VR)", "RR(VR)"], parts), fetch_config)
 
     assert len(result) == 1

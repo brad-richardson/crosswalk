@@ -44,8 +44,8 @@ fetch:
     RR(ODR): unclassified
     RR(VR): unclassified
     RR(TRACK): track
-  # The bbox filter keeps whole lines that intersect the bbox (no clipping), as for
-  # other download sources: 31 of 1687 lines run past the 1 km buffer of the
+  # The bbox filter keeps whole lines whose bounding box intersects the bbox (no
+  # clipping), as for other download sources (all 1687 lines here do reach it): 31 of 1687 lines run past the 1 km buffer of the
   # Overture reference, 125 of 2608 km, so those tails have nothing to match.
   bbox:
   - 76.05
@@ -64,6 +64,9 @@ notes: 'Source: PMGSY Rural Connectivity Datasets (Road_DRRP), Ministry of Rural
   vertices within 0.5 m of an OSM node, and no OSM source tag cites PMGSY (4
   ways mention it in a note).
   Training dataset (not part of any holdout).'
+# class_coverage_ratio counts unclassified as no class (quality/regression.py), so
+# it reads 0.097 although every line but one has a class; the leave-one-out-by-type
+# CV therefore groups this dataset as road_poor.
 quality_fingerprint:
   computed_at: '2026-12-10T03:51:18.622934+00:00'
   total_segments: 1687
