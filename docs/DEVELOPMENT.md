@@ -93,9 +93,9 @@ Then, for either kind:
 
 4. **Bump `FEATURE_VERSION`** in `config.py`. Do this for any change to a feature's value, too.
 
-5. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
+5. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`, then `crosswalk backfill-physical --snapshot data/snapshots/S1` (backfill rewrites the feature files without the engine's 4 physical columns). A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
 
-6. **Rebuild the OSM-drift examples** (`labels/auto/osm_drift`) with the scripts in [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md). Backfill can't recompute them, and `crosswalk train` refuses them while their `feature_version` is stale.
+6. **Rebuild the OSM-drift examples** (`labels/auto/osm_drift`) with the scripts in [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md): rebuild the pairs, then `refresh_features.py` keeps every example and replaces its features. Then rebuild `labels/auto/osm_physical` with `research/physical_osm_2026-12/build_training_set.py`. Backfill can't recompute either, and training refuses them while their `feature_version` is stale.
 
 7. **Reship both models** (`crosswalk train --ship`, `crosswalk export-spark-model --ship`; needs Brad), then run `uv run python scripts/build_engine_examples.py` so `engine/examples/scored_pairs.json` matches. The shipped-model tests fail until the artifacts carry the new `FEATURE_VERSION`.
 

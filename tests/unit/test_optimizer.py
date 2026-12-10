@@ -2097,19 +2097,17 @@ class TestGlueMinConfidenceCalibratedOperatingPoint:
         matcher = MLMatcher(model_path=str(bundled_model_path()), allow_version_mismatch=True)
         expected = float(matcher.calibrator.transform(np.array([0.5]))[0])
         assert runner._effective_glue_min_confidence() == pytest.approx(expected)
-        # Guard against a silent revert to the raw-scale 0.5 (an effective raw
-        # ~0.42 prune on calibrated scores, i.e. weaker glue).
-        assert expected > settings.scoring_match_threshold
+        # Guard against a silent revert to the raw-scale point: the calibrated image
+        # differs from it (above it for the 2026-12-06 model, 0.479 since 2026-12-10).
+        assert expected != pytest.approx(settings.optimizer_glue_min_confidence_raw, abs=1e-3)
 
     def test_bundled_glue_prunes_the_calibrated_band(self):
-        # An edge whose calibrated confidence sits just above 0.5 but below the
-        # calibrated image of raw 0.5 must NOT glue.
-        from crosswalk.config import settings
+        # An edge whose calibrated confidence sits just below the calibrated image of
+        # raw 0.5 must NOT glue, wherever that image falls relative to 0.5.
         from crosswalk.pipeline import runner
 
         glue = runner._effective_glue_min_confidence()
-        assert glue > settings.scoring_match_threshold
-        band = (settings.scoring_match_threshold + glue) / 2  # in the (0.5, glue) band
+        band = glue - 0.01
         results = [
             self._mr("r1", "t1", 0.9),
             self._mr("r2", "t2", 0.9),

@@ -15,31 +15,33 @@ Since 2026-12-10 it has 38 features: the 34 pair-local ones below and 4 physical
 and are computed only where the road's source declares the domain (engine README, "Bridges,
 tunnels and levels"); elsewhere they are missing and the model uses the other 34.
 
-**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 5,015 human labels
+**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,985 human labels
 from 34 datasets, plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on
 half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human rows
 carry physical values only for the 7 datasets whose YAML declares the domain (backfilled by
-`crosswalk backfill-physical`). The calibration map is fitted on human rows only. The "48794
+`crosswalk backfill-physical`). The calibration map is fitted on human rows only. The "48764
 labels" in the generated block counts the OSM rows; the holdout and CV numbers are on human
 rows.
 
-**Gates at the 2026-12-10 reship** (3 seeds, LORO, holdout excluded, raw scores at 0.5):
+**Gates at the 2026-12-10 reship** (3 seeds, LORO, holdout excluded, raw scores at 0.5; city
+rows are the 4,066 pairs every run scores):
 
-| | Before (34 features, human only) | This model |
-|---|---|---|
-| City LORO wrong matches / missed / F1 | 300 / 262 / 0.8849 | 217 / 314 / 0.8881 |
-| OSM drift wrong matches (production 282) | | 169 |
-| OSM ref-chain wrong matches (production 140) | | 58 |
-| Canary cases failing | 14 | 9 |
+| | Before (34 features, human only) | Alignment fixes only | This model |
+|---|---|---|---|
+| City LORO wrong matches / missed / F1 | 300 / 262 / 0.8849 | 316 / 261 / 0.8822 | 219 / 315 / 0.8875 |
+| OSM drift wrong matches (production 282) | | | 171 |
+| OSM ref-chain wrong matches (production 140) | | | 51 |
+| Canary pair cases failing | 14 | | 10 |
 
-Where a city declares physical domains, the features also cost recall: missed matches in
-Helsinki, Utah and Sydney rose from 44 to 85 together (a missing bridge tag next to an
-Overture bridge counts as disagreement). The drift and chain numbers come from
+"Alignment fixes only" is the 34 features at feature version 2026-12-10.1, human labels only.
+Where a city declares physical domains, the physical features also cost recall: missed
+matches in Helsinki, Utah and Sydney rose from 44 to 85 together (a missing bridge tag next
+to an Overture bridge counts as disagreement). The drift and chain numbers come from
 `research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
-values, which the engine's whole-road inputs can't express.
+values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
 
 ## Model Details
 

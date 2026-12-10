@@ -148,7 +148,7 @@ Things to know:
 Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
 (`spark_model.json` and `spark_manifest.json`), and the two files in `examples/`.
 
-The examples are 164 made-up pairs with the expected output, features and raw score. They
+The examples are 261 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
 
@@ -167,7 +167,7 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
-**What the model was trained on** (since 2026-12-10). 5,015 human-labelled pairs from 34
+**What the model was trained on** (since 2026-12-10). 4,985 human-labelled pairs from 34
 datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
 segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
 together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
@@ -175,7 +175,7 @@ physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge
 layer; their physical values are hidden on half of them, so the model also learns to judge
 a pair without them. Human rows have physical values only for the 7 cities whose data
 records the domain. The calibration map is fitted on human rows only. Nothing within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-06.1`,
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.1`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.
 

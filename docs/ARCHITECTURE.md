@@ -60,7 +60,7 @@ The lab computes the 34 pair-local features with the engine's own functions
 - `spark.find_nearby_pairs` and `spark.score_nearby_pairs` do the same from two Spark tables
   with Sedona.
 - `links.pick_links` picks links among the scored pairs of one area (see "Link picking").
-- `engine/examples/` holds 164 made-up pairs with expected features, raw scores and
+- `engine/examples/` holds 261 made-up pairs with expected features, raw scores and
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
@@ -71,7 +71,7 @@ the engine.
 ## The two models
 
 Both are committed under `src/crosswalk/_model/`, ship in the wheel, and carry
-`feature_version` 2026-12-06.1. CI keeps them in step with `config.FEATURE_VERSION`
+`feature_version` 2026-12-10.1. CI keeps them in step with `config.FEATURE_VERSION`
 (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
 below are from each artifact's `training_metadata`.
 
@@ -79,7 +79,7 @@ below are from each artifact's `training_metadata`.
 |---|---|---|
 | File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
 | Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
-| Trained on | 4,976 human labels from 33 datasets **and** 1,287 automatic OSM-drift examples (6,263 rows) | 5,015 human labels from 34 datasets **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
+| Trained on | 4,985 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,272 rows) | the same 4,985 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
 | Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of human rows only |
 | Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
 | Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
