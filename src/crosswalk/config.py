@@ -317,9 +317,10 @@ def bundled_spark_model_path() -> Path:
     Spark consumers (the tf-data-platform sister project) import straight from
     the wheel instead of hand-copying files. Its ``feature_version`` is kept in
     lockstep with ``FEATURE_VERSION`` by ``tests/unit/test_shipped_spark_model.py``.
-    Reship with ``crosswalk export-spark-model`` (see docs/RELEASING.md).
+    Reship with ``crosswalk export-spark-model`` (see docs/RELEASING.md). It lives in the
+    engine package (``crosswalk_engine/_model/``), so a copy of the engine carries it.
     """
-    return Path(__file__).parent / "_model" / "spark_model.json"
+    return _engine_model_folder() / "spark_model.json"
 
 
 def bundled_spark_manifest_path() -> Path:
@@ -328,7 +329,14 @@ def bundled_spark_manifest_path() -> Path:
     JSON sidecar for :func:`bundled_spark_model_path`: feature list (order
     matters), feature_version, hyperparams, and isotonic calibration knots.
     """
-    return Path(__file__).parent / "_model" / "spark_manifest.json"
+    return _engine_model_folder() / "spark_manifest.json"
+
+
+def _engine_model_folder() -> Path:
+    """``crosswalk_engine/_model/``, found without importing anything heavy."""
+    import crosswalk_engine
+
+    return Path(crosswalk_engine.__file__).parent / "_model"
 
 
 # ============================================================================

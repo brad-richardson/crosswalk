@@ -47,10 +47,12 @@ def test_outputs(examples, pairs, model):
     assert actual["is_reversed"].astype(object).where(
         actual["is_reversed"].notna(), None
     ).tolist() == [example["output"]["is_reversed"] for example in examples]
-    for column in ["probability", *OVERLAP]:
+    for column in ["probability", "raw_score", *OVERLAP]:
         np.testing.assert_allclose(
             actual[column], expected[column].astype(float), atol=1e-6, err_msg=REGENERATE
         )
+    for column in ("engine_version", "model_version", "feature_version"):
+        assert actual[column].tolist() == expected[column].tolist(), REGENERATE
 
 
 def test_features_and_raw_scores(examples, pairs, model):

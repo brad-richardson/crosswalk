@@ -40,7 +40,9 @@ def project_pairs_to_metres(
     return ref_projected, target_projected
 
 
-def project_area_to_metres(*networks: np.ndarray) -> tuple[np.ndarray, ...]:
+def project_area_to_metres(
+    *networks: np.ndarray, points: tuple[np.ndarray, ...] = ()
+) -> tuple[np.ndarray, ...]:
     """Project lines of one area to a single UTM zone: the zone of the area's middle.
 
     Use this, not ``project_pairs_to_metres``, when lines of different pairs are compared
@@ -54,31 +56,53 @@ def project_area_to_metres(*networks: np.ndarray) -> tuple[np.ndarray, ...]:
 
     Args:
         *networks: Arrays of longitude/latitude lines, or None.
+        points: More arrays of longitude/latitude geometries (junctions, say) to project to
+            the same zone. They don't move the middle, so the lines come out the same with
+            or without them, and aren't checked for distance: far from the zone they come
+            out stretched, or infinite.
 
     Returns:
-        The arrays in the same order, in metres, with None for broken lines.
+        The arrays in the same order, ``points`` last, in metres, with None for broken
+        geometries.
 
     Raises:
         ValueError: If any coordinate isn't a longitude and latitude in degrees, or the area
             reaches farther than 1,000 km east or west of the zone's central meridian.
     """
     networks = tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks)
-    starts = shapely.get_point(np.concatenate(networks), 0) if networks else np.empty(0)
-    longitude, latitude = shapely.get_x(starts), shapely.get_y(starts)
-    usable = np.isfinite(longitude) & np.isfinite(latitude)
-    if not usable.any():
-        return tuple(np.full(len(lines), None, dtype=object) for lines in networks)
-    angle = np.radians(longitude[usable])
-    middle = np.degrees(np.arctan2(np.sin(angle).mean(), np.cos(angle).mean()))
-    zone = int(_utm_zones(np.array([middle]), np.array([latitude[usable].mean()]))[0])
-    projected = tuple(_project(lines, zone) for lines in networks)
-    easting = shapely.get_coordinates(np.concatenate(projected))[:, 0] - UTM_FALSE_EASTING_M
+    points = tuple(_check_lines(np.asarray(found, dtype=object)) for found in points)
+    zone = _area_zone(networks)
+    if zone is None:
+        return tuple(np.full(len(lines), None, dtype=object) for lines in (*networks, *points))
+    projected = tuple(_project(lines, zone) for lines in (*networks, *points))
+    lines = projected[: len(networks)]
+    easting = shapely.get_coordinates(np.concatenate(lines))[:, 0] - UTM_FALSE_EASTING_M
     if not (np.abs(easting) <= MAX_AREA_EASTING_M).all():  # also catches inf and NaN
         raise ValueError(
             "the area is too wide for one projection (more than 1,000 km east or west of "
             "the middle's UTM zone): split it into smaller areas or tiles"
         )
     return projected
+
+
+def area_utm_zone(*networks: np.ndarray) -> int | None:
+    """The UTM zone ``project_area_to_metres`` projects these lines to.
+
+    Negative in the southern hemisphere (EPSG 32600 + zone, or 32700 - zone), None if no
+    line is usable. To compute junctions in the same metres as ``links.pick_links``, say.
+    """
+    return _area_zone(tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks))
+
+
+def _area_zone(networks: tuple[np.ndarray, ...]) -> int | None:
+    starts = shapely.get_point(np.concatenate(networks), 0) if networks else np.empty(0)
+    longitude, latitude = shapely.get_x(starts), shapely.get_y(starts)
+    usable = np.isfinite(longitude) & np.isfinite(latitude)
+    if not usable.any():
+        return None
+    angle = np.radians(longitude[usable])
+    middle = np.degrees(np.arctan2(np.sin(angle).mean(), np.cos(angle).mean()))
+    return int(_utm_zones(np.array([middle]), np.array([latitude[usable].mean()]))[0])
 
 
 def _utm_zones(longitude: np.ndarray, latitude: np.ndarray) -> np.ndarray:

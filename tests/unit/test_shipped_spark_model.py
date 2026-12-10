@@ -1,7 +1,7 @@
 """Lockstep guard for the Spark-portable model shipped inside the package.
 
 The wheel bundles a Spark-portable XGBoost booster + manifest
-(``src/crosswalk/_model/spark_model.json`` / ``spark_manifest.json``) so Spark
+(``engine/crosswalk_engine/_model/spark_model.json`` / ``spark_manifest.json``) so Spark
 consumers (the tf-data-platform sister project) can import them straight from
 the package (``from crosswalk.spark import spark_model_json, spark_manifest``)
 instead of hand-copying stale files.
@@ -14,7 +14,7 @@ runtime guard (the Spark scorer just broadcasts ``manifest["features"]``).
 This test fails whenever the shipped manifest diverges from the current config —
 forcing a re-export + reship in the *same* PR. To reship:
 ``uv run crosswalk export-spark-model --ship``, which writes
-``src/crosswalk/_model/spark_model.json``/``spark_manifest.json`` directly (see
+``engine/crosswalk_engine/_model/spark_model.json``/``spark_manifest.json`` directly (see
 docs/RELEASING.md).
 """
 

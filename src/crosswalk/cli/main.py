@@ -1393,7 +1393,7 @@ def register_commands(app: typer.Typer) -> None:
             False,
             "--ship",
             help="Build the bundled Spark model: refit on ALL labels, write "
-            "src/crosswalk/_model/spark_model.json + spark_manifest.json, regenerate "
+            "engine/crosswalk_engine/_model/spark_model.json + spark_manifest.json, regenerate "
             "the metrics block of docs/SPARK_MODEL_CARD.md, and refuse a tree with "
             "tracked changes.",
         ),

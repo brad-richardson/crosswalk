@@ -87,9 +87,13 @@ pytestmark = [
 
 # pyspark 3.5.x <-> apache-sedona 1.9.x. The shaded jar bundles Sedona + its
 # GeoTools deps; the geotools-wrapper supplies the remaining GeoTools classes.
-_SEDONA_PACKAGES = (
+# CROSSWALK_SEDONA_PACKAGES runs the tests against other jars, such as Sedona 1.7.2's
+# ("org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2,"
+#  "org.datasyslab:geotools-wrapper:1.7.2-28.5"), which the engine also supports.
+_SEDONA_PACKAGES = os.environ.get(
+    "CROSSWALK_SEDONA_PACKAGES",
     "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.0,"
-    "org.datasyslab:geotools-wrapper:1.9.0-33.5"
+    "org.datasyslab:geotools-wrapper:1.9.0-33.5",
 )
 
 

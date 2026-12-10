@@ -2,7 +2,7 @@
 # the crosswalk-py wheel includes the crosswalk_engine package.
 [project]
 name = "crosswalk-engine"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Match roads to Overture segments, one pair at a time"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,11 +21,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-spark = ["apache-sedona>=1.9", "pyspark>=3.5,<4"]
+# The Spark functions call only Sedona SQL functions that 1.7 has (engine README, "Sedona").
+spark = ["apache-sedona>=1.7", "pyspark>=3.5,<4"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "crosswalk_engine/__init__.py"
+
 [tool.hatch.build.targets.wheel]
+# Includes the model in crosswalk_engine/_model/, which MatchModel.load_bundled reads.
 packages = ["crosswalk_engine"]
