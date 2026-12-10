@@ -288,6 +288,8 @@ def test_cli_rejects_unknown_scheme_and_conflicts(tmp_path):
     assert seed.exit_code == 1 and "--seeds" in seed.output
     orphan = runner.invoke(app, ["eval", "--seeds", "3", "--labels", str(tmp_path)])
     assert orphan.exit_code == 1 and "need --scheme" in orphan.output
+    folds = runner.invoke(app, ["eval", "--scheme", "loro", "-k", "3"])
+    assert folds.exit_code == 1 and "only applies" in folds.output
     zero = runner.invoke(app, ["eval", "--scheme", "loro", "--seeds", "0"])
     assert zero.exit_code == 1 and "at least 1" in zero.output
     empty = runner.invoke(app, ["eval", "--scheme", "loro", "--labels", str(tmp_path)])

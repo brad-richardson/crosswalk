@@ -1273,7 +1273,7 @@ def register_commands(app: typer.Typer) -> None:
             5,
             "--folds",
             "-k",
-            help="With --scheme seg|spatial: number of folds (default: 5)",
+            help="With --scheme seg|spatial: number of folds",
         ),
         seed: int = typer.Option(
             42,
@@ -1289,7 +1289,7 @@ def register_commands(app: typer.Typer) -> None:
         by_dataset: bool = typer.Option(
             True,
             "--by-dataset/--overall",
-            help="Show metrics broken down by dataset",
+            help="With --model: show metrics broken down by dataset",
         ),
         dataset: list[str] = typer.Option(
             [],
@@ -1313,7 +1313,7 @@ def register_commands(app: typer.Typer) -> None:
         freeze_manifest: bool = typer.Option(
             False,
             "--freeze-manifest",
-            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k5.json from the "
+            help="With --scheme seg|spatial: write eval/manifests/<scheme>-k<folds>.json from the "
             "current labels (version bumps when assignments change).",
         ),
     ):
@@ -1344,6 +1344,9 @@ def register_commands(app: typer.Typer) -> None:
                     f"[red]--scheme doesn't use {ignored} (use --seeds for seed averaging)[/red]"
                 )
                 raise typer.Exit(1)
+            if scheme not in ("seg", "spatial") and _explicit_options(ctx, ["folds"]):
+                console.print("[red]--folds only applies to --scheme seg or spatial[/red]")
+                raise typer.Exit(1)
             _harness_eval(
                 labels_dir=labels_dir,
                 scheme=scheme,
@@ -1357,7 +1360,7 @@ def register_commands(app: typer.Typer) -> None:
             return
         harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest", "folds"])
         if harness_only:
-            console.print(f"[red]{harness_only} need --scheme[/red]")
+            console.print(f"[red]These options need --scheme: {harness_only}[/red]")
             raise typer.Exit(1)
         if model is None:
             console.print(
