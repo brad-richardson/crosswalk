@@ -6,6 +6,7 @@ direction fails until it is accepted. The set is never used for training or tuni
 README.md in this folder.
 """
 
+import gzip
 import inspect
 import json
 import tomllib
@@ -28,7 +29,20 @@ CASES = [
     for path in sorted((HERE / "cases").glob("*.json"))
     for case in json.loads(path.read_text(encoding="utf-8"))["cases"]
 ]
-KNOWN_FAILURES = tomllib.loads((HERE / "known_failures.toml").read_text(encoding="utf-8"))
+# Each pair case's surrounding network (README.md), stored apart from the cases because of its
+# size, becomes the case's "context".
+CONTEXTS = {
+    case_id: context
+    for path in sorted((HERE / "context").glob("*.json.gz"))
+    for case_id, context in json.loads(gzip.decompress(path.read_bytes()))["cases"].items()
+}
+for _case in CASES:
+    if _case["id"] in CONTEXTS:
+        _case["context"] = CONTEXTS[_case["id"]]
+_RECORDED = tomllib.loads((HERE / "known_failures.toml").read_text(encoding="utf-8"))
+# A pair in its context is its own canary, recorded in the file's [in_context] table.
+KNOWN_IN_CONTEXT = _RECORDED.get("in_context", {})
+KNOWN_FAILURES = {case: reason for case, reason in _RECORDED.items() if case != "in_context"}
 
 # How to accept a change of state, shown with every failure.
 ACCEPT = (
@@ -51,7 +65,7 @@ def model():
     return MatchModel.load(spark_model_json().encode(), spark_manifest())
 
 
-def _cases(kind):
+def _cases(kind, known=KNOWN_FAILURES):
     return [
         pytest.param(
             case,
@@ -60,10 +74,10 @@ def _cases(kind):
                 pytest.mark.xfail(
                     strict=True,
                     raises=AssertionError,
-                    reason=f"recorded as failing: {KNOWN_FAILURES[case['id']]}. {ACCEPT}",
+                    reason=f"recorded as failing: {known[case['id']]}. {ACCEPT}",
                 )
             ]
-            if case["id"] in KNOWN_FAILURES
+            if case["id"] in known
             else [],
         )
         for case in CASES
@@ -129,28 +143,38 @@ def _lines(records):
     return shapely.from_wkb([bytes.fromhex(record["wkb_hex"]) for record in records])
 
 
-def _networks(case):
-    """Every way and segment of a case, as ``pick_links`` takes them."""
+def _networks(ways, segments):
+    """Ways and segments as ``pick_links`` takes them."""
     roads = pd.DataFrame(
         {
-            "id": [way["id"] for way in case["osm"]],
-            "geometry": [bytes.fromhex(way["wkb_hex"]) for way in case["osm"]],
-            "class": [_osm_class(way["tags"])[0] for way in case["osm"]],
+            "id": [way["id"] for way in ways],
+            "geometry": [bytes.fromhex(way["wkb_hex"]) for way in ways],
+            "class": [_osm_class(way["tags"])[0] for way in ways],
         }
     )
     segments = pd.DataFrame(
         {
-            "id": [segment["id"] for segment in case["overture"]],
-            "geometry": [bytes.fromhex(segment["wkb_hex"]) for segment in case["overture"]],
-            "class": [segment["class"] for segment in case["overture"]],
-            "subtype": [segment["subtype"] for segment in case["overture"]],
+            "id": [segment["id"] for segment in segments],
+            "geometry": [bytes.fromhex(segment["wkb_hex"]) for segment in segments],
+            "class": [segment["class"] for segment in segments],
+            "subtype": [segment["subtype"] for segment in segments],
         }
     )
     return roads, segments
 
 
-def _link(pairs, case):
-    roads, segments = _networks(case)
+def _pick_in_area(ways, segments, model, always=()):
+    """Pair every way with every segment within the candidate radius, score, pick links.
+
+    ``always`` adds (way, segment) positions that are paired whatever their distance.
+    """
+    way_lines, segment_lines = project_area_to_metres(_lines(ways), _lines(segments))
+    near = shapely.STRtree(segment_lines).query(
+        way_lines, predicate="dwithin", distance=CANDIDATE_RADIUS_M
+    )
+    candidates = dict.fromkeys([*map(tuple, near.T.tolist()), *always])
+    pairs = _score([_pair_row(ways[i], segments[j]) for i, j in candidates], model)
+    roads, segments = _networks(ways, segments)
     return pick_links(pairs, FLOOR, roads=roads, segments=segments)
 
 
@@ -173,16 +197,31 @@ def test_pair(case, model):
     assert covered >= MIN_STRETCH_COVERED, f"overlap {start:.3f}-{end:.3f} of the segment. {ACCEPT}"
 
 
+@pytest.mark.parametrize("case", _cases("pair", KNOWN_IN_CONTEXT))
+def test_pair_in_context(case, model):
+    """The pair's verdict holds when links are picked with its surrounding network.
+
+    The way, the segment and every way and segment of the case's ``context`` (within its
+    ``radius_m`` of the way) are paired as in a scene, and the case's own pair always.
+    ``match``: the segment is linked to the way. ``no_match``: it isn't. Lines near the
+    context's edge have only some of their candidates, so their own competition is partial.
+    """
+    (way,), (segment,) = case["osm"], case["overture"]
+    ways = [way, *case["context"]["osm"]]
+    segments = [segment, *case["context"]["overture"]]
+    links = _pick_in_area(ways, segments, model, always=[(0, 0)])
+    linked = ((links["id"] == way["id"]) & (links["base_id"] == segment["id"])).any()
+    others = sorted(set(links.loc[links["id"] == way["id"], "base_id"]) - {segment["id"]})
+    if case["expected"]["verdict"] == "no_match":
+        assert not linked, f"linked in context: {case['why']} {ACCEPT}"
+    else:
+        assert linked, f"not linked in context; the way got {others}: {case['why']} {ACCEPT}"
+
+
 @pytest.mark.parametrize("case", _cases("scene"))
 def test_scene(case, model):
     """Pick links among every nearby pair; each focus way gets its must links, no must-not."""
-    ways, segments = case["osm"], case["overture"]
-    way_lines, segment_lines = project_area_to_metres(_lines(ways), _lines(segments))
-    near = shapely.STRtree(segment_lines).query(
-        way_lines, predicate="dwithin", distance=CANDIDATE_RADIUS_M
-    )
-    pairs = _score([_pair_row(ways[i], segments[j]) for i, j in near.T], model)
-    links = _link(pairs, case)
+    links = _pick_in_area(case["osm"], case["overture"], model)
     wrong = {}
     for way, expected in case["expected"].items():
         picked = set(links.loc[links["id"] == way, "base_id"])
@@ -215,7 +254,7 @@ def test_never_links_a_road_to_rail_or_water(case, model):
     pairs["probability"] = 1.0
     pairs[["start", "end", "base_start", "base_end"]] = [0.0, 1.0, 0.0, 1.0]
     assert pick_links(pairs, FLOOR).empty
-    roads, segments = _networks(case)
+    roads, segments = _networks(case["osm"], case["overture"])
     without = pairs.drop(columns="base_subtype")
     assert pick_links(without, FLOOR, roads=roads, segments=segments).empty
     assert not pick_links(without, FLOOR).empty, "the pair itself is linkable"
@@ -225,12 +264,22 @@ def test_the_set_is_whole():
     ids = [case["id"] for case in CASES]
     assert len(ids) == len(set(ids)) == 71
     assert set(KNOWN_FAILURES) <= set(ids), "known_failures.toml names a case that's gone"
+    pair_ids = {case["id"] for case in CASES if case["kind"] == "pair"}
+    assert set(CONTEXTS) == pair_ids, "every pair case, and only pair cases, has a context"
+    assert set(KNOWN_IN_CONTEXT) <= pair_ids, "[in_context] names a pair case that's gone"
     assert len(OTHER_SUBTYPES) == 11
     for case in CASES:
         lines = [*_lines(case["osm"]), *_lines(case["overture"])]
         assert all(line.geom_type == "LineString" for line in lines), case["id"]
         if case["kind"] == "pair":
             assert case["expected"]["verdict"] in ("match", "no_match"), case["id"]
+            context = case["context"]
+            assert context["radius_m"] > 0, case["id"]
+            assert context["osm_extract"] and context["overture_release"], case["id"]
+            context_lines = [*_lines(context["osm"]), *_lines(context["overture"])]
+            assert all(line.geom_type == "LineString" for line in context_lines), case["id"]
+            assert case["osm"][0]["id"] not in {way["id"] for way in context["osm"]}, case["id"]
+            assert case["overture"][0]["id"] not in {s["id"] for s in context["overture"]}
             if case["expected"]["verdict"] == "match":
                 assert len(case["expected"]["stretch"]["segment_fraction"]) == 2, case["id"]
         if case["kind"] == "scene":

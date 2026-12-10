@@ -9,7 +9,7 @@ or it is a known failure. CI fails when any case changes state, in either direct
 change is seen and accepted on purpose.
 
 `test_critical_cases.py` runs them with the shipped engine model (`src/crosswalk/_model/`), in
-the normal test job: no network, no `data/`, no training, a few seconds.
+the normal test job: no network, no `data/`, no training, under a minute or two.
 
 ## Rules
 
@@ -52,7 +52,8 @@ subclass, names, one-way direction, bridge and tunnel flags, level rules). Geome
 - **Pair cases** (57): one way and one segment. `expected.verdict` is `match` or `no_match`.
   A pair matches when `score_pairs` gives it a probability of at least `pick_links`' default
   floor (0.5). A `match` must also overlap at least 80% of `expected.stretch`, the part of
-  the segment that Overture cut from that way.
+  the segment that Overture cut from that way. Each pair case also has a `context` (below)
+  and a second canary, `test_pair_in_context`.
 - **Scene cases** (14): a small area. Every way is paired with every segment within 30 m,
   the pairs are scored, and `pick_links` picks links with both whole networks. For each focus
   way in `expected`, every `must` segment must be linked to it and no `must_not` segment.
@@ -65,6 +66,40 @@ Expected answers were drafted from Overture's `sources` (which OSM way a segment
 from) and from geometry and flags (bridge, tunnel, layer, travel mode), then checked by the
 owner. A pair's `no_match` always has a clear reason: a level difference, another mode (rail,
 ferry), at least 6 m between the lines, or only an end touch.
+
+## Context of a pair case
+
+A pair case's context is the network around it: every Overture road segment and every OSM
+highway way within 100 m of the case's way, other than the case's own two lines, from the
+same releases. It is stored in `context/` (one gzipped JSON file per file of cases, keyed by
+case id: about 5 MB as plain JSON, 1.3 MB gzipped) and the test attaches it to its case as
+`case["context"]`: `radius_m`, `osm_extract` and `overture_release` (its provenance), then
+`osm` and `overture` lines with the same fields as the case's own lines. Lines are stored
+whole, not clipped. Overture connectors aren't stored: the engine finds junctions from line
+ends. Context is additive: the cases' files, ids, lines and expected answers are unchanged,
+and `test_pair` still scores the pair alone.
+
+`test_pair_in_context` picks links in the context: every way is paired with every segment
+within 30 m, as in a scene, plus the case's own pair, and `pick_links` gets every line. A
+`match` holds when the case's segment is linked to its way, a `no_match` when it isn't. It is
+its own canary, recorded in the `[in_context]` table of `known_failures.toml`. The case's way
+has all its candidates. Other lines, and the case's segment where it reaches beyond the
+context, have only those within it, so their competition there is partial. Other network signals (whether a segment is on
+the way's path through the network, for example) can use the same context.
+
+To rebuild the context (it reads the whole OSM planet file once; `osmium` must be installed):
+
+```bash
+OSMIUM_POOL_THREADS=3 uv run python scripts/build_canary_context.py \
+    --overture-segments '<overture>/2026-11-18.0/theme=transportation/type=segment/*.parquet' \
+    --osm-pbf <planet-2026-11-30>.osm.pbf --work-dir <scratch dir>
+```
+
+It only reads the cases, refuses to write unless it reproduces each case's own way and
+segment from the data it is given, and writes the same bytes from the same data. It also
+prints, for each `no_match` between roads, whether the context holds the way's own segment
+and the segment's own way (from Overture's `sources`), which shows a case whose meaning may
+have changed. On 2026-12-10 every one did.
 
 ## Rail and water segments
 
@@ -81,7 +116,8 @@ accept it.
 
 ## Known failures
 
-`known_failures.toml` records the cases the engine gets wrong today, each with a one-line
+`known_failures.toml` records the cases the engine gets wrong today (pairs in context in its
+`[in_context]` table), each with a one-line
 reason. It is recorded state, with no expectation that these get fixed. They run as
 `xfail(strict=True)`, so a known failure that starts passing fails CI just as a new failure
 does. Every canary failure message says how to accept the change: add, update or remove the case's
@@ -102,8 +138,9 @@ Today's 14 are:
 - **A same-name cycle track (1):** in Beijing, a cycle track beside the street carries the
   street's name, and the class difference isn't enough to keep it below 0.5.
 
-In context, `pick_links` already keeps most of these pairs out, because each way's own
-segment wins; the pair tests check the score alone.
+In context, `pick_links` keeps all 14 of these pairs out, because each way's own segment
+wins: `test_pair_in_context` passes for every pair case today, so the `[in_context]` table is
+empty. The pair tests check the score alone.
 
 ## Adding a case
 
