@@ -48,8 +48,8 @@ Things to know:
   geometry, so it gets no row there. Coordinates that aren't in degrees raise an error.
 - **Each id names one line.** `score_pairs` refuses an id that comes with two different lines.
   Its output keeps the input's index; Spark's has only (`id`, `base_id`) to join on, so
-  `find_nearby_pairs` refuses a repeated id in either table when the pairs are used
-  (`check_ids=False` skips the check).
+  `find_nearby_pairs` refuses a repeated id in either table when it is called, which runs a
+  Spark job over both tables (`check_ids=False` skips the check).
 - **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
   call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
   0.001 in probability, and 1 in 1,000 cross 0.5.
@@ -324,6 +324,8 @@ single function dominates: the longest are `compute_heading_consistency_numba` (
   development and CI (crosswalk's test suite does). numba writes to `NUMBA_CACHE_DIR`, else
   next to the code, else to the user's cache folder (`~/.cache/numba`); for a zip it ignores
   `NUMBA_CACHE_DIR`. Where it can write none of them, the engine warns and compiles in memory.
+  The variable is read when the engine is imported, so on Spark set it on the executors
+  (`spark.executorEnv.CROSSWALK_ENGINE_NUMBA_CACHE`), not only on the driver.
 - **Caching changes no result:** features and scores are bit-identical with and without it.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the

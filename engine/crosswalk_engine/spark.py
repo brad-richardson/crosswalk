@@ -94,9 +94,9 @@ def find_nearby_pairs(
 
     Each id must name one row of its table. The scores are keyed by (``id``, ``base_id``)
     only, so a repeated id would make them impossible to join back to their lines. With
-    ``check_ids`` (the default), using the result raises an error naming a repeated id. The
-    check counts each table's ids, which reads the tables again; pass ``check_ids=False`` if
-    the ids are known to be unique.
+    ``check_ids`` (the default), this raises ``ValueError`` naming a repeated id. The check
+    counts each table's ids when called, which runs a Spark job over both tables; pass
+    ``check_ids=False`` if the ids are known to be unique.
     """
     if "subtype" in segments.columns:
         subtype = F.col("subtype")
@@ -128,26 +128,15 @@ def find_nearby_pairs(
     )
     if not check_ids:
         return pairs
-    # A row per repeated id, whose id column raises when it is computed: the union adds
-    # no rows unless an id repeats.
+    # Checked now, not lazily: an error raised while computing a row is skipped by any use
+    # that drops the row or its id column (a count, a filter or a join).
     for name, table in (("roads", roads), ("segments", segments)):
-        repeated = (
-            table.groupBy("id")
-            .count()
-            .where(F.col("count") > 1)
-            .select(
-                F.raise_error(
-                    F.concat(
-                        F.lit(f"{name} give the id '"),
-                        F.coalesce(F.col("id").cast("string"), F.lit("null")),
-                        F.lit("' to more than one row; give each line its own id"),
-                    )
-                )
-                .cast("string")
-                .alias("id")
+        repeated = table.groupBy("id").count().where(F.col("count") > 1).limit(1).collect()
+        if repeated:
+            raise ValueError(
+                f"{name} give the id {repeated[0]['id']!r} to more than one row; "
+                "give each line its own id"
             )
-        )
-        pairs = pairs.unionByName(repeated, allowMissingColumns=True)
     return pairs
 
 

@@ -232,9 +232,9 @@ def test_a_repeated_id_is_refused(sedona, table):  # noqa: F811
     if table == "segments":
         tables = {"roads": [other], "segments": [east, west]}
     roads, segments = (_create_roads(sedona, tables[name]) for name in ("roads", "segments"))
-    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
-    with pytest.raises(Exception, match=f"{table} give the id 'split' to more than one row"):
-        pairs.collect()
+    # Raised when called: a lazy error was skipped by a count, a filter or a join (review).
+    with pytest.raises(ValueError, match=f"{table} give the id 'split' to more than one row"):
+        spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
     unchecked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
     assert len(unchecked.collect()) == 1
 

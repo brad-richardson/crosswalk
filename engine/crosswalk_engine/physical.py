@@ -170,7 +170,7 @@ def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float
         if rules is not None and not isinstance(rules, list):
             raise ValueError(f"Overture rules must be a list, got {type(rules).__name__}")
     found = []
-    for priority, rule in enumerate(map(as_struct, _plain_list(rules))):
+    for rule in map(as_struct, _plain_list(rules)):
         if not isinstance(rule, Mapping):
             continue
         value = extract(rule)
@@ -182,13 +182,13 @@ def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float
         # A missing end is open: the rule runs to that end of the segment.
         start = 0.0 if _missing(between[0]) else float(between[0])
         end = 1.0 if _missing(between[1]) else float(between[1])
-        found.append((start, end, value, priority))
+        found.append((start, end, value))
     if not found:
         return [(0.0, 1.0, default)]
     cuts = sorted({0.0, 1.0, *(r[0] for r in found), *(r[1] for r in found)})
     pieces: list[tuple[float, float, Any]] = []
     for start, end in zip(cuts, cuts[1:], strict=False):
-        covering = [v for s, e, v, _ in found if s <= start and end <= e]  # in rule order
+        covering = [v for s, e, v in found if s <= start and end <= e]  # in rule order
         if not covering:
             value = default
         elif combine is None:

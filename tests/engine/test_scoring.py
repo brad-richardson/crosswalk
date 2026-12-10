@@ -257,6 +257,14 @@ class TestScorePairs:
         with pytest.raises(ValueError, match="'split' two different lines"):
             score_pairs(pairs, model)
 
+    def test_a_line_with_nan_coordinates_under_one_id_is_left_unscored(self, model):
+        """From the review: NaN never equals itself, so this was two lines and failed the batch."""
+        broken = LineString([(0, np.nan), (0.001, 0)])
+        pairs = _pairs([broken, broken], [ROAD, LineString([(0, 0.00001), (0.001, 0.00001)])])
+        pairs["id"] = ["r", "r"]
+        result = score_pairs(pairs, model)
+        assert result["probability"].isna().all()
+
     def test_a_pair_given_twice_keeps_both_rows_and_the_index(self, model):
         pairs = _pairs([ROAD, ROAD], [ROAD, ROAD]).set_axis([7, 9])
         pairs["id"], pairs["base_id"] = "a", "x"
