@@ -716,11 +716,11 @@ def render_credibility_page(report: PublishReport) -> str:
   <strong>Overture Maps GERS ids</strong>. Each city gets a bridge table — a plain
   Parquet file connecting the two ID schemes — so anything keyed to local IDs can be
   joined to the open map with one line of SQL. Built by
-  <a href="https://github.com/brad-richardson/matcher">crosswalk</a> and regenerated
+  <a href="https://github.com/brad-richardson/crosswalk">crosswalk</a> and regenerated
   for each Overture release.</p>
   <p class="lead">This is an early work in progress — coverage grows city by city.
   Spot a problem or want your city added?
-  <a href="https://github.com/brad-richardson/matcher/issues">Feedback is welcome</a>.</p>
+  <a href="https://github.com/brad-richardson/crosswalk/issues">Feedback is welcome</a>.</p>
   <p class="lead">An independent community project — not affiliated with the Overture
   Maps Foundation.</p>
   <p><span class="pill">latest release: {latest_txt}</span>

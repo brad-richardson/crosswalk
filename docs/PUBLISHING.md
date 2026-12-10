@@ -16,14 +16,15 @@ assembles + syncs a public tree.
 
 ## Status (what landed vs what awaits credentials)
 
-**Landed (this PR):** the `crosswalk factory publish` command; deterministic staging-
+**Landed (first publishing PR, July 2026; later additions are in the roadmap's decisions log):** the `crosswalk factory publish` command; deterministic staging-
 tree assembly; the license registry (`datasets/licenses.toml`) + gating; the
 per-release unified `all_bridges.parquet`; `index.json` (machine-readable) +
 `index.html` (credibility page); SHA-256 checksums + `checksums.txt`; `--dry-run`
 (default) and `--target-dir` (local) sync; immutable-release enforcement; and the
 `aws s3 sync` R2 code path (untested against live R2). Validated end-to-end with
-`--target-dir` against the real `data/factory` outputs on the Mac (2 published, 3
-excluded — see [License review](#license-review-outcome)).
+`--target-dir` against the real `data/factory` outputs on the Mac (then 2 published, 3
+excluded; see [License review](#license-review-outcome) for that first pass and for
+the registry's state today).
 
 **Awaits the user (credentials):** creating the R2 bucket, setting the `R2_*` env
 vars, and the first live `--no-dry-run` R2 upload. Also awaits a human license
@@ -117,11 +118,11 @@ no API.
    WHERE gers_id = '<gers-id>';
    ```
 
-**Why a unified table is worth it (sizing).** 34 datasets at 1–50 MB each ≈ a few
+**Why a unified table is worth it (sizing).** About 40 datasets at 1–50 MB each ≈ a few
 hundred MB to ~1.7 GB per release for `all_bridges.parquet`. That is small enough
 to be a single queryable object (DuckDB range-reads it; the `gers_id` sort makes
 point/range lookups prune row groups), and it is the *only* way to answer
-"who references this GERS id?" without the consumer fetching all 34 per-dataset
+"who references this GERS id?" without the consumer fetching every per-dataset
 files. The per-dataset files stay as the primary artifact; `all_bridges` is the
 convenience index. (If a release ever pushed `all_bridges` past a few GB, the
 fallback is to partition it — e.g. by GERS-id prefix — but we are far below that.)
@@ -215,7 +216,7 @@ Overture, so every published artifact must carry both attributions:
 
 ### The registry (`datasets/licenses.toml`)
 
-The dataset YAMLs carry **no** license field (checked: 0/45), so licensing lives in
+The dataset YAMLs carry **no** license field (checked: 0/47), so licensing lives in
 a dedicated, human-reviewed registry. The publisher **never guesses**. ID-only
 bridges use the base decision:
 
@@ -267,6 +268,12 @@ YAML block is what keeps the next sweep from shipping the defect.
 
 ### License review outcome
 
+**State today (2026-12-10):** `datasets/licenses.toml` has 47 entries: 38 `approved` and 9
+`pending_review` (`ae_abudhabi_roads`, `au_sydney_roads`, `ch_grand_geneva_cycle_schema`,
+`fr_france_winter_hiking_traces`, `in_mumbai_streets`, `jp_tokyo_emergency_roads`,
+`us_ada_county_roads`, `us_frisco_roads`, `us_gwinnett_roads`). The registry is the source
+of truth; the list below is the first review pass, kept as history.
+
 Conservative first pass — only unambiguous **public-domain government** sources are
 approved; everything else is `pending_review` (excluded) with a `likely_license`
 hint for the reviewer. This exercised both paths on the current factory outputs:
@@ -279,7 +286,7 @@ hint for the reviewer. This exercised both paths on the current factory outputs:
   `sg_singapore_roads` (Singapore LTA DataMall — likely Singapore Open Data Licence,
   attribution + redistribution terms to verify), `co_bogota_bike_network` (IDECA
   Bogotá cadastre — terms unclear).
-- **All other 40 datasets:** `pending_review` by default, with per-dataset hints
+- **All other 40 datasets at the time:** `pending_review` by default, with per-dataset hints
   in the registry — a ready-made review checklist.
 
 ## Command surface

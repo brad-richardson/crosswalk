@@ -2,7 +2,7 @@
 
 The engine path is what the platform runs: pair each road with the Overture segments near
 it, score the pairs with ``crosswalk_engine.scoring.score_pairs`` and the shipped
-34-feature model, then pick links with ``crosswalk_engine.links.pick_links``. Nothing from
+38-feature model, then pick links with ``crosswalk_engine.links.pick_links``. Nothing from
 the lab's matcher (83-feature model, grouping optimizer, prunes) takes part.
 
 :func:`to_groups` turns the picked links into the groups format the stitch metrics read

@@ -1633,8 +1633,8 @@ def register_commands(app: typer.Typer) -> None:
         feature_set: str = typer.Option(
             "full",
             "--feature-set",
-            help="With --scheme: full (the 83, with DEFAULT_XGB_PARAMS) or spark (the 34, with "
-            "SPARK_PORTABLE_XGB_PARAMS, as the shipped Spark model is fitted).",
+            help="With --scheme: full (the 83, with DEFAULT_XGB_PARAMS) or spark (the engine's 38 and its "
+            "automatic OSM training rows under lodo/locity/locountry/loro, with SPARK_PORTABLE_XGB_PARAMS, as the shipped Spark model is fitted).",
         ),
         seeds: int = typer.Option(
             1, "--seeds", help="With --scheme: average out-of-fold scores over this many seeds."
