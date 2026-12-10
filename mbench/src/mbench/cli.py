@@ -287,6 +287,19 @@ def load_datasets_config(config_path: Path) -> dict:
     return config
 
 
+def _note_if_holdout(config_path: Path, dataset: str) -> None:
+    """One line when ``mbench run`` is given a dataset marked ``holdout = true``."""
+    try:
+        held = holdout_datasets(load_datasets_config(config_path))
+    except (FileNotFoundError, ValueError):
+        return
+    if dataset in held:
+        console.print(
+            f"[yellow]{dataset} belongs to the feature-study holdout; these numbers spend "
+            "it.[/yellow]"
+        )
+
+
 def holdout_datasets(config: dict) -> list[str]:
     """Datasets marked ``holdout = true``: the feature-study holdout, kept out of batches."""
     return sorted(name for name, ds in config["datasets"].items() if ds.get("holdout", False))
@@ -362,6 +375,7 @@ def run(
 
     if connectors is not None and "connectors" not in kwargs:
         kwargs["connectors"] = connectors
+    _note_if_holdout(config, dataset)
 
     try:
         result = run_single(

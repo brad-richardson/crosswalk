@@ -241,8 +241,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   `research/feature_study_2026-12/holdout.json` the frozen record it must match). Every scheme,
   both feature sets and `eval --model` (which drops those rows from the model's own split) skip
   them and print how many datasets and label rows (CSV records, any verdict) were left out.
-  `--scheme` never loads their labels; `eval --model` loads them only to rebuild the model's
-  split, which its fingerprint check needs, and scores none of them. A labelled dataset in a
+  `--scheme` never loads their labels; `eval --model` loads them only to rebuild the split of
+  a model trained on them (a shipped or `--include-holdout` one), which its fingerprint check
+  needs, and scores none of them. A labelled dataset in a
   holdout city that isn't in the list is refused.
   `--include-holdout` uses them, warns, and records `holdout_included: true` in `summary.json`
   (`eval --model` notes it in the results CSV). That spends the holdout reserved for
@@ -257,9 +258,11 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     rebuilds that split. OSM-drift examples from holdout countries still train (no area is
     near a holdout city). `train --ship` and `export-spark-model --ship` are unchanged: they
     train on every label after measuring their split, and `train --ship` refuses
-    `--include-holdout`. So a default `crosswalk train` no longer reproduces the shipped
-    model's reporting split; `tests/regression/test_model_evaluation.py` rebuilds that model
-    itself when CI's artifact left the holdout out.
+    `--include-holdout`. `export-spark-model` without `--ship` also still trains and measures
+    on every label. So a default `crosswalk train` no longer reproduces the shipped
+    model's reporting split; when CI's artifact left the holdout out,
+    `tests/regression/test_model_evaluation.py` gates it on its own split and compares the
+    bundled model with the shipped recipe trained in the test.
   - `crosswalk analyze errors`, `scripts/tune_model.py`, `scripts/physical_feature_experiment.py`
     and `eval_utils.run_loo_by_type_cv` (`include_holdout=True` to opt in). Tuning's split is
     now the default `crosswalk train` split, not the shipped models'.

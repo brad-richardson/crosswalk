@@ -85,3 +85,12 @@ def test_repo_config_marks_the_holdout_datasets():
         "us_frisco_trails",
         "us_seattle_sidewalks",
     ]
+
+
+def test_run_by_name_notes_a_holdout_dataset(tmp_path, ran):
+    config = tmp_path / "datasets.toml"
+    result = CliRunner().invoke(app, ["run", "fake", "held", "--config", str(config)])
+    assert ran == ["held"]
+    assert "belongs to the feature-study holdout" in result.output
+    result = CliRunner().invoke(app, ["run", "fake", "demo", "--config", str(config)])
+    assert "feature-study holdout" not in result.output
