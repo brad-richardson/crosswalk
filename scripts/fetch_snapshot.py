@@ -3,7 +3,7 @@
 Usage: uv run python scripts/fetch_snapshot.py S1 [--dest data/snapshots/S1] [--base URL]
 
 The file list and hashes come from the snapshot's manifest in git (labels/snapshots/<id>.json).
-Some city files are withheld from the bucket until their licences are reviewed. The script
+Some city files are withheld from the bucket because their licences don't allow publishing. The script
 reports them and exits with status 2: `crosswalk snapshot verify`, `snapshot migrate` and
 `backfill --snapshot` check every file in the manifest, so they refuse the snapshot until each
 withheld file is put back by hand, at the version the manifest's sha256 names.
@@ -89,7 +89,7 @@ def main() -> int:
         print(f"\nHash mismatch ({len(bad)}):")
         print("\n".join(f"  {name}" for name in bad))
     if missing:
-        print(f"\nNot in the bucket ({len(missing)}), withheld pending licence review:")
+        print(f"\nNot in the bucket ({len(missing)}), withheld for licence reasons:")
         print("\n".join(f"  {name}" for name in missing))
         print(
             "\nThe snapshot can't be used until these are put back: `snapshot verify`, "

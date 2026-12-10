@@ -70,15 +70,21 @@ note = "Panel needs_human (see research/license_burndown_2026_07.md): The core l
 
 [datasets.br_sao_paulo_roads]
 display_name = "São Paulo Road Classification"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "CC-BY-SA-4.0"
+attribution = "Contains data from GeoSampa © Prefeitura do Município de São Paulo (PMSP), licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Road classification source: CET — Companhia de Engenharia de Tráfego. Identifiers derived from a normalized copy of the source."
+geometry_attribution = "Contains data from GeoSampa (layer \"Classificação Viária CET\", geoportal:classificacao_viaria_cet) © Prefeitura do Município de São Paulo (PMSP); road classification source: CET — Companhia de Engenharia de Tráfego. Licensed under Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/). Retrieved 2026-02-08 from http://wfs.geosampa.prefeitura.sp.gov.br/geoserver/wfs, normalized and converted to GeoParquet. This modified snapshot is itself licensed under CC BY-SA 4.0."
+geometry_note = "Normalized copy of the source (reprojected, columns renamed, road classes mapped); this copy is offered under CC BY-SA 4.0."
+review_note = "Approved by Brad 2026-12-10 after the 2026-12-10 licence review: share-alike — the snapshot is Adapted Material and must be offered under CC BY-SA 4.0 with licence URI, attribution and change notice, and no added restrictions. Downstream rebuilt tables adapting it inherit BY-SA. Flipping `status` also publishes the bridge; the CC BY-SA x ODbL bridge interplay was not reviewed."
 likely_license = "CC-BY-SA-4.0"
 license_url = "https://prefeitura.sp.gov.br/web/licenciamento/w/licen%C3%A7a-para-uso-de-dados-do-geosampa"
 source_url = "http://wfs.geosampa.prefeitura.sp.gov.br/geoserver/wfs"
-proposed_attribution = "Contains data from GeoSampa © Prefeitura do Município de São Paulo (PMSP), licensed under CC BY-SA 4.0. Road classification source: CET — Companhia de Engenharia de Tráfego."
 panel_recommendation = "needs_human"
 panel_confidence = 0.9
 panel_reviewed_at = "2026-07-06"
-note = "Panel needs_human (see research/license_burndown_2026_07.md): The dossier is accurate and verifiable. I independently fetched the license page and confirmed it exists, contains the evidence_quote verbatim in Portuguese, and correctly names CC-BY-SA-4.0 (exact version, not 3.0 or plain CC-BY). The page also confirms the \"DADO PÚBLICO\" (not public domain) framing."
+note = "Approved by Brad 2026-12-10 after the 2026-12-10 licence review: GeoSampa licence page (SMUL, 3 Apr 2025): 'A licença Creative Commons Attribution Share-Alike 4.0 (CC-BY-SA-4.0) permite a livre utilização e reprodução das informações, e também o reconhecimento da fonte e manutenção de licença semelhante ao resultado da utilização destas informações.' WFS capabilities: Fees NONE, AccessConstraints NONE."
+decision = "Owner decision 2026-12-10: geometry and ID bridge approved for publishing under CC BY-SA 4.0 with attribution."
 
 [datasets.ca_toronto_roads]
 display_name = "Toronto Road Centreline"
@@ -234,11 +240,12 @@ note = "Panel approve (see research/license_burndown_2026_07.md): Confirmed. The
 [datasets.hk_hongkong_roads]
 display_name = "Hong Kong Transport Dept Roads"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "DATA.GOV.HK Terms and Conditions of Use (portal-wide open terms: attribution + IP acknowledgement required; re-sale prohibited; indemnity clause)"
 attribution = "Contains information from the \"Road Network (2nd Generation)\" dataset provided by the Transport Department of the Government of the Hong Kong Special Administrative Region, obtained via DATA.GOV.HK and used under the DATA.GOV.HK Terms and Conditions of Use. Intellectual property rights in the Data are owned by the Government of the HKSAR."
-geometry_attribution = "Contains information from the \"Road Network (2nd Generation)\" dataset provided by the Transport Department of the Government of the Hong Kong Special Administrative Region, obtained via DATA.GOV.HK. Intellectual property rights in the Data are owned by the Government of the HKSAR. Reproduced and distributed free of charge under the DATA.GOV.HK Terms and Conditions of Use (https://data.gov.hk/en/terms-and-conditions); re-sale is prohibited."
-geometry_note = "Pending Brad's explicit acceptance of the DATA.GOV.HK indemnity at full-dataset mirror scale."
+geometry_attribution = "Contains information from the \"Road Network (2nd Generation)\" dataset provided by the Transport Department of the Government of the Hong Kong Special Administrative Region, obtained via DATA.GOV.HK. Intellectual property rights in the Data are owned by the Government of the HKSAR. Reproduced and distributed free of charge under the DATA.GOV.HK Terms and Conditions of Use (https://data.gov.hk/en/terms-and-conditions); re-sale is prohibited. This copy was normalized and converted to GeoParquet, is not an official Government distribution, and is provided \"AS IS\" without warranty."
+geometry_note = "Normalized copy of the source (reprojected, columns renamed, road classes mapped)."
+review_note = "Approved by Brad 2026-12-10 after the 2026-12-10 licence review: Terms v1.2 (26 May 2025) grant 'distribute, reproduce … the Data for both commercial and non-commercial purposes' with IP acknowledgement 'in all copies thereof including … copies placed on other websites'. APPROVAL REQUIRES THE OWNER TO EXPLICITLY ACCEPT THE INDEMNITY at full-mirror scale (HKSAR law). Terms may change without notice — re-check version at each publish."
 likely_license = "DATA.GOV.HK Terms and Conditions of Use (custom open terms, attribution required, re-sale prohibited)"
 license_url = "https://data.gov.hk/en/terms-and-conditions"
 source_url = "https://static.data.gov.hk/td/road-network-v2/RdNet_IRNP.gdb.zip"
@@ -246,6 +253,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.82
 panel_reviewed_at = "2026-07-06"
 note = "Approved by Brad 2026-08-06 (flip delegated to Claude) per triage 2026-07-09: Triage 2026-07-09 (research/license_burndown_2026_07.md): grant re-verified verbatim (distribute/reproduce, commercial + non-commercial, free of charge, attribution + IP acknowledgement). Derivative-silence resolved by the DATA.GOV.HK FAQ: 'Except re-sale of the data, there is no restriction on the uses of the data'. We do not re-sell. APPROVAL ACCEPTS THE INDEMNITY CLAUSE (indemnify the Government against third-party IP claims arising from our use/reproduction/distribution); HK SAR governing law. No per-dataset override on the Road Network (2nd Generation) page."
+decision = "Owner decision 2026-12-10: geometry approved for publishing; Brad accepts the licence's indemnity."
 
 [datasets.in_mumbai_streets]
 display_name = "Mumbai BMC Streets"
@@ -340,9 +348,12 @@ note = "Panel approve (see research/license_burndown_2026_07.md): The dossier's 
 [datasets.sg_singapore_footpaths]
 display_name = "LTA Singapore Footpaths"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "Singapore Open Data Licence v1.0"
-attribution = "Contains information from the LTA Footpath dataset accessed on 2026-02-03 from LTA DataMall (https://datamall.lta.gov.sg), made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html)."
+attribution = "Contains information from the LTA Footpath dataset accessed on 2026-07-05 from LTA DataMall (https://datamall.lta.gov.sg), made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html)."
+geometry_attribution = "Contains information from the LTA Footpath dataset accessed on 2026-07-05 from LTA DataMall (https://datamall.lta.gov.sg) which is made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html). This copy has been normalized and converted to GeoParquet and is not an official LTA distribution. The Singapore Open Data Licence grants no rights to downstream recipients of this copy; to use the dataset, obtain it and its licence from LTA DataMall / data.gov.sg."
+geometry_note = "Normalized copy of the source (reprojected, columns renamed, road classes mapped)."
+review_note = "Approved by Brad 2026-12-10 after the 2026-12-10 licence review: SODL v1.0 grants 'use, access, download, copy, distribute, transmit, modify and adapt the datasets'. Conditions: (1) owner explicitly accepts the SODL indemnity, which covers 'any claim made by a third party in connection with the third party's Use of the datasets … which you have provided'; (2) access date in the notice must match the published snapshot; (3) downstream notice per 'This Licence does not grant any rights to Downstream Sub-Licensees' / 'direct your Sub-Licensees to obtain the appropriate licence at data.gov.sg'."
 likely_license = "Singapore Open Data Licence v1.0"
 license_url = "https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html"
 source_url = "https://datamall.lta.gov.sg/content/dam/datamall/datasets/Geospatial/Footpath.zip"
@@ -350,13 +361,18 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.6
 panel_reviewed_at = "2026-07-06"
 note = "Approved by Brad 2026-08-06 (flip delegated to Claude) per triage 2026-07-09: Triage 2026-07-09 (research/license_burndown_2026_07.md): SODL-vs-website-ToU conflict resolved by LTA's DataMall landing page — 'Use of LTA's datasets and APIs on DataMall constitutes acceptance of the Singapore Open Data Licence' (no static-vs-API distinction) — plus the API/SDK ToS ('Use of the datasets is governed by the Singapore Open Data Licence'). The restrictive website Term of Use protects site 'Contents' (Clause 3: information, marks, software). SODL: distribute/modify/adapt of datasets and derived analyses, commercial or not; conspicuous attribution notice required (rendered in the published artifact). Downstream Sub-Licensee clause noted: our users need their own LTA licence for the RAW dataset."
+access_date_note = "Access date 2026-07-05 is the raw file's modification time; Brad chose it over the earlier registry dates (2026-02-03 / 2026-02-08), as no fetch record exists."
+decision = "Owner decision 2026-12-10: geometry approved for publishing; Brad accepts the licence's indemnity."
 
 [datasets.sg_singapore_roads]
 display_name = "LTA Singapore Roads"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "Singapore Open Data Licence v1.0"
-attribution = "Contains information from LTA DataMall (Road Section Line) accessed on 2026-02-08 from https://datamall.lta.gov.sg which is made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html)."
+attribution = "Contains information from LTA DataMall (Road Section Line) accessed on 2026-07-05 from https://datamall.lta.gov.sg which is made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html)."
+geometry_attribution = "Contains information from LTA DataMall (Road Section Line) accessed on 2026-07-05 from https://datamall.lta.gov.sg which is made available under the terms of the Singapore Open Data Licence version 1.0 (https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html). This copy has been normalized and converted to GeoParquet and is not an official LTA distribution. The Singapore Open Data Licence grants no rights to downstream recipients of this copy; to use the dataset, obtain it and its licence from LTA DataMall / data.gov.sg."
+geometry_note = "Normalized copy of the source (reprojected, columns renamed, road classes mapped)."
+review_note = "Approved by Brad 2026-12-10 after the 2026-12-10 licence review: same SODL v1.0 analysis and conditions as sg_singapore_footpaths — explicit indemnity acceptance (covers third parties' Use of datasets we provide), access date matching the snapshot, downstream-licence notice."
 likely_license = "Singapore Open Data Licence v1.0"
 license_url = "https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html"
 source_url = "https://datamall.lta.gov.sg/content/dam/datamall/datasets/Geospatial/RoadSectionLine.zip"
@@ -364,6 +380,8 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.8
 panel_reviewed_at = "2026-07-06"
 note = "Approved by Brad 2026-08-06 (flip delegated to Claude) per triage 2026-07-09: Triage 2026-07-09 (research/license_burndown_2026_07.md): same resolution as sg_singapore_footpaths — LTA's DataMall landing page ('Use of LTA's datasets and APIs on DataMall constitutes acceptance of the Singapore Open Data Licence') + API/SDK ToS bind the static geospatial zips to SODL; the restrictive website Term of Use protects site 'Contents' (information/marks/software). SODL grants distribute/modify/adapt of datasets and derived analyses, commercial or not; conspicuous attribution notice required. Published ids are synthetic geometry-hash ids (a 'derived analysis', expressly distributable)."
+access_date_note = "Access date 2026-07-05 is the raw file's modification time; Brad chose it over the earlier registry dates (2026-02-03 / 2026-02-08), as no fetch record exists."
+decision = "Owner decision 2026-12-10: geometry approved for publishing; Brad accepts the licence's indemnity."
 
 [datasets.tn_tunis_ml_roads]
 display_name = "Tunis ML-Extracted Roads (Microsoft)"
@@ -394,7 +412,10 @@ note = "Panel exclude (see research/license_burndown_2026_07.md): The dossier's 
 
 [datasets.us_austin_sidewalks]
 display_name = "Austin Sidewalks"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Austin, Texas — Open Data Portal (data.austintexas.gov)"
 likely_license = "Public Domain (City of Austin Open Data Terms of Use)"
 license_url = "https://data.austintexas.gov/stories/s/City-of-Austin-Open-Data-Terms-of-Use/ranj-cccq/"
 source_url = "https://services.arcgis.com/0L95CJ0VTaxqcmED/ArcGIS/rest/services/Completed_Sidewalks/FeatureServer/0"
@@ -403,6 +424,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.8
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The license conclusion is substantively correct: City of Austin municipal open data is public domain / \"offered free and without restriction,\" works of City employees are \"not subject to copyright protection,\" and the City places no controls on end use — verified independently via the OSM wiki, which reproduces the exact terms and whose license-strict community accepted Austin data for import."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the fetched layer's item metadata says reproduction needs permission, and the owner chose to treat it as public domain anyway."
 
 [datasets.us_boston_bike_network]
 display_name = "Boston Bicycle Network 2024"
@@ -448,7 +470,10 @@ note = "Panel approve (see research/license_burndown_2026_07.md): The dossier's 
 
 [datasets.us_fort_collins_sidewalks]
 display_name = "Fort Collins Sidewalks"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Fort Collins, Colorado — GIS open data"
 likely_license = "custom terms of use (ArcGIS Hub \"open data\" free-use statement + City GIS liability disclaimer; no named license, no explicit redistribution/derivatives grant)"
 license_url = "https://city-of-fort-collins-gis-fcgov.hub.arcgis.com/pages/open-data"
 source_url = "https://services1.arcgis.com/dLpFH5mwVvxSN4OE/arcgis/rest/services/Sidewalks/FeatureServer/0"
@@ -456,10 +481,14 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.86
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): I could not refute the dossier; the needs_human verdict holds. The claimed license_url is live and canonical, and the evidence_quote is substantively accurate (independently corroborated by multiple search snippets and by the Sidewalks FeatureServer JSON, which has empty copyrightText and no licenseInfo)."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a liability disclaimer."
 
 [datasets.us_fort_collins_streets]
 display_name = "Fort Collins Streets"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Fort Collins, Colorado — GIS open data"
 likely_license = "No explicit license (City of Fort Collins GIS internal-use liability disclaimer only)"
 license_url = "https://www.arcgis.com/sharing/rest/content/items/f6380ef587ac4e54aaf988b15d8d1746?f=pjson"
 source_url = "https://services1.arcgis.com/dLpFH5mwVvxSN4OE/arcgis/rest/services/Street_Centerlines/FeatureServer/0"
@@ -467,6 +496,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.85
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The dossier's core evidence checks out. The evidence_quote matches the ArcGIS item licenseInfo field (item f6380ef587ac4e54aaf988b15d8d1746) character-for-character; it is a pure liability/hold-harmless disclaimer (\"developed for use by the City of Fort Collins for its internal purposes only... AS IS, WITH ALL FAULTS\"), not a rights grant."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a liability disclaimer."
 
 [datasets.us_fresno_roads]
 display_name = "Fresno County Roads"
@@ -495,7 +525,10 @@ note = "Panel needs_human (see research/license_burndown_2026_07.md): Verified a
 
 [datasets.us_frisco_trails]
 display_name = "Frisco Trails"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "US-PD"
+attribution = "City of Frisco, Texas — GIS open data"
 likely_license = "Custom terms of use (Texas Public Information Act release + warranty disclaimer; no named open license, no explicit redistribution/derivative grant)"
 license_url = "https://maps.friscotexas.gov/gis/rest/services/Public/Search_Layers/MapServer/info/metadata"
 source_url = "https://maps.friscotexas.gov/gis/rest/services/Public/FriscoCommunityMaps/FeatureServer/10"
@@ -503,6 +536,7 @@ panel_recommendation = "needs_human"
 panel_confidence = 0.86
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): The dossier holds up under adversarial verification. The claimed license_url exists and returns the evidence_quote verbatim (public-download notice + \"AT YOUR OWN RISK\" + full warranty disclaimer). The Trail layer (FeatureServer/10) confirmed with empty copyrightText/description and no licenseInfo."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; only a public-download notice and a warranty disclaimer."
 
 [datasets.us_gwinnett_roads]
 display_name = "Gwinnett County Street Centerlines"
@@ -527,20 +561,22 @@ note = "Montana State Library MSDI framework data is published in the public dom
 [datasets.us_montana_helena]
 display_name = "Montana Roads (Helena)"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "US-PD"
 attribution = "Montana State Library (MSDI Transportation Framework)"
 source_url = "https://gisservicemt.gov/arcgis/rest/services/MSDI_Framework/MontanaTransportation/MapServer/0"
 note = "Montana State Library MSDI framework data is published in the public domain."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the Montana State Library public-domain statement covers its own content, and this framework data is compiled from counties and tribes."
 
 [datasets.us_montana_missoula]
 display_name = "Montana Roads (Missoula)"
 status = "approved"
-geometry_status = "pending_review"
+geometry_status = "approved"
 license = "US-PD"
 attribution = "Montana State Library (MSDI Transportation Framework)"
 source_url = "https://gisservicemt.gov/arcgis/rest/services/MSDI_Framework/MontanaTransportation/MapServer/0"
 note = "Montana State Library MSDI framework data is published in the public domain."
+decision = "Owner decision 2026-12-10: treated as public domain (US local or state government open data). The 2026-12-10 licence review found no explicit licence; the Montana State Library public-domain statement covers its own content, and this framework data is compiled from counties and tribes."
 
 [datasets.us_philadelphia_sidewalks]
 display_name = "Philadelphia Sidewalks"
