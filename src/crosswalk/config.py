@@ -313,7 +313,7 @@ def bundled_model_path() -> Path:
 def bundled_spark_model_path() -> Path:
     """Path to the Spark-portable XGBoost model shipped inside the package.
 
-    A committed XGBoost-native JSON booster (34 SPARK_PORTABLE_FEATURES) that
+    A committed XGBoost-native JSON booster (the 38 ENGINE_MODEL_FEATURES) that
     Spark consumers (the tf-data-platform sister project) import straight from
     the wheel instead of hand-copying files. Its ``feature_version`` is kept in
     lockstep with ``FEATURE_VERSION`` by ``tests/unit/test_shipped_spark_model.py``.

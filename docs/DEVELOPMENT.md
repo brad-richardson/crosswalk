@@ -110,7 +110,7 @@ Then, for either kind:
 - `labels/features/dataset=*/data.parquet` - Computed features (keyed by gers_id, target_id)
 - `labels/data/dataset=*/data.parquet` - Raw pair data (geometries, attributes)
 - `labels/stitching/dataset=*/data.csv` - Curated M:N group edge selections
-- `labels/auto/osm_drift/data.parquet` - Automatic OSM-drift examples with their features: training rows only, rebuilt by hand after a `FEATURE_VERSION` bump or a new feature ([README](../labels/auto/osm_drift/README.md)). `crosswalk eval` and `scripts/tune_model.py` don't use them, so their numbers describe a model trained on human labels only
+- `labels/auto/osm_drift/data.parquet` - Automatic OSM-drift examples with their features: training rows only, rebuilt by hand after a `FEATURE_VERSION` bump or a new feature ([README](../labels/auto/osm_drift/README.md)). `crosswalk eval --scheme` with the `full` feature set and `scripts/tune_model.py` don't use them (the `spark` feature set adds the automatic OSM rows to each fold's training set)
 
 Features are stored separately from labels via `FeatureStore` (in `labeling/feature_store.py`).
 At training time, `LabelStore.load_all()` joins labels with features automatically.
@@ -152,7 +152,7 @@ See `compute_crossing_angle_features()` in `geometric.py` for a reference implem
 ## Feature Computation Architecture
 
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the full architecture including:
-- the engine's 34 pair-local features and the 83 of the lab's model (source of truth: `config.py::FEATURE_COLUMNS`)
+- the engine's 38 features (34 pair-local and 4 physical) and the 83 of the lab's model (source of truth: `config.py::FEATURE_COLUMNS`)
 - three computation paths (ML inference, labeling UI, training)
 - the pre-computation table (what's pre-computed and why)
 - missing value handling (NaN passthrough to XGBoost, inf capping)
@@ -227,12 +227,12 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 
 ```bash
 uv run crosswalk eval --scheme loro                        # leave one region out: the headline
-uv run crosswalk eval --scheme lodo --feature-set spark    # the engine's 34 features
+uv run crosswalk eval --scheme lodo --feature-set spark    # the engine's 38 features
 uv run crosswalk train                                     # writes data/models/, not the shipped model
 uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 ```
 
-- `eval --scheme` fits out-of-fold models on human labels only (no OSM-drift examples) and
+- `eval --scheme` scores human labels only. `--feature-set full` fits on human labels alone; `--feature-set spark` also trains each fold on the engine's automatic OSM rows (never from a region the fold scores). It
   writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
@@ -418,7 +418,7 @@ Note: Numbers may not change for code cleanup/edge case fixes - include comparis
 
 ### Canary cases (every PR)
 
-`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in a few seconds, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
+`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in under a minute or two, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
 
 ### Stitch-level quality gate (matching-logic PRs)
 

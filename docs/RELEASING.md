@@ -10,9 +10,9 @@ console script are `crosswalk`. The old `matcher` console script was removed on
 ## What ships in the wheel
 
 - The `crosswalk` package (`src/crosswalk/`), including the **pretrained model**
-  `src/crosswalk/_model/matcher_model_combined.joblib` (~466 KB, isotonic
+  `src/crosswalk/_model/matcher_model_combined.joblib` (~540 KB, isotonic
   calibration bundled).
-- The **Spark-portable model** `src/crosswalk/_model/spark_model.json` (~1.1 MB
+- The **Spark-portable model** `src/crosswalk/_model/spark_model.json` (~1.6 MB
   XGBoost-native booster) + `src/crosswalk/_model/spark_manifest.json` (feature
   list, feature_version, hyperparams, isotonic calibration knots). Spark
   consumers import these from the wheel via `from crosswalk.spark import
@@ -41,7 +41,7 @@ console script are `crosswalk`. The old `matcher` console script was removed on
    The **Spark-portable model** has its own lockstep gate
    (`tests/unit/test_shipped_spark_model.py`): its manifest `feature_version`
    must equal `config.FEATURE_VERSION` and its `features` must exactly match
-   `config.SPARK_PORTABLE_FEATURES`. If you bumped features (or the
+   `config.ENGINE_MODEL_FEATURES` (the 34 `SPARK_PORTABLE_FEATURES` plus the 4 physical ones). If you bumped features (or the
    Spark-portable feature set / hyperparams) since the last reship, re-export
    straight into the package (this also regenerates the metrics block of
    `docs/SPARK_MODEL_CARD.md`):
@@ -135,7 +135,7 @@ uv publish  # prompts for credentials; or: uvx twine upload dist/*
 
 ## Retrain cadence / repo bloat note
 
-The model is committed in-repo (not a release asset) because at <0.5 MB per
+The model is committed in-repo (not a release asset) because at about 2 MB for both models per
 retrain the history cost is trivial next to the LFS label parquets, and it keeps
 the wheel build hermetic (no fetch code path, no asset/commit version skew). If
 retrain frequency ever makes this painful, the documented alternative is a
