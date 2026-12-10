@@ -40,7 +40,8 @@ def test_a_road_links_to_every_segment_along_it():
     pairs.index = [10, 20]
     links = pick_links(pairs)
     assert links.index.tolist() == [10, 20]
-    assert list(links.columns) == [*pairs.columns, "group"]
+    assert list(links.columns) == [*pairs.columns, "group", "component"]
+    assert links["component"].tolist() == [0, 0]
     assert links["group"].nunique() == 1
     assert len(links["group"].iloc[0]) == 8
 
@@ -165,3 +166,105 @@ def test_a_broken_copy_of_a_line_is_skipped():
     pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1), ("t", "s", 0.8, 0, 1, 0, 1)], roads, segments)
     pairs.loc[0, "base_geometry"] = None
     assert pick_links(pairs).index.tolist() == [1]
+
+
+def _junctions(x):
+    """Two blocks of a street and a side street, meeting at ``x``."""
+    return {
+        "west": _line((x - 100, 0), (x, 0)),
+        "east": _line((x, 0), (x + 100, 0)),
+        "side": _line((x, 0), (x, 80)),
+    }
+
+
+@pytest.mark.parametrize("whole_networks", [False, True])
+def test_whole_networks_show_the_junctions(whole_networks):
+    roads, segments = _junctions(0), _junctions(8)
+    pairs = _pairs([("east", "west", 0.9, 0, 0.08, 0.92, 1)], roads, segments)
+
+    def table(lines):
+        return pd.DataFrame({"id": list(lines), "geometry": [line.wkb for line in lines.values()]})
+
+    networks = {"roads": table(roads), "segments": table(segments)} if whole_networks else {}
+    links = pick_links(pairs, **networks)
+    assert links.empty == whole_networks  # the shifted junction is only seen with every line
+
+
+def test_pairs_missing_from_given_networks_are_never_chosen():
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"s": _line((0, 1), (100, 1))}
+    pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
+    other = pd.DataFrame({"id": ["x"], "geometry": [roads["t"].wkb]})
+    assert pick_links(pairs, roads=other).empty
+
+
+def test_a_collision_of_group_ids_keeps_groups_apart(monkeypatch):
+    from crosswalk_engine import links as module
+
+    monkeypatch.setattr(module, "_group_hash", lambda *_: "deadbeef")
+    roads = {f"t{k}": _line((0, 30 * k), (100, 30 * k)) for k in range(3)}
+    segments = {f"s{k}": _line((0, 30 * k + 1), (100, 30 * k + 1)) for k in range(3)}
+    segments["s0b"] = _line((100, 1), (150, 1))
+    roads["t0"] = _line((0, 0), (150, 0))
+    rows = [("t2", "s2", 0.9, 0, 1, 0, 1), ("t0", "s0", 0.9, 0, 0.66, 0, 1)]
+    rows += [("t1", "s1", 0.9, 0, 1, 0, 1), ("t0", "s0b", 0.8, 0.66, 1, 0, 1)]
+    links = pick_links(_pairs(rows, roads, segments))
+    assert set(links["group"]) == {"deadbeef"}
+    assert links["component"].tolist() == [0, 0, 1, 2]
+    assert links["base_id"].tolist() == ["s0", "s0b", "s1", "s2"]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda p: p.drop(columns=["base_end", "probability"]), "probability, base_end"),
+        (lambda p: p.assign(group="mine"), "output columns group"),
+        (lambda p: p.assign(geometry=[shapely.from_wkb(g) for g in p.geometry]), "WKB"),
+        (lambda p: p.assign(geometry=[g.hex() for g in p.geometry]), "WKB"),
+    ],
+)
+def test_clear_errors_for_bad_input(change, message):
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"s": _line((0, 1), (100, 1))}
+    pairs = _pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
+    with pytest.raises(ValueError, match=message):
+        pick_links(change(pairs))
+
+
+def test_networks_need_ids_and_lines():
+    roads = {"t": _line((0, 0), (100, 0))}
+    pairs = _pairs([("t", "t", 0.9, 0, 1, 0, 1)], roads, roads)
+    with pytest.raises(ValueError, match="roads is missing the columns geometry"):
+        pick_links(pairs, roads=pd.DataFrame({"id": ["t"]}))
+
+
+def _two_lines(east_km, latitude=45.0, central_meridian=15.0):
+    """A line on the central meridian, and one ``east_km`` east of it (lengths ~100 m)."""
+    to_degrees = Transformer.from_crs(32633, 4326, always_xy=True)
+    north = Transformer.from_crs(4326, 32633, always_xy=True).transform(central_meridian, latitude)[
+        1
+    ]
+    return [
+        _line((0, 0), (100, 0), origin=(x, north), to_degrees=to_degrees)
+        for x in (500_000.0, 500_000.0 + east_km * 1000)
+    ]
+
+
+@pytest.mark.parametrize(("east_km", "fits"), [(950, True), (1050, False)])
+def test_an_area_may_reach_1000_km_from_the_central_meridian(east_km, fits):
+    near, far = _two_lines(east_km)
+    # Enough lines on the central meridian keep the area's middle in zone 33.
+    lines = np.array([near] * 9 + [far])
+    if fits:
+        assert len(project_area_to_metres(lines)[0]) == 10
+    else:
+        with pytest.raises(ValueError, match="split it into smaller areas"):
+            project_area_to_metres(lines)
+
+
+def test_a_tile_across_the_antimeridian_fits():
+    lines = np.array(
+        [LineString([(179.9, -16.8), (180, -16.8)]), LineString([(-180, -16.8), (-179.9, -16.8)])]
+    )
+    projected = project_area_to_metres(lines)[0]
+    assert 10_000 < shapely.length(projected[0]) < 11_000

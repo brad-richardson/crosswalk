@@ -50,12 +50,14 @@ each stretch of road gets its best segment:
 ```python
 from crosswalk_engine.links import pick_links
 
-links = pick_links(scored, min_probability=0.5)  # the chosen rows, with a group column
+links = pick_links(scored, min_probability=0.5)  # the chosen rows, with their group
 ```
 
 `scored` is the scoring table with `score_pairs`'s columns filled in, and optionally
 `oneway` and `base_oneway`: `"forward"` or `"backward"` where a line is one-way along the
-overlap. The rules, in plain words:
+overlap. Links that share a line form a group: `group` is its id (a hash of its ids, stable
+across runs) and `component` numbers the groups of the call, which tells them apart even if
+two hashes collide. The rules, in plain words:
 
 1. Each pair counts once, if its probability reaches the floor and it isn't a sliver
    (a road end that only touches another road in a junction).
@@ -78,9 +80,15 @@ Things to know:
   `applyInPandas`, not per pair. Links near a tile's edge can differ from a run over the whole
   area.
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,
-  because the junction rules compare ends of different lines. Junctions are found among the
-  lines in the table, so pass every candidate, not only the likely ones. With lines already
-  in metres, `pick_links_in_metres` takes the networks directly.
+  because the junction rules compare ends of different lines. UTM stretches lengths away from
+  its central meridian (0.27% at 500 km, 1.2% at 1,000 km), so an area reaching more than
+  1,000 km east or west of it is refused: split it into tiles.
+- **Pass whole networks if you can.** Junctions are found among the lines in the table, so
+  pass every candidate, not only the likely ones. A street with no candidate is missing from
+  the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more
+  doubtful links. `pick_links(scored, roads=..., segments=...)` takes every line of each
+  network (`id`, `geometry` as WKB, optional `class`) and projects them with the pairs. With
+  lines already in metres, `pick_links_in_metres` takes the networks directly.
 
 | Module | What it does |
 |---|---|
@@ -98,11 +106,15 @@ Things to know:
 ## Copying it elsewhere
 
 Copy `crosswalk_engine/`, the two model files from `src/crosswalk/_model/`
-(`spark_model.json` and `spark_manifest.json`), and `examples/scored_pairs.json`.
+(`spark_model.json` and `spark_manifest.json`), and the two files in `examples/`.
 
 The examples are 171 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian and
 unusable input. `tests/engine/test_examples.py` shows how to check against them.
+
+`examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
+antimeridian) of scored pairs with the links `pick_links` picks, checked by
+`tests/engine/test_link_examples.py`.
 
 ## Rules for changes
 
@@ -114,3 +126,5 @@ unusable input. `tests/engine/test_examples.py` shows how to check against them.
 - Crosswalk trains on these same functions. A change to any feature value needs a
   `FEATURE_VERSION` bump and a retrained model.
 - After a feature change or a new Spark model, run `scripts/build_engine_examples.py`.
+- After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
+  lab's interval assignment calls `links.py` too, and needs no retrain.

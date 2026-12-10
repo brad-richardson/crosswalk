@@ -41,9 +41,11 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
                                        own direction; anything else means both ways
 =====================================  =====================================================
 
-The output has the chosen rows, with every input column and the input's index, plus
-``group``: links that share a road or a segment, directly or through other links, have the
-same group, an 8-character hash of their ids. Rows come one group after another.
+The output has the chosen rows, with every input column and the input's index, plus two
+columns. Links that share a road or a segment, directly or through other links, form a
+group. ``group`` is its id, an 8-character hash of its segment and road ids, stable across
+runs. ``component`` numbers the groups of this call 0, 1, ... and always tells them apart,
+even if two hashes collide. Rows come one group after another, in ``component`` order.
 
 ``min_probability`` is the caller's policy, not part of the engine. Crosswalk's own pipeline
 uses 0.5 with its 83-feature model; the probabilities of the 34-feature model that
@@ -112,44 +114,92 @@ class Network:
     classes: Sequence[str | None] | None = None
 
 
-def pick_links(pairs: pd.DataFrame, min_probability: float = 0.5) -> pd.DataFrame:
+def pick_links(
+    pairs: pd.DataFrame,
+    min_probability: float = 0.5,
+    roads: pd.DataFrame | None = None,
+    segments: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
 
-    The lines are projected to one UTM zone for the whole table (see
+    The lines are projected to one UTM zone for the whole call (see
     ``projection.project_area_to_metres``), because the rules compare ends of different
-    lines. Junctions are found among the lines in the table only, so pass every candidate
-    pair of the area, not only the likely ones.
+    lines. That limits a call to an area reaching up to 1,000 km either side of the zone's
+    central meridian; split larger ones into tiles.
+
+    Junctions (rule 2) are found among the networks' lines. By default those are the lines
+    in ``pairs``, so pass every candidate pair of the area, not only the likely ones. A
+    street without any candidate is missing from the junctions, which mostly means rule 2
+    finds fewer shifted junctions and keeps more doubtful links; it can also make a farther
+    junction look like the nearest one. Pass ``roads`` and ``segments`` to use every line.
 
     Args:
         pairs: Scored pairs, as described in the module docstring.
         min_probability: The lowest probability a link may have.
+        roads: Optional. Every road of the area: ``id``, ``geometry`` (WKB in longitude and
+            latitude) and optionally ``class``. Pairs whose road isn't here are never chosen.
+        segments: Optional. Every segment of the area, with the same columns.
 
     Returns:
-        The chosen rows, with a ``group`` column.
+        The chosen rows, with ``group`` and ``component`` columns.
 
     Raises:
-        ValueError: If any coordinate isn't a longitude and latitude in degrees.
+        ValueError: If a column is missing or already taken by the output, a geometry isn't
+            WKB, a coordinate isn't a longitude and latitude in degrees, or the area is too
+            wide for one projection.
     """
-    roads, segments = project_area_to_metres(
-        _read_lines(pairs["geometry"]), _read_lines(pairs["base_geometry"])
-    )
+    _check_columns(pairs, PAIR_COLUMNS, "pairs")
+    for name, table in (("roads", roads), ("segments", segments)):
+        if table is not None:
+            _check_columns(table, NETWORK_COLUMNS, name)
+    own = [_read_lines(pairs["geometry"]), _read_lines(pairs["base_geometry"])]
+    sides = []
+    for prefix, lines, table in (("", own[0], roads), ("base_", own[1], segments)):
+        if table is None:
+            ids, lines = pairs[f"{prefix}id"], lines
+            classes = pairs.get(f"{prefix}class")
+        else:
+            ids, lines, classes = table["id"], _read_lines(table["geometry"]), table.get("class")
+        sides.append(_first_lines(ids, lines, classes))
+    road_lines, segment_lines = project_area_to_metres(sides[0][1], sides[1][1])
+    road_network = Network(sides[0][0], road_lines, sides[0][2])
+    segment_network = Network(sides[1][0], segment_lines, sides[1][2])
+    usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
+    usable &= pairs["id"].isin(road_network.ids).to_numpy()
+    usable &= pairs["base_id"].isin(segment_network.ids).to_numpy()
+    return pick_links_in_metres(pairs[usable], road_network, segment_network, min_probability)
 
-    def network(prefix: str, lines: np.ndarray) -> Network:
-        """Each id's first readable line."""
-        ids = pd.Series(pairs[f"{prefix}id"].to_numpy(dtype=object))
-        readable = ~shapely.is_missing(lines)
-        keep = readable & ~ids.where(readable).duplicated().to_numpy()
-        classes = (
-            pairs[f"{prefix}class"].to_numpy(dtype=object)[keep]
-            if f"{prefix}class" in pairs
-            else None
-        )
-        return Network(ids[keep].tolist(), lines[keep], classes)
 
-    usable = ~shapely.is_missing(roads) & ~shapely.is_missing(segments)
-    return pick_links_in_metres(
-        pairs[usable], network("", roads), network("base_", segments), min_probability
-    )
+PAIR_COLUMNS = (
+    "id",
+    "base_id",
+    "geometry",
+    "base_geometry",
+    "probability",
+    "start",
+    "end",
+    "base_start",
+    "base_end",
+)
+NETWORK_COLUMNS = ("id", "geometry")
+OUTPUT_COLUMNS = ("group", "component")
+
+
+def _check_columns(table: pd.DataFrame, required: Sequence[str], name: str) -> None:
+    missing = [column for column in required if column not in table.columns]
+    if missing:
+        raise ValueError(f"{name} is missing the columns {', '.join(missing)}")
+
+
+def _first_lines(
+    ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
+) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
+    """Each id's first readable line, and its class."""
+    ids = pd.Series(ids.to_numpy(dtype=object))
+    readable = ~shapely.is_missing(lines)
+    keep = readable & ~ids.where(readable).duplicated().to_numpy()
+    kept_classes = None if classes is None else classes.to_numpy(dtype=object)[keep]
+    return ids[keep].tolist(), lines[keep], kept_classes
 
 
 def pick_links_in_metres(
@@ -168,11 +218,16 @@ def pick_links_in_metres(
         min_probability: The lowest probability a link may have.
 
     Returns:
-        The chosen rows, with a ``group`` column.
+        The chosen rows, with ``group`` and ``component`` columns.
 
     Raises:
-        ValueError: If a pair that could be chosen has an id that isn't in its network.
+        ValueError: If a column is missing or already taken by the output, or a pair that
+            could be chosen has an id that isn't in its network.
     """
+    _check_columns(pairs, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
+    taken = [column for column in OUTPUT_COLUMNS if column in pairs.columns]
+    if taken:
+        raise ValueError(f"pairs already has the output columns {', '.join(taken)}")
     probability = _numbers(pairs, "probability")
     road_ids = pairs["id"].to_numpy(dtype=object)
     segment_ids = pairs["base_id"].to_numpy(dtype=object)
@@ -194,7 +249,7 @@ def pick_links_in_metres(
         sorted(candidates, key=lambda i: (str(segment_ids[i]), str(road_ids[i]))), dtype=int
     )
     if len(candidates) == 0:
-        return _with_groups(pairs, candidates, [])
+        return _with_groups(pairs, candidates, np.empty(0, dtype=int), [])
 
     segment = _make_side(
         segment_lines,
@@ -220,13 +275,18 @@ def pick_links_in_metres(
         weight, _find_conflicts(segment, road), _find_short_pieces(segment)
     )
     links = candidates[kept[chosen]]
-    return _with_groups(pairs, links, _group_ids(segment_ids[links], road_ids[links]))
+    components = _components(segment_ids[links], road_ids[links])
+    return _with_groups(
+        pairs, links, components, _group_ids(segment_ids[links], road_ids[links], components)
+    )
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
     """Parse WKB, with None for anything unreadable or not a single line."""
     values = wkb.to_numpy(dtype=object, na_value=None)
     values = [bytes(value) if isinstance(value, bytearray) else value for value in values]
+    if not all(value is None or isinstance(value, bytes) for value in values):
+        raise ValueError(f"{wkb.name} must hold WKB bytes (or None)")
     lines = shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
     is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
     lines[~is_line | shapely.is_empty(lines)] = None
@@ -538,32 +598,43 @@ def _choose_without_short_pieces(
             return chosen
 
 
-def _group_ids(segment_ids: np.ndarray, road_ids: np.ndarray) -> list[str]:
-    """Links that share a line, directly or through others, get one id: a hash of their ids."""
+def _components(segment_ids: np.ndarray, road_ids: np.ndarray) -> np.ndarray:
+    """Links that share a line, directly or through others: 0, 1, ... in order of first link."""
     segments = {s: i for i, s in enumerate(dict.fromkeys(segment_ids))}
     roads = {r: i for i, r in enumerate(dict.fromkeys(road_ids))}
     a = [segments[s] for s in segment_ids]
     b = [len(segments) + roads[r] for r in road_ids]
     size = len(segments) + len(roads)
     graph = coo_matrix((np.ones(len(a)), (a, b)), shape=(size, size))
-    label = connected_components(graph, directed=False)[1][a]
+    label = connected_components(graph, directed=False)[1][np.array(a, dtype=int)]
+    first = dict.fromkeys(label.tolist())
+    number = {old: new for new, old in enumerate(first)}
+    return np.array([number[i] for i in label.tolist()], dtype=int)
+
+
+def _group_hash(segment_ids: set, road_ids: set) -> str:
+    key = "|".join(sorted(str(s) for s in segment_ids))
+    key += "||" + "|".join(sorted(str(r) for r in road_ids))
+    return hashlib.sha256(key.encode()).hexdigest()[:8]
+
+
+def _group_ids(segment_ids: np.ndarray, road_ids: np.ndarray, components: np.ndarray) -> list[str]:
+    """Each component's id: a hash of its segment and road ids."""
     members: dict[int, tuple[set, set]] = {}
-    for i, s, r in zip(label, segment_ids, road_ids, strict=True):
+    for i, s, r in zip(components.tolist(), segment_ids, road_ids, strict=True):
         group = members.setdefault(i, (set(), set()))
         group[0].add(s)
         group[1].add(r)
-    ids = {}
-    for i, (group_segments, group_roads) in members.items():
-        key = "|".join(sorted(str(s) for s in group_segments))
-        key += "||" + "|".join(sorted(str(r) for r in group_roads))
-        ids[i] = hashlib.sha256(key.encode()).hexdigest()[:8]
-    return [ids[i] for i in label]
+    ids = {i: _group_hash(*group) for i, group in members.items()}
+    return [ids[i] for i in components.tolist()]
 
 
-def _with_groups(pairs: pd.DataFrame, rows: np.ndarray, groups: list[str]) -> pd.DataFrame:
+def _with_groups(
+    pairs: pd.DataFrame, rows: np.ndarray, components: np.ndarray, groups: list[str]
+) -> pd.DataFrame:
     """The chosen rows with their group, one group after another in order of first link."""
-    first = {g: i for i, g in reversed(list(enumerate(groups)))}
-    order = sorted(range(len(groups)), key=lambda i: first[groups[i]])
+    order = np.argsort(components, kind="stable")
     chosen = pairs.iloc[rows[order]].copy()
     chosen["group"] = pd.Series([groups[i] for i in order], index=chosen.index, dtype=object)
+    chosen["component"] = components[order]
     return chosen

@@ -51,9 +51,9 @@ def _directions(
     ]
 
 
-def _tag_groups(links: list[MatchResult], groups: list[str]) -> list[MatchResult]:
-    """Give links of one engine group the grouping optimizer's group metadata."""
-    members: dict[str, list[MatchResult]] = {}
+def _tag_groups(links: list[MatchResult], groups: list[int]) -> list[MatchResult]:
+    """Give links of one engine group (component) the grouping optimizer's group metadata."""
+    members: dict[int, list[MatchResult]] = {}
     for group, link in zip(groups, links, strict=True):
         members.setdefault(group, []).append(link)
     tagged = []
@@ -89,11 +89,14 @@ def assign_links_by_interval(
     """
     if reference.crs is not None and reference.crs.is_geographic:
         raise ValueError("Interval assignment needs lines in a metric CRS")
-    # Only these can be links. Best first, so that of two results for one pair the
-    # engine keeps the one the grouping optimizer would rank first.
-    candidates = sorted(
+    # Only these can be links, and of several results for one pair only the one the
+    # grouping optimizer ranks first.
+    best: dict[tuple[Any, Any], MatchResult] = {}
+    for result in sorted(
         (r for r in results if r.confidence >= MIN_CONFIDENCE), key=_match_result_rank
-    )
+    ):
+        best.setdefault((result.ref_id, result.target_id), result)
+    candidates = list(best.values())
     ref_ids = [r.ref_id for r in candidates]
     target_ids = [r.target_id for r in candidates]
     ref_spans = [(r.gers_start_frac, r.gers_end_frac) for r in candidates]
@@ -129,4 +132,4 @@ def assign_links_by_interval(
         f"  Interval assignment: {len(candidates)} candidates at or above {MIN_CONFIDENCE}, "
         f"{len(links)} links chosen"
     )
-    return _tag_groups([candidates[i] for i in links.index], links["group"].tolist())
+    return _tag_groups([candidates[i] for i in links.index], links["component"].tolist())

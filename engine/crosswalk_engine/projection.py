@@ -7,6 +7,12 @@ import numpy as np
 import shapely
 from pyproj import Transformer
 
+# UTM's x coordinate of the central meridian.
+UTM_FALSE_EASTING_M = 500_000.0
+# The farthest an area may reach east or west of its zone's central meridian. Lengths there
+# are 1.2% too long.
+MAX_AREA_EASTING_M = 1_000_000.0
+
 
 def project_pairs_to_metres(
     ref_lines: np.ndarray, target_lines: np.ndarray
@@ -39,8 +45,12 @@ def project_area_to_metres(*networks: np.ndarray) -> tuple[np.ndarray, ...]:
 
     Use this, not ``project_pairs_to_metres``, when lines of different pairs are compared
     with each other. The middle is the mean of the lines' first points, with longitudes
-    averaged on the circle so that an area across the antimeridian keeps its zone. UTM stays
-    accurate to about 0.1% a few degrees outside its zone, which covers a city or a tile.
+    averaged on the circle so that an area across the antimeridian keeps its zone.
+
+    UTM stretches lengths more the farther a point is east or west of the zone's central
+    meridian: by 0.04% at 250 km, 0.27% at 500 km (about 3 degrees outside the zone at the
+    equator) and 1.2% at 1,000 km. Points farther than ``MAX_AREA_EASTING_M`` (1,000 km)
+    are refused: split the area into smaller tiles.
 
     Args:
         *networks: Arrays of longitude/latitude lines, or None.
@@ -49,7 +59,8 @@ def project_area_to_metres(*networks: np.ndarray) -> tuple[np.ndarray, ...]:
         The arrays in the same order, in metres, with None for broken lines.
 
     Raises:
-        ValueError: If any coordinate isn't a longitude and latitude in degrees.
+        ValueError: If any coordinate isn't a longitude and latitude in degrees, or the area
+            reaches farther than 1,000 km east or west of the zone's central meridian.
     """
     networks = tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks)
     starts = shapely.get_point(np.concatenate(networks), 0) if networks else np.empty(0)
@@ -60,7 +71,14 @@ def project_area_to_metres(*networks: np.ndarray) -> tuple[np.ndarray, ...]:
     angle = np.radians(longitude[usable])
     middle = np.degrees(np.arctan2(np.sin(angle).mean(), np.cos(angle).mean()))
     zone = int(_utm_zones(np.array([middle]), np.array([latitude[usable].mean()]))[0])
-    return tuple(_project(lines, zone) for lines in networks)
+    projected = tuple(_project(lines, zone) for lines in networks)
+    easting = shapely.get_coordinates(np.concatenate(projected))[:, 0] - UTM_FALSE_EASTING_M
+    if not (np.abs(easting) <= MAX_AREA_EASTING_M).all():  # also catches inf and NaN
+        raise ValueError(
+            "the area is too wide for one projection (more than 1,000 km east or west of "
+            "the middle's UTM zone): split it into smaller areas or tiles"
+        )
+    return projected
 
 
 def _utm_zones(longitude: np.ndarray, latitude: np.ndarray) -> np.ndarray:

@@ -103,7 +103,7 @@ def _city(seed: int):
     return _network(reference), _network(target), rng
 
 
-def _candidates(reference, target, rng, nan=0.03, duplicates=0.03, missing=0.02):
+def _candidates(reference, target, rng, nan=0.03, duplicates=0.03, missing=0.02, other_spans=False):
     tree = shapely.STRtree(reference.geometry.to_numpy())
     t_at, r_at = tree.query(target.geometry.to_numpy(), predicate="dwithin", distance=15.0)
     results = []
@@ -128,7 +128,17 @@ def _candidates(reference, target, rng, nan=0.03, duplicates=0.03, missing=0.02)
             local_end_frac=target_span[1],
         )
         results.append(result)
-        if rng.random() < duplicates:  # the same pair again, less likely
+        if other_spans and rng.random() < duplicates and confidence == confidence:
+            # The same pair again with another overlap, sometimes a sliver, and a
+            # different confidence (the two versions differ on exact ties: see the PR).
+            other = confidence + rng.choice([-0.1, 0.1])
+            low, high = sorted(rng.uniform(0, 1, size=2) * rng.choice([1.0, 0.05]))
+            spans = {"local_start_frac": low, "local_end_frac": high}
+            spans |= {"gers_start_frac": low, "gers_end_frac": high}
+            results.append(
+                MatchResult(**{**result.__dict__, "confidence": other, "features": {}, **spans})
+            )
+        elif rng.random() < duplicates:  # the same pair again, less likely
             lower = confidence - 0.1 if rng.random() < 0.8 else float("nan")
             results.append(MatchResult(**{**result.__dict__, "confidence": lower, "features": {}}))
     order = rng.permutation(len(results))
@@ -241,3 +251,30 @@ def test_the_engine_and_the_lab_share_the_sliver_rule():
     assert links.SLIVER_FOOT_BIKE_MAX_FRACTION == config.SLIVER_FOOT_BIKE_SPAN_THRESHOLD
     assert links.SLIVER_MAX_M == config.SLIVER_ABS_OVERLAP_M
     assert links.SLIVER_FOOT_BIKE_CLASSES == config.SLIVER_FOOT_BIKE_CLASSES
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_same_links_when_a_pair_comes_twice_with_other_overlaps(seed):
+    reference, target, rng = _city(seed)
+    candidates = _candidates(reference, target, rng, duplicates=0.3, other_spans=True)
+    assert_same_links(candidates, reference, target)
+
+
+def test_same_error_for_an_id_missing_from_the_network():
+    reference, target, rng = _city(3)
+    candidates = _candidates(reference, target, rng)
+    reference = reference.iloc[5:]
+    messages = []
+    for version in (frozen.assign_links_by_interval, assign_links_by_interval):
+        with pytest.raises(ValueError, match="aren't in the network") as error:
+            version(candidates, reference, target, "id", "id")
+        messages.append(str(error.value))
+    assert messages[0] == messages[1]
+
+
+def test_colliding_group_ids_keep_groups_apart(monkeypatch):
+    from crosswalk_engine import links
+
+    monkeypatch.setattr(links, "_group_hash", lambda *_: "deadbeef")
+    reference, target, rng = _city(5)
+    assert_same_links(_candidates(reference, target, rng), reference, target)
