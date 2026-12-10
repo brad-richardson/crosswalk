@@ -309,8 +309,8 @@ gamma: 0.233
 reg_alpha: 0.595
 reg_lambda: 0.032
 max_bin: 164
-scale_pos_weight: 0.669  (no_match / match among the training rows, not tuned;
-                         0.6687 in the shipped refit, spark_manifest.json hyperparams)
+scale_pos_weight: 1.326  (pinned: config.ENGINE_SCALE_POS_WEIGHT, the weight #545's
+                         shipped refit used; no longer recomputed from the label mix)
 ```
 
 Retuned 2026-08-07 with `scripts/tune_model.py --feature-set spark` (**300** Optuna trials,

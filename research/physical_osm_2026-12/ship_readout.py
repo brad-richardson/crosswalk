@@ -25,6 +25,7 @@ from joblib import Parallel, delayed
 from crosswalk.config import (
     ENGINE_MODEL_FEATURES,
     ENGINE_PHYSICAL_FEATURES,
+    ENGINE_SCALE_POS_WEIGHT,
     FEATURE_COLUMNS,
     SPARK_PORTABLE_XGB_PARAMS,
 )
@@ -93,7 +94,9 @@ def fold(train, readout, region, seed):
     w[~human] = osm_weights(tr.group.to_numpy()[~human], int(human.sum()))
     y = tr.y.to_numpy()
     params = _xgb_params(dict(SPARK_PORTABLE_XGB_PARAMS), seed, y)
-    params["scale_pos_weight"] = float(w[y == 0].sum() / w[y == 1].sum())
+    # The shipped engine model's pinned class weight, not this fold's label ratio
+    # (config.ENGINE_SCALE_POS_WEIGHT: label corrections must not move it).
+    params["scale_pos_weight"] = ENGINE_SCALE_POS_WEIGHT
     m = xgb.XGBClassifier(**params)
     m.fit(tr[FEATURES].to_numpy(np.float32), y, sample_weight=w, verbose=False)
     te = np.flatnonzero((readout.region == region).to_numpy())
