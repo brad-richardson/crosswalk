@@ -4,7 +4,9 @@ Some sources have no single stable id column or no class column, but carry enoug
 structured attributes to build them. A dataset names its derivation in
 ``fetch.derive``; the function adds columns that ``fetch.id_column`` and
 ``fetch.class_column`` can then point at like any source column, so the class
-decision itself stays in the dataset YAML's ``class_mapping``.
+decision itself stays in the dataset YAML's ``class_mapping``. A derivation may also
+drop rows it can't give an id (e.g. rows without geometry), and must raise rather
+than build ids from codes it doesn't recognise.
 
 A derivation runs on the whole source file after it has been reprojected to
 EPSG:4326 and before the bbox filter and ``fetch.exclude``, so the ids it builds
@@ -13,6 +15,7 @@ don't depend on the bbox or on which rows a config later drops.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 import geopandas as gpd
@@ -27,6 +30,20 @@ SAPPORO_WARD = "区コード"  # "00" for prefectural roads and routes spanning 
 SAPPORO_ROUTE_NUMBER = "路線番号"
 SAPPORO_ROUTE_NAME = "路線名"
 SAPPORO_WIDTH_MIN = "幅員最小"  # legal road width (right of way), metres
+
+#: Code formats; anything else raises, because the ids are built from them.
+SAPPORO_CODE_PATTERNS = {
+    SAPPORO_ROUTE_TYPE: re.compile(r"^\d$"),
+    SAPPORO_WARD: re.compile(r"^\d{2}$"),
+    SAPPORO_ROUTE_NUMBER: re.compile(r"^\d{5}$"),
+}
+
+#: The certified kind is stated by the end of the route name. Matching the suffix,
+#: not a substring, keeps e.g. 上野幌自転車道横１号線 ("the road beside the cycle
+#: road", an ordinary street) out of the cycle roads.
+_SHARED_PATH_NAME = re.compile(r"自歩道[0-9０-９]*(号)?線$")
+_CYCLE_ROAD_NAME = re.compile(r"自転車(道|通)[0-9０-９]*(号)?線$")
+_PEDESTRIAN_ROAD_NAME = re.compile(r"歩道(橋)?[0-9０-９]*(号)?線$")
 
 #: Columns the derivation adds.
 SAPPORO_ID_COLUMN = "_route_part_id"
@@ -43,18 +60,19 @@ def _sapporo_kind(route_type: str, name: str, width_min: float) -> str:
 
     The route name is an administrative name whose prefix or suffix states the
     certified kind: 主要道道 / 一般道道 (major / general prefectural road),
-    主要市道 (major city road), …自転車道線 (cycle road), …歩道線 (pedestrian road),
-    …自歩道線 (shared cycle and pedestrian road).
+    主要市道 (major city road), …自転車道線 / …自転車通線 (cycle road), …歩道線,
+    …歩道N号線, …歩道橋線 (pedestrian road), …自歩道線 (shared cycle and pedestrian
+    road).
     """
-    if "自歩道" in name:
+    if _SHARED_PATH_NAME.search(name):
         return "shared_path"
-    if "自転車道" in name or "自転車通" in name:
+    if _CYCLE_ROAD_NAME.search(name):
         return "cycle_road"
     if route_type == "2":
         return "prefectural_major" if name.startswith("主要道道") else "prefectural_general"
     if route_type != "3":
         return "other"
-    if "歩道" in name:
+    if _PEDESTRIAN_ROAD_NAME.search(name):
         return "pedestrian_road"
     if name.startswith("主要市道"):
         return "city_major"
@@ -64,15 +82,15 @@ def _sapporo_kind(route_type: str, name: str, width_min: float) -> str:
 
 
 def _part_order_key(gdf: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Direction-independent sort key: bbox west edge, south edge, then WKB."""
-    bounds = gdf.geometry.bounds.round(6)
+    """Direction-independent sort key: bbox west edge, south edge, then normalized WKB."""
+    bounds = gdf.geometry.bounds.round(7)
     return pd.DataFrame(
         {
             "minx": bounds["minx"],
             "miny": bounds["miny"],
             "maxx": bounds["maxx"],
             "maxy": bounds["maxy"],
-            "wkb": gdf.geometry.to_wkb(hex=True),
+            "wkb": shapely.to_wkb(shapely.normalize(gdf.geometry.to_numpy()), hex=True),
         },
         index=gdf.index,
     )
@@ -87,7 +105,9 @@ def derive_jp_sapporo_roads(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     number. Parts are numbered by their bounding box: west edge, then south edge (then
     the rest of the box and the geometry, to break exact ties), which doesn't depend
     on row order or on the direction a line is drawn in. Rows without geometry are dropped first so they
-    never take a part number. A route that is redrawn into a different number of
+    never take a part number. Codes that aren't the expected zero-padded digit strings
+    raise ``ValueError`` (an int-typed read would drop the leading zeros and change
+    every id). A route that is redrawn into a different number of
     parts can renumber its parts; nothing else does.
     """
     geoms = gdf.geometry.to_numpy()
@@ -98,7 +118,17 @@ def derive_jp_sapporo_roads(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         return gdf
 
     def _code(column: str) -> pd.Series:
-        return gdf[column].astype(str).str.strip()
+        values = gdf[column]
+        codes = values.where(values.notna(), "").astype(str).str.strip()
+        bad = ~codes.str.match(SAPPORO_CODE_PATTERNS[column])
+        if bad.any():
+            examples = sorted(set(values[bad].astype(str)))[:5]
+            raise ValueError(
+                f"{column}: {int(bad.sum())} rows have codes that don't match "
+                f"{SAPPORO_CODE_PATTERNS[column].pattern} (e.g. {examples}); the ids are "
+                "built from these codes, so the source format must be checked first"
+            )
+        return codes
 
     route_type = _code(SAPPORO_ROUTE_TYPE)
     route_key = route_type + "-" + _code(SAPPORO_WARD) + "-" + _code(SAPPORO_ROUTE_NUMBER)

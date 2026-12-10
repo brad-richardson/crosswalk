@@ -5,8 +5,9 @@ import zipfile
 from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
+import pandas as pd
 import pytest
-from shapely.geometry import LineString
+from shapely.geometry import LineString, MultiLineString
 
 from crosswalk.datasets.schema import DatasetConfig, FetchConfig, SourceConfig, get_dataset_config
 from crosswalk.fetch.derive import (
@@ -112,8 +113,32 @@ class TestSapporoIds:
         ids = derive_jp_sapporo_roads(_sapporo_frame(rows))[SAPPORO_ID_COLUMN].tolist()
         assert ids == ["2-00-00082-1", "3-00-00082-1"]
 
+    def test_multilinestring_part_is_numbered_like_a_line(self):
+        multi = MultiLineString([WEST.coords, MIDDLE.coords])
+        rows = [
+            _row("3", "30", "00669", "中野街道線", EAST),
+            _row("3", "30", "00669", "中野街道線", multi),
+        ]
+        ids = derive_jp_sapporo_roads(_sapporo_frame(rows))[SAPPORO_ID_COLUMN].tolist()
+        assert ids == ["3-30-00669-2", "3-30-00669-1"]
+
+    @pytest.mark.parametrize(
+        ("column", "values"),
+        [
+            ("区コード", [0]),  # "00" read as int: the leading zero is gone
+            ("路線番号", [3775.0]),
+            ("路線区分", [None]),
+            ("路線番号", ["3775"]),
+        ],
+    )
+    def test_unexpected_codes_raise(self, column, values):
+        gdf = _sapporo_frame([_row("3", "20", "03775", "x線", EAST)])
+        gdf[column] = pd.Series(values, index=gdf.index, dtype=object)
+        with pytest.raises(ValueError, match=column):
+            derive_jp_sapporo_roads(gdf)
+
     def test_empty_frame(self):
-        empty = _sapporo_frame([_row("3", "20", "1", "x", None)])
+        empty = _sapporo_frame([_row("3", "20", "00001", "x", None)])
         gdf = derive_jp_sapporo_roads(empty)
         assert gdf.empty
         assert {SAPPORO_ID_COLUMN, SAPPORO_KIND_COLUMN} <= set(gdf.columns)
@@ -126,12 +151,14 @@ class TestSapporoKinds:
             ("2", "主要道道小樽定山渓線", 8.0, "prefectural_major"),
             ("2", "一般道道花畔札幌線", 7.0, "prefectural_general"),
             ("2", "一般道道札幌恵庭自転車道線", 0.0, "cycle_road"),
-            ("3", "上野幌自転車道横１号線", 8.0, "cycle_road"),
+            ("3", "上野幌自転車道横１号線", 8.0, "city"),  # the road beside a cycle road
             ("3", "中の川左岸自転車通線", 4.0, "cycle_road"),
             ("3", "八軒７条東２丁目自歩道線", 8.0, "shared_path"),
             ("3", "もみじ台歩道１４号線", 1.5, "pedestrian_road"),
             ("3", "札幌駅北口１号地下歩道線", 9.75, "pedestrian_road"),
             ("3", "富丘川歩道橋線", 3.8, "pedestrian_road"),
+            ("3", "厚別北３条５丁目歩道２号線", 6.0, "pedestrian_road"),
+            ("3", "歩道橋通線", 8.0, "city"),
             ("3", "主要市道真駒内篠路線", 10.0, "city_major"),
             ("3", "米里線", 20.0, "city_wide"),
             ("3", "米里線", 19.99, "city"),
@@ -142,7 +169,7 @@ class TestSapporoKinds:
     )
     def test_kind(self, route_type, name, width, kind):
         gdf = derive_jp_sapporo_roads(
-            _sapporo_frame([_row(route_type, "00", "1", name, EAST, width_min=width)])
+            _sapporo_frame([_row(route_type, "00", "00001", name, EAST, width_min=width)])
         )
         assert gdf[SAPPORO_KIND_COLUMN].tolist() == [kind]
 
@@ -157,7 +184,7 @@ class TestSapporoKinds:
 
 def test_unknown_derivation_is_rejected():
     with pytest.raises(ValueError, match="Unknown fetch.derive"):
-        apply_derivation(_sapporo_frame([_row("3", "20", "1", "x", EAST)]), "nope")
+        apply_derivation(_sapporo_frame([_row("3", "20", "00001", "x", EAST)]), "nope")
 
 
 def test_derive_refused_for_non_download_sources(tmp_path):
@@ -176,17 +203,12 @@ def test_derive_refused_for_non_download_sources(tmp_path):
     arcgis.assert_not_called()
 
 
-def test_sapporo_config_end_to_end(tmp_path):
-    """The checked-in YAML's fetch block conforms a small Sapporo-shaped file."""
+def _fetch_sapporo_rows(tmp_path, rows, bbox=None):
+    """Run the checked-in YAML's fetch block over ``rows`` through ``fetch_download``."""
+    from crosswalk.fetch.target import fetch_download
+
     config = get_dataset_config("jp_sapporo_roads")
     assert config is not None and config.fetch is not None
-    rows = [
-        _row("2", "00", "00273", "一般道道花畔札幌線", EAST),
-        _row("2", "00", "00273", "一般道道花畔札幌線", WEST),
-        _row("3", "45", "09230", "もみじ台歩道１４号線", MIDDLE, width_min=1.5),
-        _row("3", "60", "02523", "石山藤野線", MIDDLE, width_min=16.0, in_service="未供用"),
-        _row("3", "20", "03775", "西茨戸３条１丁目２号線", None),
-    ]
     features = [
         {
             "type": "Feature",
@@ -201,9 +223,6 @@ def test_sapporo_config_end_to_end(tmp_path):
             "roads.geojson",
             json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False),
         )
-
-    from crosswalk.fetch.target import fetch_download
-
     with patch("crosswalk.fetch.target.requests.get") as mock_get:
         resp = MagicMock()
         resp.headers = {"content-type": "application/zip"}
@@ -216,21 +235,49 @@ def test_sapporo_config_end_to_end(tmp_path):
             file_format="geojson",
             fetch_config=config.fetch,
             source_name="jp_sapporo_roads",
-            bbox=config.fetch.bbox,
+            bbox=bbox or config.fetch.bbox,
             bbox_filter=True,
             dataset_type="road",
         )
-
     gdf = gpd.read_parquet(out)
-    by_record = {s[0]["record_id"]: c for s, c in zip(gdf["sources"], gdf["class"], strict=True)}
+    return gdf, {s[0]["record_id"]: c for s, c in zip(gdf["sources"], gdf["class"], strict=True)}
+
+
+def test_sapporo_config_end_to_end(tmp_path):
+    """The checked-in YAML's fetch block conforms a small Sapporo-shaped file."""
+    rows = [
+        _row("2", "00", "00273", "一般道道花畔札幌線", EAST),
+        _row("2", "00", "00273", "一般道道花畔札幌線", WEST),
+        _row("3", "45", "09230", "もみじ台歩道１４号線", MIDDLE, width_min=1.5),
+        _row("3", "45", "02920", "上野幌自転車道横１号線", MIDDLE, width_min=8.0),
+        _row("2", "00", "00814", "一般道道滝野上野幌自転車道線", WEST, width_min=0.0),
+        _row("3", "60", "02523", "石山藤野線", MIDDLE, width_min=16.0, in_service="未供用"),
+        _row("3", "20", "03775", "西茨戸３条１丁目２号線", None),
+    ]
+    gdf, by_record = _fetch_sapporo_rows(tmp_path, rows)
     assert by_record == {
         "2-00-00273-1": "secondary",
         "2-00-00273-2": "secondary",
         "3-45-09230-1": "footway",
+        "3-45-02920-1": "unknown",
+        "2-00-00814-1": "path",
     }
-    assert all(
-        i.startswith("jp_sapporo_2-00-00273-") or i.startswith("jp_sapporo_3-45-")
-        for i in gdf["id"]
-    )
+    assert all(i.startswith("jp_sapporo_") for i in gdf["id"])
     assert gdf["id"].is_unique
     assert gdf["names"].iloc[0] == {"primary": "一般道道花畔札幌線"}
+
+
+def test_sapporo_ids_ignore_exclude_and_bbox(tmp_path):
+    """A part dropped by ``exclude`` or the bbox doesn't renumber the route's other parts."""
+    rows = [
+        _row("3", "60", "02523", "石山藤野線", WEST, in_service="未供用"),
+        _row("3", "60", "02523", "石山藤野線", EAST),
+        _row("3", "30", "00669", "中野街道線", WEST),
+        _row("3", "30", "00669", "中野街道線", EAST),
+    ]
+    _, by_record = _fetch_sapporo_rows(tmp_path, rows)
+    assert set(by_record) == {"3-60-02523-2", "3-30-00669-1", "3-30-00669-2"}
+
+    east_only = (141.28, 43.00, 141.40, 43.10)
+    _, by_record = _fetch_sapporo_rows(tmp_path, rows, bbox=east_only)
+    assert set(by_record) == {"3-60-02523-2", "3-30-00669-2"}

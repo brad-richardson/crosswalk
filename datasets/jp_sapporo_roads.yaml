@@ -7,8 +7,8 @@ name: jp_sapporo_roads
 display_name: Sapporo City Certified Road Network
 type: road
 description: City of Sapporo certified road network (札幌市認定路線網図), the
-  prefectural roads (道道) and city roads (市道) certified in Sapporo, one line per
-  certified route. National roads (国道) are not in the data.
+  prefectural roads (道道) and city roads (市道) certified in Sapporo, mostly one line
+  per certified route. National roads (国道) are not in the data.
 source:
   type: download
   # 2025-09 release (shapes and attributes as of 2025-09-16). The portal's robots.txt
@@ -26,16 +26,20 @@ fetch:
   derive: jp_sapporo_roads
   id_column: _route_part_id
   # 路線名 is the administrative route name (e.g. 主要道道小樽定山渓線,
-  # 平岸１条１１丁目２号線), not a signed street name.
+  # 平岸１条１１丁目２号線), not a signed street name. Overture rarely names the
+  # streets these overlap, and names that share a district prefix (新琴似１条５号線
+  # vs 新琴似2条通) look alike, so name similarity is weak or misleading here except
+  # on 主要道道.
   name_column: 路線名
   # The source has no class column. _road_kind comes from 路線区分 (2 prefectural,
   # 3 city), the certified kind stated in the route name, and the legal width
   # (幅員最小, right of way) for city roads; see crosswalk.fetch.derive. Checked
-  # against Overture 2026-11-18.0 (length of vehicle-class Overture segments within
-  # 6 m of each line): prefectural_major 96% primary, prefectural_general 91%
-  # secondary, city_major 93% primary, city_wide 94% tertiary. Other city roads are
-  # 57% residential, 27% unclassified and 13% tertiary, and no width band below 20 m
-  # is mostly one class, so they stay unknown rather than carry a guessed class.
+  # against Overture 2026-11-18.0: of the length of vehicle-class Overture segments
+  # overlapping a 6 m buffer of each line by more than 10 m, prefectural_major is
+  # 96% primary, prefectural_general 91% secondary, city_major 93% primary and
+  # city_wide 94% tertiary (84-92% when every overlap is counted). Other city roads
+  # are 57% residential, 27% unclassified and 13% tertiary, and no width band below
+  # 20 m is mostly one class, so they stay unknown rather than carry a guessed class.
   class_column: _road_kind
   class_mapping:
     prefectural_major: primary # 主要道道 (major prefectural road)
@@ -44,7 +48,11 @@ fetch:
     city_wide: tertiary # city road, right of way >= 20 m throughout
     city: unknown # other city roads
     pedestrian_road: footway # …歩道線, 地下歩道線 (pedestrian-only certified roads)
-    cycle_road: cycleway # …自転車道線 (prefectural and city cycle roads)
+    # …自転車道線 / 自転車通線 (cycle roads): path, not cycleway. The long prefectural
+    # cycle roads run beside arterials for kilometres, and cycleway scores 0.7
+    # against a road but only 0.5 against footway or path; path keeps them in the
+    # pedestrian tier, where a parallel road scores 0.1.
+    cycle_road: path
     shared_path: path # …自歩道線 (shared cycle and pedestrian road)
   # 未供用 marks certified routes not yet open to traffic (22 rows); they may not be
   # built, so they can't be checked against Overture.
@@ -65,10 +73,10 @@ notes: 'Source: 札幌市建設局総務部道路認定課 via the Sapporo open 
   dropped. National roads (国道) are not certified by the city and are absent, so
   Overture trunk segments on national roads have no counterpart here.'
 quality_fingerprint:
-  computed_at: '2026-12-10T03:30:35.878183+00:00'
+  computed_at: '2026-12-10T03:45:00.645443+00:00'
   total_segments: 22301
   name_coverage_ratio: 1.0
-  class_coverage_ratio: 0.0306
+  class_coverage_ratio: 0.0305
 last_fetch:
   reference:
     fetched_at: '2026-12-10T03:26:39.787280+00:00'
