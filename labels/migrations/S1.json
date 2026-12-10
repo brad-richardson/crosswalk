@@ -11,12 +11,12 @@
     "target_missing": 15
   },
   "by_status": {
-    "carry": 5116,
+    "carry": 5196,
     "park": 459,
     "re_id": 3
   },
-  "manifest_sha256": "e4fe82ddffa1cbede050de17f125e2887e7640ba2544481d7248cde9f30bb0b2",
-  "n_pairs": 5578,
+  "manifest_sha256": "fb2a5aed01c804587686e04823b0da4fca70f89019194782fafd43d4cfd47f6a",
+  "n_pairs": 5658,
   "pairs_sha256": {
     "au_melbourne_roads": "be72315725711e82a17be96c302e94a1c73aafe9cf0d83a1a50d8f3cd9de1830",
     "au_sydney_roads": "078c71ec6dc71f17f20b5b82c797f10686c8abc7d212e518824917eb74d0fca8",
@@ -31,6 +31,8 @@
     "gb_london_roads": "10444a1c15defe6b941e1e07fc2704ecaac63113caab04a6add4ed32de1fef40",
     "hk_hongkong_roads": "0be9739818021b40134365280e934952bfe742add87fd70ca284931f7d7a8ec4",
     "in_mumbai_streets": "5e734b4bfe1070b8a1ec24c74940f8687dd1c7d8a5710e90197567ab49232200",
+    "in_thrissur_pmgsy_roads": "0577dff421779e8304aa9fa75d880d8a2a56f9501220f017cdadce4d0aa9142f",
+    "jp_sapporo_roads": "1defd4443dafdba9857de9c6bdfd844356b3205c4dff76f5531e127caa69faa8",
     "jp_tokyo_emergency_roads": "25b3126ce0bcbc7d353144fb6331d4090025bf4fba364fb91bcfe66334f635df",
     "ke_kisumu_roads": "c637ca97d8d88065ff6bfaa3b253a8ab065269b78c24a728cb6d68bf6a3c69a2",
     "ke_nairobi_roads": "c8b5c457414695fb0e19a86c832a9b8d5e2d732c450bd4c3156735b6832bc548",

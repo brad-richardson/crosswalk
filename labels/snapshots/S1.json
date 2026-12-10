@@ -1,6 +1,6 @@
 {
-  "code_commit": "fbcc5bfa9059527dd49dec549ee8ae2cdf4c8a99",
-  "created": "2026-12-06T15:46:11+00:00",
+  "code_commit": "1e9a2861b2afceaf489d8586fe1da0e5ad091c2a",
+  "created": "2026-12-10T04:52:53+00:00",
   "datasets": {
     "au_melbourne_roads": {
       "overture": "au_melbourne_roads_overture_segments_v1.0.parquet",
@@ -53,6 +53,14 @@
     "in_mumbai_streets": {
       "overture": "in_mumbai_streets_overture_segments_v1.0.parquet",
       "target": "in_mumbai_streets_v1.0.parquet"
+    },
+    "in_thrissur_pmgsy_roads": {
+      "overture": "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet",
+      "target": "in_thrissur_pmgsy_roads_v1.0.parquet"
+    },
+    "jp_sapporo_roads": {
+      "overture": "jp_sapporo_roads_overture_segments_v1.0.parquet",
+      "target": "jp_sapporo_roads_v1.0.parquet"
     },
     "jp_tokyo_emergency_roads": {
       "overture": "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet",
@@ -583,6 +591,66 @@
       "sha256": "964a1393c6f643a26da7626a11fd2688e526d2f00b63a67d91fd66fda6c3475d",
       "source": "in_mumbai_streets_v1.0.parquet.meta.yaml",
       "source_sha256": "964a1393c6f643a26da7626a11fd2688e526d2f00b63a67d91fd66fda6c3475d"
+    },
+    "in_thrissur_pmgsy_roads_overture_connectors_v1.0.parquet": {
+      "rows": 75530,
+      "sha256": "02dd55919927197524a5d69755cd7fde0f752e83cee714b7080ab03ba14fb891",
+      "source": "in_thrissur_pmgsy_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "02dd55919927197524a5d69755cd7fde0f752e83cee714b7080ab03ba14fb891"
+    },
+    "in_thrissur_pmgsy_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "8dfb0d8719fc4e1ef781dc07612c647bc047366e7d84540303e8a7230cd4419f",
+      "source": "in_thrissur_pmgsy_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "8dfb0d8719fc4e1ef781dc07612c647bc047366e7d84540303e8a7230cd4419f"
+    },
+    "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet": {
+      "rows": 75556,
+      "sha256": "f967f9885a02f758969fe0b702ca3096c56b60faf273808c2a7c9e17ea563685",
+      "source": "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "f967f9885a02f758969fe0b702ca3096c56b60faf273808c2a7c9e17ea563685"
+    },
+    "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "9db1ea04d4bf4090275cc3db0f942570fbcb1ca7fb7a53428fa3cd3cd2fefd33",
+      "source": "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "9db1ea04d4bf4090275cc3db0f942570fbcb1ca7fb7a53428fa3cd3cd2fefd33"
+    },
+    "in_thrissur_pmgsy_roads_v1.0.parquet": {
+      "rows": 1687,
+      "sha256": "fd73ae638a08a40a1ecb041143340642ddd17cec0307380ee0a3d1981a8d7a3e",
+      "source": "in_thrissur_pmgsy_roads_v1.0.parquet",
+      "source_sha256": "fd73ae638a08a40a1ecb041143340642ddd17cec0307380ee0a3d1981a8d7a3e"
+    },
+    "jp_sapporo_roads_overture_connectors_v1.0.parquet": {
+      "rows": 196766,
+      "sha256": "822e7e6d07b927cff545f44e49b689aed13da502dc947329dc4d1a171e1caa70",
+      "source": "jp_sapporo_roads_overture_connectors_v1.0.parquet",
+      "source_sha256": "822e7e6d07b927cff545f44e49b689aed13da502dc947329dc4d1a171e1caa70"
+    },
+    "jp_sapporo_roads_overture_connectors_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "fb33669de85b7679db896d90adde4b1e51e9e4e7ee97aaca209c96a0f7e9d468",
+      "source": "jp_sapporo_roads_overture_connectors_v1.0.parquet.meta.yaml",
+      "source_sha256": "fb33669de85b7679db896d90adde4b1e51e9e4e7ee97aaca209c96a0f7e9d468"
+    },
+    "jp_sapporo_roads_overture_segments_v1.0.parquet": {
+      "rows": 179850,
+      "sha256": "d87935e71d47a0576161f9d481172180d299e05192776d6324d590b889dba369",
+      "source": "jp_sapporo_roads_overture_segments_v1.0.parquet",
+      "source_sha256": "d87935e71d47a0576161f9d481172180d299e05192776d6324d590b889dba369"
+    },
+    "jp_sapporo_roads_overture_segments_v1.0.parquet.meta.yaml": {
+      "rows": 0,
+      "sha256": "01ede771a5f75cf9386199f74911bb8fffe9e3c9a5df2f94600ef1a5cf38e2ff",
+      "source": "jp_sapporo_roads_overture_segments_v1.0.parquet.meta.yaml",
+      "source_sha256": "01ede771a5f75cf9386199f74911bb8fffe9e3c9a5df2f94600ef1a5cf38e2ff"
+    },
+    "jp_sapporo_roads_v1.0.parquet": {
+      "rows": 22301,
+      "sha256": "95130757be22c3311c94f0db7a3248d7b4ee041baee6c9961afa07f520d14157",
+      "source": "jp_sapporo_roads_v1.0.parquet",
+      "source_sha256": "95130757be22c3311c94f0db7a3248d7b4ee041baee6c9961afa07f520d14157"
     },
     "jp_tokyo_emergency_roads_overture_connectors_v1.0.parquet": {
       "rows": 1334831,
@@ -1313,6 +1381,8 @@
     "gb_london_roads": "6e23d72e83f3b64ef5657bc01ef64fa055dd610fc6da31791cf30b3a764b29c4",
     "hk_hongkong_roads": "8342dfdd17d55d3a5ec546b84cda1eae5726fd2eee7072bad8bbb3696861338b",
     "in_mumbai_streets": "7fb599a5217e4d12c0da2e6a2a7fad5bd245e13a905f30421b3647182f306169",
+    "in_thrissur_pmgsy_roads": "670d6bc72030d217ae47f357a8e5d15c49fd0f512e53522c875b0ec193fa1059",
+    "jp_sapporo_roads": "590e5b35b56d3dda679f62ee7d70d262560295b20c2393ce7c8e1091e22b211b",
     "jp_tokyo_emergency_roads": "6ffbbefec2b4545ee9acad0d33bab43a75b527787aa29b928b74237bbc2d7f60",
     "ke_kisumu_roads": "3340e2a28ea7efe4c85d0bda5aeeb4cf2893cb7c9650f447235e05ebf78a638d",
     "ke_nairobi_roads": "9aa556742a0c451d409352600a9b9062414226a258b67ea41e0f5f226f4cea95",
@@ -1349,6 +1419,8 @@
     "gb_london_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
     "hk_hongkong_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
     "in_mumbai_streets_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
+    "jp_sapporo_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
     "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
     "ke_kisumu_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
     "ke_nairobi_roads_overture_segments_v1.0.parquet": "2026-11-18.0",
@@ -1392,6 +1464,8 @@
     "gb_london_roads_overture_segments_v1.0.parquet": 32630,
     "hk_hongkong_roads_overture_segments_v1.0.parquet": 32650,
     "in_mumbai_streets_overture_segments_v1.0.parquet": 32643,
+    "in_thrissur_pmgsy_roads_overture_segments_v1.0.parquet": 32643,
+    "jp_sapporo_roads_overture_segments_v1.0.parquet": 32654,
     "jp_tokyo_emergency_roads_overture_segments_v1.0.parquet": 32654,
     "ke_kisumu_roads_overture_segments_v1.0.parquet": 32736,
     "ke_nairobi_roads_overture_segments_v1.0.parquet": 32737,

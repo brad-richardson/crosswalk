@@ -419,10 +419,10 @@ def test_real_labels_have_no_segment_leakage(real_frame):
 
 
 def test_real_frame_rows_match_the_label_store(real_frame):
-    from crosswalk.evaluation import HOLDOUT_DATASETS
+    from crosswalk.evaluation.holdout import excluded_datasets
     from crosswalk.labeling.label_store import LabelStore
 
-    raw = LabelStore.load_all(REPO / "labels", exclude_datasets=HOLDOUT_DATASETS)
+    raw = LabelStore.load_all(REPO / "labels", exclude_datasets=excluded_datasets())
     raw = raw[raw["label"].isin({"match", "no_match"})].astype({"gers_id": str, "target_id": str})
     key = ["dataset", "gers_id", "target_id"]
     joined = real_frame.meta[key].merge(raw, on=key, how="left", validate="1:1")
