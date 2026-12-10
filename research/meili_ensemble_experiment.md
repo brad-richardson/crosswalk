@@ -203,7 +203,7 @@ no_match sidewalks).
 (a) many more sidewalk datasets get labeled and Seattle's small-n signal
 replicates across them, **and** (b) the Valhalla dependency is already being taken
 on for another reason (e.g. a map-matching-native product path from
-`docs/EVAL_ROADMAP.md`), then a `mapmatch_agreement` feature gated behind the
+`research/history/EVAL_ROADMAP.md`), then a `mapmatch_agreement` feature gated behind the
 optional extra could be worth re-measuring — scoped to footway datasets, where
 matcher currently trails. Absent both, the dependency and model-reship cost are
 not justified.

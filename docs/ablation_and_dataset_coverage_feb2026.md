@@ -4,6 +4,10 @@ February 2026
 
 Data: February run in `research/results/ablation_2026_02/`, July re-run in `research/results/ablation_2026_07/`.
 
+> **Superseded as a whole (2026-12-10).** The current evidence is the 2026-12-06 generalisation
+> ablation summarised in [`ROADMAP.md`](ROADMAP.md) and the per-feature results in
+> [`FEATURE_STUDY.md`](FEATURE_STUDY.md). Kept as history.
+
 > **⚠️ SUPERSEDED (2026-07-04) — see "July 2026 re-run" below.** The Feb 2026
 > per-category verdicts predate the July feature-audit series (#248–#256) and the
 > topology/endpoint follow-ups (#257: target-native topology re-added,
@@ -58,7 +62,7 @@ noise/harmful).**
    anti-informative artifacts the Feb study and July audit flagged are gone. The one
    ~neutral category, `lateral_offset`, is redundant-not-useless (hausdorff proxy).
 4. `parallel_sibling` and `graphlet` are no longer net-harmful, but `graphlet` stays a
-   drop candidate on train/serve-skew and Spark-speed grounds (see `EVAL_ROADMAP.md`).
+   drop candidate on train/serve-skew and Spark-speed grounds (see `research/history/EVAL_ROADMAP.md`).
 
 ---
 

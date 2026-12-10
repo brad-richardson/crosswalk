@@ -16,7 +16,7 @@ from loguru import logger
 
 DEFAULT_STITCHING_DIR = Path("labels/stitching")
 
-# Label semantics (see docs/ARCHITECTURE.md "Stitching labels"):
+# Label semantics (see docs/LABELLING.md "Stitching labels"):
 #   "pair" (default) - selected_edges is the authoritative pair set the labeler
 #       endorsed (explicit option ratifications; historical cross-product rows).
 #   "set"            - the labeler asserted only group MEMBERSHIP: these refs and

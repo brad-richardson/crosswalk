@@ -484,9 +484,9 @@ def _compute_candidate_graph_by_group(
 ) -> dict[str, list[dict]]:
     """Attribute the FULL pre-selection candidate graph to sidecar groups.
 
-    Learned-resolver flip condition #1 (docs/SCALING_ROADMAP.md): persist every
-    candidate edge the optimizer saw — not just the selected assignment — so
-    under-selection is learnable. Recomputes the optimizer's connected
+    Learned-resolver flip condition #1 (research/history/SCALING_ROADMAP.md):
+    persist every candidate edge the optimizer saw — not just the selected
+    assignment — so under-selection is learnable. Recomputes the optimizer's connected
     components from the SAME inputs it used (``find_match_components`` is
     deterministic), deduplicates to the highest-confidence result per
     (ref, target) pair, and attributes every component edge to EXACTLY ONE
@@ -1892,9 +1892,11 @@ def optimize_and_export(
 ) -> PipelineResult:
     """Optimize scored candidates, prune, export sidecar, and write outputs.
 
-    This is the post-scoring half of :func:`run_pipeline` (score propagation →
-    M:N optimizer → confidence-drop prune → groups sidecar → bridge/unmatched
-    files). Factored out so the factory can drive it from CACHED ``MatchResult``
+    This is the post-scoring half of :func:`run_pipeline` (link picking: the
+    M:N grouping optimizer, or interval assignment when
+    ``settings.link_assignment == "interval"`` → confidence-drop prune, grouping
+    only → groups sidecar → bridge/unmatched files). Factored out so the factory
+    can drive it from CACHED ``MatchResult``
     objects (``crosswalk factory reoptimize``, ~2 s vs a full re-score).
     ``run_pipeline`` calls this on the freshly-scored results, so the normal path
     is behavior-identical.
@@ -1989,11 +1991,13 @@ def optimize_and_export(
             target_id_column=target_id_column,
         )
 
-    # Step 4.5 (flag-gated, default OFF): confidence-drop prune of group edges
-    # (M2 / resolver Phase 1). Drops selected group edges below an absolute
-    # confidence floor — the one-parameter filter the #272 eval validated. When
-    # disabled the optimizer selections are byte-identical to the pre-prune
-    # pipeline; the pruned pairs are recorded in the sidecar so the prune's
+    # Step 4.5: confidence-drop prune of group edges (M2 / resolver Phase 1).
+    # On by default (resolver_prune_enabled), but only for datasets in the
+    # resolver_prune_overrides allowlist, and never with interval assignment.
+    # Drops selected group edges below an absolute confidence floor — the
+    # one-parameter filter the #272 eval validated. Where it doesn't apply the
+    # optimizer selections are byte-identical to the pre-prune pipeline; the
+    # pruned pairs are recorded in the sidecar so the prune's
     # effect is auditable and gate-measurable.
     pruned_pairs: set[tuple[Any, Any]] = set()
     # Group attribution for pruned pairs, snapshotted from the PRE-prune

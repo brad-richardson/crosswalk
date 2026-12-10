@@ -25,7 +25,7 @@ Graphlet features: `graphlet_similarity`, `endpoint_degree_similarity` (category
 ## 1. Train-serve skew — RESOLVED (both paths)
 
 The original skew ("full network at backfill, candidate-only subgraph at inference",
-documented in `docs/EVAL_ROADMAP.md` point #5) no longer exists.
+documented in `research/history/EVAL_ROADMAP.md` point #5) no longer exists.
 
 - **Local model, all consumers share one path.** `prepare_worker_data()`
   (`src/matcher/features/pipeline.py:328-362`) builds graphlet/clustering graphs on the

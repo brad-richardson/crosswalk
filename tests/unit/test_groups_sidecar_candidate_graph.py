@@ -1,7 +1,7 @@
 """Tests for FULL candidate-graph persistence in the groups sidecar.
 
-Learned-resolver flip condition #1 (docs/SCALING_ROADMAP.md): the sidecar must
-persist EVERY candidate edge in a group's component (pre-selection, with ML
+Learned-resolver flip condition #1 (research/history/SCALING_ROADMAP.md): the sidecar
+must persist EVERY candidate edge in a group's component (pre-selection, with ML
 confidences), marking which the optimizer selected — otherwise optimizer
 under-selection is unlearnable (research/learned_group_resolver_prototype.md).
 

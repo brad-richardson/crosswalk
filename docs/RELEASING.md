@@ -4,8 +4,8 @@ The package is built and validated locally; **publishing is a deliberate human
 act** — CI publishes only when a maintainer pushes a `v*` tag (the `publish` job
 in `ci.yml`, via PyPI Trusted Publishing). Distribution name: **`crosswalk-py`**
 (verified available 2026-07; bare `crosswalk` is squatted). Import package and
-console script are `crosswalk`; a deprecated `matcher` console script warns and
-forwards.
+console script are `crosswalk`. The old `matcher` console script was removed on
+2026-12-10.
 
 ## What ships in the wheel
 
@@ -17,6 +17,8 @@ forwards.
   list, feature_version, hyperparams, isotonic calibration knots). Spark
   consumers import these from the wheel via `from crosswalk.spark import
   spark_model_json, spark_manifest` (see docs/ARCHITECTURE.md).
+- The **engine** `crosswalk_engine` (`engine/crosswalk_engine/`), which scores
+  pairs with the Spark model and picks links (see `engine/README.md`).
 - The sdist is trimmed to `src/` + `README.md` + `pyproject.toml`
   (`[tool.hatch.build.targets.sdist]`) — without that it drags labels/research/
   mbench (~11 MB).
@@ -32,6 +34,10 @@ forwards.
    uv run pytest tests/unit/test_shipped_model.py -q
    ```
 
+   `train --ship` also trains on `labels/auto/osm_drift`, which must be rebuilt
+   for the new `FEATURE_VERSION` first (see DEVELOPMENT.md, "Adding a New
+   Feature").
+
    The **Spark-portable model** has its own lockstep gate
    (`tests/unit/test_shipped_spark_model.py`): its manifest `feature_version`
    must equal `config.FEATURE_VERSION` and its `features` must exactly match
@@ -42,10 +48,15 @@ forwards.
 
    ```bash
    uv run crosswalk export-spark-model --ship   # clean tree required; refits on all labels
-   uv run pytest tests/unit/test_shipped_spark_model.py -q
+   uv run python scripts/build_engine_examples.py   # engine/examples/scored_pairs.json
+   uv run pytest tests/unit/test_shipped_spark_model.py tests/engine -q
    ```
 
-   > **If you added to `SPARK_PORTABLE_FEATURES`, insert in `FEATURE_COLUMNS`
+   `scripts/build_engine_link_examples.py` doesn't read the model; run it after a
+   change to `engine/crosswalk_engine/links.py`.
+
+   > **If you added to `SPARK_PORTABLE_FEATURES` (that is,
+   > `crosswalk_engine.contract.FEATURE_NAMES`), insert in `FEATURE_COLUMNS`
    > order — do not append.** The `features` comparison above is an *ordered*
    > list comparison, and the manifest is written from `matcher.feature_names`,
    > which the exporter rebuilds in `FEATURE_COLUMNS` order regardless of how the
@@ -61,9 +72,10 @@ forwards.
    uv run python scripts/tune_model.py --feature-set spark --trials 300
    ```
 
-   > **Use >= 300 trials, and sanity-check the selected point on LOO before
-   > shipping it.** A 100-trial run of this exact search (the count used through
-   > 2026-07-03) selected a point that was *worse than not retuning at all*:
+   > **Use >= 300 trials, and sanity-check the selected point across datasets
+   > before shipping it** (`crosswalk.evaluation.harness.run_oof` under `lodo`
+   > with the candidate's `params`; `eval --loo` was removed on 2026-12-10). A
+   > 100-trial run of this exact search (the count used through 2026-07-03) selected a point that was *worse than not retuning at all*:
    > LOO-by-type F1 0.8763 against 0.8777 for simply reusing the previous feature
    > set's hyperparameters, and ~30% slower to score. Epsilon-compact selection
    > optimizes inner-CV F1 -- a within-distribution metric -- and breaks ties on

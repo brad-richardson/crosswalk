@@ -1,6 +1,6 @@
 # Scaling Roadmap
 
-> **Superseded 2026-12-06 by [`ROADMAP.md`](ROADMAP.md).** Kept as history; open items worth keeping are carried there.
+> **Superseded 2026-12-06 by [`ROADMAP.md`](../../docs/ROADMAP.md).** Kept as history (moved from `docs/` on 2026-12-10); open items worth keeping are carried there.
 
 Written 2026-07-05, synthesizing the seven-workstream scaling wave (PRs #271–#277)
 plus the product-scope decisions made the same day. This is the planning document
@@ -149,7 +149,7 @@ once the flip conditions hold.
 Goal: `crosswalk factory run` — all stitchable datasets, unattended, restartable.
 
 **Status: orchestration SHIPPED** (`crosswalk factory` command group; see
-[FACTORY.md](FACTORY.md)). Landed: the parallel-process work queue with failure
+[FACTORY.md](../../docs/FACTORY.md)). Landed: the parallel-process work queue with failure
 isolation + run-summary table; the versioned `data/factory/release=…/dataset=…/`
 layout (bridge + groups + per-dataset manifest + scored cache + log); incremental
 skip + automatic resume via a manifest `full_key`; the
@@ -182,7 +182,7 @@ box deployment, and the inventory repair below.
 Goal: the public artifact that makes the project useful to others.
 
 **Status: publish tooling SHIPPED** (`crosswalk factory publish`; see
-[PUBLISHING.md](PUBLISHING.md)). Landed: the pipeline-free publisher that
+[PUBLISHING.md](../../docs/PUBLISHING.md)). Landed: the pipeline-free publisher that
 license-gates factory outputs and assembles a deterministic staging tree
 (`bridges/release=<X>/dataset=<name>/{bridge.parquet, manifest.json}` copied
 verbatim, a per-release unified `all_bridges.parquet` sorted by `gers_id` for

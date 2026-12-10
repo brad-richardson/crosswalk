@@ -191,13 +191,13 @@ async def task_features(
     dataset: str = Form(...),
     force: bool = Form(False),
 ):
-    """Start feature regeneration."""
+    """Compute and cache a dataset's candidate features for the labeling UI."""
     if dataset not in list_datasets():
         return HTMLResponse(status_code=404, content="Unknown dataset")
-    cmd = ["uv", "run", "crosswalk", "ml", "features", dataset]
+    cmd = ["uv", "run", "crosswalk", "data", "cache", dataset]
     if force:
         cmd.append("--force")
-    description = f"Regenerate features for {dataset}"
+    description = f"Cache features for {dataset}"
     task_id = _start_task(cmd, description)
     return _task_status_response(request, task_id)
 
@@ -212,23 +212,15 @@ async def task_train(request: Request):
 
 @router.post("/task/eval")
 async def task_eval(request: Request):
-    """Start CV evaluation."""
-    cmd = ["uv", "run", "crosswalk", "ml", "eval"]
-    task_id = _start_task(cmd, "Run CV evaluation")
+    """Run the evaluation harness, leaving one region out (results in benchmarks/harness)."""
+    cmd = ["uv", "run", "crosswalk", "eval", "--scheme", "loro"]
+    task_id = _start_task(cmd, "Run harness evaluation (leave one region out)")
     return _task_status_response(request, task_id)
 
 
-@router.post("/task/backfill")
-async def task_backfill(
-    request: Request,
-    force: bool = Form(False),
-):
-    """Start feature backfill."""
-    cmd = ["uv", "run", "crosswalk", "labels", "backfill"]
-    if not force:
-        cmd.append("--missing-only")
-    task_id = _start_task(cmd, "Backfill features")
-    return _task_status_response(request, task_id)
+# There is no backfill task: label features are pinned to a snapshot, and recomputing them
+# takes `crosswalk snapshot migrate` and `crosswalk backfill --snapshot` from the CLI
+# (docs/DEVELOPMENT.md). A plain backfill refuses snapshot-pinned partitions.
 
 
 @router.post("/task/clear-cache")
