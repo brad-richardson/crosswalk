@@ -246,7 +246,7 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   needs, and scores none of them. A labelled dataset in a
   holdout city that isn't in the list is refused.
   `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside on 2026-12-10 for the next
-  holdout; no labels yet) are a separate set: every path above leaves them out, `--include-holdout`
+  holdout; 40 blind labels in `labels/human` since that day) are a separate set: every path above leaves them out, `--include-holdout`
   does not bring them back, and `train --ship` and `export-spark-model` do not train on them
   (the current holdout is measured before it ships; a reserved dataset has not been). `eval
   --model` and `analyze errors` refuse them in `--dataset`. They stay out until promoted into
@@ -305,7 +305,8 @@ Labels are tied to the release their features were computed from (snapshot S1 is
 3. **Migrate the labels:** `crosswalk snapshot migrate data/snapshots/S2`. Each pair is
    carried, re-id'd or parked; the counts and reasons are in `labels/migrations/S2.json`. The
    move to S1 carried 5,116 of 5,578 pairs, re-id'd 3 and parked 459, mostly because the
-   Overture segment was gone (296) or redrawn (125) (`labels/migrations/S1.json`).
+   Overture segment was gone (296) or redrawn (125) (`labels/migrations/S1.json`). Adding
+   Sapporo and Thrissur to S1 (below) carried all 80 of their pairs.
 4. **Backfill:** `crosswalk backfill --snapshot data/snapshots/S2 --include-agent`.
 5. **Optionally retrain** on the new snapshot: rebuild the OSM-drift examples if their inputs
    changed, reship both models (needs Brad), then `scripts/build_engine_examples.py`. Compare
@@ -316,13 +317,32 @@ Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored g
 get no features and are left out of training and evaluation until someone re-verifies them;
 there is no review queue for that yet.
 
+**Adding a dataset to an existing snapshot** (how Sapporo and Thrissur joined S1 on
+2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
+into a fresh one from its own files plus the new dataset's, all in one directory (symlinks are
+fine), at the same Overture release:
+
+```bash
+crosswalk snapshot build S1 --overture-dir <dir> --target-dir <dir> --out <new S1 dir>
+crosswalk snapshot verify <new S1 dir>
+crosswalk snapshot migrate <new S1 dir>
+crosswalk backfill --snapshot <new S1 dir> --include-agent
+```
+
+- Check that the new manifest only adds entries: every existing file keeps its sha256, UTM zone
+  and release; only `created` and `code_commit` change. Copy it to `labels/snapshots/S1.json`.
+- The manifest's hash changes, so the migration and every feature partition's `snapshot.json`
+  are rewritten. The existing pairs' migration rows and feature values should come out the same.
+
 ### Where snapshots are kept
 
 S0 and S1 are in the public `crosswalk-bridges` R2 bucket under `snapshots/<id>/`, with a
 README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` downloads one into
 `data/snapshots/S1/` and checks every file against the manifest in `labels/snapshots/`.
 
-- The Overture segments and connectors are there for all 34 datasets.
+- The Overture segments and connectors are there for the 34 datasets S1 was first built with.
+  Sapporo and Thrissur, added to S1 on 2026-12-10, aren't uploaded yet, so
+  `fetch_snapshot.py S1` lists their 10 files as not in the bucket.
 - City files are there only where `datasets/licenses.toml` approves publishing the geometry
   (31 of 34 as of 2026-12-10). The other 3 stay on the machine that built the snapshot,
   because their licences don't allow publishing or aren't settled; the bucket's README lists them.

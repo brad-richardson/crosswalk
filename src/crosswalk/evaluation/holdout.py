@@ -12,7 +12,8 @@ study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the
 of the frozen key list), stays as it was; a unit test checks that the two lists agree.
 
 ``RESERVED_HOLDOUT_DATASETS`` are datasets set aside for the NEXT holdout (Sapporo, 2026-12-10).
-They have no labels yet and are not in the frozen study record, so they are a separate set.
+Sapporo has 40 blind hand labels (2026-12-10) in ``labels/human``, like any other dataset, but
+it is not in the frozen study record, so it is a separate set.
 Every path that leaves out the holdout also leaves them out, ``--include-holdout`` does not
 bring them back, and ``train --ship`` / ``export-spark-model`` do not train on them (the
 current holdout is shipped after it is measured; a reserved dataset has not been). They stay
