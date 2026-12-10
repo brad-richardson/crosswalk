@@ -370,6 +370,10 @@ Include comparison in PR description:
 
 Note: Numbers may not change for code cleanup/edge case fixes - include comparison for transparency.
 
+### Critical cases (every PR)
+
+`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in a few seconds. They are never used for training or tuning; cases that fail today are strict known failures in `known_failures.toml`. See [`tests/critical/README.md`](../tests/critical/README.md).
+
 ### Stitch-level quality gate (matching-logic PRs)
 
 For PRs touching matching logic, feature computation, or the optimizer, also run
