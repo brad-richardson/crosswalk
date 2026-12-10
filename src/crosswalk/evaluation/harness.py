@@ -132,13 +132,20 @@ def load_eval_frame(
     return EvalFrame(meta=meta, X=X, y=y, feature_names=names)
 
 
-def _xgb_params(base: dict[str, Any] | None, seed: int, y_train: np.ndarray) -> dict[str, Any]:
+def base_xgb_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``DEFAULT_XGB_PARAMS`` overridden by ``params``, as ``MLMatcher.train`` merges them.
+
+    ``_xgb_params`` adds the per-fold settings (seed, one thread, ``scale_pos_weight``).
+    """
     from ..matching.ml import DEFAULT_XGB_PARAMS
 
+    return {**DEFAULT_XGB_PARAMS, **(params or {})}
+
+
+def _xgb_params(base: dict[str, Any] | None, seed: int, y_train: np.ndarray) -> dict[str, Any]:
     n_pos = int(y_train.sum())
     return {
-        **DEFAULT_XGB_PARAMS,
-        **(base or {}),
+        **base_xgb_params(base),
         "objective": "binary:logistic",
         "eval_metric": "logloss",
         "random_state": seed,

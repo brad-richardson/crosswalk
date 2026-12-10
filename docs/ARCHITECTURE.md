@@ -89,8 +89,8 @@ Things to know:
   retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
   harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned
   parameters, equal to the 83 on leave-one-dataset-out pooled F1 (0.9005 vs 0.9005), except
-  Boston bike (roadmap, evidence). The CLI harness uses one parameter set for both, so it won't
-  reproduce that exactly.
+  Boston bike (roadmap, evidence). `crosswalk eval --feature-set spark` fits the 34 with those
+  parameters too, as the export does.
 - **Production loads the bundled model** even when `data/models/` holds a newer one. Opt in to
   another with `crosswalk stitch --model-path <path>` or `MATCHER_MODEL_PATH=<path>`; a missing
   explicit path fails instead of falling back. A model whose `feature_version` differs from
@@ -274,9 +274,12 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
-The harness uses human labels only (no OSM-drift examples), and fits every fold with
-`DEFAULT_XGB_PARAMS`, also for `--feature-set spark`: it compares feature sets, not the
-shipped Spark model's parameters.
+The harness uses human labels only (no OSM-drift examples). Each feature set is fitted with
+its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`, `spark` with
+`SPARK_PORTABLE_XGB_PARAMS` over those defaults, as `export-spark-model` fits the shipped Spark
+model (`scale_pos_weight` comes from each training fold's class balance). `summary.json`
+records them (`xgb_params_name`, `xgb_params`). To score other parameters, call
+`crosswalk.evaluation.harness.run_oof(..., params=...)` from Python.
 
 Caveats: the region bootstrap has only 8 clusters, and North America holds about
 half the pairs, so its CIs are coarse; the dataset bootstrap is tighter, but
