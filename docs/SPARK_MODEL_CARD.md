@@ -38,8 +38,10 @@ rows are the 4,066 pairs every run scores):
 
 "Alignment fixes only" is the 34 features at feature version 2026-12-10.1, human labels only.
 Where a city declares physical domains, the physical features also cost recall: missed
-matches in Helsinki, Utah and Sydney rose from 44 to 85 together (a missing bridge tag next
-to an Overture bridge counts as disagreement). The drift and chain numbers come from
+matches in Helsinki, Utah and Sydney rose from 44 to 85 together. It isn't physical
+disagreement: 40 of the 43 newly missed matches have all four deltas at exactly 0. The model
+scores a city pair lower when physical values are present at all (the presence effect in the
+study's proxy check), since in training they mostly come with OSM rows. The drift and chain numbers come from
 `research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
 values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
 
