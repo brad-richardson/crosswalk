@@ -1,218 +1,138 @@
 # Crosswalk Architecture
 
-Crosswalk publishes `local_id ↔ GERS id` bridge tables — the rosetta stone that
-makes a city's locally-keyed data joinable to the open map. This document covers
-the engine behind that: technical details of the ML pipeline, feature computation,
-and decision thresholds.
+Crosswalk links road lines (a city's dataset, or OSM ways) to Overture transportation
+segments (GERS ids), with the stretch of each line that overlaps. This document covers how:
+the engine, the two models, how links are picked, and every threshold. For usage see
+[README.md](../README.md); for workflow see [AGENTS.md](../AGENTS.md) and
+[DEVELOPMENT.md](DEVELOPMENT.md); for direction and decisions see [ROADMAP.md](ROADMAP.md).
+Stitching labels and the LLM panel are in [LABELLING.md](LABELLING.md).
 
-For usage instructions, see [README.md](../README.md). For development workflow, see [AGENTS.md](../AGENTS.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
+## Overview
 
-## ML Model
+Every run does four things:
 
-- **Algorithm**: XGBoost binary classifier
-- **Features**: 83 features across 17 categories (defined in `src/crosswalk/config.py::FEATURE_COLUMNS`)
-- **Production location**: bundled `src/crosswalk/_model/matcher_model_combined.joblib`
-- **Local training output**: `data/models/matcher_model_combined.joblib`
-- **Training**: `crosswalk train` (trains on the human labels plus the automatic examples in `labels/auto/osm_drift`)
-- **Parallelization**: Uses `ProcessPoolExecutor` with worker initialization for feature computation
+1. **Candidates.** Find Overture segments near each road (`blocking/`, 50 m by default:
+   `buffer_distance_m`, `crosswalk stitch -b`).
+2. **Features.** Align each pair (find where the two lines overlap) and describe the pair with
+   numbers: distances, angles, name and class similarity, coverage.
+3. **Score.** An XGBoost model turns the features into a probability that the two are the
+   same physical road, calibrated with an isotonic map.
+4. **Pick links.** Decide which scored pairs become links, so that each stretch of road gets
+   the right segment(s).
 
-`crosswalk stitch` and the factory default to the committed bundled artifact.
-An incidental file under `data/models/` never changes production output. A local
-experiment must opt in with `crosswalk stitch --model-path <path>` or
-`MATCHER_MODEL_PATH=<path>`; a missing explicit override fails instead of falling
-back silently. The labeling UI remains local-first because its scores are
-advisory during retraining.
+There are two implementations of this, sharing the alignment and pair-local feature code:
 
-### Shipped models (bundled in the wheel)
+| | The engine | The lab pipeline |
+|---|---|---|
+| Code | `engine/crosswalk_engine/` | `src/crosswalk/` (`crosswalk stitch`, `crosswalk factory`) |
+| Features | 34 pair-local (`crosswalk_engine.contract.FEATURE_NAMES`) | 83 (`config.FEATURE_COLUMNS`): the 34 plus network context |
+| Model | `spark_model.json` + `spark_manifest.json` | `matcher_model_combined.joblib` |
+| Link picking | interval assignment (`links.pick_links`) | grouping optimizer (default) or the engine's interval assignment |
+| Runs on | pandas, or Spark workers | one machine, with a process pool |
+| Output | a scored table, then the chosen links | a bridge file, an unmatched report and a groups sidecar |
 
-Two pretrained artifacts are committed under `src/crosswalk/_model/` and ship in
-the wheel, so `pip install crosswalk-py` needs zero training:
+The lab computes the 34 pair-local features with the engine's own functions
+(`features/compute.py` imports `crosswalk_engine.alignment`, `geometry`, `names` and
+`road_classes`), so training and the engine see the same values.
 
-| Artifact | What it is | Consumer |
-|----------|------------|----------|
-| `matcher_model_combined.joblib` | Full-feature (`config.FEATURE_COLUMNS`) calibrated model | Default `crosswalk stitch` and factory artifact (`config.bundled_model_path()`) |
-| `spark_model.json` + `spark_manifest.json` | Spark-portable 34-feature (`SPARK_PORTABLE_FEATURES`) XGBoost-native booster + manifest | Spark scoring jobs (tf-data-platform) via `crosswalk.spark` |
+## The engine
 
-Both are kept in lockstep with `config.FEATURE_VERSION` by CI
-(`test_shipped_model.py`, `test_shipped_spark_model.py`) — a feature bump fails
-those tests until the artifacts are re-exported in the same PR (see
-docs/RELEASING.md). Newly trained native models and Spark manifests also record
-`training_metadata.source_commit`: the source SHA plus separate tracked-dirty
-and untracked-file counts. Older artifacts remain loadable when this additive
-field is absent; the currently bundled model receives it at its next clean
-retrain/reship.
+`crosswalk_engine` is a self-contained folder meant to be copied into other repos (decided
+2026-12-08). It never imports `crosswalk`, and ships inside the `crosswalk-py` wheel. Its own
+[README](../engine/README.md) is the reference; in short:
 
-#### Spark-portable model shipping and consumption
+- **Pair-local.** Each score depends only on the two lines, their names and their classes. No
+  network, spatial index or file access, so pairs can be split across Spark workers freely.
+- `scoring.score_pairs(pairs, model)` takes WKB lines in longitude and latitude, projects each
+  pair to metres in the segment's UTM zone, aligns it, computes the 34 features, and returns
+  `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`).
+- **It always calibrates.** `probability` is the raw score through the manifest's isotonic map
+  (`model.MatchModel.calibrate`). The manifest's `calibration.applied: false` only says the
+  booster's own output is uncalibrated.
+- `spark.find_nearby_pairs` and `spark.score_nearby_pairs` do the same from two Spark tables
+  with Sedona.
+- `links.pick_links` picks links among the scored pairs of one area (see "Link picking").
+- `engine/examples/` holds 171 made-up pairs with expected features, raw scores and
+  probabilities, and three areas with expected links, for checking a copy.
 
-The Spark-portable model is a first-class shipped artifact: `matcher
-export-spark-model` trains the 34-feature pair-local subset (geometry + names;
-no topology, graph, or spatial-index features) and writes `model.json` + `manifest.json`;
-`export-spark-model --ship` refits on all labels and writes them into the package
-as `spark_model.json` / `spark_manifest.json`, which are included in the wheel by `pyproject.toml`'s `[tool.hatch.build.targets.wheel]
-artifacts` rule.
+`crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
+and manifest out of the wheel and offers `apply_calibration` and `check_feature_columns`, for
+a job that computes the features itself. With it, calibration is the caller's choice. Prefer
+the engine.
 
-A Spark job consumes them with **no heavy imports** — `crosswalk.spark` touches
-only the stdlib at import time (numpy is lazy, imported inside
-`apply_calibration`), so `import matcher.spark` never pulls in
-shapely/geopandas/xgboost/pandas:
+## The two models
 
-```python
-from matcher.spark import spark_model_json, spark_manifest, apply_calibration
+Both are committed under `src/crosswalk/_model/`, ship in the wheel, and carry
+`feature_version` 2026-12-06.1. CI keeps them in step with `config.FEATURE_VERSION`
+(`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
+below are from each artifact's `training_metadata`.
 
-manifest = spark_manifest()
-features = manifest["features"]            # ordered; broadcast as the column order
-booster.load_model(bytearray(spark_model_json().encode()))
-# ... score to raw P(match), then (optionally) calibrate:
-calibrated = apply_calibration(raw_scores, manifest["calibration"])
-```
+| | 83-feature model | 34-feature (Spark) model |
+|---|---|---|
+| File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
+| Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
+| Trained on | 4,976 human labels from 33 datasets **and** 1,287 automatic OSM-drift examples (6,263 rows) | the same 4,976 human labels only |
+| Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows |
+| Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
+| Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
+| Description | this document | [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md) |
 
-`apply_calibration` reproduces `IsotonicCalibrator.transform` exactly
-(`np.interp` over the manifest's `calibration.x_thresholds`/`y_thresholds` with
-endpoint clipping). The manifest ships `calibration.applied = false` — the knots
-are emitted so the Spark job *can* remap raw scores to calibrated `P(match)`;
-whether to consume them (and re-fit downstream thresholds on calibrated scores)
-is a consumer decision. A job that prefers not to depend on the installed
-package can instead vendor the two `src/crosswalk/_model/spark_*.json` files
-directly out of the wheel.
+Things to know:
 
-## Decision Thresholds
+- **Their probabilities aren't on the same scale.** A threshold tuned on one doesn't carry
+  over to the other.
+- **The OSM-drift examples** (`labels/auto/osm_drift`, decided 2026-12-07) are pairs of an OSM
+  way that changed between July and November 2026 and an Overture segment, with the verdict
+  taken from OSM history and Overture's `sources`. Nobody labelled them. They never enter a
+  holdout or the evaluation harness. They haven't been tested with the 34 features.
+- **The 83-feature model stays in production for now** (Brad, 2026-12-07). The plan is to
+  retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
+  harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned
+  parameters, equal to the 83 on leave-one-dataset-out pooled F1 (0.9005 vs 0.9005), except
+  Boston bike (roadmap, evidence). The CLI harness uses one parameter set for both, so it won't
+  reproduce that exactly.
+- **Production loads the bundled model** even when `data/models/` holds a newer one. Opt in to
+  another with `crosswalk stitch --model-path <path>` or `MATCHER_MODEL_PATH=<path>`; a missing
+  explicit path fails instead of falling back. A model whose `feature_version` differs from
+  `FEATURE_VERSION` is refused unless `--allow-version-mismatch` is given. The labelling UI
+  loads `settings.local_model_path` instead, because its scores are only advice.
+- **Provenance.** Both artifacts record `training_metadata.source_commit` (the source SHA and
+  whether the tree was clean), fingerprints of the training data and split, and the holdout
+  metrics of the reporting model.
 
-All thresholds are configurable in `config.py`.
+### How a model is trained
 
-### Probability Calibration
+1. **Labels.** `labels/human/dataset=*/data.csv` (curated ground truth),
+   `labels/agent/` (LLM labels; weight 0 by default, so unused) and
+   `labels/auto/osm_drift/` (the 83-feature model only; `--no-osm-examples` leaves them out).
+2. **Features from a pinned snapshot.** `labels/features/dataset=*/data.parquet` holds each
+   pair's features, computed by `crosswalk backfill --snapshot` from one snapshot (S1: Overture
+   release 2026-11-18.0 plus the target files, hashed in `labels/snapshots/S1.json`). Each
+   partition's `snapshot.json` records the snapshot and `FEATURE_VERSION`. Labels are mapped
+   onto a snapshot with `crosswalk snapshot migrate` (carry, re-id or park, in
+   `labels/migrations/`); parked pairs get no features and are left out of training. See
+   DEVELOPMENT.md, "Snapshot-pure backfill" and "Each new Overture release".
+3. **Split.** `LabelStore.load_all()` joins labels and features. Training holds out 20% of the
+   human labels by segment component (seed 42, `namespaced-segment-component-group-shuffle`)
+   and fits a reporting model on the rest; its holdout metrics go into the artifact.
+4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
+   calibrator on out-of-fold scores over all rows. `--ship` writes the result into
+   `src/crosswalk/_model/` and refuses a tree with tracked changes.
 
-`MLMatcher.train` fits an isotonic-regression calibrator on the out-of-fold
-predictions from the in-training GroupKFold CV (training rows only — the seed-42
-holdout never participates, so calibration is leakage-free). The calibrator is
-stored in the model artifact as portable piecewise-linear knots
-(`calibration.py::IsotonicCalibrator`) and applied by `MLMatcher.predict` when
-`enable_calibration` is True (default). **All five confidence thresholds below
-therefore operate on calibrated `P(match)`, not raw XGBoost scores.** Set
-`enable_calibration=False` (or `predict(..., calibrated=False)`) to fall back to
-raw scores for A/B comparison. A single global calibrator is used: per-dataset-
-type calibration (road_good/road_poor/sidewalk/other) was measured and rejected
-— it overfit the small sidewalk/other groups without beating global overall.
-The Spark-portable export emits the knots into `manifest.json`
-(`calibration.applied=false`); wiring the Spark job to consume them is a
-tf-data-platform follow-up.
+Training refuses stale features: label features or OSM-drift examples whose `feature_version`
+differs from `FEATURE_VERSION`.
 
-#### Confidence consumers (raw vs calibrated)
+## Link picking
 
-Every decision threshold that consumes an ML score reads
-`MatchResult.confidence` (built from `MLMatcher.predict`, calibrated by default)
-or calls `predict()` directly — so all of them operate on calibrated `P(match)`
-when `enable_calibration` is True. There is no consumer left on raw scores:
+`settings.link_assignment` chooses how scored pairs become links
+(`MATCHER_LINK_ASSIGNMENT=grouping|interval`). Grouping is the default; interval assignment is
+the planned replacement, to be compared with grouping and a learned resolver before the
+default changes (roadmap 3.2, 3.3).
 
-| Consumer | Threshold(s) | Confidence source | Scale |
-|----------|--------------|-------------------|-------|
-| ML scorer decision (`predict_batch`) | `scoring_match_threshold` 0.5, `scoring_review_threshold` 0.1 | `predict()` | Calibrated |
-| Optimizer candidate floor (`find_match_components`) | `min_confidence` (0.1 from runner) | `MatchResult.confidence` | Calibrated |
-| Optimizer grouping glue prune | calibrated image of raw 0.5 under the active model's calibrator (**0.571** for the bundled model since 2026-12-07; `optimizer_glue_min_confidence` overrides) / `optimizer_glue_min_confidence_raw` 0.5 (uncalibrated) | `MatchResult.confidence` | Calibrated |
-| Resolver confidence-drop prune (post-optimizer, group edges) | per-dataset **allowlist** `resolver_prune_overrides` (Boston streets 0.96, Seattle sidewalks 0.90); `resolver_prune_enabled` master switch; datasets absent from the map are NOT pruned | `MatchResult.confidence` | Calibrated |
-| Optimizer 1:N group decision | `optimizer_review_threshold` 0.5 (avg conf) | `MatchResult.confidence` | Calibrated |
-| Labeling UI review band | `optimizer_match_threshold` 0.75 / `optimizer_review_threshold` 0.5 | `predict()` | Calibrated |
-| Bridge output filter (`generate_bridge_file`) | `bridge_min_confidence` 0.5 | `MatchResult.confidence` | Calibrated |
-| Stitch sidecar edge confidences + `alternatives`/`batch_selection`/`stitch_options` | relative ranking only (no absolute gate) | `MatchResult.confidence` | Calibrated |
-| `stitch_export` size gate | structural (edge / assignment-component counts) | — | No confidence gate |
-| `stitch-run` panel routing | agent-vote confidence (LLM self-report) | LLM output | Not an ML score |
+### Grouping (default)
 
-**Glue-prune calibration equivalence.** The grouping-only glue prune is the one
-threshold that was *empirically tuned* against raw scores: the corridor-aware
-design (#267) validated it at raw `p=0.5` (`research/group_splitting_design.md`).
-Because isotonic calibration maps the mid-range raw 0.5 above 0.5, a naive `0.5`
-on calibrated scores is a weaker raw~0.42 prune. The prune is therefore
-**calibration-aware**: `runner.py::_effective_glue_min_confidence` inspects the
-loaded model's `MLMatcher.calibration_active` and, when calibration is active,
-passes the calibrated image of raw 0.5 under **that model's** calibrator, derived
-at load time (0.586 for the model bundled when this was written, 0.571 since 2026-12-07, so a
-hard-coded constant goes stale on every retrain). `optimizer_glue_min_confidence`
-overrides it when set. An uncalibrated model gets `optimizer_glue_min_confidence_raw`
-(**0.5**), so the effective prune population matches what #267 validated in either
-state and an uncalibrated model never silently over-prunes. The calibrator is
-piecewise linear with flat plateaus, so the derived point sits on a knot: for the
-bundled model calibrated >= 0.5862 means raw >= 0.47498 (not exactly raw >= 0.5),
-and the derived value is kept at `predict()`'s float32 precision so edges exactly
-on the knot compare the same on the fresh and cached paths. Moving from the old
-constant 0.575 to the derived 0.5862 for the bundled model only affects raw scores
-in [0.47409, 0.47498): 3 of 5,457 labelled pairs, none on Boston.
-Measured with a calibrated model, keeping the prune at 0.5-calibrated regrouped
-7.0% of selected edges (Boston) / 15.3% (Seattle) vs the raw-0.5 baseline; the
-calibrated image of raw 0.5 cuts that to 4.4% / 11.5% (the residual is the
-candidate-floor effect, not the glue prune) while leaving all monster (>20-edge)
-groups identical (Boston 6, Seattle 2).
-
-**Resolver confidence-drop prune (per-dataset opt-in / allowlist).** After the
-optimizer assigns group edges, a second prune (`apply_confidence_drop_prune`, M2 /
-resolver Phase 1) drops any *selected* M:N/1:N/N:1 group edge whose calibrated
-confidence is below an absolute floor — the one-parameter filter the #272 resolver
-eval validated (it beat both keep-all and the learned per-edge model on the clean
-slice). It never touches 1:1 matches and always keeps each group's single
-highest-confidence edge (a group is never emptied). Pruned pairs are recorded in
-the sidecar (`pruned` per edge, `n_pruned` per group) so the effect is auditable —
-`n_pruned` is exact: each pruned pair is attributed to its pre-prune `group_id` and
-counted in exactly that owner group — pruned edges are exempt from the per-group
-rejected-edge cap, a pruned *pendant* edge (both endpoints leave the owner group) is
-recovered and recorded there, and the same pair appearing as an incident alternative
-in a *foreign* corridor sub-group (where a surviving endpoint lives) is not
-re-counted. With attribution present the count is authoritative (independent of
-`stitch_persist_rejected_edges`); `sum(n_pruned)` equals the number of dropped edges.
-The optimal floor is **dataset-dependent**, so the prune is **per-dataset opt-in**:
-`runner.py::_effective_prune_threshold` applies it ONLY to datasets present in the
-`resolver_prune_overrides` **allowlist**, and only while the `resolver_prune_enabled`
-master switch (default **True**) is set. The allowlist is keyed on **dataset
-identity** — the dataset name the runner is told (`crosswalk stitch`'s dataset
-argument / the factory pair name), **never** anything derived from the output
-filename (#348: the old filename-stem resolution silently skipped pruning for any
-nonstandard output name like `after4_<dataset>_bridge.parquet`, changing match
-counts mid-measurement; the output path now plays no part, so any `-o` name prunes
-identically). A run with **no dataset identity** (raw `-r`/`-t` path mode without a
-dataset name) is never pruned. A dataset absent from the allowlist is **not
-pruned**; an allowlist value ≤ 0 keeps a listed dataset explicitly disabled. Every
-run logs its prune decision — enabled (dataset @ threshold), not allowlisted, no
-dataset identity, master switch off, or calibration guard — so the state is never
-silent. There is **no global default floor** — the previous
-`resolver_prune_min_confidence` (0.96 applied to every dataset without an override)
-has been removed, because #284's own sweep showed that Boston-tuned 0.96 over-prunes
-never-tuned / sidewalk-like sets.
-Because every validated floor was tuned on **calibrated** confidence and no raw
-operating point exists, `_effective_prune_threshold` also skips the prune (returns
-0.0) when the active model applies no calibration — so an uncalibrated model does
-not silently over-prune raw scores (mirrors the glue prune's raw/calibrated guard).
-Shipped allowlist, validated under the #271 stitch gate at the coordinated-retrain
-deploy (calibrated model, `PYTHONHASHSEED=0`):
-
-| Dataset | Threshold | filtered edge-F1 | group exact | gate |
-|---------|-----------|------------------|-------------|------|
-| us_boston_streets (117 labels) | prune OFF | 0.8671 | 0.5093 | PASS |
-| us_boston_streets | **0.96** (allowlisted) | **0.8790** | **0.5833** | PASS |
-| us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
-| us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
-
-The table describes the model shipped at the time. The bundled model now also trains on
-automatic OSM-drift examples, which shift confidences down. With it, Boston's 0.96 drops more
-wrong links and some more correct ones. 0.94 was tried and not adopted, because wrong matches
-matter more than lost ones. Numbers: [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md).
-
-Seattle's lower-confidence sidewalks over-prune at 0.96 (filtered F1 regresses to
-0.848, below keep-all); 0.90 is its F1/exact-maximizing point, which is why it
-carries its own allowlist floor. It hasn't been rechecked with the OSM-drift examples,
-because Seattle is in the feature study's unread holdout. Both datasets were first tuned
-via the #284 sweep recipe. Adding a new dataset to the allowlist requires the same per-dataset
-tuning first (see SCALING_ROADMAP M2) — datasets are never pruned on an untuned
-inherited default.
-
-### Scoring Thresholds (per-candidate, bridge file output)
-
-Applied by the ML scorer when classifying each candidate pair:
-
-| Setting | Default | Decision |
-|---------|---------|----------|
-| `scoring_match_threshold` | 0.5 | `>= this` -> MATCH |
-| `scoring_review_threshold` | 0.1 | `>= this` -> REVIEW, below -> NO_MATCH |
-
-### Optimizer/Labeling Thresholds (1:N groups and labeling UI)
-
-Group optimization (`src/crosswalk/matching/optimizer.py::optimize_matches_with_grouping`) resolves cases where a single Overture segment corresponds to multiple local segments (e.g., split carriageways), and vice versa. There is no assignment solver; the pipeline is:
+`matching/optimizer.py::optimize_matches_with_grouping` builds M:N groups and picks edges
+within them. It is a set of heuristics, not a global solver:
 
 1. **Connected components**: Build bipartite connected components over candidate pairs above `min_confidence` (`find_match_components`)
 2. **Classification**: Classify each component as 1:1, 1:N, N:1, or M:N by counting distinct refs/targets (`_classify_and_resolve_component`)
@@ -222,16 +142,101 @@ Group optimization (`src/crosswalk/matching/optimizer.py::optimize_matches_with_
 6. **Post-hoc expansion and recomposition**: Expand surviving anchors with corridor-compatible candidates above the glue floor, then recompose connected assignments without duplicating selected pairs; low-confidence/decomposed additions remain REVIEW
 7. **Symmetric coverage-conflict demotion**: When two targets claim overlapping portions of one reference, or two references claim overlapping portions of one target (overlap > `MAX_ALIGNMENT_OVERLAP_M` = 5 m), demote the lower-ranked assignment to REVIEW (`_validate_assignment_coverage`)
 
-Applied during group optimization and to define the labeling UI review band:
+Two prunes follow:
 
-| Setting | Default | Purpose |
-|---------|---------|---------|
-| `optimizer_match_threshold` | 0.75 | Confident match in optimizer; upper bound of labeling review band |
-| `optimizer_review_threshold` | 0.5 | Below this = no match in optimizer; lower bound of labeling review band |
+- **Glue prune** (grouping only). Edges with confidence below the glue floor never join two
+  components; they stay only where both ends already landed in one component through stronger
+  edges. The floor is the calibrated image of raw 0.5 under the active model's calibrator,
+  derived at load time (`runner.py::_effective_glue_min_confidence`): **0.571** for the
+  bundled model. #267 validated the prune at raw 0.5, so on calibrated scores the equivalent
+  point is that image, not 0.5. `optimizer_glue_min_confidence` overrides it; an uncalibrated
+  model uses `optimizer_glue_min_confidence_raw` (0.5).
+- **Confidence-drop prune** (`apply_confidence_drop_prune`, after the optimizer). Drops a
+  selected M:N, 1:N or N:1 group edge below a per-dataset floor. It never touches 1:1 matches
+  and keeps each group's best edge. It applies only to datasets in the
+  `resolver_prune_overrides` allowlist, while `resolver_prune_enabled` is on (default), when
+  the run has a dataset name (raw `-r`/`-t` paths without one aren't pruned, #348) and the model is calibrated. Every
+  run logs its decision. Pruned pairs are recorded in the sidecar (`pruned`, `n_pruned`).
 
-Low-confidence additions, pruned/decomposed singletons, parallel siblings, and
-coverage conflicts are retained only as REVIEW with an explicit review-reason
-flag; they are not promoted merely to keep a group nonempty.
+The shipped allowlist, as validated under the stitch gate when it was set:
+
+| Dataset | Threshold | filtered edge-F1 | group exact | gate |
+|---------|-----------|------------------|-------------|------|
+| us_boston_streets (117 labels) | prune OFF | 0.8671 | 0.5093 | PASS |
+| us_boston_streets | **0.96** (allowlisted) | **0.8790** | **0.5833** | PASS |
+| us_seattle_sidewalks (27 labels) | prune OFF | 0.8665 | 0.40 | unarmed |
+| us_seattle_sidewalks | **0.90** (allowlisted) | **0.8913** | **0.50** | unarmed |
+
+Those numbers describe the model of that time. With the OSM-drift examples, Boston's 0.96
+drops more wrong links and some more right ones; 0.94 was tried and not adopted
+([results](../research/osm_drift_examples_2026-12/README.md)). Seattle's floor hasn't been
+rechecked. To add a dataset, tune its floor first (DEVELOPMENT.md, "Tuning a dataset's prune
+floor").
+
+Low-confidence additions, pruned or decomposed singletons, parallel siblings and coverage
+conflicts stay in the output only as REVIEW rows with a reason flag.
+
+### Interval assignment (`link_assignment = "interval"`)
+
+`matching/interval_assignment.py` converts the pipeline's results into the engine's table and
+calls `crosswalk_engine.links.pick_links_in_metres` with a floor of 0.5 (`MIN_CONFIDENCE`).
+Each stretch of road gets its best segment; where segments compete, the set with the most
+aligned metres times probability above the floor wins, solved exactly per connected group with
+`scipy.optimize.milp`. A centreline may link to both carriageways of a divided road, and
+several parallel roads may link to one segment. There is no glue or confidence-drop prune and
+no REVIEW rows. The full rules are in the [engine README](../engine/README.md#picking-links).
+
+### Short links
+
+A *sliver* is a candidate that only touches another road in a junction. The rule (decided
+2026-12-08, `config.py` `SLIVER_*`): a pair is a sliver when its overlap covers less than
+**half** of each line (`SLIVER_SPAN_THRESHOLD` 0.50) **and** is shorter than **5 m** on each
+(`SLIVER_ABS_OVERLAP_M`). When both lines are foot or cycle ways
+(`SLIVER_FOOT_BIKE_CLASSES`) the fraction is a tenth (0.10), because on sidewalk labels 0.50
+would lose about 21 right matches for 1 wrong one. An unknown class on either side gets 0.50;
+a pair that can't be measured is never a sliver.
+
+- **Grouping:** a sliver never joins two components, and is dropped unless both its ends
+  already landed in one component through other edges (`find_match_components`).
+- **Interval:** a sliver is never a link (`links.py`, rule 1). Two further rules there drop an
+  overlap that exists only because both networks draw a junction a few metres apart (under
+  10 m and under half of both lines), and a piece under 10 m when a longer link covers the
+  same stretch of a segment.
+
+Results: [`research/sliver_span_2026-12`](../research/sliver_span_2026-12/README.md).
+
+## Thresholds and profiles
+
+All in `config.py` (`MatcherSettings`, overridable with `MATCHER_<NAME>` environment
+variables). With a calibrated model, every one applies to calibrated probability.
+
+| Where | Setting | Default | What it does |
+|---|---|---|---|
+| Scoring | `scoring_match_threshold` | 0.5 | at or above: MATCH |
+| Scoring | `scoring_review_threshold` | 0.1 | at or above: REVIEW; below: NO_MATCH |
+| Grouping | `min_confidence` (runner argument) | 0.1 | candidates below it are ignored |
+| Grouping | glue floor | 0.571 (derived) | see "Grouping" |
+| Grouping, labelling UI | `optimizer_match_threshold` | 0.75 | a confident match inside the optimizer (alignment rescue, which additions stay MATCH); top of the labellers' review band |
+| Grouping, labelling UI | `optimizer_review_threshold` | 0.5 | a group is MATCH when its average confidence reaches it, else REVIEW; bottom of the review band |
+| Grouping | `resolver_prune_overrides` | Boston streets 0.96, Seattle sidewalks 0.90 | per-dataset confidence-drop prune |
+| Interval | `interval_assignment.MIN_CONFIDENCE` | 0.5 | the engine's floor |
+| Bridge | `bridge_min_confidence` | 0.5 | rows below it are left out of the bridge file |
+
+**Stitch profiles** (`crosswalk stitch -p`, `config.STITCH_PROFILES`) only set
+`bridge_min_confidence`:
+
+| Profile | `bridge_min_confidence` | Stitch P | Stitch R | Stitch F1 |
+|---|---|---|---|---|
+| `recall` | none (every match and review row) | 0.82 | 0.98 | 0.89 |
+| `balanced` (default) | 0.5 | 0.95 | 0.91 | 0.93 |
+| `precision` | 0.7 | 0.99 | 0.90 | 0.94 |
+
+The P/R/F1 columns come from a sweep on `us_boston_streets` (33 labelled stitch groups) in
+February 2026 (#211), with an earlier model; they haven't been re-measured.
+
+The consumer of a bridge file can always apply a stricter cut. Roadmap 1.6 plans to replace
+these scattered thresholds with one calibrated `p` from the engine plus explicit consumer
+policy, and phase 3 to remove the rest.
 
 ## Model Evaluation
 
@@ -269,6 +274,10 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
+The harness uses human labels only (no OSM-drift examples), and fits every fold with
+`DEFAULT_XGB_PARAMS`, also for `--feature-set spark`: it compares feature sets, not the
+shipped Spark model's parameters.
+
 Caveats: the region bootstrap has only 8 clusters, and North America holds about
 half the pairs, so its CIs are coarse; the dataset bootstrap is tighter, but
 same-city datasets aren't independent. `spatial` folds are unbalanced (the largest
@@ -285,6 +294,8 @@ and per-dataset ECE on ~50-pair slices is biased upward.
 ## Feature Categories
 
 83 features across 17 categories. `config.py::FEATURE_COLUMNS` is the single source of truth.
+The 34 the engine computes are listed in `engine/crosswalk_engine/contract.py` and, by
+category, in [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md).
 
 | Category | Count | Features |
 |----------|-------|----------|
@@ -313,15 +324,21 @@ Understanding the computation paths is critical for preventing training/inferenc
 ### Single Source of Truth
 
 ```
-config.py::FEATURE_COLUMNS (83 features)
+crosswalk_engine/contract.py::FEATURE_NAMES (the 34 pair-local features, in model order)
          |
-         |---> compute.py::compute_pair_features()  <-- AUTHORITATIVE computation
-         |           |
+         +---> config.py::SPARK_PORTABLE_FEATURES (the same list)
+         |
+config.py::FEATURE_COLUMNS (83 features, built from FEATURE_CATEGORIES)
+         |
+         |---> compute.py::compute_pair_features()  <-- AUTHORITATIVE computation in the lab
+         |           |                                  (pair-local parts call crosswalk_engine)
          |           |---> ml.py::_compute_single_feature() (inference)
          |           |
          |           +---> labeling UI (training data generation)
          |
          +---> src/crosswalk/labeling/feature_store.py (Parquet storage, keyed by gers_id + target_id)
+
+crosswalk_engine/features.py::compute_features()  <-- the engine's batch path for the 34
 ```
 
 ### Computation Paths
@@ -356,7 +373,8 @@ ml.py::train()
     |
     +---> LabelStore.load_all()
             |
-            +---> Joins human labels (CSV) with features (Parquet)
+            +---> Joins human labels (CSV) with features (Parquet), drops parked pairs
+    +---> labels/auto/osm_drift (83-feature model only)
 ```
 
 ### Pre-computation Table
@@ -386,194 +404,3 @@ There is **no imputation**. NaN feature values are passed through unchanged to X
 | `test_label_store.py` | Features computed but not saved to labels |
 | `test_feature_consistency.py` | Error defaults, naming conventions |
 | `test_ml_pipeline_consistency.py` | Pre-computation vs direct computation, NaN preservation / inf capping, alignment-aware graphlet computation, label-store round-trip parity |
-
-## Stitching labels
-
-`/stitching-review` curates M:N group edge selections into
-`labels/stitching/dataset=*/data.csv` (see `labeling/stitching_store.py`). Schema:
-
-| Column | Meaning |
-|--------|---------|
-| `group_id` | Deterministic group hash (ref/target id sets) |
-| `dataset_id` | Dataset partition |
-| `selected_edges` | JSON `[{ref_id, target_id}, ...]` — the endorsed pair set (empty for set rows) |
-| `match_type` | `1:1` / `1:N` / `N:1` / `M:N` |
-| `num_refs`, `num_targets` | Segment counts (membership sizes for set rows) |
-| `labeler` | Reviewer id; `panel_*` = LLM-panel auto-accept (non-human) |
-| `labeled_at`, `session_id` | Provenance (`session_id = deanchored_v1` marks de-anchored reviews) |
-| `label_semantics` | `pair` (default) or `set` |
-| `ref_ids`, `target_ids` | Set-label membership as JSON id arrays (empty for pair rows) |
-| `notes` | Optional reviewer note |
-| `adjudication_scope` | `membership`, `exact_resolution`, `exact_identity`, `reject_all`, or `partial_identity` (in-progress pairwise-wizard save: `edge_dispositions` covers only a subset of the candidate universe, all other fields are preserved from the prior row, and the group stays queued — never a completed review) |
-| `edge_dispositions` | JSON per-candidate decisions: resolution `keep`/`drop` plus identity `match`/`no_match`/`unsure` |
-
-**Pair vs set semantics.** A **pair** label's `selected_edges` is the authoritative
-per-pair truth the reviewer endorsed — used for explicit option-card
-ratifications and for the LLM panel's exported consensus. A **set** label records
-only that *these refs and these targets form one matched group*: the reviewer
-asserted MEMBERSHIP, not individual pairings (the mobile UI makes per-pair
-adjudication impractical). Manual and de-anchored submits therefore record a set
-label — membership in `ref_ids`/`target_ids`, `selected_edges` empty — rather
-than expanding the active pill cross-product into pairs the reviewer never
-adjudicated.
-
-The ordinary UI remains intentionally lightweight. Reviewers can opt into an
-**exact-edge** confirmation step, which records both the resolver decision
-(keep/drop) and the pair matcher's physical-identity decision for each displayed
-candidate. `crosswalk data stitch-pairwise-revisit --labeler <name>` builds the
-special `__pairwise__` queue from that reviewer's prior, still-current decisions
-and preselects their former resolution so this information can be backfilled
-quickly. A dropped resolver edge is not implicitly a pairwise `no_match`: it can
-still represent the same physical feature but be redundant in the global
-resolution, so identity is always recorded separately.
-
-Loaders default a missing/blank `label_semantics` to `pair` (NaN-safe), so CSVs
-predating these columns read as ordinary pair labels; the columns migrate lazily
-on the next save. Historical cross-product manual labels are converted to set
-semantics with `crosswalk data stitch-reinterpret-sets` (uses the shared
-`agent_labeling.xprod` cross-product detector; panel rows and non-artifact
-ratifications are left untouched; idempotent, with a `.csv.bak` backup).
-
-**Eval.** Pair labels are scored on edge-level precision/recall/F1 and exact
-match (the stitch gate's enforced metrics). Set labels are excluded from those
-pools and scored on membership exact-match / boundary precision / coverage — see
-BENCHMARKING.md "Stitch-level quality gate". The scoring core is shared between
-`matcher.agent_labeling.stitch_eval` and the matcher-free `mbench.eval.stitch_metrics`,
-parity-guarded by `tests/unit/test_mbench_set_metric_parity.py`.
-
-**Drift-aware review queue.** `group_id` is a content hash of the exact
-ref/target id sets, so regenerating the optimizer output re-mints ids for
-already-reviewed geometry — an exact-id "already reviewed" filter would re-queue
-a relabeled group as brand new (the Bogotá `3c3e6853` → `8e32a935` case).
-`labeling/stitch_coverage.py` classifies every current group against the
-dataset's labels using the SAME drift mapping eval/rekey use
-(`stitch_eval.recover_labeled_groups`: pair labels by selected-edge overlap, set
-labels by membership overlap, #354 deterministic tie-break). Semantics per
-current group G and mapped label L (kept membership = set-label
-`ref_ids`/`target_ids`, or pair-label edge endpoints ∪ id columns):
-
-| Coverage | Rule | Queue behavior |
-|----------|------|----------------|
-| Exact id | L's `group_id` survives verbatim | Reviewed → excluded (pre-drift behavior, id-stable paths unaffected) |
-| Full | G.refs ⊆ L.kept_refs AND G.targets ⊆ L.kept_targets | Reviewed → excluded (re-review would be a mechanical re-approve) |
-| Partial | maps, but G has members outside L's kept universes | Queued with `prior_label` delta (banner, kept ∩ current prefill, new-member pill flags) |
-| None | no label maps | Queued as before |
-
-Applied at batch build (`cli/data.py::_generate_stitch_batch_for_dataset`),
-serve time (`web/services.py::get_unreviewed_stitch_groups`, per owning dataset
-in the `__all__` queue, recomputed fresh each request), and the agent panel feed
-(`crosswalk agent stitch-batch`; `--calibration` lifts the exclusion for
-deliberate ground-truth waves). A merged group covered only by the UNION of
-several labels is never auto-excluded — one label must fully cover it.
-
-### Panel v5: the quad composition and the quorum consensus rule
-
-The consensus panel (`crosswalk agent stitch-run`, `agent_labeling/stitch_runner.py`)
-runs each voter through its own CLI. The blessed **v5 default** (2026-07-10) is the
-four-seat quad: `claude`/claude-opus-4-8 (medium) + `codex`/gpt-5.6-terra (medium)
-+ `kimi`/Kimi K2.6 + `muse`/Muse Spark 1.1. Across the named panel
-configurations, three logical seats use the **opencode** transport, each under
-its OWN provider name: Kimi (provider name
-`kimi`, `openrouter/moonshotai/kimi-k2.6`, via opencode's native OpenRouter auth
-stored by `opencode auth`); the residual v3-era Qwen voter (provider name
-`opencode`, `openrouter/qwen/qwen3-vl-235b-a22b-instruct`; only in the
-`v3-candidate`/`no-agy` panels); and the Muse voter (provider name `muse`,
-`meta/muse-spark-1.1`, Meta's OpenAI-compatible developer API).
-
-**Quorum consensus rule (v5).** `compute_consensus` auto-accepts when **all
-valid (non-abstaining) votes agree and at least 3 are valid**
-(`agree == n_valid >= 3`), replacing the pre-v5 `agree == len(votes)` rule under
-which a single abstention (e.g. a voter timeout) blocked an otherwise-clean
-3-of-4 agreement. The two accept tiers stay distinguishable end-to-end: a full
-4/4 accept is `unanimous` (labeler `panel_unanimous_v5`), a 3-of-4 accept over
-an abstention is `quorum` (route reason `quorum`; labeler `panel_quorum_v5`).
-The analogous `quorum_none` remains human review because NONE can also mean no
-exact offered option or insufficient evidence; only a human-confirmed empty
-selection becomes reject-all truth. A recomposed decomposed group with ANY
-quorum-accepted sub-verdict mints
-`panel_quorum_decomposed_v5`). Quorum forgives **abstention only, never
-disagreement** — a dissenting valid vote still routes to human review — and the
-size / class-consistency / low-confidence gates all still apply on top,
-evaluated over the valid votes. For any 3-voter panel (v2/v3/v4 re-runs) the
-rule is routing-identical to the old one (all-valid agreement at quorum IS full
-unanimity with 3 voters; an abstention drops below quorum), proven by an
-exhaustive old-vs-new sweep in `tests/unit/test_stitch_agent.py`. The pre-v5
-`abstention` route reason is retired from live routing (its case now
-auto-accepts as `quorum`) but kept in `panel_routing` so historical
-consensus.csv rows keep deriving and rendering faithfully.
-
-**Each opencode-transport seat carries its own provider name (`kimi`, `muse`, and
-the residual `opencode`/Qwen), not the shared transport name.** The provider string
-is a keying field in several places (vote-provenance dedupe on
-`(source_batch, group_id, provider)`; the panel monitor's per-voter stats; the
-`provider=letter` minority strings; the resume-consistency provider-set check; the
-`--*-model` CLI overrides). The v5 quad seats **both** Kimi and Muse,
-so a shared name would put two indistinguishable voters in one wave (collapsed
-provenance rows = silent vote loss, pooled monitor stats, an ambiguous `--*-model`).
-Distinct names keep every voter addressable; each invoker is resolved via
-`_INVOKERS["kimi" | "muse" | "opencode"] -> invoke_opencode`, and the `--agent`
-threading keys on the resolved invoker (not the name) so Muse still gets its
-tool-less `vote` agent. `--kimi-model` / `--muse-model` pin Kimi / Muse; the kept
-`--opencode-model` now targets only the residual Qwen seat.
-
-Historical panels stay addressable for reproduction: `v4` (the former 3-seat
-default: claude + codex/gpt-5.6-terra + kimi), `v3`/`v2` (claude + codex + agy),
-`v3-candidate`, `no-agy`, `v4-candidate` (the #397 validation composition), and
-`meta-candidate` (the v4 trio with kimi **swapped** for muse — superseded by v5,
-which seats both). `quad-candidate` is now an alias of the v5 default: it was
-the calibration composition that recorded the 2026-07-10 quad wave (53 groups /
-212 ballots) whose replay motivated the quorum rule — muse posted the top exact
-accuracy (~67% vs claude 65 / codex 63 / kimi 57) with 0/53 abstains at
-~$0.03/vote, with a monitored recall-leaning A-bias that the consensus rules
-structurally contain (a dissent only blocks auto-accept; it never mints).
-Non-blessed compositions are still refused by the `stitch-export`
-`(provider, model)` gate without `--allow-nonstandard-panel` and never mint a
-blessed labeler.
-
-The opt-in `v6-candidate` is the lean three-seat Claude + Codex + Muse panel;
-it removes Kimi but is not the default and remains nonstandard until its
-human-labeled calibration gate passes. Its era identity binds both the exact
-voter roster and `MATCHING_RUBRIC_VERSION`. Pre-rubric canaries with the same
-roster are deliberately era-less: they must be regenerated and rerun under the
-current rubric, not stamped as v6 after the fact. The
-`v6-agy-calibration`/`v6-flex-calibration` panels add a route-provenanced Gemini
-seat for experiments only; Gemini is not part of the v6 production candidate.
-
-The follow-up `v7-candidate` keeps the same lean Claude + Codex + Muse family
-mix but returns Codex to `gpt-5.6-sol` and uses high effort for all three seats
-(Muse's actual high-reasoning setting remains pinned in `opencode.json`). V7 is
-a new provenance era, not an in-place edit of v6: v6 remains reproducible as
-the Terra/medium breadth-wave roster. Like v6, v7 remains nonstandard until its
-canonical-rubric replay is manually reviewed and explicitly promoted.
-
-Setup (no machine-level config required):
-
-- **Provider**: a project-level [`opencode.json`](../opencode.json) at the repo
-  root defines a custom `meta` provider (`@ai-sdk/openai`,
-  `baseURL: https://api.meta.ai/v1`). The OpenAI SDK adapter is required because
-  Muse reasoning uses the Responses API; `@ai-sdk/openai-compatible` does not
-  expose that method. opencode resolves this config by walking up from the
-  working directory to the Git root, so it is picked up automatically when
-  `stitch-run` is invoked from the repo. The API key is referenced via
-  `{env:META_API_KEY}` — **never inlined**. `META_API_KEY` (in `.env`) is loaded
-  into the process environment by `crosswalk`'s `load_dotenv()` and inherited by
-  the opencode subprocess.
-- **Tool-less `vote` agent**: `opencode.json` also defines a model-agnostic `vote`
-  agent with all tools disabled. Under opencode's default `build` agent a voter
-  burns its turn on (auto-rejected) `ls`/`cat`/`read` tool calls instead of
-  answering — a voter with the evidence-pack PNGs already force-attached needs no
-  tools. **Both** the `OPENCODE_KIMI` and `MUSE` specs set `opencode_agent="vote"`,
-  threaded to `invoke_opencode` as `--agent vote`. Kimi was moved onto `vote` after
-  the 2026-07-10 quad-candidate calibration wave, where it timed out (480s) on 7/30
-  groups under `build` — its successful votes ran a median 37s / max 172s (bimodal
-  answer-fast-or-stall-forever, not slow thinking) — while Muse on the same
-  transport and identical packs had 0/30 timeouts (median 19s) under `vote`. The
-  `--agent` threading keys on the resolved invoker, so this is invocation plumbing
-  only: the export gate keys voter identity on `(provider, model)` pairs, leaving
-  the blessed composition unchanged. The residual v3-era Qwen seat passes no
-  agent and is byte-identical to before this knob existed.
-- **Output budget**: Muse emits hidden reasoning tokens; a low output budget
-  truncates its JSON mid-object (`finish_reason: "length"`, `content: null`). The
-  `muse-spark-1.1` model entry sets a generous `limit.output` (32000), and the
-  spec carries a 480s timeout (reasoning runs long on large packs; `--timeout`
-  still overrides).

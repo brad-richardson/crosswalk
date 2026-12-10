@@ -4,8 +4,10 @@ Crosswalk links road linestrings (local datasets, and OSM ways after Overture se
 
 Other references:
 - [README.md](README.md): install, usage, CLI.
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): web UI, stitching review, adding features, performance rules, backfill, before/after and stitch gate.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): ML pipeline (being refreshed per roadmap 0.6).
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): web UI, stitching review, adding features, performance rules, backfill, training and evaluation, each new Overture release, before/after and stitch gate.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the engine, the two models, link picking and thresholds.
+- [engine/README.md](engine/README.md): the engine's API, and what to know when you inherit it.
+- [docs/LABELLING.md](docs/LABELLING.md): stitching labels and the LLM panel.
 - [docs/RESEARCH_GRAVEYARD.md](docs/RESEARCH_GRAVEYARD.md): what was tried and dropped. Check it before re-proposing an idea.
 
 ## Commands
@@ -22,7 +24,7 @@ uv run crosswalk --help
 
 `tests/regression/test_training.py` runs only in CI (it skips unless `GITHUB_ACTIONS=true`, after CI trains a model). To run it locally: `uv run crosswalk train`, then `GITHUB_ACTIONS=true uv run pytest tests/regression/test_training.py`.
 
-**Python:** development and CI run on 3.14 (`.python-version`). The floor stays at 3.11 because the engine has to run on the Overture platform's Glue 5.0 jobs (Python 3.11, Spark 3.5). The Spark job tests on 3.11, and ruff targets py311, so newer syntax can't slip in. After the engine/lab split (roadmap 1.1) only the engine keeps the 3.11 floor. Exported models must load with the platform's xgboost (3.2.x), hence the `<3.3` cap.
+**Python:** development and CI run on 3.14 (`.python-version`). The floor stays at 3.11 because the engine has to run on the Overture platform's Glue 5.0 jobs (Python 3.11, Spark 3.5). The Spark job tests on 3.11, and ruff targets py311, so newer syntax can't slip in. The engine ships inside the `crosswalk-py` wheel (no separate distribution, decided 2026-12-08), so the whole package keeps the 3.11 floor. Exported models must load with the platform's xgboost (3.2.x), hence the `<3.3` cap.
 
 **CI** (`.github/workflows/ci.yml`):
 - **x86_64 runs everything:** lint, `uv lock --check`, mbench tests, model training plus the test suite, and Spark end-to-end. x86_64 is authoritative.
@@ -44,7 +46,7 @@ uv run crosswalk --help
 ## Invariants
 
 - **Units:** geometry is projected to one local UTM zone per run, so all thresholds are in metres. Never apply a fraction computed in metres to a lon/lat line, or vice versa.
-- **Features:** `config.py::FEATURE_CATEGORIES` is the single source of truth. A new feature touches config, `features/`, `compute.py` (including its error defaults), and needs a `crosswalk backfill`. `tests/unit/test_label_store.py` and `tests/unit/test_feature_consistency.py` enforce parity (details in DEVELOPMENT.md).
+- **Features:** `config.py::FEATURE_CATEGORIES` is the single source of truth for the 83; the 34 pair-local ones are `crosswalk_engine.contract.FEATURE_NAMES`. A new feature touches config, `features/` (or the engine, for a pair-local one), `compute.py` (including its error defaults) and `FEATURE_VERSION`. Changing a feature value then needs, in order: `crosswalk snapshot migrate` and `crosswalk backfill --snapshot`; rebuilding `labels/auto/osm_drift` (training refuses stale examples); reshipping both models (needs Brad); and `scripts/build_engine_examples.py`. `tests/unit/test_label_store.py` and `tests/unit/test_feature_consistency.py` enforce parity (details in DEVELOPMENT.md).
 - **Backfill** stays a thin wrapper over the inference feature path (`tests/unit/test_backfill_parity.py`).
 - **Shipped models:**
   - Matching uses the bundled `src/crosswalk/_model/` artifacts even when a local model exists. To use a local model, pass `crosswalk stitch --model-path …` or set `MATCHER_MODEL_PATH`.
@@ -56,9 +58,9 @@ uv run crosswalk --help
 
   Reshipping needs Brad (see below).
 - **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.
-- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
+- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
   - The headline metric is held-out-dataset (or held-out-region) performance, not segment CV.
-  - Holdout numbers aren't comparable across label versions until roadmap 0.3 lands.
+  - Compare harness numbers only within one split-manifest version and one label set: `summary.json` records `manifest_version` and `labels_sha256`. A model's single holdout (`eval --model`) is not comparable across label versions.
 - **Labels and data:**
   - **Label rows** (`labels/human`, `labels/agent`, `labels/stitching`, `labels/votes`) are curated ground truth. Never add, delete or rewrite them without asking Brad.
     - **The only exception** (Brad, 2026-12-06): work under [`docs/FEATURE_STUDY.md`](docs/FEATURE_STUDY.md) is delegated. This covers:

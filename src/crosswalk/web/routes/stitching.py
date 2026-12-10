@@ -1390,7 +1390,7 @@ async def stitching_select(
 ):
     """Records selection, returns next group via HTMX swap.
 
-    Two storage paths by intent (see docs/ARCHITECTURE.md "Stitching labels"):
+    Two storage paths by intent (see docs/LABELLING.md "Stitching labels"):
 
     * EXPLICIT option ratification — the client submits an unmodified option's
       exact edge set as ``selected_edges``. This endorses a specific listed edge

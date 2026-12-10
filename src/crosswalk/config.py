@@ -731,8 +731,8 @@ class MatcherSettings(BaseSettings):
     # active model carries an isotonic calibrator and ``enable_calibration`` is
     # True (the default; see calibration.py). The corridor-aware grouping design
     # (#267) tuned and validated this prune against RAW XGBoost scores at p=0.5
-    # (research/group_splitting_design.md: Boston monster residue 23->6, Seattle
-    # 85->8, orphaning only 3.7%/5.9% of labeled selected edges). Isotonic
+    # (Boston monster residue 23->6, Seattle 85->8, orphaning only 3.7%/5.9% of
+    # labeled selected edges; the design note it cited was never committed). Isotonic
     # calibration maps the mid-range raw 0.5 above 0.5, so a naive p=0.5 prune on
     # calibrated scores is effectively a weaker raw~0.42 prune that welds more
     # weak edges and regroups the M:N components. Setting the calibrated default
@@ -912,8 +912,8 @@ class MatcherSettings(BaseSettings):
         "kept). Records ``n_rejected_total`` + ``rejected_truncated`` when exceeded.",
     )
     # Full candidate-graph persistence (learned-resolver flip condition #1, see
-    # docs/SCALING_ROADMAP.md). Per group, ``candidate_edges`` records EVERY
-    # candidate pair in the group's connected component that passed the optimizer
+    # research/history/SCALING_ROADMAP.md). Per group, ``candidate_edges`` records
+    # EVERY candidate pair in the group's connected component that passed the optimizer
     # candidate floor (min_confidence), each with its ML confidence and a
     # ``selected`` flag (True iff the pair is in THIS group's optimizer
     # assignment). Unlike ``rejected_edges`` it is uncapped, includes pairs
@@ -952,8 +952,8 @@ class MatcherSettings(BaseSettings):
     # every run's prune decision (on/off + why) so the state is never silent.
     # This replaces the previous "global default 0.96
     # for every dataset" behaviour, which silently over-pruned the ~30 never-tuned
-    # datasets. Tune a new dataset via the #284 sweep recipe (see SCALING_ROADMAP
-    # M2) BEFORE adding its floor to the allowlist.
+    # datasets. Tune a new dataset via the #284 sweep recipe (docs/DEVELOPMENT.md,
+    # "Tuning a dataset's prune floor") BEFORE adding its floor to the allowlist.
     #
     # Shipped allowlist (validated under the #271 stitch gate):
     #   us_boston_streets    0.96  (117-label clean slice: filtered edge-F1
@@ -998,7 +998,7 @@ class MatcherSettings(BaseSettings):
         "confidence floor for a SELECTED group edge — edges below it are dropped, "
         "except each group always retains its single highest-confidence edge (never "
         "emptied). A value <= 0 keeps a listed dataset explicitly disabled. Tune a "
-        "new dataset (see SCALING_ROADMAP M2) before adding it here.",
+        "new dataset (docs/DEVELOPMENT.md, prune floor) before adding it here.",
     )
 
     # Error handling settings

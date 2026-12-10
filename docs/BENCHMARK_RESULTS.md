@@ -47,7 +47,7 @@ parallel-carriageway snaps that GraphHopper's HMM accepts (3 vs 66 false
 positives), so GraphHopper's road F1 (0.890) trails Meili's (0.994).
 
 The map-matching rows also **pilot the path-based-formulation bet** from
-`docs/EVAL_ROADMAP.md` (§Architecture assessment #3) — see
+`research/history/EVAL_ROADMAP.md` (§Architecture assessment #3) — see
 [`research/meili_baseline.md`](../research/meili_baseline.md) and
 [`research/graphhopper_baseline.md`](../research/graphhopper_baseline.md) for what
 the results imply (segmentation mismatch handled natively; precision lost to

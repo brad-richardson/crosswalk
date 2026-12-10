@@ -45,7 +45,9 @@
 {% else %}
 <div class="metrics-row">
     <div class="metric-card">
-        <div class="metric-label">No CV evaluation results found</div>
+        <div class="metric-label">No metrics. This panel reads benchmarks/ml_cv_results.csv,
+        which the old <code>crosswalk eval</code> wrote and nothing writes now. Harness results
+        (<code>crosswalk eval --scheme loro</code>) are in benchmarks/harness/.</div>
     </div>
 </div>
 {% endif %}

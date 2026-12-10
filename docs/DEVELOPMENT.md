@@ -67,21 +67,37 @@ uv run python scripts/render_review_diffs.py --data-root . \
 
 **CRITICAL: Features must be added to multiple files to work end-to-end.**
 
-When adding a new ML feature (e.g., a new similarity metric), update ALL of these:
+There are two kinds of feature:
 
-1. **Add to config.py** (single source of truth):
+- **Pair-local** (needs only the two lines, their names and classes): lives in the engine,
+  `engine/crosswalk_engine/`: `geometry.py`, `names.py` or `road_classes.py` for the
+  computation, `features.py` for the batch featurizer. If the Spark model should use it, add it
+  to `contract.py::FEATURE_NAMES` in `FEATURE_COLUMNS` order; that changes the contract version
+  and needs a retuned Spark model (see [RELEASING.md](RELEASING.md)). Follow the engine's own
+  rules in [`engine/README.md`](../engine/README.md): no imports from `crosswalk`.
+- **Network** (needs the road graph, a spatial index or other context): lives in
+  `src/crosswalk/features/`.
+
+Then, for either kind:
+
+1. **Add to config.py** (single source of truth for the 83):
    - Add to `FEATURE_CATEGORIES` dict under the appropriate category
    - `FEATURE_COLUMNS` is derived automatically from `FEATURE_CATEGORIES`
    - Add to `SEMANTIC_FEATURES` if it's a name/class feature
 
-2. **Compute the feature** in `src/crosswalk/features/` (geometric.py, semantic.py, etc.)
-   - See **Performance Requirements** below for vectorization/numba rules
+2. **Compute the feature** (see **Performance Requirements** below for vectorization/numba rules)
 
 3. **Wire it through compute.py**:
    - Add to `compute_pair_features()` return dict
    - Add to `_get_error_features()` with a sensible default
 
-4. **Backfill existing labels**: the feature store is snapshot-pinned (every partition has a `snapshot.json`), so recompute it from the snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
+4. **Bump `FEATURE_VERSION`** in `config.py`. Do this for any change to a feature's value, too.
+
+5. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
+
+6. **Rebuild the OSM-drift examples** (`labels/auto/osm_drift`) with the scripts in [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md). Backfill can't recompute them, and `crosswalk train` refuses them while their `feature_version` is stale.
+
+7. **Reship both models** (`crosswalk train --ship`, `crosswalk export-spark-model --ship`; needs Brad), then run `uv run python scripts/build_engine_examples.py` so `engine/examples/scored_pairs.json` matches. The shipped-model tests fail until the artifacts carry the new `FEATURE_VERSION`.
 
 **Automated verification:**
 - Run `pytest tests/unit/test_label_store.py` - this test ensures feature parity
@@ -136,12 +152,12 @@ See `compute_crossing_angle_features()` in `geometric.py` for a reference implem
 ## Feature Computation Architecture
 
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the full architecture including:
-- 83 features across 17 categories (source of truth: `config.py::FEATURE_COLUMNS`)
-- Three computation paths (ML inference, labeling UI, training)
-- Pre-computation table (what's pre-computed and why)
-- Missing value handling (NaN passthrough to XGBoost, inf capping)
-- Decision thresholds (ML scoring vs optimizer settings)
-- Test coverage matrix for consistency
+- the engine's 34 pair-local features and the 83 of the lab's model (source of truth: `config.py::FEATURE_COLUMNS`)
+- three computation paths (ML inference, labeling UI, training)
+- the pre-computation table (what's pre-computed and why)
+- missing value handling (NaN passthrough to XGBoost, inf capping)
+- link picking and every threshold
+- the test coverage matrix for consistency
 
 ### Coverage Asymmetry
 
@@ -207,6 +223,84 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 - **Never changed:** verdicts, ids and stored geometry. Parked pairs stay in the labels and are reported separately.
 - **Target reclassification:** if a target file has a `crosswalk data reclassify` handler, reclassify a *copy* of the target files before building the snapshot, and point `--labels` at a scratch copy. Reclassify also rewrites `labels/data`, which must stay as it was at labeling time.
 
+## Train and evaluate
+
+```bash
+uv run crosswalk eval --scheme loro                        # leave one region out: the headline
+uv run crosswalk eval --scheme lodo --feature-set spark    # the engine's 34 features
+uv run crosswalk train                                     # writes data/models/, not the shipped model
+uv run crosswalk eval --model data/models/matcher_model_combined.joblib
+```
+
+- `eval --scheme` fits out-of-fold models on human labels only (no OSM-drift examples) and
+  writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
+  `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
+  from `src/crosswalk/evaluation/regions.toml`.
+- Every fold uses the 83-feature model's default parameters (`DEFAULT_XGB_PARAMS`), also with
+  `--feature-set spark`. To compare parameter sets, call
+  `crosswalk.evaluation.harness.run_oof(..., params=...)` from Python.
+- Compare numbers only within one split-manifest version and one label set
+  (`manifest_version`, `labels_sha256` in `summary.json`). Use `paired_cluster_bootstrap`
+  for an A/B on the same out-of-fold rows.
+- `eval --model` scores a trained model on its own training-time holdout. It refuses a model
+  refit on all labels (any `--ship` or `--refit-full` artifact, so every shipped model), which
+  has no holdout, and prints its recorded holdout metrics instead.
+- Judge models on wrong matches first (roadmap decision 2026-12-07): read MCC and no-match F1,
+  and count the wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1.
+- For anything that changes which links are picked, also run the stitch gate (below).
+
+## Each new Overture release
+
+Labels are tied to the release their features were computed from (snapshot S1 is release
+2026-11-18.0). To move to a new release:
+
+1. **Fetch** the new release's Overture segments and connectors for every labelled dataset, in
+   a directory of their own. `crosswalk data fetch reference <dataset> --force -o <dir>`
+   fetches the latest release.
+2. **Build a snapshot:** `crosswalk snapshot build S2 --overture-dir <dir> --target-dir data/raw`
+   (writes `data/snapshots/S2/`). Reclassify a copy of the targets first if a dataset has a
+   `crosswalk data reclassify` handler (see "Label migration" above).
+3. **Migrate the labels:** `crosswalk snapshot migrate data/snapshots/S2`. Each pair is
+   carried, re-id'd or parked; the counts and reasons are in `labels/migrations/S2.json`. The
+   move to S1 carried 5,116 of 5,578 pairs, re-id'd 3 and parked 459, mostly because the
+   Overture segment was gone (296) or redrawn (125) (`labels/migrations/S1.json`).
+4. **Backfill:** `crosswalk backfill --snapshot data/snapshots/S2 --include-agent`.
+5. **Optionally retrain** on the new snapshot: rebuild the OSM-drift examples if their inputs
+   changed, reship both models (needs Brad), then `scripts/build_engine_examples.py`. Compare
+   harness numbers before and after; they are on different label sets, so check
+   `labels_sha256`.
+
+Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored geometry. They
+get no features and are left out of training and evaluation until someone re-verifies them;
+there is no review queue for that yet.
+
+## Tuning a dataset's prune floor
+
+The confidence-drop prune (ARCHITECTURE.md, "Link picking") only applies to datasets in
+`resolver_prune_overrides`. To add one, tune its floor first (the #284 recipe, from the old
+scaling roadmap's M2):
+
+1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and an entry in
+   `mbench/datasets.toml`.
+2. For each candidate floor, stitch with that floor and score it. Run this in a checkout that
+   has the dataset under `data/` (the mbench adapter runs `uv run crosswalk stitch <dataset>`
+   in the repo it was installed from). mbench has its own project, hence `--project mbench`.
+   The floor is read from the environment; `0` means keep everything:
+
+   ```bash
+   MATCHER_RESOLVER_PRUNE_OVERRIDES='{"<dataset>": 0.90}' \
+       uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml
+   ```
+
+3. Pick the floor with the best filtered edge-F1 and group exact match, and confirm it beats
+   keeping everything. Since 2026-12-07, prefer the floor with fewer wrong links over one
+   with more links found.
+4. Add `{"<dataset>": <floor>}` to `resolver_prune_overrides` in `config.py`, and record the
+   numbers in the PR.
+
+A floor tuned with one model goes stale with the next: Boston's 0.96 was rechecked after the
+OSM-drift examples, Seattle's 0.90 wasn't.
+
 ## Change Tracking
 
 ### Before/After Comparison for PRs
@@ -253,7 +347,7 @@ vs `labels/stitching/`), which pair-level F1 does not measure:
 # Fresh output for an armed dataset, then gate it (nonzero exit on regression)
 uv run crosswalk stitch us_boston_streets \
     -m xgboost -o data/output/us_boston_streets_bridge.parquet
-uv run mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
+uv run --project mbench mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
 ```
 
 The gate lives at benchmark time (not unit CI) because it needs `data/output`,

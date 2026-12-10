@@ -9,7 +9,7 @@ jar (+ transitive deps) from Maven Central and manages the JDK. There is **no
 GraphHopper server** — the engine is embedded in that one JVM process.
 
 It pilots the same **path-based formulation** as Meili (see ``meili.py`` and
-``docs/EVAL_ROADMAP.md``): each local target segment is densified into a synthetic
+``research/history/EVAL_ROADMAP.md``): each local target segment is densified into a synthetic
 GPS trace and map-matched onto the Overture-derived routable graph; the matched
 reference-edge sequence *is* the segment↔GERS correspondence set, which handles
 segmentation mismatch natively. Running a *second, independent* map-matcher over

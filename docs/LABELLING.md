@@ -1,0 +1,202 @@
+# Labelling
+
+How crosswalk's stitching labels are stored, scored and produced, including the LLM panel
+that proposes some of them. Pair labels (`labels/human`, match / no_match / unsure per
+candidate pair) are described in [DEVELOPMENT.md](DEVELOPMENT.md) ("Label storage
+architecture") and their rules in [MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md).
+Label rows are curated ground truth: see [`AGENTS.md`](../AGENTS.md) before changing any.
+
+This material moved here from `ARCHITECTURE.md` on 2026-12-10, unchanged apart from module
+names. The panel sections describe the panels as they were when written; the code in
+`src/crosswalk/agent_labeling/stitch_runner.py` is the reference for the current ones.
+
+## Stitching labels
+
+`/stitching-review` curates M:N group edge selections into
+`labels/stitching/dataset=*/data.csv` (see `labeling/stitching_store.py`). Schema:
+
+| Column | Meaning |
+|--------|---------|
+| `group_id` | Deterministic group hash (ref/target id sets) |
+| `dataset_id` | Dataset partition |
+| `selected_edges` | JSON `[{ref_id, target_id}, ...]` — the endorsed pair set (empty for set rows) |
+| `match_type` | `1:1` / `1:N` / `N:1` / `M:N` |
+| `num_refs`, `num_targets` | Segment counts (membership sizes for set rows) |
+| `labeler` | Reviewer id; `panel_*` = LLM-panel auto-accept (non-human) |
+| `labeled_at`, `session_id` | Provenance (`session_id = deanchored_v1` marks de-anchored reviews) |
+| `label_semantics` | `pair` (default) or `set` |
+| `ref_ids`, `target_ids` | Set-label membership as JSON id arrays (empty for pair rows) |
+| `notes` | Optional reviewer note |
+| `adjudication_scope` | `membership`, `exact_resolution`, `exact_identity`, `reject_all`, or `partial_identity` (in-progress pairwise-wizard save: `edge_dispositions` covers only a subset of the candidate universe, all other fields are preserved from the prior row, and the group stays queued — never a completed review) |
+| `edge_dispositions` | JSON per-candidate decisions: resolution `keep`/`drop` plus identity `match`/`no_match`/`unsure` |
+
+**Pair vs set semantics.** A **pair** label's `selected_edges` is the authoritative
+per-pair truth the reviewer endorsed — used for explicit option-card
+ratifications and for the LLM panel's exported consensus. A **set** label records
+only that *these refs and these targets form one matched group*: the reviewer
+asserted MEMBERSHIP, not individual pairings (the mobile UI makes per-pair
+adjudication impractical). Manual and de-anchored submits therefore record a set
+label — membership in `ref_ids`/`target_ids`, `selected_edges` empty — rather
+than expanding the active pill cross-product into pairs the reviewer never
+adjudicated.
+
+The ordinary UI remains intentionally lightweight. Reviewers can opt into an
+**exact-edge** confirmation step, which records both the resolver decision
+(keep/drop) and the pair matcher's physical-identity decision for each displayed
+candidate. `crosswalk data stitch-pairwise-revisit --labeler <name>` builds the
+special `__pairwise__` queue from that reviewer's prior, still-current decisions
+and preselects their former resolution so this information can be backfilled
+quickly. A dropped resolver edge is not implicitly a pairwise `no_match`: it can
+still represent the same physical feature but be redundant in the global
+resolution, so identity is always recorded separately.
+
+Loaders default a missing/blank `label_semantics` to `pair` (NaN-safe), so CSVs
+predating these columns read as ordinary pair labels; the columns migrate lazily
+on the next save. Historical cross-product manual labels are converted to set
+semantics with `crosswalk data stitch-reinterpret-sets` (uses the shared
+`agent_labeling.xprod` cross-product detector; panel rows and non-artifact
+ratifications are left untouched; idempotent, with a `.csv.bak` backup).
+
+**Eval.** Pair labels are scored on edge-level precision/recall/F1 and exact
+match (the stitch gate's enforced metrics). Set labels are excluded from those
+pools and scored on membership exact-match / boundary precision / coverage — see
+[BENCHMARKING.md](BENCHMARKING.md) "Stitch-level quality gate". The scoring core is shared between
+`crosswalk.agent_labeling.stitch_eval` and the matcher-free `mbench.eval.stitch_metrics`,
+parity-guarded by `tests/unit/test_mbench_set_metric_parity.py`.
+
+**Drift-aware review queue.** `group_id` is a content hash of the exact
+ref/target id sets, so regenerating the optimizer output re-mints ids for
+already-reviewed geometry — an exact-id "already reviewed" filter would re-queue
+a relabeled group as brand new (the Bogotá `3c3e6853` → `8e32a935` case).
+`labeling/stitch_coverage.py` classifies every current group against the
+dataset's labels using the SAME drift mapping eval/rekey use
+(`stitch_eval.recover_labeled_groups`: pair labels by selected-edge overlap, set
+labels by membership overlap, #354 deterministic tie-break). Semantics per
+current group G and mapped label L (kept membership = set-label
+`ref_ids`/`target_ids`, or pair-label edge endpoints ∪ id columns):
+
+| Coverage | Rule | Queue behavior |
+|----------|------|----------------|
+| Exact id | L's `group_id` survives verbatim | Reviewed → excluded (pre-drift behavior, id-stable paths unaffected) |
+| Full | G.refs ⊆ L.kept_refs AND G.targets ⊆ L.kept_targets | Reviewed → excluded (re-review would be a mechanical re-approve) |
+| Partial | maps, but G has members outside L's kept universes | Queued with `prior_label` delta (banner, kept ∩ current prefill, new-member pill flags) |
+| None | no label maps | Queued as before |
+
+Applied at batch build (`cli/data.py::_generate_stitch_batch_for_dataset`),
+serve time (`web/services.py::get_unreviewed_stitch_groups`, per owning dataset
+in the `__all__` queue, recomputed fresh each request), and the agent panel feed
+(`crosswalk agent stitch-batch`; `--calibration` lifts the exclusion for
+deliberate ground-truth waves). A merged group covered only by the UNION of
+several labels is never auto-excluded — one label must fully cover it.
+
+## Panel v5: the quad composition and the quorum consensus rule
+
+The consensus panel (`crosswalk agent stitch-run`, `agent_labeling/stitch_runner.py`)
+runs each voter through its own CLI. The blessed **v5 default** (2026-07-10) is the
+four-seat quad: `claude`/claude-opus-4-8 (medium) + `codex`/gpt-5.6-terra (medium)
++ `kimi`/Kimi K2.6 + `muse`/Muse Spark 1.1. Across the named panel
+configurations, three logical seats use the **opencode** transport, each under
+its OWN provider name: Kimi (provider name
+`kimi`, `openrouter/moonshotai/kimi-k2.6`, via opencode's native OpenRouter auth
+stored by `opencode auth`); the residual v3-era Qwen voter (provider name
+`opencode`, `openrouter/qwen/qwen3-vl-235b-a22b-instruct`; only in the
+`v3-candidate`/`no-agy` panels); and the Muse voter (provider name `muse`,
+`meta/muse-spark-1.1`, Meta's OpenAI-compatible developer API).
+
+**Quorum consensus rule (v5).** `compute_consensus` auto-accepts when **all
+valid (non-abstaining) votes agree and at least 3 are valid**
+(`agree == n_valid >= 3`), replacing the pre-v5 `agree == len(votes)` rule under
+which a single abstention (e.g. a voter timeout) blocked an otherwise-clean
+3-of-4 agreement. The two accept tiers stay distinguishable end-to-end: a full
+4/4 accept is `unanimous` (labeler `panel_unanimous_v5`), a 3-of-4 accept over
+an abstention is `quorum` (route reason `quorum`; labeler `panel_quorum_v5`).
+The analogous `quorum_none` remains human review because NONE can also mean no
+exact offered option or insufficient evidence; only a human-confirmed empty
+selection becomes reject-all truth. A recomposed decomposed group with ANY
+quorum-accepted sub-verdict mints
+`panel_quorum_decomposed_v5`). Quorum forgives **abstention only, never
+disagreement** — a dissenting valid vote still routes to human review — and the
+size / class-consistency / low-confidence gates all still apply on top,
+evaluated over the valid votes. For any 3-voter panel (v2/v3/v4 re-runs) the
+rule is routing-identical to the old one (all-valid agreement at quorum IS full
+unanimity with 3 voters; an abstention drops below quorum), proven by an
+exhaustive old-vs-new sweep in `tests/unit/test_stitch_agent.py`. The pre-v5
+`abstention` route reason is retired from live routing (its case now
+auto-accepts as `quorum`) but kept in `panel_routing` so historical
+consensus.csv rows keep deriving and rendering faithfully.
+
+**Each opencode-transport seat carries its own provider name (`kimi`, `muse`, and
+the residual `opencode`/Qwen), not the shared transport name.** The provider string
+is a keying field in several places (vote-provenance dedupe on
+`(source_batch, group_id, provider)`; the panel monitor's per-voter stats; the
+`provider=letter` minority strings; the resume-consistency provider-set check; the
+`--*-model` CLI overrides). The v5 quad seats **both** Kimi and Muse,
+so a shared name would put two indistinguishable voters in one wave (collapsed
+provenance rows = silent vote loss, pooled monitor stats, an ambiguous `--*-model`).
+Distinct names keep every voter addressable; each invoker is resolved via
+`_INVOKERS["kimi" | "muse" | "opencode"] -> invoke_opencode`, and the `--agent`
+threading keys on the resolved invoker (not the name) so Muse still gets its
+tool-less `vote` agent. `--kimi-model` / `--muse-model` pin Kimi / Muse; the kept
+`--opencode-model` now targets only the residual Qwen seat.
+
+Historical panels stay addressable for reproduction: `v4` (the former 3-seat
+default: claude + codex/gpt-5.6-terra + kimi), `v3`/`v2` (claude + codex + agy),
+`v3-candidate`, `no-agy`, `v4-candidate` (the #397 validation composition), and
+`meta-candidate` (the v4 trio with kimi **swapped** for muse — superseded by v5,
+which seats both). `quad-candidate` is now an alias of the v5 default: it was
+the calibration composition that recorded the 2026-07-10 quad wave (53 groups /
+212 ballots) whose replay motivated the quorum rule — muse posted the top exact
+accuracy (~67% vs claude 65 / codex 63 / kimi 57) with 0/53 abstains at
+~$0.03/vote, with a monitored recall-leaning A-bias that the consensus rules
+structurally contain (a dissent only blocks auto-accept; it never mints).
+Non-blessed compositions are still refused by the `stitch-export`
+`(provider, model)` gate without `--allow-nonstandard-panel` and never mint a
+blessed labeler.
+
+The opt-in `v6-candidate` is the lean three-seat Claude + Codex + Muse panel;
+it removes Kimi but is not the default and remains nonstandard until its
+human-labeled calibration gate passes. Its era identity binds both the exact
+voter roster and `MATCHING_RUBRIC_VERSION`. Pre-rubric canaries with the same
+roster are deliberately era-less: they must be regenerated and rerun under the
+current rubric, not stamped as v6 after the fact. The
+`v6-agy-calibration`/`v6-flex-calibration` panels add a route-provenanced Gemini
+seat for experiments only; Gemini is not part of the v6 production candidate.
+
+The follow-up `v7-candidate` keeps the same lean Claude + Codex + Muse family
+mix but returns Codex to `gpt-5.6-sol` and uses high effort for all three seats
+(Muse's actual high-reasoning setting remains pinned in `opencode.json`). V7 is
+a new provenance era, not an in-place edit of v6: v6 remains reproducible as
+the Terra/medium breadth-wave roster. Like v6, v7 remains nonstandard until its
+canonical-rubric replay is manually reviewed and explicitly promoted.
+
+Setup (no machine-level config required):
+
+- **Provider**: a project-level [`opencode.json`](../opencode.json) at the repo
+  root defines a custom `meta` provider (`@ai-sdk/openai`,
+  `baseURL: https://api.meta.ai/v1`). The OpenAI SDK adapter is required because
+  Muse reasoning uses the Responses API; `@ai-sdk/openai-compatible` does not
+  expose that method. opencode resolves this config by walking up from the
+  working directory to the Git root, so it is picked up automatically when
+  `stitch-run` is invoked from the repo. The API key is referenced via
+  `{env:META_API_KEY}` — **never inlined**. `META_API_KEY` (in `.env`) is loaded
+  into the process environment by `crosswalk`'s `load_dotenv()` and inherited by
+  the opencode subprocess.
+- **Tool-less `vote` agent**: `opencode.json` also defines a model-agnostic `vote`
+  agent with all tools disabled. Under opencode's default `build` agent a voter
+  burns its turn on (auto-rejected) `ls`/`cat`/`read` tool calls instead of
+  answering — a voter with the evidence-pack PNGs already force-attached needs no
+  tools. **Both** the `OPENCODE_KIMI` and `MUSE` specs set `opencode_agent="vote"`,
+  threaded to `invoke_opencode` as `--agent vote`. Kimi was moved onto `vote` after
+  the 2026-07-10 quad-candidate calibration wave, where it timed out (480s) on 7/30
+  groups under `build` — its successful votes ran a median 37s / max 172s (bimodal
+  answer-fast-or-stall-forever, not slow thinking) — while Muse on the same
+  transport and identical packs had 0/30 timeouts (median 19s) under `vote`. The
+  `--agent` threading keys on the resolved invoker, so this is invocation plumbing
+  only: the export gate keys voter identity on `(provider, model)` pairs, leaving
+  the blessed composition unchanged. The residual v3-era Qwen seat passes no
+  agent and is byte-identical to before this knob existed.
+- **Output budget**: Muse emits hidden reasoning tokens; a low output budget
+  truncates its JSON mid-object (`finish_reason: "length"`, `content: null`). The
+  `muse-spark-1.1` model entry sets a generous `limit.output` (32000), and the
+  spec carries a 480s timeout (reasoning runs long on large packs; `--timeout`
+  still overrides).

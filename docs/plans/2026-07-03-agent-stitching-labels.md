@@ -15,7 +15,7 @@ plus a rubric strengthening, but the 3 audited failures are same-mode vehicular
 reject-alls — the gate catches 0/3 and demotes 0/30 candidates on this batch
 (see the "Phase 2 audit outcome" section). Export decision deferred to a
 mini-audit of the multi-edge M:N survivors. Companion to
-[EVAL_ROADMAP.md](../EVAL_ROADMAP.md) step 1 and
+[EVAL_ROADMAP.md](../../research/history/EVAL_ROADMAP.md) step 1 and
 [2026-02-21-stitch-eval-design.md](2026-02-21-stitch-eval-design.md).
 
 ## Problem

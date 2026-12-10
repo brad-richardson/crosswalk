@@ -1,6 +1,6 @@
 # Bridge-Table Factory (`crosswalk factory`)
 
-Milestone **M4** of [SCALING_ROADMAP.md](SCALING_ROADMAP.md): batch, versioned,
+Milestone **M4** of the old [scaling roadmap](../research/history/SCALING_ROADMAP.md): batch, versioned,
 resumable stitching of many local datasets to Overture. The factory produces
 quality-annotated `local_id ↔ GERS` bridge tables (plus curated M:N stitching
 groups) laid out per Overture release, with per-dataset manifests that drive

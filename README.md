@@ -37,7 +37,7 @@ Crosswalk determines which local segments correspond to Overture GERS segments, 
 
 The conflation pipeline has two stages. See [docs/MATCHING_MERGING_RULES.md](docs/MATCHING_MERGING_RULES.md) for the full canonical ruleset, and [docs/AMBIGUOUS_CASES.md](docs/AMBIGUOUS_CASES.md) for pairs where the answer is unclear or depends on the use.
 
-1. **Stitch** (`crosswalk stitch`) — Candidate generation, feature computation, ML pair scoring, and M:N optimization. Pair matching is intentionally recall-biased (over-matching is acceptable). Graph-level resolution *(planned)* will add junction consistency enforcement, conflict resolution, and confidence promotion/demotion based on neighborhood context. ([Section 1](docs/MATCHING_MERGING_RULES.md#section-1-pair-matching-rules-pure-identity), [Section 2](docs/MATCHING_MERGING_RULES.md#section-2-graph-level-resolution-planned))
+1. **Stitch** (`crosswalk stitch`) — Candidate generation, feature computation, ML pair scoring, and link picking (M:N grouping by default, or interval assignment). A wrong link is much worse than a lost one ([roadmap](docs/ROADMAP.md), decision of 2026-12-07), so short or doubtful links are dropped and thresholds are judged on wrong matches first. Pair *labels* still record physical identity only: a short overlap of the same road is labelled a match, and the link step decides whether to keep it. Graph-level resolution with junction consistency is *planned*, not built. ([Section 1](docs/MATCHING_MERGING_RULES.md#section-1-pair-matching-rules-pure-identity), [Section 2](docs/MATCHING_MERGING_RULES.md#section-2-graph-level-resolution-planned))
 
 2. **Merge** *(Planned)* — Integrates accepted matches into the base network. Geometry replacement, attribute transfer, net-new gating. ([Section 3](docs/MATCHING_MERGING_RULES.md#section-3-merging-rules-network-integration))
 
@@ -67,13 +67,13 @@ Matching is constrained by the segment's role in the network.
 | Same road, different names | Match | Names are a signal, not a requirement |
 | Opposite carriageways of divided road | No Match | Different physical traveled ways, even if part of the same road |
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
-| Short overlap at intersection | Match, except the next row | Same traveled way; over-matching is acceptable — graph-level resolution resolves |
+| Short overlap at intersection | Match, except the next row | Same traveled way. The link step usually drops it when it covers under half of each line (a tenth for two foot or cycle ways) and under 5 m ([details](docs/ARCHITECTURE.md#short-links)) |
 | Overlap only because the same junction is drawn a few metres apart | No Match when under 10 m and under half of both lines | The two lines are neighboring blocks |
-| Short colinear overlap near node | Match | Same traveled way for that subsegment; graph-level resolution resolves |
+| Short colinear overlap near node | Match | Same traveled way for that subsegment; the same short-link rule applies to the link |
 
 ### Intersection Rule
 
-Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, it is a match regardless of length, except for the shifted junction above. Pair matching is intentionally recall-biased — over-matching is acceptable because the graph-level resolution stage resolves false positives.
+Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, the pair is labelled a match regardless of length, except for the shifted junction above. That is a labelling rule. The links crosswalk outputs lean the other way: a wrong link costs more than a lost one, so the link step drops short pieces (the rule in the table above) rather than keep them for a later stage.
 
 ### M:N Matching
 
@@ -95,8 +95,7 @@ flowchart TB
         D --> E[Generate Candidates<br/>Spatial indexing + filters]
         E --> F[Compute 83 Features<br/>Geometric, semantic, topological]
         F --> G[Score with XGBoost]
-        G --> H[Graph-Level Resolution]
-        H --> I[Optimize M:N Matches<br/>components + greedy assignment]
+        G --> I[Pick Links<br/>M:N grouping or interval assignment]
         I --> J{Quality<br/>Acceptable?}
     end
 
@@ -159,9 +158,9 @@ For a *configured* dataset (YAML in `datasets/`) with labeling and retraining:
 # 1. Fetch all data (target + Overture reference) for a dataset
 crosswalk data fetch all us_boston_streets
 
-# 2. Run matching (uses the bundled pretrained model by default)
-crosswalk stitch data/raw/us_boston_overture_segments.parquet data/raw/us_boston_streets.parquet \
-    -m xgboost -o data/output/us_boston_streets_bridge.parquet
+# 2. Run matching (uses the bundled pretrained model by default;
+#    writes data/output/us_boston_streets_bridge.parquet)
+crosswalk stitch us_boston_streets
 
 # 3. If match quality needs improvement, label more examples (auto-discovers datasets)
 crosswalk ui
@@ -272,9 +271,15 @@ The shipped model uses 83 features for each candidate pair across 17 categories 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete feature reference and computation architecture.
 
 ```bash
-crosswalk stitch data/raw/us_boston_overture_segments.parquet data/raw/us_boston_streets.parquet \
-    -m xgboost -o data/output/us_boston_streets_bridge.parquet
+crosswalk stitch us_boston_streets                     # a configured dataset
+crosswalk stitch us_boston_streets -p precision        # keep only links with confidence >= 0.7
+crosswalk stitch -r ref.parquet -t my_roads.parquet -o bridge.parquet   # any two files
 ```
+
+`-p` picks a stitch profile: `recall` writes every match and review row link picking returns,
+`balanced` (the default) drops rows below 0.5 confidence, `precision` below 0.7. Pass a dataset name when
+you can: the per-dataset prune (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)) only runs
+for a named dataset.
 
 ### Step 3: Labeling Loop
 
@@ -324,10 +329,13 @@ crosswalk class discover data/raw/new_dataset.parquet \
 |---------|-------------|
 | `crosswalk stitch` | Run the stitch pipeline (pair matching + M:N optimization) |
 | `crosswalk fetch-overture` | Fetch Overture road segments for a bbox (or `--clip-target`), no dataset YAML needed |
-| `crosswalk train` | Train ML model on labeled data (optional — a pretrained model is bundled) |
+| `crosswalk train` | Train the 83-feature model on labeled data (optional — a pretrained model is bundled; `--ship` rebuilds the bundled one) |
+| `crosswalk export-spark-model` | Train and export the engine's 34-feature model (`--ship` rebuilds the bundled one) |
 | `crosswalk eval` | Grouped out-of-fold evaluation with `--scheme` (`loro` is the headline), or score an existing model on its holdout with `--model` |
-| `crosswalk backfill` | Recompute features for labeled pairs |
-| `crosswalk snapshot build/verify` | Pin the data label features are computed from (`backfill --snapshot`) |
+| `crosswalk backfill` | Recompute features for labeled pairs (`--snapshot` to compute them from a pinned snapshot) |
+| `crosswalk snapshot build/verify/migrate` | Pin the data label features are computed from, and map labels onto a new snapshot (carry, re-id or park) |
+| `crosswalk blocking-recall` | Measure how many labelled matches survive candidate generation |
+| `crosswalk train-resolver` | Experimental: train the learned M:N edge selector (not used in production) |
 | `crosswalk ui` | Launch web UI (labeling, label review, integration QA) |
 | `crosswalk version` | Show version information |
 
@@ -353,6 +361,11 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | **class** | `class discover` | Discover class mappings |
 | | `class update-mappings` | Derive class mappings from labelled matches |
 | | `class suggest-mapping` | Suggest initial class mappings by keyword |
+| **factory** | `factory run` | Stitch many datasets, versioned and resumable |
+| | `factory reoptimize` | Re-run link picking from cached scores (~2 s) |
+| | `factory delta` | Report GERS match churn between two factory releases |
+| | `factory publish` | Assemble and sync the public bridge-table tree |
+| | `factory status` | List factory releases and per-dataset summaries |
 | **agent** | `agent batch` | Generate candidates for agent labeling |
 | | `agent run` | Run agent on batch |
 | | `agent import` | Import agent labels from CSV |
@@ -369,9 +382,13 @@ src/crosswalk/
 ├── fetch/              # Data fetching (Overture, OSM, ArcGIS)
 ├── features/           # Feature computation (geometric, semantic, topological)
 ├── blocking/           # Candidate generation via spatial indexing
-├── matching/           # Matching algorithms (ML, optimizer)
+├── matching/           # 83-feature model (ml.py), grouping optimizer, interval assignment
 ├── pipeline/           # End-to-end pipeline orchestration
 ├── resolution/         # Bridge file generation
+├── resolver/           # Experimental learned M:N edge selector (research only)
+├── evaluation/         # Grouped evaluation harness (crosswalk eval --scheme)
+├── factory/            # Batch, versioned stitching of many datasets (crosswalk factory)
+├── _model/             # Shipped models: 83-feature joblib, Spark model + manifest
 ├── topology/           # Network topology reconstruction
 ├── labeling/           # Label, feature, and data stores
 ├── datasets/           # Dataset configuration & discovery
@@ -385,8 +402,9 @@ src/crosswalk/
 ├── agent_labeling/     # AI agent labeling batch generation
 └── utils/              # Shared utilities
 
-engine/                 # crosswalk_engine: alignment, 34 pair-local features, Spark-model scoring (self-contained)
-│   └── examples/       #   Example scored pairs that copies of the engine check against
+engine/                 # crosswalk_engine: alignment, 34 pair-local features, Spark-model scoring, link picking (self-contained)
+│   └── examples/       #   Example scored pairs and picked links that copies of the engine check against
+eval/manifests/         # Frozen fold assignments for crosswalk eval --scheme
 datasets/               # YAML dataset configs (us_boston_streets.yaml, etc.)
 labels/                 # Normalized training labels
 │   ├── human/          #   Human labels (metadata CSV)
@@ -394,9 +412,11 @@ labels/                 # Normalized training labels
 │   ├── features/       #   Computed features (Parquet)
 │   ├── data/           #   Raw pair data & geometries (Parquet)
 │   ├── stitching/      #   Curated M:N group edge selections (CSV)
+│   ├── migrations/     #   How labels map onto each pinned snapshot (snapshot migrate)
+│   ├── snapshots/      #   Manifests of the pinned snapshots
 │   └── auto/           #   Automatic training examples, not human labels (Parquet)
 docs/                   # Architecture docs, dataset ingestion guide, benchmarks
-research/               # Point-in-time research documents; finished one-off scripts in research/scripts/
+research/               # Point-in-time research documents; finished one-off scripts in research/scripts/, superseded plans in research/history/
 ```
 
 ## Add your city
@@ -432,8 +452,8 @@ pytest tests/
 # (tests/performance/conftest.py); run them serially:
 pytest tests/performance -n0
 
-# Format and lint
-ruff format src/ tests/ && ruff check src/ tests/
+# Format and lint (CI lints the whole repo)
+ruff format . && ruff check .
 ```
 
 See [AGENTS.md](AGENTS.md) for development workflow and commit conventions, and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the feature addition checklist.

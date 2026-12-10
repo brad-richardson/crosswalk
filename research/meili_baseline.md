@@ -6,7 +6,7 @@
 
 This records the first Valhalla **Meili** (map-matching) baseline in `cbench` and
 reads it as a **pilot of the path-based-formulation bet** in
-`docs/EVAL_ROADMAP.md` (§Architecture assessment #3):
+`research/history/EVAL_ROADMAP.md` (§Architecture assessment #3):
 
 > Only if entity-level eval shows a formulation ceiling: consider path-based
 > map-matching (snap the local network onto Overture as continuous paths,

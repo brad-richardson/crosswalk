@@ -1,15 +1,15 @@
 # Benchmarking Guide
 
-This guide explains how to benchmark matcher against external tools like Hootenanny using `mbench`.
+This guide explains how to benchmark crosswalk against external tools like Hootenanny using `mbench`.
 
 ## mbench CLI
 
-`mbench` is the standalone benchmarking harness in `matcher/mbench/`. It runs conflation tools and evaluates their output against human-labeled ground truth.
+`mbench` is the standalone benchmarking harness in `mbench/`. It runs conflation tools and evaluates their output against human-labeled ground truth.
 
 ### Installation
 
 ```bash
-cd matcher/mbench
+cd mbench
 uv pip install -e ".[hootenanny,dev]"
 ```
 
@@ -19,7 +19,7 @@ uv pip install -e ".[hootenanny,dev]"
 the common case needs only a tool and a dataset name:
 
 ```bash
-# Run matcher on a dataset (reference/target/labels come from datasets.toml)
+# Run crosswalk on a dataset (reference/target/labels come from datasets.toml)
 mbench run crosswalk us_boston_streets -c mbench/datasets.toml
 
 # Run every configured dataset
@@ -33,7 +33,7 @@ mbench run crosswalk us_boston_streets \
 
 # Run Hootenanny on the same dataset. NOTE: --opt values are explicit overrides
 # and are CWD-relative, so `hoot_dir=../../hootenanny` assumes you are in
-# `matcher/mbench`. From the repo root use `--opt hoot_dir=../hootenanny`, or
+# `mbench/`. From the repo root use `--opt hoot_dir=../hootenanny`, or
 # pass an absolute path to be CWD-independent.
 mbench run hootenanny us_boston_streets -c mbench/datasets.toml \
     --opt hoot_dir=../../hootenanny
@@ -61,14 +61,14 @@ labels under `labels/human` and stitching labels under `labels/stitching`.
 Explicit `--labels`, `--reference`, `--target`, `--data-dir`, `--labels-dir`
 overrides are treated as CWD-relative (normal shell semantics).
 
-#### How the matcher adapter invokes matcher
+#### How the crosswalk adapter invokes crosswalk
 
-The matcher adapter shells out with `uv run crosswalk stitch <dataset> -r … -t …`,
-executed with its working directory set to the **matcher repo root** (auto-detected
+The crosswalk adapter shells out with `uv run crosswalk stitch <dataset> -r … -t …`,
+executed with its working directory set to the **crosswalk repo root** (auto-detected
 as the directory containing `src/crosswalk`). Running via `uv run` from the repo
 root means:
 
-- matcher does not need to be on your `PATH`, and
+- crosswalk does not need to be on your `PATH`, and
 - dataset/config discovery has a stable project root regardless of where you
   launched `mbench`. Production scoring itself uses the packaged bundled model
   unless an explicit model override is configured.
@@ -176,7 +176,7 @@ malformed, wrong-shape, or incomplete `selected_edges` values fail evaluation,
 with the offending row identified by index, `group_id`, and labeler.
 
 **Pair vs set labels.** Stitching labels carry a `label_semantics` column
-(`pair` or `set`; see ARCHITECTURE.md "Stitching labels"). Only **pair** labels
+(`pair` or `set`; see LABELLING.md "Stitching labels"). Only **pair** labels
 enter the edge-F1 / exact-match pools the gate enforces — a `set` label asserts
 only group membership, so scoring it per-pair would punish the optimizer against
 pairs no human endorsed. Set labels are reported separately on three components:
@@ -319,8 +319,8 @@ instead.
 > city network peaks high). A box with plenty of RAM (e.g. 64 GB) is comfortable.
 
 ```bash
-# Clone Hootenanny as a sibling to matcher
-cd /path/to/matcher/..
+# Clone Hootenanny as a sibling to crosswalk
+cd /path/to/crosswalk/..
 git clone https://github.com/ngageoint/hootenanny.git
 cd hootenanny
 

@@ -2,7 +2,7 @@
 
 The one *modern, actively maintained* external baseline in mbench (Hootenanny is a
 frozen 2018 image; naive is the floor). It pilots the **path-based formulation**
-bet from ``docs/EVAL_ROADMAP.md`` (§Architecture assessment #3): instead of
+bet from ``research/history/EVAL_ROADMAP.md`` (§Architecture assessment #3): instead of
 scoring candidate segment pairs, treat each local segment as a synthetic GPS
 trace and *map-match* it onto an Overture-derived routable graph. The matched
 edge sequence **is** the segment-correspondence set — which handles segmentation

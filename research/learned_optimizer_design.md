@@ -1,6 +1,6 @@
 # Learned group resolver — design (candidate-graph training + constrained decode)
 
-**Date:** 2026-07-06 · **Status:** design (M3 of `docs/SCALING_ROADMAP.md`), no code
+**Date:** 2026-07-06 · **Status:** design (M3 of `research/history/SCALING_ROADMAP.md`), no code
 **Prior rounds:** `research/learned_group_resolver_prototype.md` (round 1, PR #272) ·
 `research/learned_stitcher_round2.md` (round 2, 2026-07-05)
 

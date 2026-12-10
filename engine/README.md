@@ -116,6 +116,58 @@ unusable input. `tests/engine/test_examples.py` shows how to check against them.
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
 `tests/engine/test_link_examples.py`.
 
+## For whoever inherits this
+
+**What `probability` is.** The model's raw score passed through one isotonic map (the
+`calibration` knots in `spark_manifest.json`), fitted on out-of-fold scores of all human
+labels. `score_pairs` always applies it; the manifest's `calibration.applied: false` only
+says the booster's own output is uncalibrated. It is one global map. The 2026-12-06 ablation
+found that a global isotonic map barely helps when whole datasets are held out
+(leave-one-dataset-out), and that the best per-city thresholds ranged from 0.05 to 0.92
+(`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
+own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
+
+**What the model was trained on.** 4,976 human-labelled pairs from 33 datasets (road,
+sidewalk, cycleway and trail layers from 6 continents) against Overture segments
+(`training_metadata.refit` in the manifest). No automatic examples: the 1,287
+OSM-drift examples that crosswalk's 83-feature model trains on haven't been tested with these
+34 features. Feature version `2026-12-06.1`, features computed from the pinned snapshot S1
+(Overture release 2026-11-18.0). Details: `docs/SPARK_MODEL_CARD.md`.
+
+**How to retrain** (from a crosswalk checkout; reshipping needs the repo owner's approval):
+
+1. Only after a feature change: recompute the label features. The committed
+   `labels/features/` are already at the current `FEATURE_VERSION`, so a retrain on the same
+   labels can skip this. Recomputing needs the snapshot's data in `data/snapshots/S1`, which
+   isn't in git, and `data fetch` can't rebuild it: it always fetches the latest Overture
+   release, and S1 is 2026-11-18.0. Without it, move the labels to a new snapshot instead
+   (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
+   `backfill --snapshot`).
+2. `crosswalk export-spark-model --ship`: refits on all labels, writes `spark_model.json` and
+   `spark_manifest.json` into `src/crosswalk/_model/`, and regenerates the model card's
+   metrics. It refuses a tree with tracked changes.
+3. `uv run python scripts/build_engine_examples.py`, so `examples/scored_pairs.json` matches
+   the new model. `scripts/build_engine_link_examples.py` doesn't read the model; rerun it
+   after a change to `links.py`.
+
+**Versions.**
+
+| | Requirement | Where |
+|---|---|---|
+| Python | 3.11 or newer; CI runs the Spark tests on 3.11 | `pyproject.toml` |
+| Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
+| XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
+| Sedona | `>=1.9` here; crosswalk allows 1.7–1.9 and CI tests 1.9.0 | `spark` extra |
+
+Overture's transportation jobs run Sedona 1.7.2. `crosswalk_engine.spark` has not been tested
+with it.
+
+**What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
+`contract.FEATURE_NAMES`, or that was saved by a newer XGBoost (or another major version). It
+does not check the manifest's `feature_version`, so a manifest from another feature version
+with the same 34 names loads without an error. Check it yourself if you keep models apart
+from this code.
+
 ## Rules for changes
 
 - Import only within this package (with relative imports) and from the dependencies in

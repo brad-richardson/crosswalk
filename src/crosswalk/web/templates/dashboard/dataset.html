@@ -71,12 +71,12 @@
 <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <form hx-post="/dashboard/task/features" hx-target="#task-area" hx-swap="innerHTML">
         <input type="hidden" name="dataset" value="{{ dataset }}">
-        <button type="submit" class="action-btn">Regenerate Features</button>
+        <button type="submit" class="action-btn">Cache Features</button>
     </form>
     <form hx-post="/dashboard/task/features" hx-target="#task-area" hx-swap="innerHTML">
         <input type="hidden" name="dataset" value="{{ dataset }}">
         <input type="hidden" name="force" value="true">
-        <button type="submit" class="action-btn">Force Regenerate Features</button>
+        <button type="submit" class="action-btn">Recompute Feature Cache</button>
     </form>
 </div>
 

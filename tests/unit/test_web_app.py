@@ -163,3 +163,61 @@ class TestStaticFiles:
         response = client.get("/static/js/map.js")
         assert "htmx:afterSwap" in response.text
         assert "data-geometry" in response.text
+
+
+class TestDashboardTasks:
+    """The dashboard's buttons start CLI commands that exist."""
+
+    @pytest.fixture
+    def started(self, monkeypatch):
+        from crosswalk.web.routes import dashboard
+
+        commands: list[list[str]] = []
+
+        def fake_start(cmd, description):
+            commands.append(cmd)
+            return "task"
+
+        monkeypatch.setattr(dashboard, "_start_task", fake_start)
+        monkeypatch.setattr(dashboard, "list_datasets", lambda: ["us_boston_streets"])
+        return commands
+
+    @staticmethod
+    def _assert_cli_accepts(cmd: list[str]) -> None:
+        from typer.testing import CliRunner
+
+        from crosswalk.cli import app
+
+        assert cmd[:3] == ["uv", "run", "crosswalk"]
+        result = CliRunner().invoke(app, [*cmd[3:], "--help"])
+        assert result.exit_code == 0, f"{cmd} is not a crosswalk command: {result.output}"
+
+    def test_eval_runs_the_harness(self, client, started):
+        client.post("/dashboard/task/eval")
+        assert started == [["uv", "run", "crosswalk", "eval", "--scheme", "loro"]]
+        self._assert_cli_accepts(started[0])
+
+    @pytest.mark.parametrize("force", [False, True])
+    def test_features_caches_a_dataset(self, client, started, force):
+        data = {"dataset": "us_boston_streets"}
+        if force:
+            data["force"] = "true"
+        client.post("/dashboard/task/features", data=data)
+        expected = ["uv", "run", "crosswalk", "data", "cache", "us_boston_streets"]
+        assert started == [expected + (["--force"] if force else [])]
+        self._assert_cli_accepts(started[0])
+
+    def test_train_command_exists(self, client, started):
+        client.post("/dashboard/task/train")
+        self._assert_cli_accepts(started[0])
+
+    def test_no_backfill_task(self, client, started):
+        # Label features are snapshot-pinned; a plain backfill refuses them.
+        response = client.post("/dashboard/task/backfill")
+        assert response.status_code in (404, 405)
+        assert started == []
+
+    def test_admin_page_has_no_dead_buttons(self, client):
+        page = client.get("/dashboard/admin").text
+        assert "/dashboard/task/backfill" not in page
+        assert "/dashboard/task/eval" in page
