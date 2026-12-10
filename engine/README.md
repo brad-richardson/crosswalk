@@ -1,8 +1,9 @@
 # crosswalk_engine
 
-Decides whether a road is the same as an Overture segment, and where the two overlap.
+Decides whether a road is the same as an Overture segment, and where the two overlap, and
+then which pairs to link.
 
-Each result depends only on the two roads in the pair. There is no road network, spatial
+Each score depends only on the two roads in the pair. There is no road network, spatial
 index or file access, so pairs can be split across Spark workers in any way. Scoring a pair
 takes about 1 ms on one core.
 
@@ -24,8 +25,8 @@ score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 | road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true |
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
-and `spark.score_nearby_pairs` do the same from a table of roads and one of segments. What to
-accept, and which segment to pick when several match, is up to the caller.
+and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
+`links.pick_links` then picks which pairs become links (below).
 
 Things to know:
 
@@ -41,12 +42,53 @@ Things to know:
 - **The model must match the code.** Loading fails if the model expects other features, or
   was saved by a newer XGBoost.
 
+## Picking links
+
+Scoring judges each pair on its own. `pick_links` decides which pairs become links, so that
+each stretch of road gets its best segment:
+
+```python
+from crosswalk_engine.links import pick_links
+
+links = pick_links(scored, min_probability=0.5)  # the chosen rows, with a group column
+```
+
+`scored` is the scoring table with `score_pairs`'s columns filled in, and optionally
+`oneway` and `base_oneway`: `"forward"` or `"backward"` where a line is one-way along the
+overlap. The rules, in plain words:
+
+1. Each pair counts once, if its probability reaches the floor and it isn't a sliver
+   (a road end that only touches another road in a junction).
+2. An overlap that exists only because the two networks draw the same junction a few
+   metres apart isn't a link.
+3. A street that has a road segment doesn't also get the sidewalk beside it.
+4. Each stretch of a road gets one segment, except that a centreline may link to both
+   one-way carriageways of a divided road. Several parallel roads may link to one segment.
+5. Where segments compete, the set with the most aligned metres times probability (above the
+   floor) wins, solved exactly.
+6. A piece under 10 m gives way to a longer link on the same stretch of a segment.
+
+Things to know:
+
+- **The floor is your policy.** Crosswalk uses 0.5 with its 83-feature model. The
+  34-feature model's probabilities aren't on the same scale, so set the floor from your own
+  labels.
+- **It needs every candidate of an area at once**, because the rules compare pairs that share
+  a line or a junction. In Spark, group the scored pairs by area or tile and run it with
+  `applyInPandas`, not per pair. Links near a tile's edge can differ from a run over the whole
+  area.
+- **One projection per call.** The lines are projected to the UTM zone of the area's middle,
+  because the junction rules compare ends of different lines. Junctions are found among the
+  lines in the table, so pass every candidate, not only the likely ones. With lines already
+  in metres, `pick_links_in_metres` takes the networks directly.
+
 | Module | What it does |
 |---|---|
 | `scoring` | The entry point: a table of pairs in, probabilities and overlaps out |
+| `links` | Picks links among scored pairs of one area |
 | `spark` | Optional: finds nearby pairs with Sedona, and scores them on the workers |
 | `model` | Loads the model and calibrates its scores |
-| `projection` | Longitude and latitude to metres |
+| `projection` | Longitude and latitude to metres, per pair or per area |
 | `features` | Aligned pairs to a feature matrix |
 | `contract` | The 34 feature names, in model order |
 | `alignment` | Finds the overlap between two lines |
