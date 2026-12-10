@@ -97,6 +97,11 @@ city = "in_mumbai"
 country = "in"
 region = "south_asia"
 
+[datasets.in_thrissur_pmgsy_roads]
+city = "in_thrissur"
+country = "in"
+region = "south_asia"
+
 [datasets.jp_tokyo_emergency_roads]
 city = "jp_tokyo"
 country = "jp"
