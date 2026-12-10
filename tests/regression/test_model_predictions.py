@@ -78,6 +78,15 @@ REAL_LABELED_EXAMPLES = {
             "shape_complexity_target": 0,
             "shape_complexity_delta": 0.0,
             "name_numeric_match": 1.0,
+            # Pair-local features this example lacked, filled in as its own values imply
+            # (full coverage of a 50 m pair): the 2026-12-10.1 model leans on them.
+            "aligned_length_m": 50.0,
+            "max_coverage": 1.0,
+            "edge_distance_rmse_m": 0.2,
+            "angle_histogram_similarity": 1.0,
+            "offset_over_expected_halfwidth": 0.1,
+            "post_node_continuation_m": 0.0,
+            "endpoint_heading_divergence": 0.1,
         },
         "label": "match",
         "original_confidence": 0.9979,

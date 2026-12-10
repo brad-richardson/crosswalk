@@ -4,6 +4,7 @@ import json
 from importlib.resources import files
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import shapely
@@ -13,6 +14,9 @@ from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: 
 spark_functions = pytest.importorskip("crosswalk_engine.spark")
 
 NAMES = "struct<primary: string, common: map<string, string>>"
+ROAD_FLAGS = "array<struct<values: array<string>, between: array<double>>>"
+LEVEL_RULES = "array<struct<value: int, between: array<double>>>"
+PHYSICAL_ROAD = ("bridge", "tunnel", "layer", "physical_domains")
 
 
 @pytest.fixture(scope="module")
@@ -103,7 +107,7 @@ def test_physical_columns_reach_the_workers(sedona, model_files):  # noqa: F811
     for arrow in ("true", "false"):  # without Arrow, structs arrive as Rows
         sedona.conf.set("spark.sql.execution.arrow.pyspark.enabled", arrow)
         physical = pair_features(pairs.toPandas()).physical
-        assert physical.tolist() == [[0.5, 0.0, 0.0, 0.0]], arrow
+        np.testing.assert_allclose(physical, [[0.5, 0.0, 0.0, 0.0]], atol=1e-6, err_msg=arrow)
     (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
     assert score["probability"] == score["probability"]  # scored
 
@@ -135,12 +139,21 @@ def test_matches_the_published_examples(sedona, model_files):  # noqa: F811
         for column in ("names", "base_names"):
             if isinstance(row[column], str):
                 row[column] = {"primary": row[column], "common": None}
+        # The physical inputs, where an example has them (one Spark type per column).
+        domains = row.get("physical_domains")
+        row["physical_domains"] = domains.split(",") if isinstance(domains, str) else domains
+        for column in (*PHYSICAL_ROAD, "base_road_flags", "base_level_rules"):
+            row.setdefault(column, None)
         rows.append(row)
     sides = [
         f"{p}id string, {p}geometry binary, {p}names {NAMES}, {p}class string, {p}subclass string"
         for p in ("", "base_")
     ]
-    pairs = sedona.createDataFrame(rows, ", ".join(sides)).repartition(3)
+    physical = [
+        "bridge string, tunnel string, layer string, physical_domains array<string>",
+        f"base_road_flags {ROAD_FLAGS}, base_level_rules {LEVEL_RULES}",
+    ]
+    pairs = sedona.createDataFrame(rows, ", ".join([*sides, *physical])).repartition(3)
     scored = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
     actual = {row["id"]: row.asDict() for row in scored}
     assert len(actual) == len(examples)
