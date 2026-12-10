@@ -71,7 +71,7 @@ Matching is constrained by the segment's role in the network.
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
 | Crosswalk meets sidewalk at a corner | No Match | They share only the corner; a crosswalk-tagged line lying on a sidewalk-tagged one for most of its length is a match |
 | Short overlap at intersection | Match, except the next row | Same traveled way. The link step usually drops it when it covers under half of each line (a tenth for two foot or cycle ways) and under 5 m ([details](docs/ARCHITECTURE.md#short-links)) |
-| Overlap at a junction, split point or road end where each line has another counterpart that carries it on past the overlap | No Match | Consecutive pieces each have their own match. Under 10 m and under half of both lines only raises the question; where one line has no other counterpart, it is a match if the roles agree, the lines are in the same place and the overlap is that line's largest share ([MI-3](docs/MATCHING_MERGING_RULES.md#shift-overlaps-mi-3)) |
+| Overlap at a junction, split point or road end where each line has another counterpart that carries it on past the overlap | No Match | Consecutive pieces each have their own match. Under 10 m and under half of both lines only raises the question; where one line has no other counterpart, it is a match only if the roles agree, the lines are in the same place and the overlap is that line's largest share; a piece straddling a single node matches its clearly larger share, and neither when near-even ([MI-3](docs/MATCHING_MERGING_RULES.md#shift-overlaps-mi-3)) |
 | Short colinear overlap near node | Match | Same traveled way for that subsegment; the same short-link rule applies to the link |
 
 ### Intersection Rule
