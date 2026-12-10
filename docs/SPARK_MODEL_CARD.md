@@ -16,7 +16,9 @@ and are given for OSM ways only (engine README, "Bridges, tunnels and levels"); 
 they are missing and the model uses the other 34.
 
 **Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,985 human labels
-from 34 datasets, plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
+from 34 datasets (the feature-study holdout's 9 datasets included, after the reporting model
+was measured; the reserved `jp_sapporo_roads` excluded, as `RESERVED_HOLDOUT_DATASETS`
+always is), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on

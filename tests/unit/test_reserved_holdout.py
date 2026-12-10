@@ -77,7 +77,9 @@ def test_train_leaves_reserved_out_even_with_include_holdout(labels_dir, tmp_pat
 def test_ship_style_training_does_not_train_on_reserved(labels_dir):
     """`train --ship` and `export-spark-model` call train() with the holdout NOT excluded."""
     matcher = MLMatcher()
-    matcher.train(labels_dir=str(labels_dir), seed=7, refit_full=True, **FAST_XGB)
+    matcher.train(
+        labels_dir=str(labels_dir), seed=7, refit_full=True, exclude_holdout=False, **FAST_XGB
+    )
     meta = matcher.training_metadata
     assert set(meta["refit"]["counts"]["training_datasets"]) == {*DEV, HELD}
     assert RESERVED not in set(meta["counts"]["training_datasets"])
@@ -111,7 +113,11 @@ def test_repo_reserved_labels_are_never_loaded():
     labels = Path(__file__).parents[2] / "labels"
     if not (labels / "human" / f"dataset={RESERVED}" / "data.csv").is_file():
         pytest.skip("no labels for the reserved dataset in this checkout")
-    stored = LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
+    with pytest.raises(ValueError, match="reserved for the next holdout"):
+        LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
+    stored = LabelStore.load_human_labels(
+        labels / "human", required_datasets=[RESERVED], purpose="label_maintenance"
+    )
     assert len(stored) > 0
     # --include-holdout keeps it out too (excluded_datasets(True) is checked above); this test
     # doesn't load the feature-study holdout's labels.

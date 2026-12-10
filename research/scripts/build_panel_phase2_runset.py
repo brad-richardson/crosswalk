@@ -26,6 +26,7 @@ from crosswalk.agent_labeling.stitch_eval import (
     recover_empty_reject_all,
     recover_labeled_groups,
 )
+from crosswalk.evaluation.holdout import refuse_excluded
 from crosswalk.filenames import PROJECT_ROOT, bridge_filename, groups_sidecar_path
 from crosswalk.labeling.stitching_store import StitchingLabelStore
 from crosswalk.matching.alternatives import generate_top_k_alternatives
@@ -39,6 +40,8 @@ def main() -> None:
     ap.add_argument("-k", "--alternatives", type=int, default=5)
     ap.add_argument("-o", "--output", type=Path, required=True)
     args = ap.parse_args()
+    # Agent batches never use the feature-study holdout or the reserved datasets.
+    refuse_excluded([args.dataset])
 
     bridge = PROJECT_ROOT / "data" / "output" / bridge_filename(args.dataset)
     sidecar_path = groups_sidecar_path(bridge)

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from crosswalk.evaluation.holdout import refuse_excluded
 from crosswalk.resolver.evaluate import feature_importances, run_cv, slice_report
 from crosswalk.resolver.extract import (
     COMBINED_AUDIT_ATTR,
@@ -121,6 +122,8 @@ def main() -> None:
     ap.add_argument("--with-votes", action="store_true", help="add panel soft labels")
     ap.add_argument("--n-splits", type=int, default=5)
     args = ap.parse_args()
+    # Resolver training data: never the feature-study holdout or the reserved datasets.
+    refuse_excluded(args.datasets)
 
     specs = _specs(args.data_root, args.datasets)
     df = build_multi_dataset_table(specs, include_split=not args.no_split)

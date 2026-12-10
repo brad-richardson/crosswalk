@@ -110,6 +110,7 @@ from crosswalk.agent_labeling.xprod import (  # noqa: E402
     parse_selected_edges,
     resolve_optimizer,
 )
+from crosswalk.evaluation.holdout import refuse_excluded  # noqa: E402
 
 
 def build_confidence_lookup(
@@ -548,6 +549,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     data_root = Path(args.data_root)
     ds = args.dataset
+    # Renders individual review verdicts: never for the feature-study holdout or the
+    # reserved datasets (crosswalk.evaluation.holdout).
+    refuse_excluded([ds])
 
     cache_path = data_root / "data" / "cache" / "stitch" / f"{ds}_batch.json"
     sidecar_path = data_root / "data" / "output" / f"{ds}_groups.json"

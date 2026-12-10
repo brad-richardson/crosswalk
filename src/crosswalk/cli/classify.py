@@ -228,7 +228,9 @@ def update_class_mappings(
         get_datasets_dir,
         save_dataset_config,
     )
+    from ..evaluation.holdout import label_partitions, partition_dataset, refuse_excluded
     from ..labeling.data_store import DataStore
+    from ..labeling.label_store import LabelStore
     from .class_mapping import OVERTURE_TIERS, analyze_source_class_mapping
 
     labels_dir = labels_dir or Path("labels")
@@ -245,15 +247,18 @@ def update_class_mappings(
             return src_tier != tgt_tier
         return False
 
-    # Find datasets with labels
+    # Find datasets with labels. Class mappings are production config derived from
+    # match labels, so the feature-study holdout and the reserved datasets are left out
+    # (crosswalk.evaluation.holdout); naming one is an error.
     if datasets:
+        try:
+            refuse_excluded(datasets)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
         dataset_list = datasets
     else:
-        dataset_list = [
-            p.name.replace("dataset=", "")
-            for p in labels_dir.iterdir()
-            if p.is_dir() and p.name.startswith("dataset=")
-        ]
+        dataset_list = [partition_dataset(p) for p in label_partitions(labels_dir)]
 
     console.print(f"Analyzing {len(dataset_list)} datasets...")
     console.print(f"  Min confidence: {min_confidence}")
@@ -279,13 +284,12 @@ def update_class_mappings(
         if not class_column:
             console.print("  [yellow]No class_column configured, using geometry store[/yellow]")
 
-        labels_path = labels_dir / f"dataset={dataset_id}" / "data.csv"
-        if not labels_path.exists():
+        labels_df = LabelStore.load_human_labels(labels_dir, required_datasets=[dataset_id])
+        if labels_df.empty:
             console.print("  Not enough labeled data")
             results["no_data"].append(dataset_id)
             continue
 
-        labels_df = pd.read_csv(labels_path)
         match_labels = labels_df[labels_df["label"] == "match"]
 
         if len(match_labels) < 10:

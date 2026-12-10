@@ -225,7 +225,6 @@ def run_loo_by_type_cv(
         HOLDOUT_DATASETS,
         RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
-        excluded_datasets,
         holdout_warning,
         labelled_datasets,
         refuse_holdout_city_overlap,
@@ -253,9 +252,7 @@ def run_loo_by_type_cv(
         if not include_holdout:
             check_no_holdout_city_overlap(labels_dir)
         _log("[blue]Loading labels...[/blue]")
-        all_labels = LabelStore.load_all(
-            labels_dir, exclude_datasets=excluded_datasets(include_holdout)
-        )
+        all_labels = LabelStore.load_all(labels_dir, include_holdout=include_holdout)
     else:
         all_labels = labels
         holdout_present = sorted(HOLDOUT_DATASETS & set(all_labels["dataset"]))

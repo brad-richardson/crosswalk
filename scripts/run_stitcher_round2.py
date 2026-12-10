@@ -6,6 +6,11 @@ runs the architecture matrix (extended features x structured selection x panel
 soft labels). Prints tidy result tables; used to produce
 research/learned_stitcher_round2.md.
 
+That write-up paired us_boston_streets with us_seattle_sidewalks. Seattle joined the
+feature-study holdout (crosswalk.evaluation.holdout) on 2026-12-06, so this runner now
+uses us_philadelphia_sidewalks and refuses any holdout or reserved dataset; its numbers
+no longer reproduce the write-up's.
+
 Usage (PYTHONHASHSEED=0 for bit-stable split-label mapping):
     PYTHONHASHSEED=0 uv run python scripts/run_stitcher_round2.py \
         --data-root /path/to/crosswalk
@@ -18,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from crosswalk.evaluation.holdout import refuse_excluded
 from crosswalk.resolver.evaluate import run_cv
 from crosswalk.resolver.extract import build_multi_dataset_table, load_sidecar_groups
 from crosswalk.resolver.features import FEATURE_COLUMNS, featurize
@@ -54,11 +60,12 @@ def main() -> None:
             root / "labels/stitching/dataset=us_boston_streets/data.csv",
         ),
         (
-            "us_seattle_sidewalks",
-            root / "data/output/us_seattle_sidewalks_groups.json",
-            root / "labels/stitching/dataset=us_seattle_sidewalks/data.csv",
+            "us_philadelphia_sidewalks",
+            root / "data/output/us_philadelphia_sidewalks_groups.json",
+            root / "labels/stitching/dataset=us_philadelphia_sidewalks/data.csv",
         ),
     ]
+    refuse_excluded(ds for ds, _, _ in specs)
     raw = build_multi_dataset_table(specs)
     print(f"table: {len(raw)} edges / {raw.group_id.nunique()} groups")
     print(raw.groupby(["dataset_id", "provenance"]).group_id.nunique())

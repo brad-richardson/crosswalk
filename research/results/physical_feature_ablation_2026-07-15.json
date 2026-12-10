@@ -5176,8 +5176,6 @@
       "dataset": "de_berlin_roads",
       "gers_id": "329121a0-7d0b-48ff-8e6d-df05c8913915",
       "target_id": "de_berlin_34355_881f1d4895",
-      "label": "match",
-      "original_confidence": 0.6252185106,
       "physical_ref_name": "Karl-Liebknecht-Straße",
       "physical_target_name": "Karl-Liebknecht-Straße",
       "physical_target_domains": "level",
@@ -5224,8 +5222,6 @@
       "dataset": "de_berlin_roads",
       "gers_id": "10a76665-5209-4e95-89ab-4fce137d60a1",
       "target_id": "de_berlin_410_881f1d488d",
-      "label": "match",
-      "original_confidence": 0.556620717,
       "physical_ref_name": "",
       "physical_target_name": "Alt-Moabit",
       "physical_target_domains": "level",
@@ -5392,8 +5388,6 @@
       "dataset": "de_berlin_roads",
       "gers_id": "6e2c9a98-5d9c-4430-82c3-7cebe53f5396",
       "target_id": "de_berlin_299262_881f1d4895",
-      "label": "match",
-      "original_confidence": 0.6239750385,
       "physical_ref_name": "Karl-Liebknecht-Straße",
       "physical_target_name": "Karl-Liebknecht-Straße",
       "physical_target_domains": "level",
@@ -5440,8 +5434,6 @@
       "dataset": "de_berlin_roads",
       "gers_id": "38d55541-1200-4fee-893f-325c1c3cd0a5",
       "target_id": "de_berlin_22680_881f1d49c5",
-      "label": "match",
-      "original_confidence": 0.7495439649,
       "physical_ref_name": "Trabener Steg",
       "physical_target_name": "Halenseepark",
       "physical_target_domains": "level",
@@ -5464,8 +5456,6 @@
       "dataset": "de_berlin_roads",
       "gers_id": "22c6fa27-46bc-4b40-89f4-803bb4656e74",
       "target_id": "de_berlin_7878_881f18b219",
-      "label": "match",
-      "original_confidence": 0.6247391105,
       "physical_ref_name": "",
       "physical_target_name": "Karl-Marx-Straße",
       "physical_target_domains": "level",
@@ -5604,5 +5594,6 @@
       "abs_probability_delta": 0.00011346737543738161,
       "category": "high_baseline_despite_physical_conflict"
     }
-  ]
+  ],
+  "holdout_redaction": "2026-12-10: the label and original_confidence of the 5 manual_review_queue entries from feature-study holdout datasets (crosswalk.evaluation.holdout) were removed; this run predates the holdout. Pair ids and model probabilities are unchanged."
 }

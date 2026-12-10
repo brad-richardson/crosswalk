@@ -12,6 +12,7 @@ macro-F1 per type group against the same baseline run.
 
 from __future__ import annotations
 
+import argparse
 import glob
 from pathlib import Path
 
@@ -131,7 +132,14 @@ def apply_variant(cfg: dict):
 
 
 def main() -> None:
-    base = LabelStore.load_all(Path("labels"))
+    # Leaves out the feature-study holdout and the reserved datasets by default. Its
+    # recorded numbers (2026-08) pooled every human label; --include-holdout uses the
+    # holdout again (it spends the stage-4 read), but the reserved datasets stay out, so
+    # even then a re-run won't reproduce them exactly.
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--include-holdout", action="store_true")
+    include_holdout = ap.parse_args().include_holdout
+    base = LabelStore.load_all(Path("labels"), include_holdout=include_holdout)
     base = attach_classes(base)
     print(f"labeled pairs: {len(base):,}  (classes resolved: {base.ref_class.notna().sum():,})\n")
 
@@ -148,10 +156,9 @@ def main() -> None:
             changed = int(((vals.fillna(-9) - shipped.fillna(-9)).abs() > 1e-9).sum())
             df = base.copy()
             df["class_similarity"] = vals
-            # Opts in to the feature-study holdout: this ablation predates it and its
-            # recorded numbers pooled every human label. Re-running it as development
-            # work should drop include_holdout (and say so beside the new numbers).
-            res = run_loo_by_type_cv(labels=df, cv_folds=CV_FOLDS, seed=SEED, include_holdout=True)
+            res = run_loo_by_type_cv(
+                labels=df, cv_folds=CV_FOLDS, seed=SEED, include_holdout=include_holdout
+            )
             gm = res.group_metrics()
         finally:
             restore()

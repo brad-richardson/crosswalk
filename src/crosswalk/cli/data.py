@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import typer
 from rich.markup import escape
 
+from ..evaluation.holdout import excluded_datasets, label_partitions, partition_dataset
 from ..utils.frames import set_cell
 from .utils import console
 
@@ -2341,9 +2342,10 @@ def _generate_stitch_batch_for_dataset(
     # Attach prior-label delta metadata to PARTIALLY-covered queued groups so
     # the review UI can show the coverage banner, prefill kept ∩ current, and
     # highlight new-since-label members. Pure annotation — never changes which
-    # groups were selected.
+    # groups were selected. Not for the feature-study holdout or the reserved datasets:
+    # the delta prefills an earlier verdict (crosswalk.evaluation.holdout).
     n_delta = 0
-    for g in selected:
+    for g in selected if ds_name not in excluded_datasets() else ():
         cov = coverage.get(str(g.get("group_id")))
         if cov is not None and not cov.fully_covered:
             g[PRIOR_LABEL_KEY] = cov.to_batch_dict()
@@ -2727,9 +2729,11 @@ def stitch_pairwise_revisit(
     queue: list[dict] = []
     summary: list[tuple[str, int, int]] = []
 
+    # A re-review queue shows prior decisions, so the feature-study holdout and the
+    # reserved datasets are left out (crosswalk.evaluation.holdout).
     labels_root = PROJECT_ROOT / "labels" / "stitching"
-    for partition in sorted(labels_root.glob("dataset=*"), key=lambda path: path.name):
-        dataset_id = partition.name.removeprefix("dataset=")
+    for partition in label_partitions(labels_root):
+        dataset_id = partition_dataset(partition)
         if dataset_id not in real_datasets:
             continue
         sidecar_path = groups_sidecar_path(output_dir / bridge_filename(dataset_id))
@@ -2850,14 +2854,13 @@ def stitch_pair_bridge(
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Derived pair labels are for matcher experiments, so the feature-study holdout and
+    # the reserved datasets are left out (the loaders' default; crosswalk.evaluation.holdout).
     human = LabelStore.load_human_labels(PROJECT_ROOT / "labels" / "human")
     audit: dict[str, dict] = {}
 
-    for partition in sorted(
-        (PROJECT_ROOT / "labels" / "stitching").glob("dataset=*"),
-        key=lambda path: path.name,
-    ):
-        dataset_id = partition.name.removeprefix("dataset=")
+    for partition in label_partitions(PROJECT_ROOT / "labels" / "stitching"):
+        dataset_id = partition_dataset(partition)
         stitching = StitchingLabelStore(dataset_id).load(dataset_id)
         derived, derive_stats = derive_stitch_pair_labels(stitching, dataset_id)
         human_ds = human[human["dataset"].astype(str) == dataset_id] if not human.empty else human
@@ -3186,11 +3189,12 @@ def stitch_reinterpret_sets(
 
     stitch_root = DEFAULT_STITCHING_DIR
     if all_datasets:
-        datasets = sorted(
-            p.name.replace("dataset=", "")
-            for p in stitch_root.glob("dataset=*")
+        # A schema migration of the stored rows: every partition.
+        datasets = [
+            partition_dataset(p)
+            for p in label_partitions(stitch_root, purpose="label_maintenance")
             if (p / "data.csv").exists()
-        )
+        ]
     elif dataset:
         datasets = [dataset]
     else:

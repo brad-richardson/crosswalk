@@ -387,6 +387,8 @@ def main() -> None:
 
     from crosswalk.labeling.label_store import LabelStore
 
+    # Since 2026-12-10 the loader's default leaves out the feature-study holdout and the
+    # reserved datasets (crosswalk.evaluation.holdout); the committed results predate it.
     labels = LabelStore.load_all(args.labels)
     tiers = build_tiers()
     seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [args.seed]

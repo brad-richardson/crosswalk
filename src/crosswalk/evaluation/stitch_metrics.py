@@ -155,12 +155,19 @@ def _fragment_slivers(
     return cache[fragment_id]
 
 
-def load_stitch_labels(labels_path: Path, dataset: str) -> pd.DataFrame | None:
+def load_stitch_labels(
+    labels_path: Path, dataset: str, *, include_holdout: bool = False
+) -> pd.DataFrame | None:
     """Stitching labels of a dataset (``{labels_path}/dataset={dataset}/data.csv``).
 
     Returns None when the dataset has no stitching labels, or when the file lacks
-    ``group_id`` / ``selected_edges``.
+    ``group_id`` / ``selected_edges``. Raises ``ValueError`` for a reserved dataset, and
+    for a feature-study holdout dataset unless ``include_holdout``
+    (``crosswalk.evaluation.holdout``).
     """
+    from .holdout import refuse_excluded
+
+    refuse_excluded([dataset], include_holdout=include_holdout)
     csv_path = Path(labels_path) / f"dataset={dataset}" / "data.csv"
     if not csv_path.exists():
         return None
