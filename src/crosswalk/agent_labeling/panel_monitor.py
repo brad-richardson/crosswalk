@@ -71,6 +71,7 @@ import numpy as np
 import pandas as pd
 
 from ..config import settings
+from ..evaluation.holdout import label_partitions, refuse_excluded
 
 # Alarm identifiers (stable strings — CLI/tests/log lines key on these).
 POSITION_ANCHOR = "POSITION_ANCHOR"
@@ -466,10 +467,13 @@ def load_vote_provenance(
     empty frames.
     """
     root = Path(data_root) / "labels" / "votes"
+    # The feature-study holdout and the reserved datasets are left out
+    # (crosswalk.evaluation.holdout); naming one is an error.
     if dataset is not None:
+        refuse_excluded([dataset])
         vote_dirs = [root / f"dataset={dataset}"]
     else:
-        vote_dirs = sorted(p for p in root.glob("dataset=*") if p.is_dir())
+        vote_dirs = label_partitions(root)
 
     vote_frames: list[pd.DataFrame] = []
     cons_frames: list[pd.DataFrame] = []
@@ -519,9 +523,10 @@ def load_evidence_provenance(
     """
     root = Path(data_root) / "labels" / "votes"
     if dataset is not None:
+        refuse_excluded([dataset])
         dirs = [root / f"dataset={dataset}"]
     else:
-        dirs = sorted(p for p in root.glob("dataset=*") if p.is_dir())
+        dirs = label_partitions(root)
 
     frames: list[pd.DataFrame] = []
     for d in dirs:

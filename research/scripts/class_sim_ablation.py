@@ -131,7 +131,9 @@ def apply_variant(cfg: dict):
 
 
 def main() -> None:
-    base = LabelStore.load_all(Path("labels"))
+    # The documented opt-in below needs the holdout's rows too (the reserved datasets
+    # stay out): this ablation predates the holdout and its recorded numbers pooled them.
+    base = LabelStore.load_all(Path("labels"), include_holdout=True)
     base = attach_classes(base)
     print(f"labeled pairs: {len(base):,}  (classes resolved: {base.ref_class.notna().sum():,})\n")
 

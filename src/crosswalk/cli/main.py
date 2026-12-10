@@ -243,7 +243,7 @@ def _stitch_eval(
             raise typer.Exit(1) from exc
     _print_holdout_policy(include_holdout and dataset in HOLDOUT_DATASETS)
 
-    labels = load_stitch_labels(labels_dir / "stitching", dataset)
+    labels = load_stitch_labels(labels_dir / "stitching", dataset, include_holdout=include_holdout)
     if labels is None:
         console.print(f"[red]No stitching labels for {dataset} under {labels_dir}/stitching[/red]")
         raise typer.Exit(1)
@@ -478,7 +478,13 @@ def _eval_existing_model(
     # whose "test" rows are mostly the model's training rows.
     console.print("[blue]Loading labels...[/blue]")
     try:
-        holdout = model_holdout(matcher, labels_dir, datasets=dataset or None, default_seed=seed)
+        holdout = model_holdout(
+            matcher,
+            labels_dir,
+            datasets=dataset or None,
+            default_seed=seed,
+            include_holdout=include_holdout,
+        )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         recorded = (matcher.training_metadata or {}).get("holdout_metrics")
@@ -1217,7 +1223,8 @@ def register_commands(app: typer.Typer) -> None:
             help="Also use the feature-study holdout (7 regions, 9 datasets; "
             "docs/FEATURE_STUDY.md), which is left out of training, the test split and "
             "the CV by default. Spends it: the run warns and the artifact records "
-            "holdout_included: true. --ship always trains on every label and refuses it.",
+            "holdout_included: true. --ship always trains on every label but the reserved "
+            "datasets and refuses it.",
         ),
     ):
         """Train an ML model on labeled data.
@@ -1228,8 +1235,8 @@ def register_commands(app: typer.Typer) -> None:
 
         Leaves out the feature-study holdout (crosswalk.evaluation.holdout) unless
         --include-holdout is passed. --ship builds the bundled model, which trains
-        on every label (holdout included) after measuring its split; this default
-        doesn't touch it.
+        on every label but the reserved datasets (holdout included) after measuring
+        its split; this default doesn't touch it.
 
         Examples:
             crosswalk train
@@ -1261,13 +1268,10 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
-        # --ship trains on every label, holdout included, exactly as before the
-        # holdout default existed; only development runs leave it out.
-        from ..evaluation.holdout import (
-            check_no_holdout_city_overlap,
-            excluded_datasets,
-            holdout_record,
-        )
+        # --ship trains on every label except the reserved datasets, holdout included,
+        # exactly as before the holdout default existed; only development runs leave
+        # the holdout out.
+        from ..evaluation.holdout import check_no_holdout_city_overlap, holdout_record
 
         exclude_holdout = not (ship or include_holdout)
         if ship:
@@ -1282,14 +1286,15 @@ def register_commands(app: typer.Typer) -> None:
             _print_holdout_policy(include_holdout)
 
         console.print(f"[blue]Loading labels from {labels_dir}...[/blue]")
-        df = LabelStore.load_all(
-            labels_dir,
-            skip_errors=False,
-            exclude_datasets=sorted(
-                set(exclude_dataset) | excluded_datasets(include_holdout=not exclude_holdout)
+        if ship:
+            df = LabelStore.load_all(labels_dir, skip_errors=False, purpose="ship")
+        else:
+            df = LabelStore.load_all(
+                labels_dir,
+                skip_errors=False,
+                exclude_datasets=sorted(exclude_dataset) or None,
+                include_holdout=include_holdout,
             )
-            or None,
-        )
         console.print(f"  Found {len(df)} labels from {df['dataset'].nunique()} datasets")
 
         if exclude_dataset:
@@ -1392,10 +1397,18 @@ def register_commands(app: typer.Typer) -> None:
         ship: bool = typer.Option(
             False,
             "--ship",
-            help="Build the bundled Spark model: refit on ALL labels, write "
+            help="Build the bundled Spark model: refit on ALL labels (not the reserved "
+            "datasets), write "
             "src/crosswalk/_model/spark_model.json + spark_manifest.json, regenerate "
             "the metrics block of docs/SPARK_MODEL_CARD.md, and refuse a tree with "
             "tracked changes.",
+        ),
+        include_holdout: bool = typer.Option(
+            False,
+            "--include-holdout",
+            help="Without --ship: also train and measure on the feature-study holdout "
+            "(crosswalk.evaluation.holdout). Off by default, as for `train`; --ship always "
+            "uses it, after measuring. The reserved datasets are never used.",
         ),
     ):
         """Train and export the engine's (Spark-portable) XGBoost model.
@@ -1447,9 +1460,23 @@ def register_commands(app: typer.Typer) -> None:
             f"[dim]Excluding {len(exclude_features)} features requiring topology/graph/spatial-index[/dim]"
         )
 
+        from ..evaluation.holdout import check_no_holdout_city_overlap, holdout_record
+
+        # As for `train`: a development export leaves the feature-study holdout out of
+        # training and of the measured split; --ship refits on it after measuring.
+        exclude_holdout = not (ship or include_holdout)
+        if not ship:
+            if exclude_holdout:
+                try:
+                    check_no_holdout_city_overlap(labels_dir)
+                except ValueError as exc:
+                    console.print(f"[red]{exc}[/red]")
+                    raise typer.Exit(1) from exc
+            _print_holdout_policy(include_holdout)
+
         card = Path(__file__).resolve().parents[3] / "docs" / "SPARK_MODEL_CARD.md"
         if ship:
-            _reject_options_with_ship(ctx, ["output_dir"])
+            _reject_options_with_ship(ctx, ["output_dir", "include_holdout"])
             _require_clean_tree_for_ship(labels_dir)
             if not card.is_file():
                 console.print(f"[red]--ship needs the model card at {card}[/red]")
@@ -1481,8 +1508,13 @@ def register_commands(app: typer.Typer) -> None:
             refit_full=ship,
             osm_examples=osm_examples,
             engine_physical=True,
+            exclude_holdout=exclude_holdout,
             **SPARK_PORTABLE_XGB_PARAMS,
         )
+        if not ship:
+            record = holdout_record(labels_dir, include_holdout)
+            matcher.training_metadata["feature_study_holdout"] = record
+            _print_holdout_record(record)
 
         # Export
         if ship:
@@ -1953,7 +1985,7 @@ def register_commands(app: typer.Typer) -> None:
         if process_human:
             if human_dir.exists():
                 console.print("[blue]Loading human labels...[/blue]")
-                human_labels = LabelStore.load_human_labels(human_dir)
+                human_labels = LabelStore.load_human_labels(human_dir, purpose="backfill")
                 if len(human_labels) > 0:
                     human_keys = set(
                         zip(
@@ -1976,7 +2008,7 @@ def register_commands(app: typer.Typer) -> None:
         if process_agent:
             if agent_dir.exists():
                 console.print("[blue]Loading agent labels...[/blue]")
-                agent_labels = LabelStore.load_agent_labels(agent_dir)
+                agent_labels = LabelStore.load_agent_labels(agent_dir, purpose="backfill")
                 if len(agent_labels) > 0:
                     agent_keys = set(
                         zip(
@@ -2018,7 +2050,7 @@ def register_commands(app: typer.Typer) -> None:
         if missing_only:
             # Only compute for labels without any features
             console.print("[blue]Loading existing features...[/blue]")
-            existing_features = FeatureStore.load_all(features_dir)
+            existing_features = FeatureStore.load_all(features_dir, purpose="backfill")
 
             if len(existing_features) > 0:
                 existing_keys = set(

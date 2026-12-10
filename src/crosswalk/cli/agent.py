@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import typer
 
-from .utils import console
+from .utils import console, exit_if_excluded
 
 # Create agent group
 agent_app = typer.Typer(
@@ -242,43 +242,27 @@ def generate_agent_test_batch(
             target_names if isinstance(target_names, dict) else None,
         )
 
-    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
+    from ..evaluation.holdout import refuse_excluded
+    from ..labeling.label_store import LabelStore
 
-    # Datasets reserved for the next holdout never feed LLM-labeler calibration.
-    reserved = sorted(set(datasets or ()) & RESERVED_HOLDOUT_DATASETS)
-    if reserved:
-        console.print(
-            f"[red]Error: {', '.join(reserved)} is reserved for the next holdout; its labels "
-            "can't be used for agent testing[/red]"
-        )
-        raise typer.Exit(1)
+    # The feature-study holdout and the datasets reserved for the next holdout never
+    # feed LLM-labeler calibration: asking for one is an error, and the default (every
+    # dataset) leaves them out.
+    try:
+        refuse_excluded(datasets or ())
+    except ValueError as exc:
+        console.print(f"[red]Error: {exc} Their labels can't be used for agent testing.[/red]")
+        raise typer.Exit(1) from exc
 
     # Load human labels
     if not labels_dir.exists():
         console.print(f"[red]Error: Labels directory not found: {labels_dir}[/red]")
         raise typer.Exit(1)
 
-    # Find all label files
-    label_files = list(labels_dir.glob("dataset=*/data.csv"))
-    if not label_files:
-        console.print(f"[red]Error: No label files found in {labels_dir}[/red]")
-        raise typer.Exit(1)
-
-    # Load and combine labels
-    all_labels = []
-    for f in label_files:
-        dataset = f.parent.name.replace("dataset=", "")
-        if (datasets and dataset not in datasets) or dataset in RESERVED_HOLDOUT_DATASETS:
-            continue
-        df = pd.read_csv(f)
-        df["dataset"] = dataset
-        all_labels.append(df)
-
-    if not all_labels:
+    labels_df = LabelStore.load_human_labels(labels_dir, required_datasets=datasets or None)
+    if labels_df.empty:
         console.print("[red]Error: No labels found for specified datasets[/red]")
         raise typer.Exit(1)
-
-    labels_df = pd.concat(all_labels, ignore_index=True)
 
     # Filter by labeler if specified
     if labeler and "labeler" in labels_df.columns:
@@ -508,7 +492,7 @@ def generate_basemap_sweep(
     Examples:
         crosswalk agent sweep \\
             -d us_boston_streets -d us_boston_sidewalks \\
-            -d us_boston_bike_network -d us_frisco_trails \\
+            -d us_boston_bike_network \\
             -n 25 --seed 42
     """
     import geopandas as gpd
@@ -521,8 +505,18 @@ def generate_basemap_sweep(
     from ..agent_labeling.context_generator import write_candidate_sweep_package
     from ..agent_labeling.sampler import SampledCandidate
     from ..config import FEATURE_COLUMNS
+    from ..evaluation.holdout import refuse_excluded
     from ..filenames import find_overture_segments
     from ..labeling.feature_store import FeatureStore
+    from ..labeling.label_store import LabelStore
+
+    # Sweep batches carry ground truth, so the feature-study holdout and the reserved
+    # datasets are refused (crosswalk.evaluation.holdout).
+    try:
+        refuse_excluded(datasets)
+    except ValueError as exc:
+        console.print(f"[red]Error: {exc} Their labels can't go into an agent batch.[/red]")
+        raise typer.Exit(1) from exc
 
     # Validate directories
     if not labels_dir.exists():
@@ -563,7 +557,7 @@ def generate_basemap_sweep(
             continue
 
         # Load labels
-        labels_df = pd.read_csv(label_file)
+        labels_df = LabelStore.load_human_labels(labels_dir, required_datasets=[dataset])
         labels_df = labels_df[labels_df["label"].isin(["match", "no_match"])]
 
         if len(labels_df) == 0:
@@ -1001,9 +995,14 @@ def generate_stitch_batch(
         crosswalk agent stitch-batch us_boston_streets --recover-labeled
 
         # Split monster groups into panel-sized sub-problems
-        crosswalk agent stitch-batch co_bogota_roads --group-ids 3c3e6853 --decompose
+        crosswalk agent stitch-batch us_boston_streets --group-ids 3c3e6853 --decompose
+
+    The feature-study holdout and the reserved datasets are refused
+    (crosswalk.evaluation.holdout).
     """
     import json
+
+    exit_if_excluded([dataset], why="Agent batches never use them.")
 
     from ..agent_labeling.stitch_evidence import (
         generate_stitch_evidence,
@@ -1698,6 +1697,7 @@ def eval_stitch_panel(
         summarize_set,
     )
 
+    exit_if_excluded([dataset], why="Panel evaluation never scores against their labels.")
     human_path = labels_dir / f"dataset={dataset}" / "data.csv"
     if not human_path.exists():
         console.print(f"[red]No human labels at {human_path}[/red]")
@@ -1849,6 +1849,8 @@ def panel_stats(
     )
     from ..config import settings
 
+    if dataset is not None:
+        exit_if_excluded([dataset], why="Voter monitoring leaves them out.")
     votes_df, consensus_df = load_vote_provenance(data_root, dataset=dataset)
     if len(votes_df) == 0:
         console.print(f"[yellow]No committed votes found under {data_root}/labels/votes[/yellow]")
@@ -1982,9 +1984,11 @@ def stitch_expressibility(
 
     Examples:
         crosswalk agent stitch-expressibility us_boston_streets
-        crosswalk agent stitch-expressibility us_seattle_sidewalks -k 8
+        crosswalk agent stitch-expressibility us_boston_sidewalks -k 8
     """
     import json
+
+    exit_if_excluded([dataset], why="Generator tuning never reads their labels.")
 
     from ..agent_labeling.stitch_expressibility import measure_expressibility
     from ..filenames import PROJECT_ROOT

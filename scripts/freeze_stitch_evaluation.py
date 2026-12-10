@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from crosswalk.agent_labeling.stitch_provenance import sha256_file
+from crosswalk.evaluation.holdout import refuse_excluded
 from crosswalk.resolver.evaluation_set import (
     EVALUATION_SCHEMA_VERSION,
     audit_existing_labels,
@@ -52,6 +53,9 @@ def main():
         if args.sources
         else _discover_specs(args.root, args.root / "labels/stitching")
     )
+    # _discover_specs leaves the feature-study holdout and the reserved datasets out;
+    # explicit --sources may not bring them in.
+    refuse_excluded(dataset for dataset, _, _ in specs)
     tables, audit, sources = [], [], []
     inputs = {str(p): sha256_file(p) for p in [args.observations, args.exclusions]}
     if args.sources:

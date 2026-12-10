@@ -248,7 +248,15 @@ def model_path(labels_dir, tmp_path):
     from crosswalk.matching.ml import MLMatcher
 
     matcher = MLMatcher()
-    matcher.train(labels_dir=str(labels_dir), test_size=0.5, seed=3, n_estimators=5, max_depth=2)
+    # The shipped recipe: the holdout is in the split (train() leaves it out by default).
+    matcher.train(
+        labels_dir=str(labels_dir),
+        test_size=0.5,
+        seed=3,
+        n_estimators=5,
+        max_depth=2,
+        exclude_holdout=False,
+    )
     path = tmp_path / "model.joblib"
     matcher.save_model(str(path))
     return path

@@ -219,6 +219,8 @@ def _prepare_data(
     Returns:
         Tuple of (X_train, X_test, y_train, y_test, X_all, y_all, groups, feature_names)
     """
+    # Since 2026-12-10 the loader's default leaves out the feature-study holdout and the
+    # reserved datasets (crosswalk.evaluation.holdout); the committed results predate it.
     df = LabelStore.load_all(labels_dir)
     valid_labels = {"match", "no_match"}
     df = df[df["label"].isin(valid_labels)].copy()

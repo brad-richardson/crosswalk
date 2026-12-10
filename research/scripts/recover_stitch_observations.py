@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from crosswalk.agent_labeling.stitch_provenance import sha256_file
+from crosswalk.evaluation.holdout import excluded_datasets
 from crosswalk.resolver.observations import (
     OBSERVATION_SCHEMA_VERSION,
     build_vote_observations,
@@ -32,8 +33,18 @@ def main():
     parser.add_argument("--dataset", action="append", default=[])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    paths = default_votes_paths(args.votes_root)
-    evidence_paths = default_evidence_paths(args.votes_root)
+    # Resolver supervision: the feature-study holdout and the reserved datasets stay out.
+    withheld = excluded_datasets()
+    paths = [
+        p
+        for p in default_votes_paths(args.votes_root)
+        if p.parent.name.removeprefix("dataset=") not in withheld
+    ]
+    evidence_paths = [
+        p
+        for p in default_evidence_paths(args.votes_root)
+        if p.parent.name.removeprefix("dataset=") not in withheld
+    ]
     if args.dataset:
         paths = [p for p in paths if p.parent.name.removeprefix("dataset=") in args.dataset]
         evidence_paths = [

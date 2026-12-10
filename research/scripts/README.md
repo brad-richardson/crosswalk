@@ -15,3 +15,13 @@ Finished one-off scripts, moved here from `scripts/` on 2026-12-09 (roadmap 0.1)
 | `rekey_seattle_target.py` | Re-keyed the `us_seattle_sidewalks` target parquet from OBJECTID to COMPKEY (companion to the label migration). | 2026-07 |
 | `run_codex_stitch_diagnostic.py` | Planned, ran and analysed isolated Codex stitching diagnostics. | 2026-07 |
 | `tier_penalty_evidence.py` | Checked the hand-coded class-similarity constants against labels (empirical P(match)). | 2026-08 |
+
+## Holdout guard (2026-12-10)
+
+The label loaders now leave out the feature-study holdout and the reserved datasets by default (`crosswalk.evaluation.holdout`; see AGENTS.md). Re-running a script here, or one of the research LOO and tuning scripts below, no longer reads those datasets:
+
+- `ablation_study.py` and `tier_penalty_evidence.py` (here);
+- `research/spark_name_block_loo.py`, `research/spark_retune_candidates.py` and `research/spark_feature_expansion.py`;
+- `research/jev_decision_model_trial_2026-09-21/build_corpus.py`.
+
+Their committed results predate the guard and pooled every human label, so a re-run won't reproduce them exactly. `class_sim_ablation.py` keeps its documented opt-in (`include_holdout=True`): its recorded numbers pooled the holdout, and the reserved datasets stay out.

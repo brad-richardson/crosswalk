@@ -248,7 +248,6 @@ def run_tuning(
     """Run hyperparameter tuning on the training portion of a fixed-seed split."""
     from crosswalk.evaluation.holdout import (
         check_no_holdout_city_overlap,
-        excluded_datasets,
         holdout_record,
         holdout_warning,
     )
@@ -266,7 +265,7 @@ def run_tuning(
     df = LabelStore.load_all(
         Path(labels_dir),
         skip_errors=False,
-        exclude_datasets=excluded_datasets(include_holdout),
+        include_holdout=include_holdout,
     )
     if not include_holdout:
         logger.info(

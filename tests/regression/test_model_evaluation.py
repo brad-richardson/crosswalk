@@ -94,6 +94,9 @@ class TestModelEvaluation:
             "osm_examples": bool(
                 (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
             ),
+            # The shipped recipe: every label but the reserved datasets, holdout included
+            # (train() leaves the holdout out by default).
+            "exclude_holdout": False,
         }
         reference = None
         ci_options = (matcher.training_metadata or {}).get("training_options") or {}

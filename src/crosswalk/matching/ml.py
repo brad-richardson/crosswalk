@@ -1094,7 +1094,7 @@ class MLMatcher:
         seed: int = 42,
         refit_full: bool = False,
         osm_examples: bool = False,
-        exclude_holdout: bool = False,
+        exclude_holdout: bool = True,
         engine_physical: bool = False,
         **kwargs,
     ) -> dict[str, Any]:
@@ -1157,9 +1157,10 @@ class MLMatcher:
                   and any refit. Unlike ``exclude_datasets`` it keeps the OSM-drift
                   examples of those countries (none is within 100 km of a holdout
                   city). Recorded as ``training_options["exclude_holdout"]`` so
-                  ``model_holdout`` rebuilds the same split. ``crosswalk train`` sets
-                  it unless ``--ship`` or ``--include-holdout``; the default (False)
-                  is what shipping uses.
+                  ``model_holdout`` rebuilds the same split. The default (True) is a
+                  development run; ``train --ship`` and ``export-spark-model --ship``
+                  pass False (as does ``--include-holdout``). The reserved datasets
+                  (``RESERVED_HOLDOUT_DATASETS``) are left out either way.
             engine_physical: Train the engine model's way (``export-spark-model``): add
                   the four physical deltas (``config.ENGINE_PHYSICAL_FEATURES``) after the
                   other features, and with ``osm_examples`` train on the engine's OSM rows
@@ -1240,10 +1241,13 @@ class MLMatcher:
             logger.info("Leaving out the feature-study holdout (exclude_holdout=True)")
 
         # Load all partitions using LabelStore
+        # include_holdout=False here is the label loaders' default; a shipping run
+        # (exclude_holdout=False) still leaves out the reserved datasets.
         df = LabelStore.load_all(
             Path(labels_dir),
             skip_errors=False,
             exclude_datasets=label_exclusions or None,
+            include_holdout=not exclude_holdout,
         )
         logger.info(
             f"Loaded {len(df)} labeled pairs from {df['dataset'].nunique() if 'dataset' in df.columns else 1} datasets"
@@ -1303,6 +1307,7 @@ class MLMatcher:
                     agent_dir,
                     skip_errors=False,
                     exclude_datasets=label_exclusions,
+                    include_holdout=not exclude_holdout,
                 )
             else:
                 agent_labels = pd.DataFrame()
@@ -1344,6 +1349,7 @@ class MLMatcher:
                             features_dir,
                             skip_errors=False,
                             required_datasets=agent_datasets,
+                            include_holdout=not exclude_holdout,
                         )
 
                         if len(all_features) > 0:
@@ -2772,6 +2778,7 @@ def model_holdout(
     datasets: list[str] | None = None,
     default_seed: int = 42,
     default_test_size: float = 0.2,
+    include_holdout: bool = False,
 ) -> ModelHoldout:
     """Reconstruct an existing model's holdout split, then optionally filter it.
 
@@ -2784,7 +2791,10 @@ def model_holdout(
     artifact's ``training_metadata`` when recorded, and from the defaults
     otherwise. When the artifact records a ``split_sha256`` fingerprint, the
     reconstructed partition is checked against it; see ``ModelHoldout.verified``.
-    Requested datasets that training excluded are scored on all their rows.
+    Requested datasets that training excluded are scored on all their rows; a
+    feature-study holdout dataset only with ``include_holdout``, and a reserved
+    dataset never. The split itself is rebuilt with the holdout if the model trained
+    on it (a shipped model); the caller drops those rows unless ``include_holdout``.
     """
     from ..labeling.label_store import LabelStore
 
@@ -2816,14 +2826,24 @@ def model_holdout(
         frame = matcher._validate_training_pairs(frame, max_hausdorff_m=max_hausdorff_m)
         return _canonicalize_training_frame(frame, source="Evaluation")
 
+    # The split must be rebuilt on the frame the model split, so the holdout is loaded
+    # when the model trained on it; the reserved datasets never are.
     labels = _prepare(
-        LabelStore.load_all(Path(labels_dir), skip_errors=False, exclude_datasets=excluded or None)
+        LabelStore.load_all(
+            Path(labels_dir),
+            skip_errors=False,
+            exclude_datasets=excluded or None,
+            include_holdout=True,
+        )
     )
     requested_excluded = sorted(set(datasets or []) & set(excluded))
     excluded_labels = (
         _prepare(
             LabelStore.load_all(
-                Path(labels_dir), skip_errors=False, required_datasets=requested_excluded
+                Path(labels_dir),
+                skip_errors=False,
+                required_datasets=requested_excluded,
+                include_holdout=include_holdout,
             )
         )
         if requested_excluded

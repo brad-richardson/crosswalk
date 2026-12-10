@@ -64,7 +64,13 @@ def _discover_specs(
     data_root = Path(data_root)
     stitching_root = Path(stitching_root)
 
-    label_files = sorted(stitching_root.glob("dataset=*/data.csv"))
+    # Resolver training is development: the feature-study holdout and the reserved
+    # datasets are left out (crosswalk.evaluation.holdout).
+    from crosswalk.evaluation.holdout import label_partitions
+
+    label_files = [
+        p / "data.csv" for p in label_partitions(stitching_root) if (p / "data.csv").is_file()
+    ]
     if not label_files:
         return []
 

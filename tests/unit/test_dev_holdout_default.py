@@ -14,7 +14,6 @@ from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
-from crosswalk.evaluation.holdout import excluded_datasets
 from crosswalk.labeling.label_store import LabelStore
 from crosswalk.matching.ml import MLMatcher, model_holdout
 
@@ -87,8 +86,11 @@ def test_eval_model_rebuilds_a_default_models_split(labels_dir, tmp_path, fast_x
     holdout = model_holdout(_load(out), labels_dir)
     assert holdout.verified is True
     assert HELD not in set(holdout.test_df["dataset"])
-    # Explicitly asked for, the holdout is scored on all its rows: the model never saw it.
-    held = model_holdout(_load(out), labels_dir, datasets=[HELD])
+    # Explicitly asked for, with include_holdout, the holdout is scored on all its rows: the
+    # model never saw it. Without include_holdout the loaders refuse it.
+    with pytest.raises(ValueError, match="feature-study holdout"):
+        model_holdout(_load(out), labels_dir, datasets=[HELD])
+    held = model_holdout(_load(out), labels_dir, datasets=[HELD], include_holdout=True)
     assert set(held.test_df["dataset"]) == {HELD} and len(held.test_df) == N
 
 
@@ -137,13 +139,15 @@ def test_ship_still_trains_on_every_label(labels_dir, tmp_path, monkeypatch, fas
     assert "feature_study_holdout" not in meta
 
 
-def test_export_spark_model_ship_is_untouched(labels_dir, tmp_path, monkeypatch):
-    """export-spark-model has no holdout option and trains on every label."""
+def test_export_spark_model_follows_train(labels_dir, tmp_path, monkeypatch):
+    """--ship trains on every label but the reserved; a development export leaves the
+    holdout out unless --include-holdout, as `train` does."""
     import crosswalk.cli.main as cli_main
 
     seen = {}
 
     def fake_train(self, **kwargs):
+        seen.clear()
         seen.update(kwargs)
         raise RuntimeError("stop")
 
@@ -152,11 +156,22 @@ def test_export_spark_model_ship_is_untouched(labels_dir, tmp_path, monkeypatch)
     monkeypatch.setattr(
         "crosswalk.labeling.osm_physical.engine_osm_examples_present", lambda labels_dir: True
     )
-    result = CliRunner().invoke(app, ["export-spark-model", "--labels", str(labels_dir), "--ship"])
+    base = ["export-spark-model", "--labels", str(labels_dir)]
+    result = CliRunner().invoke(app, [*base, "--ship"])
     assert isinstance(result.exception, RuntimeError)
-    assert not seen.get("exclude_holdout") and not seen.get("exclude_datasets")
-    help_text = CliRunner().invoke(app, ["export-spark-model", "--help"]).output
-    assert "--include-holdout" not in help_text
+    assert seen["exclude_holdout"] is False and not seen.get("exclude_datasets")
+
+    refused = CliRunner().invoke(app, [*base, "--ship", "--include-holdout"])
+    assert refused.exit_code != 0 and "cannot be combined" in refused.output
+
+    result = CliRunner().invoke(app, [*base, "-o", str(tmp_path / "x")])
+    assert isinstance(result.exception, RuntimeError)
+    assert seen["exclude_holdout"] is True
+
+    result = CliRunner().invoke(app, [*base, "-o", str(tmp_path / "x"), "--include-holdout"])
+    assert isinstance(result.exception, RuntimeError)
+    assert seen["exclude_holdout"] is False
+    assert "WARNING: --include-holdout" in result.output
 
 
 # --- run_loo_by_type_cv ---------------------------------------------------------
@@ -167,7 +182,10 @@ def test_loo_by_type_leaves_the_holdout_out(labels_dir, source):
     pytest.importorskip("xgboost")
     from crosswalk.eval_utils import run_loo_by_type_cv
 
-    labels = labels_dir if source == "dir" else LabelStore.load_all(labels_dir)
+    # A frame that holds the holdout (the loaders leave it out unless asked).
+    labels = (
+        labels_dir if source == "dir" else LabelStore.load_all(labels_dir, include_holdout=True)
+    )
     res = run_loo_by_type_cv(labels, xgb_params=FAST_XGB)
     assert set(res.to_frame()["dataset"]) == set(DEV)
     assert res.holdout_included is False and res.holdout_datasets_excluded == [HELD]
@@ -193,7 +211,8 @@ def test_loo_by_type_refuses_a_new_dataset_in_a_holdout_city(labels_dir):
 def test_analyze_errors_leaves_the_holdout_out(labels_dir, tmp_path):
     pytest.importorskip("xgboost")
     matcher = MLMatcher()
-    matcher.train(labels_dir=str(labels_dir), **FAST_XGB)  # library default: every label
+    # The shipped recipe: every label but the reserved (train() leaves the holdout out by default).
+    matcher.train(labels_dir=str(labels_dir), exclude_holdout=False, **FAST_XGB)
     model = tmp_path / "m.joblib"
     matcher.save_model(str(model))
     base = ["analyze", "errors", "-m", str(model), "-l", str(labels_dir)]
@@ -246,7 +265,7 @@ def test_tune_model_leaves_the_holdout_out(labels_dir, tmp_path, monkeypatch, in
     seen = _capture_load_all(monkeypatch)
     with pytest.raises(_Loaded):
         module.run_tuning(str(labels_dir), str(tmp_path / "p.json"), include_holdout=include)
-    assert seen["exclude_datasets"] == excluded_datasets(include)
+    assert seen["include_holdout"] is include and "exclude_datasets" not in seen
 
 
 @pytest.mark.parametrize("include", [False, True])
@@ -255,7 +274,7 @@ def test_physical_experiment_leaves_the_holdout_out(labels_dir, tmp_path, monkey
     seen = _capture_load_all(monkeypatch)
     with pytest.raises(_Loaded):
         module.run_experiment(labels_dir, tmp_path, (42,), 2, include_holdout=include)
-    assert seen["exclude_datasets"] == excluded_datasets(include)
+    assert seen["include_holdout"] is include and "exclude_datasets" not in seen
 
 
 def test_scripts_refuse_a_new_dataset_in_a_holdout_city(labels_dir, tmp_path):

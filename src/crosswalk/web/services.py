@@ -21,6 +21,7 @@ import shapely
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION, settings
 from ..datasets.loader import DatasetLoader
 from ..datasets.schema import list_dataset_configs
+from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS, excluded_datasets, refuse_excluded
 from ..features.semantic import display_name
 from ..filenames import (
     LABELING_CACHE_DIR,
@@ -201,6 +202,13 @@ def record_label(
     )
 
 
+def reviewable_datasets() -> list[str]:
+    """Datasets the label review page offers: none of the feature-study holdout or the
+    reserved datasets (``crosswalk.evaluation.holdout``)."""
+    excluded = excluded_datasets()
+    return [ds for ds in list_datasets() if ds not in excluded]
+
+
 def get_labels_for_review(
     dataset_id: str,
     filter_type: str | None = None,
@@ -217,7 +225,12 @@ def get_labels_for_review(
 
     Returns:
         Tuple of (list of label dicts, total count after filtering).
+
+    Raises:
+        ValueError: for a feature-study holdout or reserved dataset, whose verdicts the
+            review page never shows.
     """
+    refuse_excluded([dataset_id])
     store = LabelStore(dataset_id)
     df = store.df
     if df.empty:
@@ -244,6 +257,7 @@ def update_review_label(dataset_id: str, gers_id: str, target_id: str, new_label
     Returns:
         True if found and updated, False if pair not found.
     """
+    refuse_excluded([dataset_id])
     store = LabelStore(dataset_id)
     labeler = get_labeler_name()
     return store.update_label(gers_id, target_id, new_label, labeler)
@@ -260,6 +274,7 @@ def delete_review_label(dataset_id: str, gers_id: str, target_id: str) -> bool:
     Returns:
         True if found and deleted, False if pair not found.
     """
+    refuse_excluded([dataset_id])
     store = LabelStore(dataset_id)
     return store.delete_label(gers_id, target_id)
 
@@ -442,11 +457,7 @@ def get_dataset_metrics() -> list[dict]:
         store = LabelStore(ds)
         df = store.df
         label_count = len(df)
-        label_dist = {"match": 0, "no_match": 0, "unsure": 0}
-        if not df.empty and "label" in df.columns:
-            counts = df["label"].value_counts().to_dict()
-            for k in label_dist:
-                label_dist[k] = int(counts.get(k, 0))
+        label_dist = _label_dist(ds, df)
 
         cv = cv_latest.get(ds)
         f1 = float(cv["f1_mean"]) if cv else None
@@ -496,6 +507,18 @@ def get_cv_trends() -> dict:
     return {"dates": dates, "f1": f1_values, "accuracy": accuracy_values}
 
 
+def _label_dist(dataset_id: str, df: pd.DataFrame) -> dict[str, int | str]:
+    """Verdict counts for the dashboard; not reported ("-") for a reserved dataset."""
+    if dataset_id in RESERVED_HOLDOUT_DATASETS:
+        return {"match": "-", "no_match": "-", "unsure": "-"}
+    label_dist: dict[str, int | str] = {"match": 0, "no_match": 0, "unsure": 0}
+    if not df.empty and "label" in df.columns:
+        counts = df["label"].value_counts().to_dict()
+        for k in label_dist:
+            label_dist[k] = int(counts.get(k, 0))
+    return label_dist
+
+
 def get_dataset_detail(dataset_id: str) -> dict | None:
     """Detailed info for one dataset."""
     datasets = list_datasets()
@@ -505,11 +528,7 @@ def get_dataset_detail(dataset_id: str) -> dict | None:
     store = LabelStore(dataset_id)
     df = store.df
     label_count = len(df)
-    label_dist = {"match": 0, "no_match": 0, "unsure": 0}
-    if not df.empty and "label" in df.columns:
-        counts = df["label"].value_counts().to_dict()
-        for k in label_dist:
-            label_dist[k] = int(counts.get(k, 0))
+    label_dist = _label_dist(dataset_id, df)
 
     # CV metrics
     rows = _read_cv_results()
@@ -1267,9 +1286,15 @@ def get_pairwise_revisit_groups(dataset_id: str, groups: list[dict]) -> list[dic
         StitchingLabelStore,
     )
 
+    # A revisit shows the prior decision, so the feature-study holdout and the reserved
+    # datasets are left out (crosswalk.evaluation.holdout).
+    withheld = excluded_datasets()
     groups_by_ds: dict[str, list[dict]] = {}
     for group in groups:
-        groups_by_ds.setdefault(group.get("dataset_id") or dataset_id, []).append(group)
+        ds = group.get("dataset_id") or dataset_id
+        if ds in withheld:
+            continue
+        groups_by_ds.setdefault(ds, []).append(group)
 
     labels_by_key: dict[tuple[str, str], dict] = {}
     for ds, ds_groups in groups_by_ds.items():

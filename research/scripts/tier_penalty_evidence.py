@@ -30,11 +30,13 @@ magnitude, not a value to copy verbatim into the table.
 from __future__ import annotations
 
 import argparse
-import glob
+from pathlib import Path
 
 import pandas as pd
 import pyarrow.parquet as pq
 from crosswalk_engine.road_classes import ROAD_CLASS_HIERARCHY, TIER_PENALTIES, get_traffic_tier
+
+from crosswalk.evaluation.holdout import label_partitions, partition_dataset
 
 RAW = "data/raw"
 
@@ -51,13 +53,18 @@ def _read(path: str, cols: list[str]) -> pd.DataFrame | None:
 
 
 def load_labels(include_agent: bool) -> pd.DataFrame:
-    pats = [("human", "labels/human/dataset=*/data.csv")]
+    # label_partitions leaves out the feature-study holdout and the reserved datasets
+    # (crosswalk.evaluation.holdout), added 2026-12-10; the committed write-up predates it.
+    roots = [("human", Path("labels/human"))]
     if include_agent:
-        pats.append(("agent", "labels/agent/dataset=*/data.csv"))
+        roots.append(("agent", Path("labels/agent")))
     frames = []
-    for src, pat in pats:
-        for f in sorted(glob.glob(pat)):
-            ds = f.split("dataset=")[1].split("/")[0]
+    for src, root in roots:
+        for partition in label_partitions(root):
+            f = partition / "data.csv"
+            if not f.is_file():
+                continue
+            ds = partition_dataset(partition)
             t = _read(f"{RAW}/{ds}_v1.0.parquet", ["id", "class", "subclass"])
             r = _read(f"{RAW}/{ds}_overture_segments_v1.0.parquet", ["id", "class", "subclass"])
             if t is None or r is None:
