@@ -673,5 +673,5 @@ post-optimizer integration point, not a dependency).
 - `src/crosswalk/agent_labeling/` — `stitch_runner.py` `VOTES_COLUMNS` :988 /
   `CONSENSUS_COLUMNS` :1001, `stitch_export.py` `write_vote_provenance` :457
 - `labels/stitching/dataset=*/data.csv`, `labels/votes/dataset=*/{votes,consensus}.csv`
-- `mbench/datasets.toml` — `[gate.us_boston_streets]` floors; `docs/BENCHMARKING.md`
+- `mbench/datasets.toml` — `[gate.us_boston_streets]` floors; `research/history/BENCHMARKING.md`
   "Stitch-level quality gate"

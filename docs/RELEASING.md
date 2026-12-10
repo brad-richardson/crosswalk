@@ -20,8 +20,8 @@ console script are `crosswalk`. The old `matcher` console script was removed on
 - The **engine** `crosswalk_engine` (`engine/crosswalk_engine/`), which scores
   pairs with the Spark model and picks links (see `engine/README.md`).
 - The sdist is trimmed to `src/`, `engine/crosswalk_engine/`, `README.md` and
-  `pyproject.toml` (`[tool.hatch.build.targets.sdist]`) — without that it drags labels/research/
-  mbench (~11 MB).
+  `pyproject.toml` (`[tool.hatch.build.targets.sdist]`) — without that it drags labels/research
+  (~11 MB).
 
 ## Pre-release checklist
 
@@ -131,7 +131,7 @@ uv publish  # prompts for credentials; or: uvx twine upload dist/*
 
 - Verify: `pip install crosswalk-py==<version>` in a clean venv, then
   `crosswalk --help` and the cold-start smoke test above.
-- Update `docs/BENCHMARK_RESULTS.md` / README if install instructions changed.
+- Update README if install instructions changed.
 
 ## Retrain cadence / repo bloat note
 

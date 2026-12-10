@@ -1,12 +1,12 @@
 """Development paths beyond `crosswalk eval` leave the feature-study holdout out by default.
 
 `crosswalk train` (not --ship), `crosswalk analyze errors`, `run_loo_by_type_cv`,
-`scripts/tune_model.py`, `scripts/physical_feature_experiment.py` and mbench's batch list.
+`scripts/tune_model.py` and `scripts/physical_feature_experiment.py`. (`eval --stitch` is
+covered in `test_stitch_gate.py`.)
 Every label tree here is synthetic and lives in tmp_path; real holdout labels are never read.
 """
 
 import importlib.util
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -50,15 +50,6 @@ def _load(path: Path) -> MLMatcher:
 
 def _trained_datasets(matcher: MLMatcher) -> set[str]:
     return set(matcher.training_metadata["counts"]["training_datasets"])
-
-
-# --- mbench ---------------------------------------------------------------------
-
-
-def test_mbench_holdout_marks_match_the_holdout_list():
-    config = tomllib.loads((REPO / "mbench" / "datasets.toml").read_text())["datasets"]
-    marked = {name for name, ds in config.items() if ds.get("holdout", False)}
-    assert marked == HOLDOUT_DATASETS & set(config)
 
 
 # --- crosswalk train ------------------------------------------------------------

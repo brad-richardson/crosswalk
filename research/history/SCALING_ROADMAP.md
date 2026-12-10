@@ -30,7 +30,7 @@ for single-node operation.
 
 ## Where things stand (measured, 2026-07-05)
 
-- **Match quality vs the field** (`docs/BENCHMARK_RESULTS.md`): target-level
+- **Match quality vs the field** (`research/history/BENCHMARK_RESULTS.md`): target-level
   match F1 on Boston streets — naive 0.839 / Hootenanny-0.2.41 0.973 / Valhalla
   Meili 0.994 / **matcher 0.996**; Fort Collins sidewalks — 0.365 / 0.927 /
   0.962 / **0.976**. Matcher leads every row. (Naive rows re-measured 2026-07-05
@@ -228,7 +228,7 @@ Still open under M5:
   matcher improves. GraphHopper map-matching documented as the drop-in
   alternative sharing the PBF conversion.
 - Re-measure benchmark rows whenever labels grow materially (they are
-  label-relative) and cite `docs/BENCHMARK_RESULTS.md` as the single source.
+  label-relative) and cite `research/history/BENCHMARK_RESULTS.md` as the single source.
 
 ## Deferred (recorded so they stay deliberate)
 

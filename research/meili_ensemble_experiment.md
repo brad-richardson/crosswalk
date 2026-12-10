@@ -30,7 +30,7 @@ Two ways to absorb Meili as a component were evaluated:
   `us_seattle_sidewalks` (footways). Raw parquets in `data/raw/`.
 - Meili run via the mbench adapter (`pyvalhalla` 3.7.0, Python 3.12, `meili`
   extra), pedestrian costing, densify 10 m, search-radius 25 m, overlap filter
-  0.10 / 8 m — the exact `docs/BENCHMARK_RESULTS.md` configuration.
+  0.10 / 8 m — the exact `research/history/BENCHMARK_RESULTS.md` configuration.
 - matcher candidate universe reproduced with the production blocking call
   `generate_candidates(ref, target, ref_id_column="id", target_id_column="id")`
   at the default `buffer_distance_m=50`

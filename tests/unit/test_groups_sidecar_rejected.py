@@ -131,7 +131,7 @@ def test_rejected_edges_persisted_with_selected_false(tmp_path):
 
 
 def test_segment_classes_persisted(tmp_path):
-    """The review page, panel and mbench read these to apply the foot/cycle sliver limit."""
+    """The review page, panel and stitch gate read these to apply the foot/cycle sliver limit."""
     ref, tgt, results, selected = _scenario()
     ref["class"], tgt["class"] = ["footway", "path", "residential"], ["cycleway", None]
     (g,) = _export(tmp_path, results, selected, ref, tgt)

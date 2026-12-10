@@ -1,39 +1,51 @@
-"""Stitch-level quality gate for mbench.
+"""Stitch-level quality gate: per-dataset floors on the engine path's picked links.
 
-Turns the (already-computed, non-blocking) stitch-level metric into an enforced
-gate that fails a benchmark run when the optimizer's group edge selection
-regresses below per-dataset floors.
+``crosswalk eval --stitch <dataset>`` runs the engine path that ships (engine
+``score_pairs`` with the shipped 34-feature model, then ``pick_links``; see
+:mod:`crosswalk.evaluation.engine_stitch`), scores its links against the curated
+stitching labels (:mod:`crosswalk.evaluation.stitch_metrics`) and applies the
+floors in ``stitch_gate.toml`` next to this module. A regression below an armed
+floor exits nonzero.
 
-Why this lives at *benchmark* time and not in unit CI: the gate needs the live
-pipeline outputs (a bridge parquet + its ``*_groups.json`` sidecar) and the
-curated stitching labels, none of which exist in GitHub Actions (``data/raw`` /
-``data/output`` are untracked and large). So the gate is enforced by
-``mbench run --gate`` / ``mbench run-batch --gate`` in the documented pre-merge
-checklist for matching-logic PRs. The gate *machinery itself* (arming, floor
-comparison, sliver filtering) is regression-tested in CI against a committed
-miniature fixture (``mbench/tests/test_gate.py``) so the logic cannot silently
-rot.
+The gate needs the dataset's files under ``data/raw``, which CI doesn't have, so
+it runs locally before merging a change to scoring or link picking. Its
+machinery (arming, floor comparison, sliver filtering) is tested in CI against a
+committed miniature fixture (``tests/unit/test_stitch_gate.py``).
 
 Auto-arming: a dataset's floor is only enforced once enough stitching labels map
 to current groups (``min_mapped_groups``). Below that the gate reports
-``skip_unarmed`` (non-blocking) — so as the label base grows past the arming
-threshold the gate engages on the next benchmark run with no code change or
-second PR. Once established, ``armed = true`` persists that state so mapping
-loss cannot disable the gate; an optional ``min_mapping_rate`` also catches
-large retention regressions above the absolute auto-arm count, while
-``min_labels_total`` protects the curated population itself (pair + set labels,
-so pair->set semantic conversions do not read as deletions). Floors are set
-baseline-minus-margin, as the former LOO-CV CI gate
-(``tests/regression/test_loo_cv.py``, removed 2026-12-10) did.
+``skip_unarmed`` (non-blocking), so as the label base grows past the arming
+threshold the gate engages with no code change. Once established, ``armed =
+true`` persists that state so mapping loss cannot disable the gate; an optional
+``min_mapping_rate`` also catches large retention regressions above the absolute
+auto-arm count, while ``min_labels_total`` protects the curated population
+itself (pair + set labels, so pair->set conversions do not read as deletions).
+Floors are set baseline-minus-margin.
+
+Moved from the retired ``mbench`` harness on 2026-12-10, when the gate switched
+from the lab's grouping optimizer to the engine path.
 """
 
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass
+from pathlib import Path
 
 from loguru import logger
 
-from mbench.eval.stitch_metrics import StitchEvalResult
+from .stitch_metrics import StitchEvalResult
+
+#: The committed floors and the engine settings they were measured with.
+GATE_CONFIG_PATH = Path(__file__).with_name("stitch_gate.toml")
+
+
+@dataclass(frozen=True)
+class EngineSettings:
+    """The engine-path settings the floors were measured with."""
+
+    radius_m: float
+    min_probability: float
 
 
 @dataclass(frozen=True)
@@ -128,8 +140,38 @@ def _gate_float(cfg: dict, key: str, *, optional: bool = False) -> float | None:
     return float(value)
 
 
+def read_gate_config(path: Path = GATE_CONFIG_PATH) -> dict:
+    """The parsed ``stitch_gate.toml`` (raises ``FileNotFoundError`` when missing)."""
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def load_engine_settings(config: dict) -> EngineSettings:
+    """The ``[engine]`` table: ``radius_m`` and ``min_probability``.
+
+    Raises:
+        GateConfigError: If the table or a key is missing or not a positive number.
+    """
+    raw = config.get("engine")
+    if not isinstance(raw, dict):
+        raise GateConfigError("[engine] table missing from the stitch gate config")
+    unknown = sorted(set(raw) - {"radius_m", "min_probability"})
+    if unknown:
+        raise GateConfigError(f"[engine] unknown keys: {unknown}")
+    try:
+        settings = EngineSettings(
+            radius_m=_gate_float(raw, "radius_m"),
+            min_probability=_gate_float(raw, "min_probability"),
+        )
+    except (KeyError, TypeError) as exc:
+        raise GateConfigError(f"[engine] malformed ({exc})") from exc
+    if settings.radius_m <= 0 or not 0.0 < settings.min_probability <= 1.0:
+        raise GateConfigError("[engine] radius_m must be > 0 and min_probability in (0, 1]")
+    return settings
+
+
 def load_gate_config(config: dict, *, strict: bool = False) -> dict[str, GateFloors]:
-    """Parse ``[gate.<dataset>]`` sections from a loaded ``datasets.toml`` dict.
+    """Parse ``[gate.<dataset>]`` sections from the loaded ``stitch_gate.toml``.
 
     Returns ``{dataset: GateFloors}``. With ``strict=True``, malformed gate
     configuration raises rather than silently disabling an explicitly requested

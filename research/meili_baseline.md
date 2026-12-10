@@ -27,7 +27,7 @@ evidence for/against building matching *around* a path formulation.
 | us_fort_collins_sidewalks | 0.926 | **1.000** | 0.962 | 0.976 | 0.927 |
 | us_seattle_sidewalks | 0.895 | **1.000** | 0.944 | — | — |
 
-Full tables (TP/FP/FN, wall time, stitch metrics) in `docs/BENCHMARK_RESULTS.md`.
+Full tables (TP/FP/FN, wall time, stitch metrics) in `research/history/BENCHMARK_RESULTS.md`.
 Config: `pyvalhalla` 3.7.0 (native ARM, in-process), pedestrian costing, traces
 densified to 10 m, `search_radius` 25 m, overlap filter 10 %/8 m.
 
@@ -115,8 +115,8 @@ precision ceiling set by parallel geometry.
 
 ## Reproduce
 
-See `docs/BENCHMARKING.md` → "Valhalla Meili (map-matching)" for setup, and
-`docs/BENCHMARK_RESULTS.md` for the full metric tables and honesty caveats. In
+See `research/history/BENCHMARKING.md` → "Valhalla Meili (map-matching)" for setup, and
+`research/history/BENCHMARK_RESULTS.md` for the full metric tables and honesty caveats. In
 short (from a Python ≥ 3.12 env with `cbench[meili]` installed):
 
 ```bash

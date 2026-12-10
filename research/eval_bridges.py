@@ -1,5 +1,9 @@
 """Evaluate already-computed bridges against labels using mbench eval functions.
 
+History: mbench was retired on 2026-12-10 (tag ``mbench-final`` has it). The stitch
+metrics now live in ``crosswalk.evaluation.stitch_metrics``; this script is kept as
+it was run and no longer imports.
+
 Avoids re-running crosswalk for each (off/on) x (pair/target) combination.
 Scores the way mbench's runner does: pair and target metrics count only accepted
 (`match_decision == "match"`) rows, and stitch metrics use the groups sidecar.

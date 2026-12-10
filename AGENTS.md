@@ -27,7 +27,7 @@ uv run crosswalk --help
 **Python:** development and CI run on 3.14 (`.python-version`). The floor stays at 3.11 because the engine has to run on the Overture platform's Glue 5.0 jobs (Python 3.11, Spark 3.5). The Spark job tests on 3.11, and ruff targets py311, so newer syntax can't slip in. The engine ships inside the `crosswalk-py` wheel (no separate distribution, decided 2026-12-08), so the whole package keeps the 3.11 floor. Exported models must load with the platform's xgboost (3.2.x), hence the `<3.3` cap.
 
 **CI** (`.github/workflows/ci.yml`):
-- **x86_64 runs everything:** lint, `uv lock --check`, mbench tests, model training plus the test suite, and Spark end-to-end. x86_64 is authoritative.
+- **x86_64 runs everything:** lint, `uv lock --check`, model training plus the test suite, and Spark end-to-end. x86_64 is authoritative.
 - **arm64** repeats the test and Spark jobs as an informational check.
 - `main` has no branch protection, so check `gh pr checks` yourself.
 
@@ -41,7 +41,7 @@ uv run crosswalk --help
 - **Matching** (`src/crosswalk/`): `matching/` (ML, optimizer), `features/` (network features, and the 83-feature assembly), `blocking/`, `resolution/`, `resolver/`, `topology/`, `pipeline/`, `utils/` (crs, linear_ref, geometry), `spatial.py`, `spark.py`, `model_export.py`, `_model/` (shipped artifacts), `config.py`, `errors.py`, `provenance.py`, `filenames.py`, `eval_utils.py`.
 - **Lab** (`src/crosswalk/`): `agent_labeling/`, `labeling/`, `factory/`, `web/`, `fetch/`, `datasets/`, `quality/`, `integration/`, `integration_qa/`, `post_integration/`, `screen/`, `validation/`, `cli/`.
 - Matching code still imports lab code in a few places (`matching/ml.py`, `resolver/*`, `pipeline/runner.py`, `blocking/spatial_index.py`). Don't add more.
-- `mbench/`: benchmark harness (own tests in CI). `research/`: dated experiment write-ups and scripts (history; not imported by `src/`).
+- `research/`: dated experiment write-ups and scripts (history; not imported by `src/`).
 
 ## Invariants
 
@@ -58,9 +58,9 @@ uv run crosswalk --help
 
   Reshipping needs Brad (see below).
 - **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.
-- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
+- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`crosswalk eval --stitch <dataset>`, which scores the engine path).
   - The headline metric is held-out-dataset (or held-out-region) performance, not segment CV.
-  - `crosswalk eval`, `train` (not `--ship`), `analyze errors`, the tuning and LOO tools and `mbench run-batch` leave out the feature-study holdout (`crosswalk.evaluation.holdout`, 7 regions) by default; never pass `--include-holdout` for development numbers, since it spends the stage-4 read. `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, for the next holdout) are left out of every one of those paths and of `train --ship` / `export-spark-model`, with or without `--include-holdout`; there is no flag until Brad promotes them.
+  - `crosswalk eval`, `train` (not `--ship`), `analyze errors`, the tuning and LOO tools and `eval --stitch` leave out the feature-study holdout (`crosswalk.evaluation.holdout`, 7 regions) by default; never pass `--include-holdout` for development numbers, since it spends the stage-4 read. `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, for the next holdout) are left out of every one of those paths and of `train --ship` / `export-spark-model`, with or without `--include-holdout`; there is no flag until Brad promotes them.
   - Compare harness numbers only within one split-manifest version and one label set: `summary.json` records `manifest_version` and `labels_sha256`. A model's single holdout (`eval --model`) is not comparable across label versions.
 - **Labels and data:**
   - **Label rows** (`labels/human`, `labels/agent`, `labels/stitching`, `labels/votes`) are curated ground truth. Never add, delete or rewrite them without asking Brad.
