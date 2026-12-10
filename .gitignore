@@ -81,7 +81,8 @@ best_params.json
 # Playwright MCP artifacts
 .playwright-mcp/
 
-# mbench outputs (harness renamed cbench->mbench 2026-07-05)
+# Outputs of the mbench harness (retired 2026-12-10); still ignored so old local
+# runs don't show up as untracked files.
 mbench_output/
 mbench_results.jsonl
 

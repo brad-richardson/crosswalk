@@ -20,14 +20,14 @@ import geopandas as gpd
 import pandas as pd
 from loguru import logger
 
-# Add matcher and mbench to path
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
-sys.path.insert(0, str(Path(__file__).parents[1] / "mbench" / "src"))
-
-from mbench.eval.labels import load_stitch_labels
-from mbench.eval.stitch_metrics import StitchEvalResult, evaluate_stitch_groups
 
 from crosswalk.config import DEFAULT_SNAP_TOLERANCE_M
+from crosswalk.evaluation.stitch_metrics import (
+    StitchEvalResult,
+    evaluate_stitch_groups,
+    load_stitch_labels,
+)
 from crosswalk.matching.optimizer import optimize_matches_with_grouping
 from crosswalk.matching.types import MatchDecision, MatchResult
 from crosswalk.pipeline.runner import (

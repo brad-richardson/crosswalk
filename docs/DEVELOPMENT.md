@@ -314,16 +314,15 @@ The confidence-drop prune (ARCHITECTURE.md, "Link picking") only applies to data
 `resolver_prune_overrides`. To add one, tune its floor first (the #284 recipe, from the old
 scaling roadmap's M2):
 
-1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and an entry in
-   `mbench/datasets.toml`.
-2. For each candidate floor, stitch with that floor and score it. Run this in a checkout that
-   has the dataset under `data/` (the mbench adapter runs `uv run crosswalk stitch <dataset>`
-   in the repo it was installed from). mbench has its own project, hence `--project mbench`.
-   The floor is read from the environment; `0` means keep everything:
+1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and its files
+   under `data/raw`.
+2. For each candidate floor, stitch with that floor and score it. `--picker lab` runs
+   `crosswalk stitch` (the grouping optimizer and its prune) instead of the engine and only
+   reports the metrics. The floor is read from the environment; `0` means keep everything:
 
    ```bash
    MATCHER_RESOLVER_PRUNE_OVERRIDES='{"<dataset>": 0.90}' \
-       uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml
+       uv run crosswalk eval --stitch <dataset> --picker lab
    ```
 
 3. Pick the floor with the best filtered edge-F1 and group exact match, and confirm it beats
@@ -372,19 +371,37 @@ Note: Numbers may not change for code cleanup/edge case fixes - include comparis
 
 ### Stitch-level quality gate (matching-logic PRs)
 
-For PRs touching matching logic, feature computation, or the optimizer, also run
-the **stitch-level quality gate** before merging. It enforces per-dataset floors
-on the optimizer's M:N group edge selection (sliver-filtered edge-F1 / exact-match
-vs `labels/stitching/`), which pair-level F1 does not measure:
+For PRs touching the engine's scoring or link picking, the shipped Spark model, or the
+stitching labels, also run the **stitch-level quality gate** before merging. It runs the
+engine path that ships (every road and Overture segment within 50 m, `score_pairs` with
+`spark_model.json`, then `pick_links`), scores the links against `labels/stitching/` and
+enforces per-dataset floors on the sliver-filtered edge-F1 and group exact match, which
+pair-level F1 does not measure:
 
 ```bash
-# Fresh output for an armed dataset, then gate it (nonzero exit on regression)
-uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/us_boston_streets_bridge.parquet
-uv run --project mbench mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
+uv run crosswalk eval --stitch us_boston_streets   # exits 1 below an armed floor
+uv run crosswalk eval --stitch us_boston_streets --picker lab   # lab pipeline, metrics only
 ```
 
-The gate lives at benchmark time (not unit CI) because it needs `data/output`,
-which CI doesn't have; its machinery is CI-tested via `mbench/tests/test_gate.py`.
-Floors live in `mbench/datasets.toml` (`[gate.*]`) and auto-arm as the stitching
-label base grows. See [`BENCHMARKING.md`](BENCHMARKING.md) "Stitch-level quality gate".
+Boston takes about a minute on 8 processes (`--workers`); `--save-run DIR` keeps the links
+and groups. Like `eval --scheme`, it refuses a feature-study holdout dataset unless
+`--include-holdout` is passed.
+
+- **Where things live:** `crosswalk/evaluation/engine_stitch.py` (the run and the conversion
+  into groups), `stitch_metrics.py` (label mapping and scores), `stitch_gate.py` (floors)
+  and `stitch_gate.toml` (the engine settings and the floors, with each baseline). The
+  machinery is tested in CI on committed fixtures (`tests/unit/test_stitch_gate.py`,
+  `test_stitch_metrics.py`, `test_engine_stitch.py`); the gate itself needs `data/raw`.
+- **What is scored:** each pair label maps to every current group its edges touch (group
+  ids change when the picker regroups); the predicted edges are the links in those groups.
+  Junction slivers are dropped from both sides before the filtered metrics. Set labels
+  (membership only) are reported but not gated.
+- **Arming:** a floor is enforced once `min_mapped_groups` pair labels map. `armed = true`
+  keeps it enforced if mapping drops; `min_mapping_rate` and `min_labels_total` catch lost
+  mappings and deleted labels. A requested gate fails closed on a malformed config.
+- **Floors** are the measured baseline minus a margin (F1 −0.082, exact −0.0714). Re-measure
+  and update `stitch_gate.toml`, with the baseline and date in its comment, when the labels,
+  the model or the link-picking rules change materially.
+
+Until 2026-12-10 the gate scored the lab's grouping optimizer through the `mbench` harness;
+`research/history/BENCHMARKING.md` has that history.

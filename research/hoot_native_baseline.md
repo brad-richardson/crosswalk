@@ -6,7 +6,7 @@
 
 This note records the one-shot **native x86 Linux** run of Hootenanny that closes
 the "wall time is n/a — emulated" caveat on the frozen Hootenanny rows in
-[`docs/BENCHMARK_RESULTS.md`](../docs/BENCHMARK_RESULTS.md). It documents the
+[`research/history/BENCHMARK_RESULTS.md`](history/BENCHMARK_RESULTS.md). It documents the
 exact version, host, commands, valid wall times / peak memory, quality, and — in
 detail — the merge-phase crash that prevented a faithful reproduction of the
 0.2.41 snap-merge quality row on 0.2.87.

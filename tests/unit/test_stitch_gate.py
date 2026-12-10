@@ -20,19 +20,25 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from mbench.adapters.crosswalk import CrosswalkAdapter
-from mbench.eval.gate import (
+from crosswalk.evaluation.stitch_gate import (
     STATUS_FAIL,
     STATUS_NO_CONFIG,
     STATUS_PASS,
     STATUS_SKIP_UNARMED,
+    GateConfigError,
     GateFloors,
     evaluate_gate,
+    load_engine_settings,
     load_gate_config,
+    read_gate_config,
 )
-from mbench.eval.stitch_metrics import StitchEvalResult, evaluate_stitch_groups
+from crosswalk.evaluation.stitch_metrics import (
+    StitchEvalResult,
+    evaluate_stitch_groups,
+    read_lab_output,
+)
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "stitch"
 
 
 # --------------------------------------------------------------------------- #
@@ -202,14 +208,14 @@ def test_armed_gate_treats_missing_malformed_and_empty_sidecars_equally(tmp_path
     ).to_parquet(bridge_path)
     if sidecar_contents is not None:
         (tmp_path / "bridge_groups.json").write_text(sidecar_contents)
-    output = CrosswalkAdapter().parse_output(bridge_path)
+    bridge, groups = read_lab_output(bridge_path)
     labels = pd.DataFrame(
         {
             "group_id": ["g1"],
             "selected_edges": ['[{"ref_id":"r1","target_id":"t1"}]'],
         }
     )
-    result = evaluate_stitch_groups(output.matches, labels, groups=output.groups)
+    result = evaluate_stitch_groups(bridge, labels, groups=groups)
     out = evaluate_gate("boston", result, GateFloors(1, 0.0, 0.0, armed=True))
     assert out.status == STATUS_FAIL
     assert "mapping diagnostics" in out.message
@@ -318,11 +324,11 @@ def test_thirty_empty_edge_groups_cannot_pass_as_reject_all(tmp_path):
     ).to_parquet(bridge_path)
     empty_groups = [{"group_id": f"g{i}", "edges": []} for i in range(30)]
     (tmp_path / "bridge_groups.json").write_text(json.dumps({"groups": empty_groups}))
-    output = CrosswalkAdapter().parse_output(bridge_path)
-    assert output.groups is None
+    bridge, groups = read_lab_output(bridge_path)
+    assert groups is None
 
     labels = pd.DataFrame({"group_id": [f"g{i}" for i in range(30)], "selected_edges": ["[]"] * 30})
-    result = evaluate_stitch_groups(output.matches, labels, groups=output.groups)
+    result = evaluate_stitch_groups(bridge, labels, groups=groups)
     out = evaluate_gate("boston", result, GateFloors(30, 0.0, 0.0, armed=True))
     assert out.status == STATUS_FAIL
     assert "mapping diagnostics" in out.message
@@ -507,17 +513,91 @@ def test_load_gate_config_rejects_retention_floors_without_armed():
 
 
 def test_committed_toml_has_boston_gate():
-    """The shipped datasets.toml must keep the Boston gate armed and configured."""
-    import tomllib
-
-    toml_path = Path(__file__).parent.parent / "datasets.toml"
-    cfg = tomllib.loads(toml_path.read_text())
-    floors = load_gate_config(cfg)
+    """The committed stitch_gate.toml keeps the Boston gate armed and configured."""
+    cfg = read_gate_config()
+    engine = load_engine_settings(cfg)
+    assert engine.radius_m == pytest.approx(50.0)
+    assert engine.min_probability == pytest.approx(0.5)
+    floors = load_gate_config(cfg, strict=True)
     assert "us_boston_streets" in floors
     assert floors["us_boston_streets"].armed is True
     assert floors["us_boston_streets"].min_mapping_rate == pytest.approx(0.90)
-    assert floors["us_boston_streets"].min_labels_total == 106
-    # Re-derived 2026-07-12 with decomposition-aware pair recovery:
-    # baseline F1 0.9120 / exact 0.5714 over 112/113 mapped pair labels.
-    assert floors["us_boston_streets"].f1_filtered_floor == pytest.approx(0.83)
-    assert floors["us_boston_streets"].exact_filtered_floor == pytest.approx(0.50)
+    assert floors["us_boston_streets"].min_labels_total == 111
+    # Measured 2026-12-10 on the engine path: baseline F1 0.9057 / exact 0.5847
+    # over 118/119 mapped pair labels.
+    assert floors["us_boston_streets"].f1_filtered_floor == pytest.approx(0.82)
+    assert floors["us_boston_streets"].exact_filtered_floor == pytest.approx(0.51)
+
+
+@pytest.mark.parametrize(
+    ("engine", "message"),
+    [
+        (None, "table missing"),
+        ({"radius_m": 50.0}, "malformed"),
+        ({"radius_m": 50.0, "min_probability": 0.5, "radius": 1.0}, "unknown keys"),
+        ({"radius_m": 0.0, "min_probability": 0.5}, "radius_m must be > 0"),
+        ({"radius_m": 50.0, "min_probability": 1.5}, "min_probability in"),
+        ({"radius_m": True, "min_probability": 0.5}, "malformed"),
+    ],
+)
+def test_engine_settings_are_validated(engine, message):
+    cfg = {} if engine is None else {"engine": engine}
+    with pytest.raises(GateConfigError, match=message):
+        load_engine_settings(cfg)
+
+
+def test_gated_datasets_have_labels_and_a_registry_entry():
+    """Each [gate.*] dataset is a registered dataset with stitching labels, outside the
+    feature-study holdout (``crosswalk eval --stitch`` refuses holdout datasets)."""
+    from crosswalk.evaluation.holdout import HOLDOUT_DATASETS
+
+    repo = Path(__file__).resolve().parents[2]
+    gated = set(load_gate_config(read_gate_config(), strict=True))
+    assert gated
+    for dataset in gated:
+        assert (repo / "datasets" / f"{dataset}.yaml").is_file(), dataset
+        assert (repo / "labels" / "stitching" / f"dataset={dataset}" / "data.csv").is_file()
+    assert not gated & HOLDOUT_DATASETS
+
+
+# --------------------------------------------------------------------------- #
+# 4. `crosswalk eval --stitch` option handling (no data/raw needed)
+# --------------------------------------------------------------------------- #
+
+
+def _eval(*args: str):
+    from typer.testing import CliRunner
+
+    from crosswalk.cli import app
+
+    return CliRunner().invoke(app, ["eval", *args])
+
+
+def test_stitch_refuses_a_holdout_dataset():
+    result = _eval("--stitch", "de_berlin_roads")
+    assert result.exit_code == 1
+    assert "feature-study holdout" in result.output
+
+
+def test_stitch_options_need_stitch():
+    result = _eval("--picker", "lab")
+    assert result.exit_code == 1
+    assert "need --stitch" in result.output
+
+
+def test_stitch_cannot_combine_with_scheme():
+    result = _eval("--stitch", "us_boston_streets", "--scheme", "loro")
+    assert result.exit_code == 1
+    assert "can't be combined" in result.output
+
+
+def test_stitch_rejects_an_unknown_picker():
+    result = _eval("--stitch", "us_boston_streets", "--picker", "grouping")
+    assert result.exit_code == 1
+    assert "--picker must be engine or lab" in result.output
+
+
+def test_stitch_without_labels_fails(tmp_path):
+    result = _eval("--stitch", "us_boston_streets", "--labels", str(tmp_path))
+    assert result.exit_code == 1
+    assert "No stitching labels" in result.output

@@ -60,10 +60,10 @@ def parse_selected_edge_set(raw) -> frozenset[tuple[str, str]]:
 
     Deliberately NOT unified with two intentionally-different siblings:
 
-    * ``mbench.eval.stitch_metrics._curated_edge_set`` is the STRICT benchmark
-      parser — it RAISES on malformed/null/blank input, because a corrupt
+    * ``crosswalk.evaluation.stitch_metrics._curated_edge_set`` is the STRICT
+      stitch-gate parser — it RAISES on malformed/null/blank input, because a corrupt
       curation label must fail a benchmark run rather than be silently read as
-      reject-all. Kept honest by ``tests/unit/test_mbench_drift_parity.py``.
+      reject-all. Kept honest by ``tests/unit/test_stitch_label_mapping_drift.py``.
     * ``crosswalk.agent_labeling.xprod.parse_selected_edges`` uses
       ``ast.literal_eval`` (py-literal CSV cells) and does NOT str-cast ids;
       it serves cross-product artifact detection, a different contract.
@@ -99,9 +99,8 @@ def set_label_metrics(
 ) -> tuple[bool, float, float]:
     """Score a predicted edge set against a SET label's membership.
 
-    THE PARITY-CRITICAL CORE. Replicated verbatim in
-    ``mbench.eval.stitch_metrics.set_label_metrics`` and guarded by
-    ``tests/unit/test_mbench_set_metric_parity.py`` — keep the two in lockstep.
+    Also the stitch gate's set-label core: ``crosswalk.evaluation.stitch_metrics``
+    imports it.
 
     Returns ``(membership_exact, boundary_precision, coverage)``:
       * membership_exact - the segments incident to the predicted edges are
@@ -776,14 +775,14 @@ def _map_set_labels_to_groups(
 ) -> dict[str, str]:
     """Map each SET human row's group_id -> best panel group by membership overlap.
 
-    Mirrors :func:`mbench.eval.stitch_metrics.map_set_labels_to_groups`. Set rows
+    Mirrors :func:`crosswalk.evaluation.stitch_metrics.map_set_labels_to_groups`. Set rows
     carry no edges, so they map by ref_ids ∪ target_ids segment overlap, with a
     verbatim group_id preferred when it still shares a segment.
 
     NOTE: unlike :func:`recover_labeled_groups`' set branch (pure max-overlap,
-    no verbatim preference), this mapper — like mbench's counterpart — prefers a
+    no verbatim preference), this mapper — like the stitch gate's counterpart — prefers a
     still-overlapping verbatim group_id. The divergence is intentional and
-    locked in by ``tests/unit/test_mbench_drift_parity.py``.
+    locked in by ``tests/unit/test_stitch_label_mapping_drift.py``.
     """
     seg_groups: dict[str, set[str]] = defaultdict(set)
     for gid, members in group_members.items():

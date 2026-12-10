@@ -18,7 +18,7 @@
       "const": 1
     },
     "name": {
-      "description": "Dataset identifier and registry key. Must equal the filename stem and is used verbatim in labels/, bridges/dataset=<name>/, and mbench.",
+      "description": "Dataset identifier and registry key. Must equal the filename stem and is used verbatim in labels/, bridges/dataset=<name>/, and the stitch gate config.",
       "type": "string",
       "pattern": "^[a-z]{2}_[a-z0-9_]+$"
     },
