@@ -75,7 +75,7 @@ the engine.
 The 83-feature model is committed under `src/crosswalk/_model/`, the engine model under
 `engine/crosswalk_engine/_model/` (package data, so a copy of the engine carries it:
 `MatchModel.load_bundled()`). Both ship in the wheel and carry
-`feature_version` 2026-12-10.2. CI keeps them in step with `config.FEATURE_VERSION`
+`feature_version` 2026-12-10.3. CI keeps them in step with `config.FEATURE_VERSION`
 (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
 below are from each artifact's `training_metadata`.
 

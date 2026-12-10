@@ -50,8 +50,9 @@ subclass, names, one-way direction, bridge and tunnel flags, level rules). Geome
 (hex) in longitude and latitude.
 
 - **Pair cases** (57): one way and one segment. `expected.verdict` is `match` or `no_match`.
-  A pair matches when `score_pairs` gives it a probability of at least `pick_links`' default
-  floor (0.5). A `match` must also overlap at least 80% of `expected.stretch`, the part of
+  A pair matches when `pick_links` would link it by default: `score_pairs` gives it a
+  probability of at least `pick_links`' default floor (0.5), and doesn't flag it
+  `physical_conflict` (stacked ways, which `pick_links` never links by default). A `match` must also overlap at least 80% of `expected.stretch`, the part of
   the segment that Overture cut from that way. Each pair case also has a `context` (below)
   and a second canary, `test_pair_in_context`.
 - **Scene cases** (14): a small area. Every way is paired with every segment within 30 m,
@@ -85,7 +86,7 @@ within 30 m, as in a scene, plus the case's own pair, and `pick_links` gets ever
 `expected.stretch`, as in `test_pair`; a `no_match` holds when it isn't linked. It is its own
 canary, recorded in the `[in_context]` table of `known_failures.toml`. `pick_links` never
 links a pair below the floor, so it can only change state for a `match` or for a pair that
-scores 0.5 or more (the known failures below). The case's way has all its candidates. Other
+scores 0.5 or more (the stacked roads below). The case's way has all its candidates. Other
 lines, and the case's segment where it reaches beyond the context, have only those within it,
 so their competition there is partial. Other network signals (whether a segment is on the
 way's path through the network, for example) can use the same context.
@@ -128,22 +129,23 @@ reason. It is recorded state, with no expectation that these get fixed. They run
 does. Every canary failure message says how to accept the change: add, update or remove the case's
 line, with a one-line reason, in a reviewed PR.
 
-Today's 5 are all stacked roads: the Autopista Urbana Norte deck above the Anillo
-Periférico in Mexico City and Upper and Lower Wacker Drive in Chicago, each in both
-directions, and the Tunnel des Almohades below its boulevard in Casablanca. The
-boulevard-to-tunnel direction joined on 2026-12-10, when the refit on 137 label corrections
-scored it 0.508 (0.424 before), and left again with the FEATURE_VERSION 2026-12-10.2 refit
-(0.35, its features unchanged). It sits near the floor, so a refit can move it. These still
-score as the same road: the model compares bridge, tunnel and level over the aligned
-stretch since FEATURE_VERSION 2026-12-10.1 (#535), and the four physical features fixed 9
-of the 14 cases that failed before, the Beijing same-name cycle track among them (roadmap,
-decisions log). The owner's note: bridges and direct overlaps
-are a weak case, especially for local data that may have no layering at all; these canaries
-are the yardstick for that work.
+There are none today. Until engine 0.3.0 there were 5, all stacked roads: the Autopista
+Urbana Norte deck above the Anillo Periférico in Mexico City and Upper and Lower Wacker Drive
+in Chicago, each in both directions, and the Tunnel des Almohades below its boulevard in
+Casablanca. The model still scores them as the same road (0.54 to 0.69 with the
+FEATURE_VERSION 2026-12-10.3 refit): it compares bridge, tunnel and level over the aligned
+stretch since FEATURE_VERSION 2026-12-10.1 (#535), and the four physical features fixed 9 of
+the 14 cases that failed before, the Beijing same-name cycle track among them (roadmap,
+decisions log). Since engine 0.3.0 `score_pairs` also flags such a pair `physical_conflict`
+(one line off the ground or on the other side of the ground over more than half of the
+aligned stretch, where the other isn't), and `pick_links` never links a flagged pair unless
+asked to (`allow_physical_conflict=True`). `test_pair` judges a pair as `pick_links` would,
+so all 5 pass. The owner's note: bridges and direct overlaps are a weak case, especially for
+local data that may have no layering at all; these canaries are the yardstick for that
+work. The probability is left as it is; the guard is policy (roadmap 1.6).
 
-In context, `pick_links` keeps all 5 of these pairs out, because each way's own segment
-wins: `test_pair_in_context` passes for every pair case today, so the `[in_context]` table is
-empty. The pair tests check the score alone.
+`test_pair_in_context` and the scenes pass the flag to `pick_links` too. In context it changes
+nothing: each stacked way's own segment won there before. The `[in_context]` table is empty.
 
 ## Adding a case
 

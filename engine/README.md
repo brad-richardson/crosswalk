@@ -380,7 +380,7 @@ together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 
 physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
 layer; their physical values are hidden on half of them, so the model also learns to judge
 a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.2`,
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.3`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.
 

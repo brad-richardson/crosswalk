@@ -160,6 +160,7 @@ def _score(rows, model):
     scored = score_pairs(pairs, model)
     columns = ["probability", "start", "end", "base_start", "base_end"]
     pairs[columns] = scored[columns].to_numpy()
+    pairs["physical_conflict"] = scored["physical_conflict"].to_numpy()  # pick_links' rule 0
     return pairs
 
 
@@ -204,17 +205,23 @@ def _pick_in_area(ways, segments, model, always=()):
 
 @pytest.mark.parametrize("case", _cases("pair"))
 def test_pair(case, model):
-    """A pair matches when its probability reaches the floor."""
+    """A pair matches when its probability reaches the floor and it isn't stacked.
+
+    That is what ``pick_links`` would link by default: a ``physical_conflict`` pair (rule 0) is
+    never linked, whatever its probability.
+    """
     (way,), (segment,) = case["osm"], case["overture"]
     pair = _score([_pair_row(way, segment)], model).iloc[0]
     probability = pair["probability"]
     expected = case["expected"]
     if segment["subtype"] == ROAD_SUBTYPE and pd.isna(probability):
         raise RuntimeError("a road pair must be scored")  # broken, not a change of state
+    stacked = bool(pd.notna(pair["physical_conflict"]) and pair["physical_conflict"])
+    scored = f"scored {probability:.3f}{', stacked' if stacked else ''}"
     if expected["verdict"] == "no_match":
-        assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
+        assert stacked or not probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
         return
-    assert probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
+    assert not stacked and probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
     covered = _stretch_covered(case, [(pair["base_start"], pair["base_end"])])
     assert covered >= MIN_STRETCH_COVERED, f"overlap {covered:.2f} of the stretch. {ACCEPT}"
 
