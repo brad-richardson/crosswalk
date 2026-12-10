@@ -8,7 +8,7 @@ They are canaries, not a floor. Each case's state today is recorded: the engine 
 or it is a known failure. CI fails when any case changes state, in either direction, so every
 change is seen and accepted on purpose.
 
-`test_critical_cases.py` runs them with the shipped engine model (`src/crosswalk/_model/`), in
+`test_critical_cases.py` runs them with the shipped engine model (`engine/crosswalk_engine/_model/`), in
 the normal test job: no network, no `data/`, no training, under a minute or two.
 
 ## Rules

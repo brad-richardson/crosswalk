@@ -17,7 +17,9 @@ MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
 
 
 def test_contract_matches_the_shipped_model():
-    manifest = json.loads((files("crosswalk") / "_model" / "spark_manifest.json").read_text())
+    manifest = json.loads(
+        (files("crosswalk_engine") / "_model" / "spark_manifest.json").read_text()
+    )
     assert list(MODEL_FEATURE_NAMES) == manifest["features"]
 
 
@@ -51,3 +53,33 @@ assert not {"crosswalk", "crosswalk_engine", "pandas", "geopandas"} & set(sys.mo
 """
     env = {**os.environ, "PYTHONPATH": str(tmp_path), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
     subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
+
+
+def test_a_copied_folder_carries_its_model(tmp_path):
+    (tmp_path / "copied").symlink_to(ENGINE / "crosswalk_engine")
+    code = """
+from copied.model import MatchModel
+model = MatchModel.load_bundled()
+assert len(model.version) == 12
+import sys
+assert not {"crosswalk", "crosswalk_engine"} & set(sys.modules)
+"""
+    env = {**os.environ, "PYTHONPATH": str(tmp_path), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
+
+
+def test_wheels_carry_the_model():
+    """Both wheels that hold the engine must take its model files along."""
+    root = tomllib.loads((ENGINE.parent / "pyproject.toml").read_text())
+    wheel = root["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert "engine/crosswalk_engine" in wheel["packages"]
+    assert "engine/crosswalk_engine/_model/*.json" in wheel["artifacts"]
+    assert (
+        "/engine/crosswalk_engine" in root["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    )
+    engine = tomllib.loads((ENGINE / "pyproject.toml").read_text())
+    assert engine["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == ["crosswalk_engine"]
+    assert sorted(p.name for p in (ENGINE / "crosswalk_engine" / "_model").iterdir()) == [
+        "spark_manifest.json",
+        "spark_model.json",
+    ]

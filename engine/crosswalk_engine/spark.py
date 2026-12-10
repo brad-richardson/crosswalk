@@ -7,22 +7,48 @@ and latitude), and optionally ``names``, ``class`` and ``subclass``, as in ``sco
 it, pass road segments only.
 
 Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
-``level_rules`` on ``segments``; ``bridge``, ``tunnel``, ``layer`` and ``physical_domains``
-on ``roads``. So is ``oneway`` on either table, which ``links.pick_links`` reads (as
-``oneway`` and ``base_oneway``): ``"forward"`` or ``"backward"`` relative to the line, as
-``links`` describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
+``level_rules`` on ``segments``, or, less precise, whole-segment ``bridge``, ``tunnel`` and
+``layer``; ``bridge``, ``tunnel``, ``layer`` and ``physical_domains`` on ``roads``. So is
+``oneway`` on either table, which ``links.pick_links`` reads (as ``oneway`` and
+``base_oneway``): ``"forward"`` or ``"backward"`` relative to the line, as ``links``
+describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
+
+``pick_links_by_tile`` picks links over any area on the workers (``tiles``).
+
+The Sedona SQL functions used are ``ST_AsBinary``, ``ST_Distance``, ``ST_Intersects``,
+``ST_MakeEnvelope``, ``ST_XMax``, ``ST_XMin``, ``ST_YMax`` and ``ST_YMin``, all in Sedona
+1.7. Link picking needs no Sedona.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from pyspark.sql import functions as F
+from pyspark.sql.types import (
+    BinaryType,
+    BooleanType,
+    DoubleType,
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+)
 
 from .contract import ROAD_SUBTYPE
 from .model import MatchModel
-from .scoring import score_pairs
+from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
+from .tiles import (
+    DEFAULT_HALO_M,
+    DEFAULT_TILE_M,
+    NO_TILE,
+    _assign,
+    _cells,
+    _halo_box,
+    _near_tile,
+    pick_in_tile,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -30,10 +56,25 @@ if TYPE_CHECKING:
 
 SCORE_SCHEMA = (
     "id string, base_id string, probability double, start double, end double, "
-    "base_start double, base_end double, is_reversed boolean"
+    "base_start double, base_end double, is_reversed boolean, raw_score double, "
+    "engine_version string, model_version string, feature_version string"
 )
+_SCORE_TYPES = {
+    "id": StringType(),
+    "base_id": StringType(),
+    "probability": DoubleType(),
+    "start": DoubleType(),
+    "end": DoubleType(),
+    "base_start": DoubleType(),
+    "base_end": DoubleType(),
+    "is_reversed": BooleanType(),
+    "raw_score": DoubleType(),
+    "engine_version": StringType(),
+    "model_version": StringType(),
+    "feature_version": StringType(),
+}
 _OPTIONAL_COLUMNS = ("names", "class", "subclass", "oneway")
-_OPTIONAL_SEGMENT_COLUMNS = ("road_flags", "level_rules")
+_OPTIONAL_SEGMENT_COLUMNS = ("road_flags", "level_rules", "bridge", "tunnel", "layer")
 _OPTIONAL_ROAD_COLUMNS = ("bridge", "tunnel", "layer", "physical_domains")
 _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 
@@ -77,16 +118,29 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
     )
 
 
-def score_nearby_pairs(pairs: "DataFrame", model_json: str, manifest_json: str) -> "DataFrame":
-    """Run ``score_pairs`` on the workers. The result has the columns in ``SCORE_SCHEMA``."""
+def score_nearby_pairs(
+    pairs: "DataFrame", model_json: str, manifest_json: str, pass_through: Sequence[str] = ()
+) -> "DataFrame":
+    """Run ``score_pairs`` on the workers.
+
+    The result has the columns in ``SCORE_SCHEMA``, then those named in ``pass_through``,
+    copied from ``pairs`` with their types. To pick links with ``pick_links_by_tile``, pass
+    through the columns it reads: ``geometry``, ``base_geometry`` and any of ``class``,
+    ``base_class``, ``base_subtype``, ``oneway`` and ``base_oneway``.
+    """
+    pass_through = check_pass_through(pairs.columns, pass_through, OUTPUT_COLUMNS)
+    schema = StructType(
+        [StructField(name, kind) for name, kind in _SCORE_TYPES.items()]
+        + [pairs.schema[name] for name in pass_through]
+    )
     broadcast = pairs.sparkSession.sparkContext.broadcast((model_json, manifest_json))
 
     def score_batches(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
         model = _load_model(*broadcast.value)
         for batch in batches:
-            yield score_pairs(batch, model)
+            yield score_pairs(batch, model, pass_through)
 
-    return pairs.mapInPandas(score_batches, SCORE_SCHEMA)
+    return pairs.mapInPandas(score_batches, schema)
 
 
 @lru_cache(maxsize=1)
@@ -104,3 +158,409 @@ def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[st
             if column in table.columns
         ),
     ]
+
+
+# Columns pick_links_by_tile adds while it works; the scored table must not have them.
+_KIND, _TILE, _OWNER = "__crosswalk_kind", "__crosswalk_tile", "__crosswalk_owner"
+_TABLE_COLUMNS = {
+    "roads": ("id", "geometry", "class"),
+    "segments": ("id", "geometry", "class", "subtype"),
+    "road_junctions": ("geometry",),
+    "segment_junctions": ("geometry",),
+}
+
+
+def pick_links_by_tile(
+    scored: "DataFrame",
+    min_probability: float = 0.5,
+    *,
+    roads: "DataFrame | None" = None,
+    segments: "DataFrame | None" = None,
+    road_junctions: "DataFrame | None" = None,
+    segment_junctions: "DataFrame | None" = None,
+    keep_dropped: bool = False,
+    tile_m: float = DEFAULT_TILE_M,
+    halo_m: float = DEFAULT_HALO_M,
+) -> "DataFrame":
+    """``links.pick_links`` over any area, one tile per task (``tiles``).
+
+    Each road is owned by the tile of its midpoint. A tile's task gets every pair of every
+    road that touches its reach (the box around its roads and their candidate segments,
+    widened by ``halo_m``), runs ``pick_links`` and keeps its own roads' rows; the groups
+    are then rebuilt over all tiles, so a group that crosses a tile edge has the
+    same ``group`` as in one call. ``component`` numbers the groups of the result 0, 1, ...
+    in an order of its own (not one call's): it tells groups apart, as in ``pick_links``.
+
+    Args:
+        scored: Every candidate pair, scored, not only those above the floor: the columns
+            ``pick_links`` reads, with ``geometry`` and ``base_geometry`` as WKB (as
+            ``find_nearby_pairs`` gives them; ``score_nearby_pairs`` can pass them through).
+            Every other column is carried to the output as it is.
+        min_probability: As for ``pick_links``.
+        roads, segments: Optional network tables, as for ``pick_links`` (geometry as WKB or
+            Sedona geometry). A row goes to every tile whose reach it touches and every
+            tile whose pairs name it.
+        road_junctions, segment_junctions: Optional junction points, as for
+            ``pick_links``, instead of finding them among the lines.
+        keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
+        tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
+            at least twice ``find_nearby_pairs``' ``radius_m``.
+
+    Returns:
+        ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
+        ``drop_reason``.
+
+    Rebuilding the groups checkpoints its steps: reliably if the Spark context has a
+    checkpoint directory (``setCheckpointDir``), as a job that can lose executors needs,
+    and otherwise locally, on the executors.
+    """
+    missing = [c for c in ("id", "base_id", "geometry", "base_geometry") if c not in scored.columns]
+    if missing:
+        raise ValueError(f"scored is missing the columns {', '.join(missing)}")
+    taken = [c for c in (_KIND, _TILE, _OWNER) if c in scored.columns]
+    if taken:
+        raise ValueError(f"scored has columns this function uses: {', '.join(taken)}")
+    output = ["group", "component", "drop_reason"]
+    clashing = [c for c in output if c in scored.columns]
+    if clashing:
+        raise ValueError(f"scored already has the output columns {', '.join(clashing)}")
+    for column in ("geometry", "base_geometry"):
+        if not isinstance(scored.schema[column].dataType, BinaryType):
+            raise ValueError(f"scored's {column} must be WKB (binary), as find_nearby_pairs gives")
+
+    roads_placed, reach_cells = _plan(scored, tile_m, halo_m)
+    pairs = (
+        scored.join(roads_placed, on="id", how="left")
+        .withColumn(_TILE, F.coalesce(F.col(_TILE), F.lit(NO_TILE)))
+        .withColumn(_OWNER, F.coalesce(F.col(_OWNER), F.lit(NO_TILE)))
+        .withColumn(_KIND, F.lit("pairs"))
+    )
+    parts = [pairs]
+    given = {
+        "roads": roads,
+        "segments": segments,
+        "road_junctions": road_junctions,
+        "segment_junctions": segment_junctions,
+    }
+    given = {name: table for name, table in given.items() if table is not None}
+    for name, table in given.items():
+        named = None
+        if name in ("roads", "segments"):
+            pair_id = "id" if name == "roads" else "base_id"
+            named = pairs.select(F.col(pair_id).alias("id"), _TILE).distinct()
+        parts.append(_place_table(name, table, named, tile_m, reach_cells))
+    packed = parts[0]
+    for part in parts[1:]:
+        packed = packed.unionByName(part, allowMissingColumns=True)
+
+    schema = StructType(
+        [*scored.schema.fields]
+        + [
+            StructField("group", StringType()),
+            StructField("component", LongType()),
+            StructField("drop_reason", StringType()),
+        ]
+    )
+    columns = [field.name for field in scored.schema.fields]
+    tables = {name: [f"__{name}__{c}" for c in _columns_of(name, t)] for name, t in given.items()}
+
+    def pick(frame: "pd.DataFrame") -> "pd.DataFrame":
+        import pandas as pd
+
+        tile = int(frame[_TILE].iloc[0])
+        is_pair = (frame[_KIND] == "pairs").to_numpy()
+        pairs = frame[is_pair]
+        owned = (pairs[_OWNER] == tile).to_numpy()
+        if not owned.any():
+            return pd.DataFrame(columns=schema.fieldNames(), dtype=object)
+        found = {
+            name: frame[(frame[_KIND] == name).to_numpy()][names].rename(
+                columns=lambda c: c.split("__", 2)[2]
+            )
+            for name, names in tables.items()
+        }
+        every = pick_in_tile(
+            pairs[columns].reset_index(drop=True),
+            owned,
+            min_probability,
+            keep_dropped=True,
+            **found,
+        )
+        return _plain(every.reindex(columns=schema.fieldNames()))
+
+    picked = packed.groupBy(_TILE).applyInPandas(pick, schema)
+    return _regroup(picked, columns, keep_dropped)
+
+
+def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
+    """Columns of pandas' own types (``str``, ``Int64``) as Python objects for Arrow.
+
+    pyspark 3.5 can't send some of them back (pandas 3 strings arrive as chunked arrays).
+    """
+    import pandas as pd
+
+    frame = frame.copy()
+    for name, dtype in frame.dtypes.items():
+        if isinstance(dtype, pd.api.extensions.ExtensionDtype) and not isinstance(
+            dtype, pd.DatetimeTZDtype
+        ):
+            values = frame[name].to_numpy(dtype=object, na_value=None)
+            frame[name] = pd.Series(values, index=frame.index, dtype=object)
+    return frame
+
+
+def _columns_of(name: str, table: "DataFrame") -> list[str]:
+    return [c for c in _TABLE_COLUMNS[name] if c in table.columns]
+
+
+def _as_wkb(table: "DataFrame") -> "DataFrame":
+    if isinstance(table.schema["geometry"].dataType, BinaryType):
+        return table
+    return table.withColumn("geometry", F.expr("ST_AsBinary(geometry)"))
+
+
+_BOX = ("x0", "y0", "x1", "y1")
+_BOX_FIELDS = [StructField(c, DoubleType()) for c in _BOX]
+
+
+def _measure(table: "DataFrame", id_column: str, geometry: str, tile_m: float) -> "DataFrame":
+    """(``id``, owner tile, box) of each id's readable line, one row per id (``tiles._plan``)."""
+    from .links import _read_lines
+
+    schema = StructType(
+        [StructField("id", table.schema[id_column].dataType), StructField(_OWNER, LongType())]
+        + _BOX_FIELDS
+    )
+
+    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        import pandas as pd
+
+        for batch in batches:
+            owner, _, _, bounds = _assign(_read_lines(batch[geometry]), tile_m, 0.0)
+            found = owner != NO_TILE
+            frame = pd.DataFrame(bounds[found], columns=list(_BOX))
+            frame.insert(0, _OWNER, owner[found])
+            frame.insert(0, "id", batch[id_column].to_numpy()[found])
+            yield _plain(frame)
+
+    lines = table.select(id_column, geometry).where(
+        F.col(id_column).isNotNull() & F.col(geometry).isNotNull()
+    )
+    measured = lines.dropDuplicates([id_column, geometry]).mapInPandas(measure, schema)
+    # One line per id (pick_links checks that), so any readable row places it.
+    return measured.groupBy("id").agg(
+        F.min(_OWNER).alias(_OWNER),
+        F.min("x0").alias("x0"),
+        F.min("y0").alias("y0"),
+        F.max("x1").alias("x1"),
+        F.max("y1").alias("y1"),
+    )
+
+
+def _with_cells(table: "DataFrame", tile_m: float) -> "DataFrame":
+    """The table once for each tile-sized cell its box (``x0`` ... ``y1``) touches."""
+    schema = StructType([*table.schema.fields, StructField("cell", LongType())])
+
+    def explode(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        for batch in batches:
+            at, cell = _cells(batch[list(_BOX)].to_numpy(dtype=float), tile_m)
+            yield _plain(batch.iloc[at].assign(cell=cell))
+
+    return table.mapInPandas(explode, schema)
+
+
+def _overlaps(a: str, b: str):
+    """Whether the boxes of ``a`` and ``b`` overlap, also once moved round the globe."""
+
+    def col(side: str, name: str):
+        return F.col(f"{side}.{name}")
+
+    y = (col(a, "y0") <= col(b, "y1")) & (col(a, "y1") >= col(b, "y0"))
+    x = F.lit(False)
+    for shift in (-360.0, 0.0, 360.0):
+        x = x | ((col(a, "x0") + shift <= col(b, "x1")) & (col(a, "x1") + shift >= col(b, "x0")))
+    return x & y
+
+
+def _reached(boxes: "DataFrame", reach_cells: "DataFrame", keep: list[str]) -> "DataFrame":
+    """``keep`` and the tile, for every tile whose reach a row's box overlaps."""
+    return (
+        boxes.alias("a")
+        .join(reach_cells.alias("b"), on="cell")
+        .where(_overlaps("a", "b"))
+        .select(*(F.col(f"a.{c}").alias(c) for c in keep), F.col(f"b.{_TILE}").alias(_TILE))
+        .dropDuplicates([*keep, _TILE])
+    )
+
+
+def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame", "DataFrame"]:
+    """(``id``, tile, owner) for every tile each road goes to, and the reaches' cells.
+
+    As ``tiles._plan``: a tile's reach is the box around its roads and their candidate
+    segments, widened by ``halo_m``; a road goes to its own tile and every reach it touches.
+    """
+    roads = _measure(scored, "id", "geometry", tile_m)
+    segments = _measure(scored, "base_id", "base_geometry", tile_m).drop(_OWNER)
+    candidates = scored.select("id", "base_id").where(F.col("base_id").isNotNull()).distinct()
+    segment_boxes = (
+        candidates.join(roads.select("id", _OWNER), on="id")
+        .join(segments.withColumnRenamed("id", "base_id"), on="base_id")
+        .select(F.col(_OWNER).alias(_TILE), *_BOX)
+    )
+    road_boxes = roads.select(F.col(_OWNER).alias(_TILE), *_BOX)
+    schema = StructType([StructField(_TILE, LongType()), *_BOX_FIELDS])
+
+    def near_tile(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        for batch in batches:
+            box = _near_tile(batch[_TILE].to_numpy(), batch[list(_BOX)].to_numpy(float), tile_m)
+            yield batch.assign(**{c: box[:, i] for i, c in enumerate(_BOX)})
+
+    boxes = (
+        road_boxes.unionByName(segment_boxes)
+        .mapInPandas(near_tile, schema)
+        .groupBy(_TILE)
+        .agg(
+            F.min("x0").alias("x0"),
+            F.min("y0").alias("y0"),
+            F.max("x1").alias("x1"),
+            F.max("y1").alias("y1"),
+        )
+    )
+
+    def widen(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        import pandas as pd
+
+        for batch in batches:
+            box = _halo_box(batch[list(_BOX)].to_numpy(dtype=float), halo_m)
+            frame = pd.DataFrame(box, columns=list(_BOX))
+            frame.insert(0, _TILE, batch[_TILE].to_numpy())
+            yield frame
+
+    reach_cells = _with_cells(boxes.mapInPandas(widen, schema), tile_m)
+    reached = _reached(_with_cells(roads, tile_m), reach_cells, ["id"])
+    own = roads.select("id", F.col(_OWNER).alias(_TILE))
+    tiles = reached.unionByName(own).distinct()
+    return tiles.join(roads.select("id", _OWNER), on="id"), reach_cells
+
+
+def _place_table(
+    name: str,
+    table: "DataFrame",
+    named: "DataFrame | None",
+    tile_m: float,
+    reach_cells: "DataFrame",
+) -> "DataFrame":
+    """A network or junction table, once per tile it goes to, its columns renamed.
+
+    A row goes to every tile whose reach its geometry touches, and to every tile whose
+    pairs name its id (``named``).
+    """
+    from .links import _read_wkb
+
+    table = _as_wkb(table).select(*_columns_of(name, table))
+    schema = StructType([*table.schema.fields, *_BOX_FIELDS])
+
+    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        import pandas as pd
+
+        for batch in batches:
+            bounds = _assign(_read_wkb(batch["geometry"], None), tile_m, 0.0)[3]
+            box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
+            yield _plain(pd.concat([batch, box], axis=1))
+
+    measured = _with_cells(table.mapInPandas(measure, schema), tile_m)
+    placed = _reached(measured, reach_cells, table.columns)
+    if named is not None:
+        placed = placed.unionByName(table.join(named, on="id")).dropDuplicates(
+            [*table.columns, _TILE]
+        )
+    return placed.select(
+        *(F.col(c).alias(f"__{name}__{c}") for c in table.columns),
+        _TILE,
+        F.lit(name).alias(_KIND),
+    )
+
+
+def _keep(frame: "DataFrame") -> "DataFrame":
+    """``frame`` computed once and cut from its lineage: reliably with a checkpoint directory.
+
+    A local checkpoint is lost with its executor, failing the job.
+    """
+    if frame.sparkSession.sparkContext.getCheckpointDir():
+        return frame.checkpoint()
+    return frame.localCheckpoint()
+
+
+def _regroup(picked: "DataFrame", columns: list[str], keep_dropped: bool) -> "DataFrame":
+    """Groups over all tiles: connected links, found by spreading the smallest id."""
+    picked = _keep(picked)
+    is_link = F.col("drop_reason").isNull()
+    links = picked.where(is_link)
+    road, segment = F.col("id").cast("string"), F.col("base_id").cast("string")
+    edges = links.select(
+        F.concat(F.lit("r"), road).alias("a"), F.concat(F.lit("s"), segment).alias("b")
+    ).distinct()
+    edges = edges.unionByName(edges.select(F.col("b").alias("a"), F.col("a").alias("b")))
+    edges = _keep(edges)
+    label = edges.groupBy("a").agg(F.least(F.min("b"), F.min("a")).alias("label"))
+    label = _keep(label.withColumnRenamed("a", "vertex"))
+    while True:
+        spread = (
+            edges.join(label.withColumnRenamed("vertex", "b"), on="b")
+            .groupBy("a")
+            .agg(F.min("label").alias("near"))
+            .withColumnRenamed("a", "vertex")
+        )
+        step = label.join(spread, on="vertex").select(
+            "vertex", F.least("label", "near").alias("label")
+        )
+        jumped = _keep(
+            step.alias("x")
+            .join(step.alias("y"), F.col("x.label") == F.col("y.vertex"))
+            .select(F.col("x.vertex").alias("vertex"), F.least("x.label", "y.label").alias("label"))
+        )
+        changed = (
+            jumped.alias("new")
+            .join(label.alias("old"), on="vertex")
+            .where(F.col("new.label") != F.col("old.label"))
+            .count()
+        )
+        label = jumped
+        if changed == 0:
+            break
+    member = links.select(
+        road.alias("_road"), segment.alias("_segment"), F.concat(F.lit("r"), road).alias("vertex")
+    ).join(label, on="vertex")
+    groups = member.groupBy("label").agg(
+        F.substring(
+            F.sha2(
+                F.concat(
+                    F.concat_ws("|", F.array_sort(F.collect_set("_segment"))),
+                    F.lit("||"),
+                    F.concat_ws("|", F.array_sort(F.collect_set("_road"))),
+                ),
+                256,
+            ),
+            1,
+            8,
+        ).alias("group")
+    )
+    numbered = (
+        groups.orderBy("label")
+        .rdd.zipWithIndex()
+        .map(lambda row: (row[0]["label"], row[0]["group"], row[1]))
+        .toDF("label string, group string, component long")
+    )
+    by_road = (
+        label.where(F.col("vertex").startswith("r"))
+        .join(numbered, on="label")
+        .select(F.expr("substring(vertex, 2)").alias("_road"), "group", "component")
+    )
+    result = picked.drop("group", "component").withColumn("_road", road)
+    result = result.join(by_road, on="_road", how="left").select(
+        *columns,
+        F.when(is_link, F.col("group")).alias("group"),
+        F.when(is_link, F.col("component")).alias("component"),
+        "drop_reason",
+    )
+    return result if keep_dropped else result.where(is_link).drop("drop_reason")

@@ -12,8 +12,8 @@ console script are `crosswalk`. The old `matcher` console script was removed on
 - The `crosswalk` package (`src/crosswalk/`), including the **pretrained model**
   `src/crosswalk/_model/matcher_model_combined.joblib` (~540 KB, isotonic
   calibration bundled).
-- The **Spark-portable model** `src/crosswalk/_model/spark_model.json` (~1.6 MB
-  XGBoost-native booster) + `src/crosswalk/_model/spark_manifest.json` (feature
+- The **Spark-portable model** `engine/crosswalk_engine/_model/spark_model.json` (~1.6 MB
+  XGBoost-native booster) + `engine/crosswalk_engine/_model/spark_manifest.json` (feature
   list, feature_version, hyperparams, isotonic calibration knots). Spark
   consumers import these from the wheel via `from crosswalk.spark import
   spark_model_json, spark_manifest` (see docs/ARCHITECTURE.md).

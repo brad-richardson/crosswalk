@@ -21,8 +21,8 @@ P.drop(columns=["tgt_flags_lr", "tgt_level_lr", "ref_flags_lr", "ref_level_lr"])
     d / "canary_pairs.parquet"
 )
 m = MatchModel.load(
-    Path("src/crosswalk/_model/spark_model.json").read_bytes(),
-    json.loads(Path("src/crosswalk/_model/spark_manifest.json").read_text()),
+    Path("engine/crosswalk_engine/_model/spark_model.json").read_bytes(),
+    json.loads(Path("engine/crosswalk_engine/_model/spark_manifest.json").read_text()),
 )
 res = evaluate(cases, P, m.calibrate(m.predict_raw_scores(P[list(FEATURE_NAMES)].to_numpy())))
 known = set(tomllib.loads((Path(cases_dir).parent / "known_failures.toml").read_text()))

@@ -48,11 +48,16 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
                                        ways, so it never links to two carriageways
 =====================================  =====================================================
 
-The output has the chosen rows, with every input column and the input's index, plus two
-columns. Links that share a road or a segment, directly or through other links, form a
-group. ``group`` is its id, an 8-character hash of its segment and road ids, stable across
-runs. ``component`` numbers the groups of this call 0, 1, ... and always tells them apart,
-even if two hashes collide. Rows come one group after another, in ``component`` order.
+The output has the chosen rows, with every input column (named or not, of any type) copied
+as it is and the input's index, plus two columns. Links that share a road or a segment,
+directly or through other links, form a group. ``group`` is its id, an 8-character hash of
+its segment and road ids, stable across runs. ``component`` numbers the groups of this call
+0, 1, ... and always tells them apart, even if two hashes collide. Rows come one group after
+another, in ``component`` order.
+
+With ``keep_dropped``, the output has every input row instead, in input order, and a third
+column, ``drop_reason``: missing for a link, otherwise why the row isn't one (``DROP_REASONS``).
+``group`` and ``component`` are missing for those rows.
 
 ``min_probability`` is the caller's policy, not part of the engine. Crosswalk's own pipeline
 uses 0.5 with its 83-feature model; the probabilities of the 34-feature model that
@@ -114,6 +119,21 @@ FOOT_BIKE_CLASSES = SLIVER_FOOT_BIKE_CLASSES | {"bridleway"}
 NOT_A_STREET = FOOT_BIKE_CLASSES | {"service", "track"}  # these don't make a junction
 
 
+# Why a row isn't a link (``keep_dropped``), in the order the rules are applied.
+DROP_REASONS = {
+    "unusable": "a line is missing or unreadable, the segment isn't a road, or an id isn't in "
+    "its network",
+    "no_probability": "the pair has no probability (it couldn't be scored)",
+    "below_floor": "the probability is under min_probability",
+    "repeated_pair": "another row of the same pair is more likely (rule 1)",
+    "sliver": "the overlap is a junction sliver (rule 1)",
+    "shifted_junction": "the overlap is one junction drawn in two places (rule 2)",
+    "sidewalk": "a foot or cycle way beside a street that has a road segment (rule 3)",
+    "conflict": "a better link has this stretch of the road (rules 4 and 5)",
+    "short_piece": "a short piece of a segment that a longer link covers (rule 6)",
+}
+
+
 @dataclass(frozen=True)
 class Network:
     """Every line of one network in an area, in metres.
@@ -121,11 +141,17 @@ class Network:
     Junctions are found among these lines, so include the lines that have no candidate.
     Give each id once: if an id appears twice, ``pick_links_in_metres`` uses its last line.
     (``pick_links`` builds these from WKB and refuses an id with two different lines.)
+
+    ``junctions`` replaces that search where the network's topology is already known: the
+    x and y (an array of shape (n, 2), in the lines' metres) of every point where at least
+    three street arms meet (``find_junctions`` says what counts). Junctions are only looked
+    for near the candidates' ends, so those within a few hundred metres of them are enough.
     """
 
     ids: Sequence[Any]
     lines: Sequence[LineString | None]
     classes: Sequence[str | None] | None = None
+    junctions: np.ndarray | None = None
 
 
 def pick_links(
@@ -133,6 +159,10 @@ def pick_links(
     min_probability: float = 0.5,
     roads: pd.DataFrame | None = None,
     segments: pd.DataFrame | None = None,
+    *,
+    road_junctions: pd.DataFrame | None = None,
+    segment_junctions: pd.DataFrame | None = None,
+    keep_dropped: bool = False,
 ) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
 
@@ -145,7 +175,8 @@ def pick_links(
     in ``pairs``, so pass every candidate pair of the area, not only the likely ones. A
     street without any candidate is missing from the junctions, which mostly means rule 2
     finds fewer shifted junctions and keeps more doubtful links; it can also make a farther
-    junction look like the nearest one. Pass ``roads`` and ``segments`` to use every line.
+    junction look like the nearest one. Pass ``roads`` and ``segments`` to use every line,
+    or, where the networks' topology is known, their junctions.
 
     Args:
         pairs: Scored pairs, as described in the module docstring.
@@ -156,9 +187,19 @@ def pick_links(
             Ids must be of the same type as in ``pairs``.
         segments: Optional. Every segment of the area, with the same columns and optionally
             ``subtype``: segments whose subtype is given and isn't ``road`` are left out.
+        road_junctions: Optional. The roads' junctions, instead of finding them among the
+            lines: a ``geometry`` column of points as WKB in longitude and latitude, one per
+            point where at least three street arms meet (``find_junctions`` says what
+            counts). Given the junctions that would be found, the links are the same.
+            Points more than ``JUNCTION_REACH_M`` (1 km) outside the lines' area are
+            ignored, so a table for a wider area will do.
+        segment_junctions: Optional. The segments' junctions, likewise. Overture's
+            connectors where three or more street segments end or pass are these.
+        keep_dropped: Return every row, with ``drop_reason`` (module docstring).
 
     Returns:
-        The chosen rows, with ``group`` and ``component`` columns.
+        The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
+        every row, with ``drop_reason`` too.
 
     Raises:
         ValueError: If a column is missing or already taken by the output, a geometry isn't
@@ -168,9 +209,16 @@ def pick_links(
             in ``roads`` or ``segments``.
     """
     _check_columns(pairs, PAIR_COLUMNS, "pairs")
+    _check_output_columns(pairs, keep_dropped)
     for name, table in (("roads", roads), ("segments", segments)):
         if table is not None:
             _check_columns(table, NETWORK_COLUMNS, name)
+    for name, table in (
+        ("road_junctions", road_junctions),
+        ("segment_junctions", segment_junctions),
+    ):
+        if table is not None:
+            _check_columns(table, ("geometry",), name)
     own = [_read_lines(pairs["geometry"]), _read_lines(pairs["base_geometry"])]
     if "base_subtype" in pairs:
         own[1][_is_other_subtype(pairs["base_subtype"])] = None
@@ -200,13 +248,61 @@ def pick_links(
                 table_lines[_is_other_subtype(table["subtype"])] = None
             lines = table_lines
         sides.append(_first_lines(ids, lines, classes))
-    road_lines, segment_lines = project_area_to_metres(sides[0][1], sides[1][1])
-    road_network = Network(sides[0][0], road_lines, sides[0][2])
-    segment_network = Network(sides[1][0], segment_lines, sides[1][2])
+    given = [(i, t) for i, t in enumerate((road_junctions, segment_junctions)) if t is not None]
+    road_lines, segment_lines, *points = project_area_to_metres(
+        sides[0][1], sides[1][1], points=tuple(_read_points(t["geometry"]) for _, t in given)
+    )
+    junctions: list[np.ndarray | None] = [None, None]
+    near = _near_area(road_lines, segment_lines)
+    for (side, _), found in zip(given, points, strict=True):
+        xy = shapely.get_coordinates(found[~shapely.is_missing(found)])
+        junctions[side] = xy[near(xy)]
+    road_network = Network(sides[0][0], road_lines, sides[0][2], junctions[0])
+    segment_network = Network(sides[1][0], segment_lines, sides[1][2], junctions[1])
     usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
     usable &= pairs["id"].isin(road_network.ids).to_numpy()
     usable &= pairs["base_id"].isin(segment_network.ids).to_numpy()
-    return pick_links_in_metres(pairs[usable], road_network, segment_network, min_probability)
+    picked = pick_links_in_metres(
+        pairs[usable], road_network, segment_network, min_probability, keep_dropped=keep_dropped
+    )
+    if not keep_dropped:
+        return picked
+    unusable = pairs[~usable].assign(group=None, component=pd.NA, drop_reason="unusable")
+    unusable = unusable.astype({"group": object, "component": "Int64", "drop_reason": object})
+    if not len(unusable):
+        return picked
+    if not len(picked):
+        return unusable
+    order = np.argsort(np.r_[np.flatnonzero(usable), np.flatnonzero(~usable)], kind="stable")
+    return pd.concat([picked, unusable]).iloc[order]
+
+
+# Junctions farther than this from every line's box can't be the nearest to a line's end.
+JUNCTION_REACH_M = 1_000.0
+
+
+def _near_area(*networks: np.ndarray):
+    """A test for points within ``JUNCTION_REACH_M`` of the lines' bounding box.
+
+    Rule 2 compares a line's end with the nearest junction, and only within metres of it,
+    so dropping farther junctions changes nothing; it keeps a table of a wider area usable.
+    """
+    lines = np.concatenate(networks)
+    lines = lines[~shapely.is_missing(lines)]
+    if not len(lines):
+        return lambda xy: np.zeros(len(xy), dtype=bool)
+    x0, y0, x1, y1 = shapely.total_bounds(lines)
+
+    def near(xy: np.ndarray) -> np.ndarray:
+        with np.errstate(invalid="ignore"):
+            return (
+                (xy[:, 0] >= x0 - JUNCTION_REACH_M)
+                & (xy[:, 0] <= x1 + JUNCTION_REACH_M)
+                & (xy[:, 1] >= y0 - JUNCTION_REACH_M)
+                & (xy[:, 1] <= y1 + JUNCTION_REACH_M)
+            )
+
+    return near
 
 
 PAIR_COLUMNS = (
@@ -222,12 +318,20 @@ PAIR_COLUMNS = (
 )
 NETWORK_COLUMNS = ("id", "geometry")
 OUTPUT_COLUMNS = ("group", "component")
+DROPPED_COLUMN = "drop_reason"
 
 
 def _check_columns(table: pd.DataFrame, required: Sequence[str], name: str) -> None:
     missing = [column for column in required if column not in table.columns]
     if missing:
         raise ValueError(f"{name} is missing the columns {', '.join(missing)}")
+
+
+def _check_output_columns(pairs: pd.DataFrame, keep_dropped: bool) -> None:
+    output = (*OUTPUT_COLUMNS, DROPPED_COLUMN) if keep_dropped else OUTPUT_COLUMNS
+    taken = [column for column in output if column in pairs.columns]
+    if taken:
+        raise ValueError(f"pairs already has the output columns {', '.join(taken)}")
 
 
 def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
@@ -287,6 +391,8 @@ def pick_links_in_metres(
     roads: Network,
     segments: Network,
     min_probability: float = 0.5,
+    *,
+    keep_dropped: bool = False,
 ) -> pd.DataFrame:
     """Pick links, with the lines already in one metric projection.
 
@@ -297,25 +403,31 @@ def pick_links_in_metres(
         segments: Every road segment of the area, found by ``base_id``. Leave out rail and
             water segments: nothing here checks the subtype.
         min_probability: The lowest probability a link may have.
+        keep_dropped: Return every row, with ``drop_reason`` (module docstring).
 
     Returns:
-        The chosen rows, with ``group`` and ``component`` columns.
+        The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
+        every row, with ``drop_reason`` too.
 
     Raises:
         ValueError: If a column is missing or already taken by the output, or a pair that
             could be chosen has an id that isn't in its network.
     """
     _check_columns(pairs, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
-    taken = [column for column in OUTPUT_COLUMNS if column in pairs.columns]
-    if taken:
-        raise ValueError(f"pairs already has the output columns {', '.join(taken)}")
+    _check_output_columns(pairs, keep_dropped)
     probability = _numbers(pairs, "probability")
     road_ids = pairs["id"].to_numpy(dtype=object)
     segment_ids = pairs["base_id"].to_numpy(dtype=object)
     road_span = np.column_stack([_numbers(pairs, "start"), _numbers(pairs, "end")])
     segment_span = np.column_stack([_numbers(pairs, "base_start"), _numbers(pairs, "base_end")])
+    reasons = np.full(len(pairs), None, dtype=object)
+    with np.errstate(invalid="ignore"):
+        reasons[probability < min_probability] = "below_floor"
+    reasons[np.isnan(probability)] = "no_probability"
 
     candidates = _best_rows(segment_ids, road_ids, probability, min_probability)
+    above = np.flatnonzero(pd.isna(reasons))
+    reasons[np.setdiff1d(above, candidates)] = "repeated_pair"
     road_lines, segment_lines = _Lines.build(roads), _Lines.build(segments)
     sliver = _is_sliver(
         segment_lines.find(segment_ids[candidates], must=False),
@@ -325,12 +437,14 @@ def pick_links_in_metres(
         segment_lines,
         road_lines,
     )
+    reasons[candidates[sliver]] = "sliver"
     candidates = candidates[~sliver]
     candidates = np.array(
         sorted(candidates, key=lambda i: (str(segment_ids[i]), str(road_ids[i]))), dtype=int
     )
     if len(candidates) == 0:
-        return _with_groups(pairs, candidates, np.empty(0, dtype=int), [])
+        empty = np.empty(0, dtype=int)
+        return _output(pairs, empty, empty, [], reasons if keep_dropped else None)
 
     segment = _make_side(
         segment_lines,
@@ -344,33 +458,57 @@ def pick_links_in_metres(
         road_span[candidates],
         _directions_of_travel(pairs, "oneway", candidates),
     )
-    shifted = _find_shifted_junctions(segment, road, _compare_lines(segment, road)[0])
+    shifted = _find_shifted_junctions(
+        segment,
+        road,
+        _compare_lines(segment, road)[0],
+        segment_junctions=segments.junctions,
+        road_junctions=roads.junctions,
+    )
+    reasons[candidates[shifted]] = "shifted_junction"
     segment, road = segment.take(~shifted), road.take(~shifted)
     confidence = probability[candidates][~shifted]
     fallback = _find_sidewalk_fallbacks(segment, road, confidence)
     segment, road, confidence = segment.take(~fallback), road.take(~fallback), confidence[~fallback]
     kept = np.flatnonzero(~shifted)[~fallback]
+    reasons[candidates[np.flatnonzero(~shifted)[fallback]]] = "sidewalk"
     metres = np.minimum(segment.overlap, road.overlap).clip(0.5)
     weight = metres * (confidence - min_probability + 1e-6)
     conflicts = _find_conflicts(segment, road, road_oneway_known="oneway" in pairs)
-    chosen = _choose_without_short_pieces(weight, conflicts, _find_short_pieces(segment))
+    chosen, short = _choose_without_short_pieces(weight, conflicts, _find_short_pieces(segment))
+    reasons[candidates[kept[~chosen]]] = "conflict"
+    reasons[candidates[kept[short]]] = "short_piece"
     links = candidates[kept[chosen]]
     components = _components(segment_ids[links], road_ids[links])
-    return _with_groups(
-        pairs, links, components, _group_ids(segment_ids[links], road_ids[links], components)
+    return _output(
+        pairs,
+        links,
+        components,
+        _group_ids(segment_ids[links], road_ids[links], components),
+        reasons if keep_dropped else None,
     )
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
     """Parse WKB (bytes or hex), with None for anything unreadable or not a single line."""
+    return _read_wkb(wkb, shapely.GeometryType.LINESTRING)
+
+
+def _read_points(wkb: pd.Series) -> np.ndarray:
+    """Parse WKB (bytes or hex), with None for anything unreadable or not a single point."""
+    return _read_wkb(wkb, shapely.GeometryType.POINT)
+
+
+def _read_wkb(wkb: pd.Series, kind: shapely.GeometryType | None) -> np.ndarray:
+    """Parse WKB (bytes or hex), with None for anything unreadable, empty or not ``kind``."""
     values = wkb.to_numpy(dtype=object, na_value=None)
     values = [bytes(v) if isinstance(v, bytearray | memoryview) else v for v in values]
     if not all(v is None or isinstance(v, bytes) or _is_hex(v) for v in values):
         raise ValueError(f"{wkb.name} must hold WKB bytes or hex (or None)")
-    lines = shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
-    is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
-    lines[~is_line | shapely.is_empty(lines)] = None
-    return lines
+    found = shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
+    other = np.zeros(len(found), dtype=bool) if kind is None else shapely.get_type_id(found) != kind
+    found[other | shapely.is_empty(found)] = None
+    return found
 
 
 _HEX = re.compile(r"[0-9A-Fa-f]*")
@@ -503,14 +641,24 @@ def _line_ends(lines: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return shapely.get_point(lines, 0), shapely.get_point(lines, -1)
 
 
-def _find_junctions(side: _Side) -> np.ndarray:
-    """Coordinates of street ends where at least three street arms meet.
+def find_junctions(lines: Sequence[LineString | None], classes: Sequence[Any] | None = None):
+    """The x and y of every line end where at least three street arms meet, as for rule 2.
 
-    A line that ends at the point is one arm. A line that passes through, or a loop that
-    closes there, is two.
+    Lines whose class is a foot or cycle way, ``service`` or ``track`` (``NOT_A_STREET``)
+    aren't streets. A street that ends within ``JUNCTION_SNAP_M`` (0.6 m) of the point is
+    one arm; one that passes through it, or a loop that closes there, is two. Coordinates
+    are rounded to 0.1, in the lines' units (metres), and each point is given once.
+
+    This is what ``pick_links`` finds by itself. A pipeline that knows the networks'
+    topology can pass the same points instead (``road_junctions``, ``segment_junctions``).
     """
-    usable = ~shapely.is_missing(side.lines)
-    streets = side.lines[usable & ~np.isin(side.classes, list(NOT_A_STREET))]
+    lines = np.asarray(lines, dtype=object)
+    return _find_junctions(lines, _normal_classes(classes, len(lines)))
+
+
+def _find_junctions(lines: np.ndarray, classes: np.ndarray) -> np.ndarray:
+    usable = ~shapely.is_missing(lines)
+    streets = lines[usable & ~np.isin(classes, list(NOT_A_STREET))]
     if len(streets) == 0:
         return np.empty((0, 2))
     first, last = _line_ends(streets)
@@ -521,14 +669,26 @@ def _find_junctions(side: _Side) -> np.ndarray:
     )
     one_arm = (to_end <= JUNCTION_SNAP_M * 1.5) & ~shapely.is_closed(streets)[line]
     arms = np.bincount(at, weights=np.where(one_arm, 1, 2), minlength=len(ends))
-    return np.unique(shapely.get_coordinates(ends[arms >= JUNCTION_MIN_ARMS]).round(1), axis=0)
+    return _rounded_points(shapely.get_coordinates(ends[arms >= JUNCTION_MIN_ARMS]))
 
 
-def _find_shifted_junctions(segment: _Side, road: _Side, same_way: np.ndarray) -> np.ndarray:
+def _rounded_points(xy: np.ndarray) -> np.ndarray:
+    """Points rounded to 0.1 and given once, as junctions are compared."""
+    return np.unique(np.asarray(xy, dtype=float).reshape(-1, 2).round(1), axis=0)
+
+
+def _find_shifted_junctions(
+    segment: _Side,
+    road: _Side,
+    same_way: np.ndarray,
+    segment_junctions: np.ndarray | None = None,
+    road_junctions: np.ndarray | None = None,
+) -> np.ndarray:
     """Rule 2: candidates that overlap only because one junction is drawn in two places.
 
     The overlap reaches one end of each line, so that sliding one line along the street
     would remove it. Both ends are junctions, and each is the other network's nearest one.
+    Junctions are found among the lines unless they are given.
     """
     short = (np.maximum(segment.overlap, road.overlap) < JUNCTION_OVERLAP_MAX_M) & (
         np.maximum(segment.fraction, road.fraction) < JUNCTION_OVERLAP_MAX_FRACTION
@@ -543,7 +703,10 @@ def _find_shifted_junctions(segment: _Side, road: _Side, same_way: np.ndarray) -
     found = short & one_end & opposite
     if not found.any():
         return found
-    segment_junctions, road_junctions = _find_junctions(segment), _find_junctions(road)
+    segment_junctions, road_junctions = (
+        _find_junctions(side.lines, side.classes) if given is None else _rounded_points(given)
+        for side, given in ((segment, segment_junctions), (road, road_junctions))
+    )
     if len(segment_junctions) == 0 or len(road_junctions) == 0:
         return np.zeros(len(found), dtype=bool)
 
@@ -681,8 +844,11 @@ def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
 
 def _choose_without_short_pieces(
     weight: np.ndarray, conflicts: np.ndarray, short_pieces: np.ndarray
-) -> np.ndarray:
-    """Choose links, drop short pieces that a chosen longer link covers, and repeat."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Choose links, drop short pieces that a chosen longer link covers, and repeat.
+
+    Returns the chosen links and the dropped short pieces.
+    """
     dropped = np.zeros(len(weight), dtype=bool)
     while True:
         chosen = _choose(weight, conflicts[~dropped[conflicts].any(axis=1)]) & ~dropped
@@ -691,7 +857,7 @@ def _choose_without_short_pieces(
             if not dropped[longer]:
                 dropped[short] = True
         if dropped.sum() == before:
-            return chosen
+            return chosen, dropped
 
 
 def _components(segment_ids: np.ndarray, road_ids: np.ndarray) -> np.ndarray:
@@ -723,6 +889,29 @@ def _group_ids(segment_ids: np.ndarray, road_ids: np.ndarray, components: np.nda
         group[1].add(r)
     ids = {i: _group_hash(*group) for i, group in members.items()}
     return [ids[i] for i in components.tolist()]
+
+
+def _output(
+    pairs: pd.DataFrame,
+    rows: np.ndarray,
+    components: np.ndarray,
+    groups: list[str],
+    reasons: np.ndarray | None,
+) -> pd.DataFrame:
+    """The chosen rows with their groups, or with ``reasons`` every row and why it isn't one."""
+    if reasons is None:
+        return _with_groups(pairs, rows, components, groups)
+    every = pairs.copy()
+    group = np.full(len(pairs), None, dtype=object)
+    group[rows] = groups
+    component = pd.array([pd.NA] * len(pairs), dtype="Int64")
+    component[rows] = components
+    every["group"] = pd.Series(group, index=every.index, dtype=object)
+    every["component"] = pd.Series(component, index=every.index)
+    reasons = reasons.copy()
+    reasons[rows] = None
+    every[DROPPED_COLUMN] = pd.Series(reasons, index=every.index, dtype=object)
+    return every
 
 
 def _with_groups(

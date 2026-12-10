@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Load the matching model and turn features into match probabilities."""
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.resources import files
 from typing import Any
 
 import numpy as np
@@ -20,11 +22,23 @@ class MatchModel:
         booster: Reads a matrix with ``MODEL_FEATURE_NAMES`` columns.
         calibration_scores: Raw scores, ascending.
         calibration_probabilities: The probability at each of those scores.
+        version: Names the model: a hash of its two files (``model_version``). Every score
+            row carries it.
     """
 
     booster: xgboost.Booster
     calibration_scores: np.ndarray
     calibration_probabilities: np.ndarray
+    version: str = "unknown"
+
+    @classmethod
+    def load_bundled(cls) -> "MatchModel":
+        """Load the model that ships inside this package (``_model/``).
+
+        It is the model the package was tested with, so a copy of the folder or a wheel
+        needs no other file. ``load`` checks it as it checks any other.
+        """
+        return cls.load(*bundled_model_files())
 
     @classmethod
     def load(cls, model_json: bytes, manifest: Mapping[str, Any]) -> "MatchModel":
@@ -59,6 +73,7 @@ class MatchModel:
             booster,
             np.asarray(calibration["x_thresholds"], dtype=np.float64),
             np.asarray(calibration["y_thresholds"], dtype=np.float64),
+            model_version(model_json, manifest),
         )
 
     def predict_raw_scores(self, matrix: np.ndarray) -> np.ndarray:
@@ -72,3 +87,30 @@ class MatchModel:
     def calibrate(self, raw_scores: np.ndarray) -> np.ndarray:
         """Turn raw scores into the probability that the two roads are the same."""
         return np.interp(raw_scores, self.calibration_scores, self.calibration_probabilities)
+
+
+# The model that ships with the package, read as package data so that it travels with the
+# folder: a wheel, a zip on Spark's path, or a copy under another package name.
+BUNDLED_FOLDER = "_model"
+BUNDLED_MODEL = "spark_model.json"
+BUNDLED_MANIFEST = "spark_manifest.json"
+
+
+def bundled_model_files() -> tuple[bytes, dict[str, Any]]:
+    """Return the bundled model's two files: the model's bytes and the parsed manifest."""
+    folder = files(__package__) / BUNDLED_FOLDER
+    model_json = (folder / BUNDLED_MODEL).read_bytes()
+    manifest = json.loads((folder / BUNDLED_MANIFEST).read_text(encoding="utf-8"))
+    return model_json, manifest
+
+
+def model_version(model_json: bytes, manifest: Mapping[str, Any]) -> str:
+    """Name a model by its contents: the first 12 hex digits of a SHA-256 of both files.
+
+    The manifest counts because it holds the calibration. It is hashed in a canonical form
+    (sorted keys), so the same model gets the same name however its manifest was written.
+    """
+    digest = hashlib.sha256(bytes(model_json))
+    digest.update(b"\0")
+    digest.update(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+    return digest.hexdigest()[:12]
