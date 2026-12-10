@@ -15,8 +15,10 @@ Defines the two-stage pipeline for road network conflation: **stitch** (pair mat
 The pipeline has two distinct labeling surfaces and they must not silently
 substitute for one another:
 
-- A **pair label** records pure physical identity and network role. It is
-  intentionally recall-biased and does not enforce graph consistency.
+- A **pair label** records pure physical identity and network role. It does
+  not enforce graph consistency. It is not recall-biased: a wrong match is much
+  worse than a lost one, so a pair whose identity is in doubt is labelled
+  unsure, not match.
 - A **pair-semantics stitching label** records the exact final edge set for an
   optimizer group. It starts from pair identity, then applies graph-level
   coexistence and conflict rules. It is not an approximate “best-looking
@@ -61,7 +63,7 @@ expanded prose rather than a copied block. This detects textual drift; review
 is still responsible for judging whether two English statements agree.
 
 <!-- BEGIN MATCH_IDENTITY_RUBRIC -->
-CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-08+1c6dfef80a83)
+CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-10+f63081a19365)
 Apply these rules to each candidate pair before considering group-level conflicts:
 MI-1. Identity and role: a match requires the aligned portions to represent the same physical traveled way with the same network role. ALONG matches ALONG on the same facility; ACROSS matches only the same dedicated transverse crossing; TURN/CONNECTOR matches only the same facility or hierarchy transition. A regular turn through an ordinary intersection remains ALONG, as does a through facility that merely passes over or under another facility. Treat role compatibility as the default identity gate; document any real-world exception explicitly in this canonical contract rather than inferring one from geometry alone.
 MI-2. Representation differences: segmentation points, segment lengths, names, and class tags may differ. One abstract centerline may match each constituent split carriageway as M:N, but the physically separate opposite carriageways do not match each other. Do not force a 1:1 mapping.
@@ -72,15 +74,15 @@ MI-6. Replacement test: if replacing one aligned subline with the other would ch
 <!-- END MATCH_IDENTITY_RUBRIC -->
 
 <!-- BEGIN PAIR_LABEL_RUBRIC -->
-PAIR-LABEL OUTPUT CONTRACT (version 2026-12-08+1c6dfef80a83)
+PAIR-LABEL OUTPUT CONTRACT (version 2026-12-10+f63081a19365)
 PL-1. match: the pair satisfies the canonical match-identity rubric.
 PL-2. no_match: the pair represents different physical features or roles, or has no plausible aligned subline after ordinary data noise.
 PL-3. unsure: the available evidence cannot determine physical identity or network role reliably. Use uncertainty instead of guessing.
-PL-4. Pair labeling is recall-biased: retain plausible same-role identity edges for graph-level resolution rather than rejecting them solely because they are short or participate in another candidate match.
+PL-4. Pair labels record identity, not the final link: label a same-role identity edge a match even when it is short (MI-3) or another candidate also matches, and leave keeping or dropping it to graph-level resolution. Pair labeling is not recall-biased: a wrong match is much worse than a lost one, so when identity itself is in doubt, label the pair unsure rather than match.
 <!-- END PAIR_LABEL_RUBRIC -->
 
 <!-- BEGIN STITCH_ASSIGNMENT_RUBRIC -->
-STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-08+1c6dfef80a83)
+STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-10+f63081a19365)
 SA-1. Judge identity first: apply the canonical match-identity rubric independently to every displayed candidate edge. Graph resolution may decide which identity-compatible edges coexist; it must not redefine different features or roles as matches.
 SA-2. Preserve legitimate M:N structure: keep all mutually consistent identity edges created by different segmentation or centerline/carriageway representation. Do not prefer a smaller set merely because it is simpler.
 SA-3. Resolve actual conflicts only after role-incompatible and different-feature candidates are removed. Among the remaining mutually exclusive identity matches, consider neighborhood support, corridor continuity, and aligned coverage together. No single signal is a universal ordering: longer overlap must not by itself override stronger structural evidence, and a supported short same-way edge may remain as a junction anchor. When the evidence does not establish an exact final set, choose NONE for human review.
@@ -93,7 +95,7 @@ SA-6. Option metadata is non-normative: optimizer status, option order, edge cou
 
 ## Section 1: Pair Matching Rules (Pure Identity)
 
-Pair matching determines whether two segments represent the same physical traveled way. Pair matching is intentionally recall-biased. Borderline same-role overlaps should be labeled as matches; graph-level resolution (Section 2) enforces consistency and resolves conflicts. Pair matching does **not** enforce graph consistency.
+Pair matching determines whether two segments represent the same physical traveled way. A short same-role overlap of the same way is a match (MI-3); graph-level resolution (Section 2) and link picking decide whether to keep it. Pair matching is **not** recall-biased: a wrong match is much worse than a lost one, so a pair whose identity is in doubt is labelled unsure, not match. Pair matching does **not** enforce graph consistency.
 
 ### Core Principle
 
@@ -200,7 +202,7 @@ For same-role overlaps near intersection nodes:
 The ML classifier operates as a pair-level identity matcher:
 
 - Primarily 1:1 correspondences (with M:N for split carriageways / different segmentation)
-- Recall-biased: borderline same-role overlaps should be matches; graph-level resolution resolves conflicts
+- Not recall-biased: a same-role overlap of the same way is a match however short (except the MI-3 shifted-junction case), but a pair whose identity is in doubt is unsure, not match; graph-level resolution resolves conflicts
 - Pair matching does not enforce graph consistency
 - The model is trained on binary match/no_match labels — the role concept guides labeling decisions, not the classifier features directly
 
