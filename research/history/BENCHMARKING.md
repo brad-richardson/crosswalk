@@ -1,5 +1,8 @@
 # Benchmarking Guide
 
+> _Historical document, moved from `docs/` on 2026-12-10, when the `mbench` harness was retired. The harness, its adapters (Hootenanny, Valhalla Meili, GraphHopper, naive baseline) and its commands below are in the tag `mbench-final`. The stitch gate now runs as `crosswalk eval --stitch <dataset>` (docs/DEVELOPMENT.md, "Stitch-level quality gate")._
+
+
 This guide explains how to benchmark crosswalk against external tools like Hootenanny using `mbench`.
 
 ## mbench CLI
@@ -54,7 +57,7 @@ mbench list-tools
 
 Datasets marked `holdout = true` in `mbench/datasets.toml` (`us_frisco_trails`,
 `us_seattle_sidewalks`, `de_berlin_roads`) belong to the feature-study holdout
-([FEATURE_STUDY.md](FEATURE_STUDY.md)), reserved for its stage-4 read. `run-batch`
+([FEATURE_STUDY.md](../../docs/FEATURE_STUDY.md)), reserved for its stage-4 read. `run-batch`
 skips them and says so; `--include-holdout` runs them with a warning, and naming one
 with `--dataset` needs the flag too. `mbench run <tool> <dataset>` still runs one by
 name. mbench doesn't import crosswalk, so a crosswalk test keeps the marks equal to
@@ -384,7 +387,7 @@ wrote, and score with the adapter's own eval:
 > merge, which skips geometry snapping). The matcher is identical; only the merge
 > representation differs. Tag-only merge is near-faithful on finely-segmented data
 > (footways) but under-surfaces sub-segment road matches — see
-> [`research/hoot_native_baseline.md`](../research/hoot_native_baseline.md).
+> [`research/hoot_native_baseline.md`](../hoot_native_baseline.md).
 > There is no built-in remote-execution mode in mbench; this is a manual recipe.
 
 ### OSM Conversion
@@ -407,7 +410,7 @@ local segment as a synthetic GPS trace and snaps it onto an Overture-derived
 routable graph; the matched edge sequence *is* the segment↔GERS correspondence
 set. This handles segmentation mismatch natively (a long local segment snaps
 across many short Overture segments). Results + analysis:
-`docs/BENCHMARK_RESULTS.md` and `research/meili_baseline.md`.
+`research/history/BENCHMARK_RESULTS.md` and `research/meili_baseline.md`.
 
 ### Pipeline (all handled by the adapter)
 
@@ -468,7 +471,7 @@ trace to `/trace_attributes`.
 and the one that runs as an **embeddable JVM library with no server**. It uses the
 same segment-as-trace formulation as Meili (HMM/Viterbi, Newson/Krumm), so the two
 together separate what in the map-matching signature is the *formulation* vs the
-*engine*. Results + analysis: `docs/BENCHMARK_RESULTS.md` and
+*engine*. Results + analysis: `research/history/BENCHMARK_RESULTS.md` and
 `research/graphhopper_baseline.md`.
 
 ### Pipeline (all handled by the adapter)

@@ -1,5 +1,8 @@
 # Benchmark Results
 
+> _Historical document, moved from `docs/` on 2026-12-10, when the `mbench` harness was retired. The harness, its adapters (Hootenanny, Valhalla Meili, GraphHopper, naive baseline) and its commands below are in the tag `mbench-final`. The stitch gate now runs as `crosswalk eval --stitch <dataset>` (docs/DEVELOPMENT.md, "Stitch-level quality gate")._
+
+
 > _Historical document. The project was renamed `matcher` → `crosswalk` (PyPI `crosswalk-py`) on 2026-07-05; the original name is preserved below unchanged._
 
 > _Harness renamed `cbench` → `mbench` (2026-07-05). Mentions of "cbench" below are historical; the harness is now invoked as `mbench` (the deprecated `cbench` alias was removed on 2026-12-10)._
@@ -48,8 +51,8 @@ positives), so GraphHopper's road F1 (0.890) trails Meili's (0.994).
 
 The map-matching rows also **pilot the path-based-formulation bet** from
 `research/history/EVAL_ROADMAP.md` (§Architecture assessment #3) — see
-[`research/meili_baseline.md`](../research/meili_baseline.md) and
-[`research/graphhopper_baseline.md`](../research/graphhopper_baseline.md) for what
+[`research/meili_baseline.md`](../meili_baseline.md) and
+[`research/graphhopper_baseline.md`](../graphhopper_baseline.md) for what
 the results imply (segmentation mismatch handled natively; precision lost to
 parallel geometry), with concrete example segment ids.
 
@@ -95,7 +98,7 @@ one-shot on the user's box (Intel Core Ultra 7 265K, 20-core, 62 GiB, Ubuntu
 release family). hoot conflation is **single-threaded** (99% of one core), so the
 wall time is honest and the 12-CPU container cap (`docker run --cpus 12`, imposed
 because the box also serves media) was non-binding. See
-[`research/hoot_native_baseline.md`](../research/hoot_native_baseline.md) for host,
+[`research/hoot_native_baseline.md`](../hoot_native_baseline.md) for host,
 exact command, and logs.
 
 ‡ **The faithful snap-merge quality could not be reproduced on 0.2.87**, so this
@@ -155,7 +158,7 @@ dataset, so target-level only.
 | **matcher (xgboost)** | **1.0000** | **0.9528** | **0.9758** | 202 | 0 | 10 | 19,981 | 68.0s (1825 MB) |
 
 † Same native x86 / hoot 0.2.87 / tag-only-merge run as the Boston row (see that
-footnote and [`research/hoot_native_baseline.md`](../research/hoot_native_baseline.md)).
+footnote and [`research/hoot_native_baseline.md`](../hoot_native_baseline.md)).
 On sidewalks tag-only merge is **near-faithful** — fine ~1:1 segmentation means few
 sub-segment matches are lost — so the native 0.2.87 quality (F1 0.940, perfect
 precision) is on par with the 0.2.41 emulated row (F1 0.927) and directly usable.
@@ -208,7 +211,7 @@ result, dependency weight (pip vs Docker vs x86 emulation), config burden, time 
 first result, and maintainability. Full cold-start narratives, the rejected-engine
 survey ("is there another engine besides Valhalla?" → GraphHopper), and a ranked
 plan to close matcher's DX gap are in
-[`research/engine_dx_comparison.md`](../research/engine_dx_comparison.md).
+[`research/engine_dx_comparison.md`](../engine_dx_comparison.md).
 
 | Engine | Steps | Dep weight | Config | Time | Maint | **Σ/25** |
 |--------|:-----:|:----------:|:------:|:----:|:-----:|:--------:|
@@ -224,7 +227,7 @@ The pre-fix headline was a 7-point **Meili (21) vs matcher (14)** gap at
 near-identical quality (F1 0.994 vs 0.996): matcher's fresh-clone path was clone →
 heavy install → mandatory **`matcher train`** → mandatory **`matcher data fetch`** →
 stitch. The top-3 DX fixes from
-[`research/engine_dx_comparison.md`](../research/engine_dx_comparison.md) landed
+[`research/engine_dx_comparison.md`](../engine_dx_comparison.md) landed
 (2026-07-05) and close most of it:
 
 1. **Pretrained model ships in the package** (466 KB, calibrated) — `stitch` works
@@ -297,7 +300,7 @@ embeddability is what it buys back.
   a genuinely different error profile from the pairwise scorer (which is
   precision-first). And because Meili is ARM-native, its wall time **is** a valid
   datapoint: 5–29 s end-to-end, ~6–17× faster than matcher's ML pipeline. See
-  [`research/meili_baseline.md`](../research/meili_baseline.md) for the full
+  [`research/meili_baseline.md`](../meili_baseline.md) for the full
   path-based-formulation analysis with example segment ids.
 - **GraphHopper is the second live map-matcher, and it disentangles what in
   Meili's signature is the *formulation* vs the *engine*.** A separate,
@@ -313,7 +316,7 @@ embeddability is what it buys back.
   *magnitude* of the road precision tax is engine-specific. GraphHopper's DX edge
   is running with **no server**; its cost is a **JVM dependency** and ~3.7× slower
   matching on the largest graph (flexible routing vs Valhalla's tiles). See
-  [`research/graphhopper_baseline.md`](../research/graphhopper_baseline.md).
+  [`research/graphhopper_baseline.md`](../graphhopper_baseline.md).
 
 ## Reproduce
 
@@ -383,7 +386,7 @@ uv run mbench compare mbench_results.jsonl
   (single-threaded; 5m47s Boston full / 3m26s Boston match-only / 4m50s Fort
   Collins). The from-source snap-merge quality could not be reproduced on 0.2.87
   (`LinearSnapMerger` abort); see the `‡` footnote and
-  [`research/hoot_native_baseline.md`](../research/hoot_native_baseline.md).
+  [`research/hoot_native_baseline.md`](../hoot_native_baseline.md).
   (Running the standalone `hoot` CLI container needs neither postgres/tomcat nor
   much memory — the old `Exited (137)` OOMs were the full service stack, not the
   CLI; the conflations peaked at ~1.8 GB.)
@@ -397,7 +400,7 @@ uv run mbench compare mbench_results.jsonl
   but its **merge phase regressed** on synthetic non-topological OSM — the
   `LinearSnapMerger` aborts (`RemoveNodeByEid`), so the faithful snap-merge Boston
   quality stays pinned to the 0.2.41 emulated numbers. Details:
-  [`research/hoot_native_baseline.md`](../research/hoot_native_baseline.md).
+  [`research/hoot_native_baseline.md`](../hoot_native_baseline.md).
 - Match quality is the only cross-tool comparison drawn here. naive runs
   in-process (Python; 0 child RSS by design), matcher spawns a child process —
   their wall times are valid but measure different things than hoot's.

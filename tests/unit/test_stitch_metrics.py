@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import pytest
 
-from mbench.eval.stitch_metrics import StitchEvalResult, evaluate_stitch_groups
+from crosswalk.evaluation.stitch_metrics import StitchEvalResult, evaluate_stitch_groups
 
 
 @pytest.fixture
@@ -696,3 +696,41 @@ def test_mixed_pair_and_set_labels_split_pools():
     d = result.to_dict()
     assert "stitch_set_membership_exact_rate" in d
     assert d["stitch_set_groups_evaluated"] == 1
+
+
+@pytest.mark.parametrize("cls,expected", [("footway", False), ("residential", True)])
+def test_group_sliver_edges_uses_classes(cls, expected):
+    """Slivers follow crosswalk.matching.sliver, foot/cycle limit included."""
+    from crosswalk.evaluation.stitch_metrics import group_sliver_edges
+    from crosswalk.matching.sliver import annotate_group_sliver_flags
+
+    line = {"type": "LineString", "coordinates": [[0.0, 0.0], [0.0001, 0.0]]}  # about 11 m
+    edge = {"ref_id": "r", "target_id": "t", "gers_start_frac": 0.0, "gers_end_frac": 0.3}
+    edge |= {"local_start_frac": 0.0, "local_end_frac": 0.3}
+    group = {
+        "edges": [edge],
+        "ref_geometries": {"r": line},
+        "target_geometries": {"t": line},
+        "ref_classes": {"r": cls},
+        "target_classes": {"t": "path"},
+    }
+    annotated, _ = annotate_group_sliver_flags(group)
+    assert annotated[0]["is_sliver"] is expected
+    assert (("r", "t") in group_sliver_edges(group)) is expected
+
+
+def test_load_stitch_labels(tmp_path):
+    from crosswalk.evaluation.stitch_metrics import load_stitch_labels
+
+    dataset_dir = tmp_path / "dataset=test_city"
+    dataset_dir.mkdir()
+    pd.DataFrame(
+        {
+            "group_id": ["01234567"],
+            "selected_edges": [json.dumps([{"ref_id": "r1", "target_id": "t1"}])],
+        }
+    ).to_csv(dataset_dir / "data.csv", index=False)
+    result = load_stitch_labels(tmp_path, "test_city")
+    assert len(result) == 1
+    assert result["group_id"].iloc[0] == "01234567"  # leading zero kept
+    assert load_stitch_labels(tmp_path, "nonexistent") is None

@@ -569,7 +569,9 @@ def publish(
         )
         raise typer.Exit(1)
 
-    gate_floors = load_gate_floors(PROJECT_ROOT / "mbench" / "datasets.toml")
+    from ..evaluation.stitch_gate import GATE_CONFIG_PATH
+
+    gate_floors = load_gate_floors(GATE_CONFIG_PATH)
     report = assemble_staging(
         factory_root=root,
         staging_dir=staging,

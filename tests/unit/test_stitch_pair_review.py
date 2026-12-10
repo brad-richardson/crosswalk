@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,17 +10,6 @@ import pandas as pd
 import pytest
 from shapely.geometry import LineString, mapping
 from starlette.requests import Request
-
-
-def _import_mbench_stitch_metrics():
-    """Import mbench's evaluator (own package tree, path-shimmed like the parity tests)."""
-    mbench_src = Path(__file__).resolve().parents[2] / "mbench" / "src"
-    if str(mbench_src) not in sys.path:
-        sys.path.insert(0, str(mbench_src))
-    from mbench.eval.stitch_metrics import evaluate_stitch_groups
-
-    return evaluate_stitch_groups
-
 
 from crosswalk.labeling.stitch_pair_review import (
     candidate_edge_union,
@@ -430,8 +418,9 @@ def test_partial_progress_requires_prior_row(tmp_path, monkeypatch):
 
 
 def test_partial_identity_row_is_stitch_metric_neutral(tmp_path, monkeypatch):
-    """mbench stitch metrics are identical before and after a partial save."""
-    evaluate_stitch_groups = _import_mbench_stitch_metrics()
+    """Stitch gate metrics are identical before and after a partial save."""
+    from crosswalk.evaluation.stitch_metrics import evaluate_stitch_groups
+
     monkeypatch.chdir(tmp_path)
     StitchingLabelStore("ds").add(
         "g1",

@@ -27,26 +27,6 @@ jobs:
       - run: .venv/bin/ruff format --check .
       - run: .venv/bin/ruff check .
 
-  mbench:
-    # mbench is a standalone package with its own env; the crosswalk `test` job
-    # only runs `pytest tests/`, so mbench's tests (incl. the stitch-gate
-    # machinery regression, test_gate.py) need their own job. Runs on committed
-    # fixtures only — no data/raw or data/output required.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
-        with:
-          enable-cache: true
-      - name: Set up Python 3.14
-        run: uv python install 3.14
-      - name: Run mbench tests
-        working-directory: mbench
-        run: >
-          uv run --with pandas --with pyarrow --with typer --with rich
-          --with loguru --with geopandas --with shapely --with osmium --with pytest
-          pytest -q
-
   test:
     # x86_64 is the REQUIRED leg; arm64 is informational (see the matrix note in
     # the `spark` job below for why both exist and which one to act on).
@@ -180,7 +160,7 @@ jobs:
     # two architectures disagree about whether that model clears its LOO floors,
     # the right move is to stop and look rather than publish. Split arm64 into a
     # standalone job if you ever want releases to ignore it.
-    needs: [lint, mbench, test]
+    needs: [lint, test]
     runs-on: ubuntu-latest
     env:
       # .python-version selects 3.14 for dev; this job must stay on 3.11.

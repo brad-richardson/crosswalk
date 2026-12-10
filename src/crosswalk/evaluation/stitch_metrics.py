@@ -1,25 +1,25 @@
-"""Stitch-level evaluation metrics.
+"""Stitch-level evaluation metrics: picked links against curated stitching labels.
 
-Compares bridge output against curated stitching labels to measure whether the
-optimizer selects the correct edges within M:N groups. This is the mbench analog
-of the crosswalk-side ``crosswalk agent stitch-eval`` and shares its key machinery:
+Measures whether the links picked within each group are the ones a curator chose
+(``labels/stitching/``). It shares its key machinery with ``crosswalk agent
+stitch-eval``:
 
-- **Decomposition-aware mapping** (``map_labels_to_fragments``): grouping hashes
-  change whenever the pipeline regroups, so pair labels are recovered across all
-  current sidecar groups and pure 1:1 bridge fragments touched by curated edges.
+- **Decomposition-aware mapping** (``map_labels_to_fragments``): group ids change
+  whenever the picker regroups, so pair labels are recovered across all current
+  groups and pure 1:1 bridge fragments touched by curated edges.
 - **Sliver-aware metrics**: both raw and sliver-filtered agreement are reported.
-  Junction-sliver edges (short, low-coverage overlap) are dropped from BOTH the
-  predicted and curated edge sets before the filtered comparison, so agreement is
-  not distorted by whether either side happened to include an artifact edge. The
-  sliver rule is replicated standalone in ``mbench.eval.sliver`` (parity-tested
-  against ``crosswalk.config.is_sliver_edge``).
+  Junction-sliver edges (short, low-coverage overlap; ``crosswalk.config.is_sliver_edge``)
+  are dropped from BOTH the predicted and curated edge sets before the filtered
+  comparison, so agreement is not distorted by whether either side happened to
+  include an artifact edge.
 - **Exact-match rate** per group, alongside edge precision / recall / F1.
-- **Per-labeler breakdown**: curated labels now carry a ``labeler`` column
-  (human user ids and ``panel_*`` agent-panel auto-accepts); counts and
-  human-vs-panel metrics are reported so panel labels don't silently dominate.
+- **Per-labeler breakdown**: curated labels carry a ``labeler`` column (human user
+  ids and ``panel_*`` agent-panel auto-accepts); counts and human-vs-panel metrics
+  are reported so panel labels don't silently dominate.
 
-Non-blocking by design: callers treat a raise here as "skip stitch eval", never
-a run failure.
+``crosswalk eval --stitch`` scores the engine path with this module and applies the
+floors in :mod:`crosswalk.evaluation.stitch_gate`. It moved here from the retired
+``mbench`` harness on 2026-12-10.
 """
 
 from __future__ import annotations
@@ -27,10 +27,13 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pandas as pd
+from loguru import logger
 
-from mbench.eval.sliver import group_sliver_edges
+from ..agent_labeling.stitch_eval import _is_set_label, _parse_id_list, set_label_metrics
+from ..matching.sliver import edge_is_sliver, group_segment_classes, group_segment_lengths_m
 
 Edge = tuple[str, str]
 EdgeSet = frozenset[Edge]
@@ -125,6 +128,194 @@ class StitchEvalResult:
         }
 
 
+def group_sliver_edges(group: dict) -> frozenset[Edge]:
+    """The ``(ref_id, target_id)`` edges of a group that are junction slivers.
+
+    Lengths come from the group's WGS84 GeoJSON geometries (``ref_geometries`` /
+    ``target_geometries``) and classes from ``ref_classes`` / ``target_classes``.
+    An edge whose line has no geometry is never a sliver on length grounds, so a
+    group without geometries has no slivers (filtered == raw).
+    """
+    ref_lens, tgt_lens = group_segment_lengths_m(group)
+    ref_classes, tgt_classes = group_segment_classes(group)
+    return frozenset(
+        (str(edge.get("ref_id")), str(edge.get("target_id")))
+        for edge in group.get("edges") or []
+        if edge_is_sliver(edge, ref_lens, tgt_lens, ref_classes, tgt_classes)
+    )
+
+
+def _fragment_slivers(
+    fragment_id: str, group_by_id: dict[str, dict], cache: dict[str, EdgeSet]
+) -> EdgeSet:
+    """Slivers of one fragment, cached; bridge singletons (no group) have none."""
+    if fragment_id not in cache:
+        group = group_by_id.get(fragment_id)
+        cache[fragment_id] = group_sliver_edges(group) if group is not None else frozenset()
+    return cache[fragment_id]
+
+
+def load_stitch_labels(labels_path: Path, dataset: str) -> pd.DataFrame | None:
+    """Stitching labels of a dataset (``{labels_path}/dataset={dataset}/data.csv``).
+
+    Returns None when the dataset has no stitching labels, or when the file lacks
+    ``group_id`` / ``selected_edges``.
+    """
+    csv_path = Path(labels_path) / f"dataset={dataset}" / "data.csv"
+    if not csv_path.exists():
+        return None
+
+    # group_id is an 8-char hex hash; without dtype=str an all-digit id with a
+    # leading zero would be coerced to int and break verbatim group_id matching
+    # (the reject-all and set-label mapping paths key on it).
+    df = pd.read_csv(csv_path, dtype={"group_id": str})
+    logger.info(f"Loaded {len(df)} stitch labels from {csv_path}")
+
+    missing = {"group_id", "selected_edges"} - set(df.columns)
+    if missing:
+        logger.warning(f"Stitch labels missing required columns: {missing}")
+        return None
+    return df
+
+
+def _normalized_scalar_id(value: object, location: str) -> str:
+    """Return a nonblank scalar sidecar ID; reject structured JSON values."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise ValueError(f"{location} must be a string or numeric scalar")
+    normalized = str(value).strip()
+    if not normalized:
+        raise ValueError(f"{location} must be nonblank")
+    return normalized
+
+
+def _validate_group_edge_source(
+    group: dict,
+    group_index: int,
+    source: str,
+    *,
+    require_nonempty: bool,
+) -> int:
+    """Validate one required or optional edge-list field on a sidecar group."""
+    if source not in group:
+        if require_nonempty:
+            raise ValueError(f"groups[{group_index}].{source} must be a nonempty list")
+        return 0
+
+    edges = group[source]
+    if not isinstance(edges, list) or (require_nonempty and not edges):
+        qualifier = "a nonempty list" if require_nonempty else "a list when present"
+        raise ValueError(f"groups[{group_index}].{source} must be {qualifier}")
+
+    seen_pairs: set[tuple[str, str]] = set()
+    for edge_index, edge in enumerate(edges):
+        if not isinstance(edge, dict):
+            raise ValueError(f"groups[{group_index}].{source}[{edge_index}] must be an object")
+        normalized_ids: dict[str, str] = {}
+        for key in ("ref_id", "target_id"):
+            normalized_ids[key] = _normalized_scalar_id(
+                edge.get(key),
+                f"groups[{group_index}].{source}[{edge_index}].{key}",
+            )
+        pair = (normalized_ids["ref_id"], normalized_ids["target_id"])
+        if pair in seen_pairs:
+            raise ValueError(f"groups[{group_index}].{source}[{edge_index}] duplicates edge {pair}")
+        seen_pairs.add(pair)
+    return len(edges)
+
+
+def validated_groups_sidecar(data: object) -> list[dict]:
+    """Validate the minimum sidecar schema required for stitch evaluation.
+
+    ``candidate_edges`` and ``rejected_edges`` are optional for legacy exports,
+    but a producer that includes either field must emit the canonical edge-list
+    shape. A falsey malformed value must not masquerade as an omitted source and
+    silently weaken decomposition-aware label recovery.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("groups sidecar root must be an object")
+    groups = data.get("groups")
+    if not isinstance(groups, list):
+        raise ValueError("groups sidecar 'groups' must be a list")
+    if not groups:
+        raise ValueError("groups sidecar must contain at least one group")
+
+    seen_group_ids: set[str] = set()
+    total_edges = 0
+    for group_index, group in enumerate(groups):
+        if not isinstance(group, dict):
+            raise ValueError(f"groups[{group_index}] must be an object")
+        group_id = _normalized_scalar_id(
+            group.get("group_id"),
+            f"groups[{group_index}].group_id",
+        )
+        if group_id in seen_group_ids:
+            raise ValueError(f"duplicate group_id in groups sidecar: {group_id}")
+        seen_group_ids.add(group_id)
+
+        total_edges += _validate_group_edge_source(
+            group,
+            group_index,
+            "edges",
+            require_nonempty=True,
+        )
+        for optional_source in ("candidate_edges", "rejected_edges"):
+            _validate_group_edge_source(
+                group,
+                group_index,
+                optional_source,
+                require_nonempty=False,
+            )
+
+    if total_edges == 0:  # Defensive; nonempty per-group edges already imply this.
+        raise ValueError("groups sidecar candidate edge universe is empty")
+    return groups
+
+
+def read_lab_output(bridge_path: Path) -> tuple[pd.DataFrame, list[dict] | None]:
+    """A lab bridge (``crosswalk stitch``) and its groups sidecar, for scoring.
+
+    Returns ``(bridge, groups)``: the bridge with ``ref_id`` / ``target_id`` /
+    ``confidence`` / ``match_decision`` (and ``match_type`` when present), and the
+    validated groups, or None when the sidecar is missing or malformed (scoring
+    then falls back to legacy mapping, which an armed gate refuses).
+    """
+    from ..filenames import groups_sidecar_path
+
+    raw = pd.read_parquet(bridge_path)
+    if "match_decision" not in raw.columns:
+        raise ValueError(
+            "Crosswalk bridge missing required match_decision column; refusing "
+            "to evaluate review rows as published matches"
+        )
+    if raw["match_decision"].isna().any():
+        raise ValueError("Crosswalk bridge match_decision contains null values")
+    decisions = raw["match_decision"].astype("string").str.lower().str.strip()
+    unknown = sorted(set(decisions) - {"match", "review", "no_match"})
+    if unknown:
+        raise ValueError(f"Crosswalk bridge match_decision has unknown values: {unknown}")
+    bridge = pd.DataFrame(
+        {
+            "ref_id": raw["gers_id"].astype(str),
+            "target_id": raw["local_id"].astype(str),
+            "confidence": raw["confidence"].astype(float) if "confidence" in raw.columns else 1.0,
+            "match_decision": decisions,
+        }
+    )
+    # Explicit assignment type, for decomposition-aware scoring: pure 1:1 rows
+    # are absent from the sidecar and must not be inferred from absence alone.
+    if "match_type" in raw.columns:
+        bridge["match_type"] = raw["match_type"].astype("string").str.strip()
+
+    groups = None
+    sidecar = groups_sidecar_path(Path(bridge_path))
+    if sidecar.exists():
+        try:
+            groups = validated_groups_sidecar(json.loads(sidecar.read_text()))
+        except (ValueError, OSError) as exc:
+            logger.warning(f"Failed to read groups sidecar {sidecar}: {exc}")
+    return bridge, groups
+
+
 def _empty_result() -> StitchEvalResult:
     return StitchEvalResult(
         groups_evaluated=0,
@@ -192,61 +383,6 @@ def _labeler_class(labeler: object) -> str:
     """Bucket a labeler value into 'panel' (agent auto-accept) or 'human'."""
     s = "" if labeler is None else str(labeler)
     return "panel" if s.startswith("panel") else "human"
-
-
-def _is_set_label(row) -> bool:
-    """True when a curated row uses SET semantics (membership, not pairs)."""
-    return str(row.get("label_semantics") or "pair") == "set"
-
-
-def _parse_id_list(raw) -> frozenset[str]:
-    """Parse a JSON id array (``ref_ids`` / ``target_ids``) into a string set."""
-    if raw is None or isinstance(raw, float) or not str(raw).strip():
-        return frozenset()
-    try:
-        data = json.loads(raw)
-    except (ValueError, TypeError):
-        return frozenset()
-    return frozenset(str(x) for x in data)
-
-
-def set_label_metrics(
-    pred_edges: EdgeSet,
-    ref_members: frozenset[str],
-    target_members: frozenset[str],
-) -> tuple[bool, float, float]:
-    """Score a predicted edge set against a SET label's membership.
-
-    THE PARITY-CRITICAL CORE. Replicated verbatim in
-    ``crosswalk.agent_labeling.stitch_eval.set_label_metrics`` and guarded by
-    ``tests/unit/test_mbench_set_metric_parity.py`` — keep the two in lockstep.
-
-    Args:
-        pred_edges: the predicted (optimizer/panel) SELECTED edges within the
-            group mapped to this label.
-        ref_members / target_members: the labeler's asserted group membership.
-
-    Returns ``(membership_exact, boundary_precision, coverage)``:
-      * membership_exact - the segments incident to the predicted edges are
-        EXACTLY this membership (both sides).
-      * boundary_precision - fraction of predicted edges whose BOTH endpoints are
-        members (no edge crosses into a non-member); 1.0 when nothing is
-        predicted (vacuously, no boundary is crossed).
-      * coverage - fraction of members with >= 1 incident predicted edge; 1.0
-        when the membership is empty.
-    """
-    pred_ref = frozenset(r for r, _ in pred_edges)
-    pred_tgt = frozenset(t for _, t in pred_edges)
-    membership_exact = (pred_ref == ref_members) and (pred_tgt == target_members)
-
-    n_edges = len(pred_edges)
-    within = sum(1 for (r, t) in pred_edges if r in ref_members and t in target_members)
-    boundary_precision = within / n_edges if n_edges else 1.0
-
-    n_members = len(ref_members) + len(target_members)
-    covered = len(ref_members & pred_ref) + len(target_members & pred_tgt)
-    coverage = covered / n_members if n_members else 1.0
-    return membership_exact, boundary_precision, coverage
 
 
 def _aggregate_set(
@@ -561,20 +697,22 @@ def evaluate_stitch_groups(
     fragment_candidate_edges: dict[str, EdgeSet] = {}
     fragment_rejected_edges: dict[str, EdgeSet] = {}
     fragment_predictions: dict[str, EdgeSet] = {}
+    # Slivers are classified only for the fragments a label maps to: measuring
+    # every line of a city-sized groups list costs far more than the labels need.
+    group_by_id: dict[str, dict] = {}
     fragment_slivers: dict[str, EdgeSet] = {}
     for g in groups:
         gid = str(g.get("group_id"))
         selected = _group_source_edges(g, "edges")
         candidate = _group_source_edges(g, "candidate_edges")
         rejected = _group_source_edges(g, "rejected_edges")
-        slivers = group_sliver_edges(g)
         group_selected_edges[gid] = selected
         group_members[gid] = frozenset(r for r, _ in selected) | frozenset(t for _, t in selected)
         fragment_primary_edges[gid] = selected
         fragment_candidate_edges[gid] = candidate
         fragment_rejected_edges[gid] = rejected
         fragment_predictions[gid] = selected & bridge_edges
-        fragment_slivers[gid] = slivers
+        group_by_id[gid] = g
 
     # The groups sidecar intentionally omits pure 1:1 assignments. Represent
     # each EXPLICITLY TYPED 1:1 bridge row outside sidecar `edges` as a singleton
@@ -657,7 +795,9 @@ def evaluate_stitch_groups(
         total_extra += len(pred - curated)
 
         slivers = frozenset(
-            edge for fragment_id in fragment_ids for edge in fragment_slivers[fragment_id]
+            edge
+            for fragment_id in fragment_ids
+            for edge in _fragment_slivers(fragment_id, group_by_id, fragment_slivers)
         )
         pred_f = pred - slivers
         curated_f = curated - slivers
