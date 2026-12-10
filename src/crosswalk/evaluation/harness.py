@@ -12,6 +12,7 @@ from loguru import logger
 
 from ..config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
 from .folds import Fold, make_folds
+from .holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
 from .regions import dataset_geography
 
 H3_RES = 6  # ~36 km2 cells for the spatial scheme
@@ -78,8 +79,14 @@ def load_eval_frame(
     *,
     max_hausdorff_m: float = 1000.0,
     allow_stale_features: bool = False,
+    include_holdout: bool = False,
 ) -> EvalFrame:
-    """Load every human match/no_match label with ``train()``'s preprocessing."""
+    """Load human match/no_match labels with ``train()``'s preprocessing.
+
+    The feature-study holdout (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) is
+    left out (its labels and features aren't loaded) unless ``include_holdout``. Leaving it out also refuses a
+    labelled dataset that shares a city with it.
+    """
     import h3
 
     from ..eval_utils import classify_dataset_type_group
@@ -89,7 +96,13 @@ def load_eval_frame(
     labels_dir = Path(labels_dir)
     names = list(feature_names or FEATURE_COLUMNS)
     matcher = MLMatcher()
-    df = LabelStore.load_all(labels_dir, skip_errors=False)
+    if not include_holdout:
+        check_no_holdout_city_overlap(labels_dir)
+    df = LabelStore.load_all(
+        labels_dir,
+        skip_errors=False,
+        exclude_datasets=None if include_holdout else HOLDOUT_DATASETS,
+    )
     if df.empty or "label" not in df.columns:
         raise ValueError(f"No labels found under {labels_dir}")
     df = df[df["label"].isin({"match", "no_match"})].copy()

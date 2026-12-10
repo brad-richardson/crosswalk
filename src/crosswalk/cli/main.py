@@ -61,6 +61,7 @@ def _harness_eval(
     freeze: bool,
     output_dir: Path,
     skip_save: bool,
+    include_holdout: bool = False,
 ) -> None:
     """``crosswalk eval --scheme``: grouped out-of-fold evaluation (roadmap 0.3)."""
     from rich.table import Table
@@ -74,9 +75,12 @@ def _harness_eval(
     if seeds < 1:
         console.print("[red]--seeds must be at least 1[/red]")
         raise typer.Exit(1)
+    _print_holdout_policy(include_holdout)
     if freeze:
         try:
-            path, manifest = freeze_manifest(labels_dir, scheme, k=k)
+            path, manifest = freeze_manifest(
+                labels_dir, scheme, k=k, include_holdout=include_holdout
+            )
         except (ValueError, KeyError) as exc:
             console.print(f"[red]{exc}[/red]")
             raise typer.Exit(1) from exc
@@ -85,7 +89,14 @@ def _harness_eval(
             f"{manifest['n_pairs']} pairs[/green]"
         )
     try:
-        result = run_scheme_eval(labels_dir, scheme, feature_set=feature_set, n_seeds=seeds, k=k)
+        result = run_scheme_eval(
+            labels_dir,
+            scheme,
+            feature_set=feature_set,
+            n_seeds=seeds,
+            k=k,
+            include_holdout=include_holdout,
+        )
     except (ValueError, KeyError) as exc:
         if isinstance(exc, ManifestConflictError):
             console.print("[red]The frozen manifest no longer fits the labels.[/red]")
@@ -93,6 +104,7 @@ def _harness_eval(
         raise typer.Exit(1) from exc
 
     s = result.summary
+    _print_holdout_record(result.holdout)
     if result.k is not None:
         cov = result.manifest_coverage
         if cov is None:
@@ -154,6 +166,31 @@ def _harness_eval(
     if not skip_save:
         out = write_result(result, output_dir)
         console.print(f"[green]Wrote {out}[/green]")
+
+
+def _print_holdout_policy(include_holdout: bool) -> None:
+    """Warn before a run that uses the feature-study holdout."""
+    if include_holdout:
+        from ..evaluation.holdout import holdout_warning
+
+        console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
+
+
+def _print_holdout_record(record: dict) -> None:
+    """One line on what the run did with the feature-study holdout."""
+    if record.get("holdout_included"):
+        console.print(
+            "[bold red]Feature-study holdout INCLUDED: "
+            f"{len(record['holdout_datasets_present'])} holdout dataset(s) in this run "
+            "(holdout_included: true).[/bold red]"
+        )
+    else:
+        n_ds = len(record.get("holdout_datasets_excluded", []))
+        n_rows = record.get("holdout_label_rows_excluded", 0)
+        console.print(
+            f"Left out the feature-study holdout: {n_ds} dataset(s), {n_rows:,} label rows "
+            "(--include-holdout to use them)."
+        )
 
 
 def _model_training_sha256(metadata: dict | None) -> str | None:
@@ -224,11 +261,18 @@ def _eval_existing_model(
     seed: int,
     output_dir: Path,
     skip_save: bool,
+    include_holdout: bool = False,
 ) -> None:
-    """Evaluate an existing trained model on its own training-time holdout."""
+    """Evaluate an existing trained model on its own training-time holdout.
+
+    The model's split is rebuilt on every label, holdout included, as train() made it
+    (the split fingerprint needs that frame); then the rows of the feature-study holdout
+    are dropped unless ``include_holdout``, so none of them is scored.
+    """
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     from ..config import METRIC_AVERAGE, settings
+    from ..evaluation.holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
@@ -243,6 +287,21 @@ def _eval_existing_model(
         raise typer.Exit(1)
 
     run_date = datetime.now(UTC)
+
+    requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
+    if requested_holdout and not include_holdout:
+        console.print(
+            f"[red]{requested_holdout} belong to the feature-study holdout; pass "
+            "--include-holdout to score them.[/red]"
+        )
+        raise typer.Exit(1)
+    if not include_holdout:
+        try:
+            check_no_holdout_city_overlap(labels_dir)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+    _print_holdout_policy(include_holdout)
 
     if dataset:
         console.print(f"[blue]Filtering to datasets: {', '.join(dataset)}[/blue]")
@@ -271,6 +330,21 @@ def _eval_existing_model(
                 console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
+    in_study_holdout = test_df["dataset"].isin(HOLDOUT_DATASETS)
+    study_holdout_datasets = sorted(set(test_df.loc[in_study_holdout, "dataset"]))
+    if include_holdout:
+        _print_holdout_record(
+            {"holdout_included": True, "holdout_datasets_present": study_holdout_datasets}
+        )
+        study_holdout_note = "feature-study holdout included"
+    else:
+        console.print(
+            f"Left out the feature-study holdout: {int(in_study_holdout.sum()):,} of the "
+            f"model's test rows from {len(study_holdout_datasets)} dataset(s) "
+            "(--include-holdout to score them)."
+        )
+        test_df = test_df[~in_study_holdout].copy()
+        study_holdout_note = "feature-study holdout excluded"
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
         console.print(
             f"  [yellow]--seed {seed} ignored: using the artifact's recorded split seed "
@@ -508,7 +582,7 @@ def _eval_existing_model(
                     "run_date": run_date.isoformat(),
                     "data_pull_date": run_date.isoformat(),
                     "dataset": dataset_name,
-                    "n_train": f"N/A (existing model; {verification_note})",
+                    "n_train": (f"N/A (existing model; {verification_note}; {study_holdout_note})"),
                     "n_test": len(test_df),
                     "train_size": 1.0 - holdout.test_size,
                     "n_samples": metrics.get("n_samples", 0),
@@ -1319,12 +1393,22 @@ def register_commands(app: typer.Typer) -> None:
             help="With --scheme seg|spatial: write eval/manifests/<scheme>-k<folds>.json from the "
             "current labels (version bumps when assignments change).",
         ),
+        include_holdout: bool = typer.Option(
+            False,
+            "--include-holdout",
+            help="Also use the feature-study holdout (7 regions, 9 datasets; "
+            "docs/FEATURE_STUDY.md), which is left out by default. Spends it: the run warns "
+            "and records holdout_included: true.",
+        ),
     ):
         """Evaluate ML model performance with the grouped harness or on a model's holdout.
 
         --scheme runs the grouped out-of-fold harness (roadmap 0.3); loro
         (leave one region out) is the headline. --model scores an existing
         trained model on its own training-time holdout. One of the two is required.
+
+        Both leave out the feature-study holdout (crosswalk.evaluation.holdout)
+        unless --include-holdout is passed.
 
         Examples:
             # Grouped evaluation harness (roadmap 0.3)
@@ -1335,7 +1419,7 @@ def register_commands(app: typer.Typer) -> None:
 
             # Evaluate an existing model (single holdout)
             crosswalk eval --model data/models/matcher_model.joblib
-            crosswalk eval -m data/models/combined.joblib -d us_frisco_trails
+            crosswalk eval -m data/models/combined.joblib -d us_boston_streets
         """
         if scheme is not None:
             if model is not None or dataset:
@@ -1359,6 +1443,7 @@ def register_commands(app: typer.Typer) -> None:
                 freeze=freeze_manifest,
                 output_dir=output_dir,
                 skip_save=skip_save,
+                include_holdout=include_holdout,
             )
             return
         harness_only = _explicit_options(ctx, ["feature_set", "seeds", "freeze_manifest", "folds"])
@@ -1379,6 +1464,7 @@ def register_commands(app: typer.Typer) -> None:
             seed=seed,
             output_dir=output_dir,
             skip_save=skip_save,
+            include_holdout=include_holdout,
         )
 
     @app.command()
