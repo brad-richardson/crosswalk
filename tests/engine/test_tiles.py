@@ -50,12 +50,18 @@ def test_the_examples_come_out_the_same_by_tile(area, tile_m):
     pd.testing.assert_frame_equal(every, pick_links(pairs, floor, keep_dropped=True))
 
 
-def test_without_a_halo_tiles_change_links():
-    """The examples need the halo: the test above would catch a halo that did nothing."""
-    pairs = _example_pairs(AREAS[0])
+def test_the_drop_reason_column_must_be_free():
+    pairs = _example_pairs(AREAS[0]).assign(drop_reason="x")
+    with pytest.raises(ValueError, match="drop_reason"):
+        pick_links_by_tile(pairs, 0.5)
+
+
+def test_no_pairs_give_no_links():
+    pairs = _example_pairs(AREAS[0]).iloc[:0]
     floor = AREAS[0]["min_probability"]
-    tiled = pick_links_by_tile(pairs, floor, tile_m=200.0, halo_m=0.0)
-    assert len(tiled) != len(pick_links(pairs, floor))
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, floor), pick_links(pairs, floor))
+    every = pick_links_by_tile(pairs, floor, keep_dropped=True)
+    pd.testing.assert_frame_equal(every, pick_links(pairs, floor, keep_dropped=True))
 
 
 # A grid of streets around a corner of a default tile. The roads run two blocks between
@@ -162,6 +168,70 @@ def test_groups_across_tiles_are_whole(grid_pairs):
     assert (tiles_per_group > 1).any()
 
 
+def long_road_pairs():
+    """A 2.5 km road R owned by one tile, ending 1 km into the next at a crossroads.
+
+    Rule 2 drops (R, S): S runs past the junction where R ends. The cross streets N and X
+    are owned by the next tile and come nowhere near R's: only R's reach brings them.
+    """
+    west, south, east, north = tile_bounds(_corner_tile())
+    latitude = (south + north) / 2
+    metre = 1 / (111_320 * np.cos(np.radians(latitude))), 1 / 110_574.0
+
+    def line(*xy):
+        xy = np.asarray(xy, dtype=float)
+        return LineString(
+            np.column_stack([east + xy[:, 0] * metre[0], latitude + xy[:, 1] * metre[1]])
+        )
+
+    end = 1000.0
+    roads = {
+        "R": line((end - 2500, 0), (end, 0)),
+        "N": line((end, 0), (end, 300)),
+        "X": line((end, 0), (end, -300)),
+        "R2": line((end, 0), (end + 300, 0)),
+    }
+    segments = {
+        "SW": line((end - 2500, 1), (end - 8, 1)),
+        "S": line((end - 8, 1), (end + 300, 1)),
+        "SN": line((end - 8, 1), (end - 8, 300)),
+        "SX": line((end - 8, 1), (end - 8, -300)),
+    }
+    rows = [
+        ("R", "SW", 0.95, 0, 2492 / 2500, 0, 1),
+        ("R", "S", 0.9, 2492 / 2500, 1, 0, 8 / 308),
+        ("R2", "S", 0.95, 0, 1, 8 / 308, 1),
+        ("N", "SN", 0.95, 0, 1, 0, 1),
+        ("X", "SX", 0.95, 0, 1, 0, 1),
+    ]
+    pairs = pd.DataFrame(
+        rows, columns=["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
+    )
+    pairs["geometry"] = _wkb([roads[i] for i in pairs["id"]]).to_numpy()
+    pairs["base_geometry"] = _wkb([segments[i] for i in pairs["base_id"]]).to_numpy()
+    return pairs
+
+
+def test_a_long_road_brings_its_far_end():
+    pairs = long_road_pairs()
+    near = assign_tiles(pairs["geometry"])
+    r_tile = near["tile"][0]
+    assert all(r_tile not in tiles for tiles in near["tiles"][3:]), "N and X aren't near R's tile"
+    every = pick_links(pairs, 0.5, keep_dropped=True)
+    assert every["drop_reason"][1] == "shifted_junction"
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), every)
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5))
+    from tests.engine.test_link_inputs import _derived_junctions
+
+    road_junctions, segment_junctions = _derived_junctions(pairs)
+    assert len(road_junctions) and len(segment_junctions)
+    given = {"road_junctions": road_junctions, "segment_junctions": segment_junctions}
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True, **given),
+        pick_links(pairs, 0.5, keep_dropped=True, **given),
+    )
+
+
 def test_networks_and_junctions_go_to_their_tiles(grid_pairs):
     roads = grid_pairs[["id", "geometry"]].drop_duplicates("id")
     segments = grid_pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
@@ -169,10 +239,15 @@ def test_networks_and_junctions_go_to_their_tiles(grid_pairs):
     expected = pick_links(grid_pairs, 0.5, roads=roads, segments=segments)
     actual = pick_links_by_tile(grid_pairs, 0.5, roads=roads, segments=segments, tile_m=500.0)
     pd.testing.assert_frame_equal(actual, expected)
-    junctions = pd.DataFrame({"geometry": _wkb([])})
-    expected = pick_links(grid_pairs, 0.5, road_junctions=junctions)
-    actual = pick_links_by_tile(grid_pairs, 0.5, road_junctions=junctions, tile_m=500.0)
-    pd.testing.assert_frame_equal(actual, expected)
+    from tests.engine.test_link_inputs import _derived_junctions
+
+    road_junctions, segment_junctions = _derived_junctions(grid_pairs)
+    assert len(road_junctions) > 20 and len(segment_junctions) > 20
+    given = {"road_junctions": road_junctions, "segment_junctions": segment_junctions}
+    expected = pick_links(grid_pairs, 0.5, keep_dropped=True, **given)
+    for tile_m in (DEFAULT_TILE_M, 500.0):
+        actual = pick_links_by_tile(grid_pairs, 0.5, keep_dropped=True, tile_m=tile_m, **given)
+        pd.testing.assert_frame_equal(actual, expected)
 
 
 def test_every_row_comes_out_once(grid_pairs):

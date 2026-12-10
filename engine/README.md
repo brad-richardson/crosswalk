@@ -201,28 +201,34 @@ once or projecting a continent to one UTM zone:
 
 - **Each road is owned by the tile of its midpoint.** Tiles are at least `tile_m` on each
   side (5 km by default), in rows of latitude cut into equal columns (`tiles.assign_tiles`
-  is the pure function: each line's tile and every tile it reaches).
-- **A tile's call gets every pair of every road within `halo_m`** (250 m by default) of the
-  tile, so it sees its roads' neighbours, their candidates and junctions. It keeps the rows
-  of the roads it owns, so each input row comes out once.
+  is the pure function: each line's tile and every tile it comes near;
+  `tiles.assign_pair_tiles` says which calls each pair goes to).
+- **A tile's call covers its reach**: the box around the roads it owns and all their
+  candidate segments, widened by `halo_m` (250 m by default). It gets every pair of every
+  road that touches the reach, and every network line and junction in it, so it sees its
+  roads' neighbours, their candidates and junctions, even at the far end of a road that
+  runs well into the next tile. It keeps the rows of the roads it owns, so each input row
+  comes out once.
 - **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by connected components
   over the links), so a group that crosses a tile edge has the same `group` as in one call.
   `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
   pairs' lines; with only the likely pairs, rule 2 sees fewer of them and keeps links it
   should drop (13 more and 3 fewer in Boston). Network tables and junction tables can be
-  given too: a network row goes to every tile its line reaches and every tile whose pairs
-  name it, a junction to every tile within `halo_m` of it.
+  given too: a row goes to every tile whose reach it touches, and a network row also to
+  every tile whose pairs name it.
 
-How close it comes: on two cities (Boston's streets and Helena, about 24,000 links) no link
-differed from one call with 5 km tiles and a halo from 100 m to 2 km, against 1 or 2
-without a halo; with 1 km tiles 1 to 4 still differed at 250 m. The tests check equality on
-the examples (with tiles of 200 m) and on a grid of streets across tile edges, row for row.
-It isn't a proof: a chain of rules reaching farther than the halo would still differ, so
-don't go below 5 km and 250 m. Each tile is one task, held in one Python worker: at 500
+How close it comes: on two cities (Boston's streets and Helena, 371,781 and 110,458
+candidate pairs, 23,703 links) every link and group was the same as one call's, with tiles
+of 5 km and of 1 km, with the 250 m halo and with none. Only reaching around a tile's
+roads makes that so: a halo around the tile itself still left 1 to 4 links different with
+1 km tiles. The tests check equality on the examples (with tiles of 200 m), on a grid of
+streets across tile edges and on a long road whose far end is in the next tile, row for
+row. It isn't a proof (a chain of rules reaching beyond the halo would still differ), so
+keep the defaults. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
-second. Size the workers for the densest tile. In Spark, give
+second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give
 `score_nearby_pairs` `pass_through=["geometry", "base_geometry", ...]` so the scored table
 has the lines the tiles need.
 

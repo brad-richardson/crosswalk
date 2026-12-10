@@ -10,7 +10,8 @@ from crosswalk_engine.model import MatchModel
 from crosswalk_engine.scoring import score_pairs
 
 from tests.engine.test_link_examples import AREAS
-from tests.engine.test_tiles import _example_pairs, grid_pairs  # noqa: F401
+from tests.engine.test_link_inputs import _derived_junctions
+from tests.engine.test_tiles import _example_pairs, grid_pairs, long_road_pairs  # noqa: F401
 from tests.integration.test_engine_spark import _create_roads, model_files  # noqa: F401
 from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: F401
 
@@ -81,6 +82,37 @@ def test_picks_the_grid_links_by_tile(sedona, grid_pairs):  # noqa: F811
     _same_links(picked.collect(), pick_links(grid_pairs, 0.5))
 
 
+def test_a_long_road_brings_its_far_end_by_tile(sedona):  # noqa: F811
+    pairs = long_road_pairs()
+    road_junctions, segment_junctions = _derived_junctions(pairs)
+    schema = "geometry binary"
+    given = {
+        "road_junctions": road_junctions,
+        "segment_junctions": segment_junctions,
+    }
+    for keep_dropped in (False, True):
+        picked = spark_functions.pick_links_by_tile(
+            _to_spark(sedona, pairs), 0.5, keep_dropped=keep_dropped
+        )
+        _same_links(
+            picked.collect(), pick_links(pairs, 0.5, keep_dropped=keep_dropped), keep_dropped
+        )
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs),
+        0.5,
+        keep_dropped=True,
+        **{
+            name: sedona.createDataFrame(
+                [{"geometry": bytearray(g)} for g in table["geometry"]], schema
+            )
+            for name, table in given.items()
+        },
+    )
+    expected = pick_links(pairs, 0.5, keep_dropped=True, **given)
+    assert "shifted_junction" in set(expected["drop_reason"])
+    _same_links(picked.collect(), expected, keep_dropped=True)
+
+
 def test_networks_and_junctions_by_tile(sedona, grid_pairs):  # noqa: F811
     roads = grid_pairs[["id", "geometry"]].drop_duplicates("id")
     segments = grid_pairs[["base_id", "base_geometry", "base_class"]].drop_duplicates("base_id")
@@ -124,6 +156,8 @@ def test_tiles_need_wkb_and_free_columns(sedona):  # noqa: F811
         spark_functions.pick_links_by_tile(
             table.withColumn("geometry", table["geometry"].cast("string"))
         )
+    with pytest.raises(ValueError, match="missing"):
+        spark_functions.pick_links_by_tile(table.drop("base_geometry"))
 
 
 def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):  # noqa: F811

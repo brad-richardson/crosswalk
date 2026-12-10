@@ -3,21 +3,26 @@
 
 ``links.pick_links`` needs every candidate of an area at once, and projects the area to one
 UTM zone, so a country or the planet has to be split. Splitting it naively changes links
-near the cuts. Here each road is **owned** by the tile that holds its midpoint, and a tile's
-call gets every pair of every road that comes within ``halo_m`` of the tile: its own roads
-and their neighbours, whose candidates and junctions the rules compare. The call keeps the
-rows of the roads it owns only, so each input row comes out of exactly one tile. Groups are
-then rebuilt over all tiles (``regroup``): a group that crosses a tile edge gets the same id
-as in one call.
+near the cuts. Here each road is **owned** by the tile that holds its midpoint. A tile's
+**reach** is the box around its own roads and all their candidate segments, widened by
+``halo_m``; its call gets every pair of every road that touches the reach, and every network
+line and junction in it. So a long road owned by one tile brings along the streets and
+junctions at its far end, however far into the next tile that is. The call keeps the rows
+of the roads it owns only, so each input row comes out of exactly one tile. Groups are then
+rebuilt over all tiles (``regroup``): a group that crosses a tile edge gets the same id as
+in one call.
+
+Each tile's call is projected to its own UTM zone (``links.pick_links``), so over a wide
+area lengths can differ from one call's by up to a few tenths of a percent; a metre
+threshold can tip on a centimetre.
 
 Tiles are ``tile_m`` or more on each side: rows of ``tile_m`` metres of latitude, each cut
 into equal columns at least ``tile_m`` wide (fewer columns towards the poles). Ids are
 ``row * 2**32 + column``; ``NO_TILE`` holds the rows whose road has no readable line.
 
-How close to one call it comes was measured on two cities (Boston's streets and Helena,
-Montana, about 24,000 links): with 5 km tiles, no link differed with a halo of 100 m to
-2 km, against 1 or 2 without one. With 1 km tiles, 1 to 4 links still differed at 250 m.
-Hence the defaults, 5 km and 250 m; don't go smaller. Pass every candidate pair, not only
+On two cities (Boston's streets and Helena, Montana, about 24,000 links) every link and
+group was the same as one call's, with 5 km and 1 km tiles, with a halo of 250 m and of
+none. The defaults are 5 km and 250 m. Pass every candidate pair, not only
 those above the floor: junctions are found among the pairs' lines, so dropping pairs
 changes the answers even in one call.
 """
@@ -60,25 +65,51 @@ _HALO_M_PER_DEGREE = 110_500.0
 def assign_tiles(
     geometry: pd.Series, tile_m: float = DEFAULT_TILE_M, halo_m: float = DEFAULT_HALO_M
 ) -> pd.DataFrame:
-    """Each geometry's tile, and every tile whose call it belongs to.
+    """Each geometry's tile, and every tile it comes within ``halo_m`` of.
 
     Args:
         geometry: Lines or points as WKB (bytes or hex), in longitude and latitude.
         tile_m: The smallest side of a tile, in metres.
-        halo_m: How far outside a tile a geometry still belongs to its call, in metres.
+        halo_m: How far outside a tile a geometry still counts as near it, in metres.
 
     Returns:
         A table with the input's index and two columns: ``tile``, the tile that owns the
         geometry (that of a line's midpoint, half way along it in degrees), and ``tiles``,
         a sorted list of the tiles it comes within ``halo_m`` of, its own included. A
-        missing or unreadable geometry gets ``NO_TILE`` and ``[NO_TILE]``.
+        missing or unreadable geometry gets ``NO_TILE`` and ``[NO_TILE]``. Which calls a
+        pair goes to depends on its neighbours too: ``assign_pair_tiles``.
     """
     found = _read_wkb(geometry, None)
-    owner, at, tile = _assign(found, tile_m, halo_m)
+    owner, at, tile, _ = _assign(found, tile_m, halo_m)
     tiles: list[list[int]] = [[] for _ in range(len(found))]
     for i, t in zip(at.tolist(), tile.tolist(), strict=True):
         tiles[i].append(t)
     return pd.DataFrame({"tile": owner, "tiles": tiles}, index=geometry.index)
+
+
+def assign_pair_tiles(
+    pairs: pd.DataFrame, tile_m: float = DEFAULT_TILE_M, halo_m: float = DEFAULT_HALO_M
+) -> pd.DataFrame:
+    """Which tile owns each pair, and every tile whose call gets it (module docstring).
+
+    Args:
+        pairs: ``id``, ``base_id``, ``geometry`` and ``base_geometry`` (WKB, longitude and
+            latitude), one row per candidate pair. A pair goes where its road does.
+        tile_m: The smallest side of a tile, in metres.
+        halo_m: How far beyond its roads and their segments a tile's call reaches.
+
+    Returns:
+        A table with the input's index and two columns: ``tile``, the tile that owns the
+        pair's road, and ``tiles``, the sorted tiles whose call gets the pair, its own
+        included. A road without a readable line gets ``NO_TILE`` and ``[NO_TILE]``.
+    """
+    work = pairs.reset_index(drop=True)
+    owner, pair_row, pair_tile, _ = _plan(work, tile_m, halo_m)
+    tiles: list[list[int]] = [[] for _ in range(len(work))]
+    order = np.lexsort((pair_tile, pair_row))
+    for i, t in zip(pair_row[order].tolist(), pair_tile[order].tolist(), strict=True):
+        tiles[i].append(t)
+    return pd.DataFrame({"tile": owner, "tiles": tiles}, index=pairs.index)
 
 
 def _check_sizes(tile_m: float, halo_m: float) -> None:
@@ -89,16 +120,22 @@ def _check_sizes(tile_m: float, halo_m: float) -> None:
 
 
 def _assign(
-    geometries: np.ndarray, tile_m: float, halo_m: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Owner tile per geometry, and (geometry, tile) for every tile it reaches, sorted."""
+    geometries: np.ndarray, tile_m: float, halo_m: float, check: bool = True
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Owner tile per geometry, (geometry, tile) for every tile it comes within ``halo_m``
+    of, sorted, and each geometry's bounds (NaN if unusable), across the antimeridian
+    unwrapped (``_unwrap``).
+
+    ``check`` refuses coordinates that aren't degrees; boxes made here may pass 180.
+    """
     _check_sizes(tile_m, halo_m)
     geometries = np.asarray(geometries, dtype=object)
     n = len(geometries)
     usable = ~shapely.is_missing(geometries) & ~shapely.is_empty(geometries)
     bounds = shapely.bounds(geometries)
     usable &= np.isfinite(bounds).all(axis=1)
-    if (np.abs(bounds[usable]) > (180 + 1e-6, 90 + 1e-6, 180 + 1e-6, 90 + 1e-6)).any():
+    limit = (180 + 1e-6, 90 + 1e-6, 180 + 1e-6, 90 + 1e-6)
+    if check and (np.abs(bounds[usable]) > limit).any():
         raise ValueError("coordinates must be longitude and latitude in degrees")
     owner = np.full(n, NO_TILE, dtype=np.int64)
     geometries = geometries.copy()
@@ -145,7 +182,88 @@ def _assign(
         np.r_[tile, owner[~usable], owner[usable]],
     )
     unique = np.unique(np.column_stack([at, tile]), axis=0)
-    return owner, unique[:, 0], unique[:, 1]
+    bounds[~usable] = np.nan
+    return owner, unique[:, 0], unique[:, 1], bounds
+
+
+def _halo_box(bounds: np.ndarray, halo_m: float) -> np.ndarray:
+    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` on every side, generously."""
+    bounds = np.array(bounds, dtype=float).reshape(-1, 4)
+    dy = halo_m / _HALO_M_PER_DEGREE
+    edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
+    cos = np.cos(np.radians(edge))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dx = np.where(cos > 1e-9, halo_m / (_HALO_M_PER_DEGREE * cos), 360.0)
+    out = np.column_stack(
+        [
+            bounds[:, 0] - dx,
+            np.maximum(bounds[:, 1] - dy, -90.0),
+            bounds[:, 2] + dx,
+            np.minimum(bounds[:, 3] + dy, 90.0),
+        ]
+    )
+    whole = out[:, 2] - out[:, 0] >= 360.0
+    out[whole, 0], out[whole, 2] = -180.0, 180.0
+    return out
+
+
+def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float) -> pd.DataFrame:
+    """Each tile's reach: the box around the given bounds of its rows, widened by the halo.
+
+    ``owner`` and each array of ``bounds`` have one entry per row; NaN bounds are skipped.
+    Rows owned by ``NO_TILE`` have no reach.
+    """
+    rows = []
+    for found in bounds:
+        rows.append(pd.DataFrame(found, columns=["x0", "y0", "x1", "y1"]).assign(tile=owner))
+    table = pd.concat(rows, ignore_index=True)
+    table = table[(table["tile"] != NO_TILE) & table[["x0", "y0", "x1", "y1"]].notna().all(axis=1)]
+    box = table.groupby("tile").agg(
+        x0=("x0", "min"), y0=("y0", "min"), x1=("x1", "max"), y1=("y1", "max")
+    )
+    widened = _halo_box(box.to_numpy(), halo_m)
+    return pd.DataFrame(widened, columns=["x0", "y0", "x1", "y1"], index=box.index).reset_index()
+
+
+def _cells(bounds: np.ndarray, tile_m: float) -> tuple[np.ndarray, np.ndarray]:
+    """(row, cell) for every tile-sized cell each box (x0, y0, x1, y1) touches.
+
+    Rows whose bounds are NaN touch none. Cells are tiles, used to find boxes that overlap.
+    """
+    bounds = np.asarray(bounds, dtype=float).reshape(-1, 4)
+    usable = np.flatnonzero(np.isfinite(bounds).all(axis=1))
+    if not len(usable):
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    boxes = shapely.box(*bounds[usable].T)
+    _, at, cell, _ = _assign(boxes, tile_m, 0.0, check=False)
+    return usable[at], cell
+
+
+def _overlap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Whether boxes overlap, row by row, also once moved round the globe."""
+    y = (a[:, 1] <= b[:, 3]) & (a[:, 3] >= b[:, 1])
+    x = np.zeros(len(a), dtype=bool)
+    for shift in (-360.0, 0.0, 360.0):
+        x |= (a[:, 0] + shift <= b[:, 2]) & (a[:, 2] + shift >= b[:, 0])
+    return x & y
+
+
+def _reached(
+    bounds: np.ndarray, reach: pd.DataFrame, tile_m: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """(row, tile) for every tile whose reach a row's box (NaN for none) overlaps."""
+    if not len(reach):
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    reach_box = reach[["x0", "y0", "x1", "y1"]].to_numpy()
+    at, cell = _cells(bounds, tile_m)
+    box_at, box_cell = _cells(reach_box, tile_m)
+    joined = pd.DataFrame({"at": at, "cell": cell}).merge(
+        pd.DataFrame({"box": box_at, "cell": box_cell}), on="cell"
+    )
+    joined = joined.drop_duplicates(["at", "box"])
+    at, box = joined["at"].to_numpy(np.int64), joined["box"].to_numpy(np.int64)
+    keep = _overlap(np.asarray(bounds, dtype=float)[at], reach_box[box])
+    return at[keep], reach["tile"].to_numpy(np.int64)[box[keep]]
 
 
 def _unwrap(geometries: np.ndarray) -> np.ndarray:
@@ -231,11 +349,12 @@ def pick_links_by_tile(
 
     Takes and returns what ``pick_links`` does, with the same rows in the same order where
     the tiles change nothing. ``spark.pick_links_by_tile`` does the same on Spark's workers.
-    A network table's row goes to every tile its line reaches and every tile whose pairs
-    name it; a junction to every tile it is within ``halo_m`` of.
+    A network or junction table's row goes to every tile whose reach it touches, and a
+    network row also to every tile whose pairs name it.
     """
     _check_columns(pairs, ("id", "base_id", "geometry", "base_geometry"), "pairs")
-    _check_output_columns(pairs, keep_dropped)
+    # The tiles' calls always say why rows are dropped, so the column must be free.
+    _check_output_columns(pairs, keep_dropped=True)
     work = pairs.reset_index(drop=True)
     for prefix in ("", "base_"):
         lines = _read_lines(work[f"{prefix}geometry"])
@@ -244,19 +363,21 @@ def pick_links_by_tile(
         if table is not None:
             _check_columns(table, ("id", "geometry"), name)
             _check_ids_found(ids, table["id"], name)
+    if not len(work):
+        return regroup(_empty_output(work), keep_dropped=keep_dropped)
 
-    pair_row, pair_tile, owner = _tiles_of_pairs(work, tile_m, halo_m)
+    owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
     for name, table, ids in (("roads", roads, work["id"]), ("segments", segments, work["base_id"])):
         if table is not None:
             named = (ids.to_numpy(dtype=object)[pair_row], pair_tile)
-            tables[name] = _with_tiles(table, tile_m, halo_m, named)
+            tables[name] = _with_tiles(table, tile_m, reach, named)
     for name, table in (
         ("road_junctions", road_junctions),
         ("segment_junctions", segment_junctions),
     ):
         if table is not None:
-            tables[name] = _with_tiles(table, tile_m, halo_m)
+            tables[name] = _with_tiles(table, tile_m, reach)
 
     parts = []
     order = np.argsort(pair_tile, kind="stable")
@@ -279,45 +400,75 @@ def pick_links_by_tile(
     return regroup(every, keep_dropped=keep_dropped)
 
 
-def _tiles_of_pairs(
+def _plan(
     pairs: pd.DataFrame, tile_m: float, halo_m: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(row, tile) for every tile each pair goes to, and the tile that owns each pair.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, pd.DataFrame]:
+    """The owner of each pair, (row, tile) for every tile whose call gets it, and the reaches.
 
-    A pair goes where its road does. A road is placed by its first readable line.
+    A pair goes where its road does. A road is placed by its first readable line, a segment
+    measured by its first readable line.
     """
     ids = pairs["id"]
     first_ids, first_lines, _ = _first_lines(ids, _read_lines(pairs["geometry"]), None)
-    owner_of, at, tile = _assign(first_lines, tile_m, halo_m)
-    key = pd.Series(np.arange(len(first_ids)), index=pd.Index(first_ids, dtype=object))
-    road = pd.Series(ids.to_numpy(dtype=object)).map(key).to_numpy(dtype=float, na_value=np.nan)
-    known = ~np.isnan(road)
+    road_owner, _, _, road_bounds = _assign(first_lines, tile_m, 0.0)
+    road = _positions(ids, first_ids)
+    known = road >= 0
     owner = np.full(len(pairs), NO_TILE, dtype=np.int64)
-    owner[known] = owner_of[road[known].astype(int)]
-    # (road, tile) to (pair row, tile): every row of a road goes to each of its tiles.
-    by_road = pd.DataFrame({"road": at, "tile": tile})
-    rows = pd.DataFrame({"row": np.flatnonzero(known), "road": road[known].astype(int)})
+    owner[known] = road_owner[road[known]]
+    segment_ids, segment_lines, _ = _first_lines(
+        pairs["base_id"], _read_lines(pairs["base_geometry"]), None
+    )
+    segment_bounds = _assign(segment_lines, tile_m, 0.0)[3]
+    segment = _positions(pairs["base_id"], segment_ids)
+    pair_segment_bounds = np.full((len(pairs), 4), np.nan)
+    pair_segment_bounds[segment >= 0] = segment_bounds[segment[segment >= 0]]
+    pair_road_bounds = np.full((len(pairs), 4), np.nan)
+    pair_road_bounds[known] = road_bounds[road[known]]
+    reach = _reach(owner, pair_road_bounds, pair_segment_bounds, halo_m=halo_m)
+    # (road, tile): every reach a road's box overlaps, and its own tile.
+    reached_road, reached_tile = _reached(road_bounds, reach, tile_m)
+    by_road = pd.DataFrame(
+        {
+            "road": np.r_[reached_road, np.arange(len(first_ids))],
+            "tile": np.r_[reached_tile, road_owner],
+        }
+    ).drop_duplicates()
+    rows = pd.DataFrame({"row": np.flatnonzero(known), "road": road[known]})
     long = rows.merge(by_road, on="road")
     pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known)]
     pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE)]
-    return pair_row, pair_tile.astype(np.int64), owner
+    return owner, pair_row, pair_tile.astype(np.int64), reach
+
+
+def _positions(ids: pd.Series, first_ids: list) -> np.ndarray:
+    """Each id's position in ``first_ids``, or -1."""
+    key = pd.Series(np.arange(len(first_ids)), index=pd.Index(first_ids, dtype=object))
+    found = pd.Series(ids.to_numpy(dtype=object)).map(key)
+    return found.fillna(-1).to_numpy(dtype=np.int64)
 
 
 def _with_tiles(
     table: pd.DataFrame,
     tile_m: float,
-    halo_m: float,
+    reach: pd.DataFrame,
     named_in: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> pd.DataFrame:
-    """The table's rows, once for each tile they go to, with a ``_tile`` column."""
-    _, at, tile = _assign(_read_wkb(table["geometry"], None), tile_m, halo_m)
-    if named_in is not None:  # (ids named by the pairs, the tile of each)
+    """The table's rows, once for each tile they go to, with a ``_tile`` column.
+
+    A row goes to every tile whose reach its geometry's box overlaps, and, with
+    ``named_in`` (the ids the pairs name, and the tile of each), wherever its id is named.
+    """
+    bounds = _assign(_read_wkb(table["geometry"], None), tile_m, 0.0)[3]
+    at, tile = _reached(bounds, reach, tile_m)
+    if named_in is not None:
         position = pd.Series(np.arange(len(table)), index=pd.Index(table["id"], dtype=object))
         position = position[~position.index.duplicated()]
         found = pd.Series(named_in[0], dtype=object).map(position).to_numpy(float, na_value=np.nan)
         known = ~np.isnan(found)
         at = np.r_[at, found[known].astype(int)]
         tile = np.r_[tile, named_in[1][known]]
+    if not len(at):
+        return table.iloc[:0].assign(_tile=np.empty(0, dtype=np.int64))
     unique = np.unique(np.column_stack([at, tile]).astype(np.int64), axis=0)
     return table.iloc[unique[:, 0]].assign(_tile=unique[:, 1])
 
@@ -435,6 +586,7 @@ __all__: Sequence[Any] = (
     "DEFAULT_HALO_M",
     "DEFAULT_TILE_M",
     "NO_TILE",
+    "assign_pair_tiles",
     "assign_tiles",
     "pick_in_tile",
     "pick_links_by_tile",
