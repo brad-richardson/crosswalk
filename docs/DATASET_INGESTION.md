@@ -72,6 +72,15 @@ fetch:
 - Use when source data CRS metadata is missing/wrong.
 - The fetch pipeline reprojects to `EPSG:4326`.
 
+### `fetch.derive`
+- Names a source-specific derivation in `crosswalk/fetch/derive.py` (download sources only).
+- It runs on the whole file after reprojection, before the bbox filter and `exclude`, and adds
+  columns that `id_column` and `class_column` can point at. Use it when the source has no single
+  stable id column (build one from route codes, never a row number) or no class column but
+  structured attributes that state the kind of road; keep the class decision in `class_mapping`.
+- Example: `jp_sapporo_roads` builds `<route type>-<ward>-<route number>-<part>` ids and a
+  `_road_kind` column.
+
 ### `fetch.polygon_to_centerline`
 - Use when source geometries are polygons but target needs linear network extraction.
 
