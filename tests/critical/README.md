@@ -75,14 +75,16 @@ enter: `score_pairs` (`base_subtype`), `pick_links` (`base_subtype`, or `subtype
 water segment (9 in `05_rail_in_street`, 2 ferry cases in `09_riverside_water`) check that
 no road is ever scored against or linked to them. Five `must_not` segments in scenes are rail
 or water too. The owner's view: road, rail and ferry datasets don't get mixed in practice;
-these cases keep it that way.
+these cases keep it that way. The 11 checks in `test_never_links_a_road_to_rail_or_water` test
+an engine rule, not canary state: a failure there is a bug, and `known_failures.toml` can't
+accept it.
 
 ## Known failures
 
 `known_failures.toml` records the cases the engine gets wrong today, each with a one-line
 reason. It is recorded state, with no expectation that these get fixed. They run as
 `xfail(strict=True)`, so a known failure that starts passing fails CI just as a new failure
-does. Every failure message says how to accept the change: add, update or remove the case's
+does. Every canary failure message says how to accept the change: add, update or remove the case's
 line, with a one-line reason, in a reviewed PR. Three of them score 0.53 today, so a refit
 can flip them.
 
@@ -90,8 +92,9 @@ Today's 14 are:
 
 - **Stacked roads (13):** elevated roads above streets, streets above tunnels, and Upper and
   Lower Wacker Drive. The model has no bridge, tunnel, layer or level feature today, so
-  roads that line up in plan score as the same road. City datasets rarely carry that
-  information, and when it was tried as features it was too sparse to help
+  roads that line up in plan score as the same road. Few labelled pairs carry that
+  information and providers encode it differently; tried as features in 2026-07, it was too
+  sparse and provider-dependent to help
   (`research/physical_feature_experiment_2026-07-15.md`). The owner's note: bridges and
   direct overlaps are a weak case, especially for local data that may have no layering at
   all. An experiment on OSM targets, which do carry bridge, tunnel and layer tags, may change
