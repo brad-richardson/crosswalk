@@ -2,8 +2,10 @@
 
 ``docs/FEATURE_STUDY.md`` froze these datasets on 2026-12-06 for its stage-4 read. Their
 labels are never used for selection, tuning, calibration or screening, so
-``crosswalk eval`` leaves them out unless ``--include-holdout`` is passed, and records
-which way each run went.
+``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
+``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave them
+out unless ``--include-holdout`` (``include_holdout=True``) is passed, and say which way
+each run went. ``crosswalk eval --stitch`` refuses them, and datasets in a holdout city.
 
 This module is the single source of truth for the dataset list in ``src/``. The
 study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the hash
@@ -79,7 +81,12 @@ def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
 
 def check_no_holdout_city_overlap(labels_dir: Path) -> None:
     """Refuse a development run when a non-holdout labelled dataset is in a holdout city."""
-    overlap = holdout_city_overlap(labelled_datasets(labels_dir))
+    refuse_holdout_city_overlap(labelled_datasets(labels_dir))
+
+
+def refuse_holdout_city_overlap(datasets: Iterable[str]) -> None:
+    """:func:`check_no_holdout_city_overlap` for datasets already in hand."""
+    overlap = holdout_city_overlap(datasets)
     if overlap:
         raise ValueError(
             f"Labelled datasets share a city with the feature-study holdout: {overlap}. "

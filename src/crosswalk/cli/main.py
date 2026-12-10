@@ -209,7 +209,7 @@ def _stitch_eval(
     ``lab`` runs ``crosswalk stitch`` (83-feature model and grouping optimizer) and
     only reports its metrics, for comparison: the floors were measured on the engine.
     """
-    from ..evaluation.holdout import HOLDOUT_DATASETS
+    from ..evaluation.holdout import HOLDOUT_DATASETS, refuse_holdout_city_overlap
     from ..evaluation.stitch_gate import (
         GateConfigError,
         evaluate_gate,
@@ -229,6 +229,12 @@ def _stitch_eval(
             "to score it.[/red]"
         )
         raise typer.Exit(1)
+    if not include_holdout:
+        try:
+            refuse_holdout_city_overlap([dataset])
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
     _print_holdout_policy(include_holdout and dataset in HOLDOUT_DATASETS)
 
     labels = load_stitch_labels(labels_dir / "stitching", dataset)
@@ -399,9 +405,10 @@ def _eval_existing_model(
 ) -> None:
     """Evaluate an existing trained model on its own training-time holdout.
 
-    The model's split is rebuilt on every label, holdout included, as train() made it
-    (the split fingerprint needs that frame); then the rows of the feature-study holdout
-    are dropped unless ``include_holdout``, so none of them is scored.
+    The model's split is rebuilt on the labels train() used (the split fingerprint needs
+    that frame): with the feature-study holdout for a shipped or ``--include-holdout``
+    model, without it for a default ``crosswalk train`` model. Then any holdout rows are
+    dropped unless ``include_holdout``, so none of them is scored.
     """
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
@@ -1171,8 +1178,8 @@ def register_commands(app: typer.Typer) -> None:
         refit_full: bool = typer.Option(
             False,
             "--refit-full",
-            help="After measuring the holdout, refit on ALL labels (holdout metrics are "
-            "recorded in the artifact's training_metadata).",
+            help="After measuring the holdout, refit on ALL the run's labels (holdout "
+            "metrics are recorded in the artifact's training_metadata).",
         ),
         ship: bool = typer.Option(
             False,
@@ -1187,12 +1194,25 @@ def register_commands(app: typer.Typer) -> None:
             help="Also train on the automatic OSM-drift examples in labels/auto/osm_drift "
             "(training rows only; never in the holdout). The shipped model uses them.",
         ),
+        include_holdout: bool = typer.Option(
+            False,
+            "--include-holdout",
+            help="Also use the feature-study holdout (7 regions, 9 datasets; "
+            "docs/FEATURE_STUDY.md), which is left out of training, the test split and "
+            "the CV by default. Spends it: the run warns and the artifact records "
+            "holdout_included: true. --ship always trains on every label and refuses it.",
+        ),
     ):
         """Train an ML model on labeled data.
 
         Loads labels from normalized format:
         - labels/human/dataset=*/data.csv (metadata)
         - labels/features/dataset=*/data.parquet (computed features)
+
+        Leaves out the feature-study holdout (crosswalk.evaluation.holdout) unless
+        --include-holdout is passed. --ship builds the bundled model, which trains
+        on every label (holdout included) after measuring its split; this default
+        doesn't touch it.
 
         Examples:
             crosswalk train
@@ -1201,8 +1221,8 @@ def register_commands(app: typer.Typer) -> None:
             # Train geometry-only model (no name/class features)
             crosswalk train --exclude-semantic -o data/models/geom_only.joblib
 
-            # Leave-one-out: train without Frisco labels to test generalization
-            crosswalk train -x us_frisco_trails -o data/models/no_frisco.joblib
+            # Leave-one-out: train without Boston labels to test generalization
+            crosswalk train -x us_boston_streets -o data/models/no_boston.joblib
 
             # Train with weak supervision from agent labels
             crosswalk train --agent-weight 0.5 --min-agent-confidence 0.7
@@ -1224,11 +1244,34 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
+        # --ship trains on every label, holdout included, exactly as before the
+        # holdout default existed; only development runs leave it out.
+        from ..evaluation.holdout import (
+            HOLDOUT_DATASETS,
+            check_no_holdout_city_overlap,
+            holdout_record,
+        )
+
+        exclude_holdout = not (ship or include_holdout)
+        if ship:
+            _reject_options_with_ship(ctx, ["include_holdout"])
+        else:
+            if exclude_holdout:
+                try:
+                    check_no_holdout_city_overlap(labels_dir)
+                except ValueError as exc:
+                    console.print(f"[red]{exc}[/red]")
+                    raise typer.Exit(1) from exc
+            _print_holdout_policy(include_holdout)
+
         console.print(f"[blue]Loading labels from {labels_dir}...[/blue]")
         df = LabelStore.load_all(
             labels_dir,
             skip_errors=False,
-            exclude_datasets=exclude_dataset,
+            exclude_datasets=sorted(
+                set(exclude_dataset) | (HOLDOUT_DATASETS if exclude_holdout else set())
+            )
+            or None,
         )
         console.print(f"  Found {len(df)} labels from {df['dataset'].nunique()} datasets")
 
@@ -1289,7 +1332,12 @@ def register_commands(app: typer.Typer) -> None:
             min_agent_confidence=min_agent_confidence,
             seed=seed,
             osm_examples=osm_examples,
+            exclude_holdout=exclude_holdout,
         )
+        if not ship:
+            record = holdout_record(labels_dir, include_holdout)
+            matcher.training_metadata["feature_study_holdout"] = record
+            _print_holdout_record(record)
 
         # Save model
         output.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,9 @@ stored alignment fractions. It does not rewrite labels, feature parquets, or
 the production model. Results include global grouped-CV metrics, the smaller
 physical-comparable/informative slices, and an OOF disagreement queue for
 manual review.
+
+The feature-study holdout (``crosswalk.evaluation.holdout``) is left out unless
+``--include-holdout`` is passed; the result's protocol records which way it went.
 """
 
 from __future__ import annotations
@@ -27,6 +30,12 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from crosswalk.config import FEATURE_COLUMNS
 from crosswalk.datasets.schema import get_dataset_config
+from crosswalk.evaluation.holdout import (
+    HOLDOUT_DATASETS,
+    check_no_holdout_city_overlap,
+    holdout_record,
+    holdout_warning,
+)
 from crosswalk.features.physical import (
     PHYSICAL_COMPOSITE_FEATURES,
     PHYSICAL_EXPERIMENT_FEATURES,
@@ -347,8 +356,18 @@ def run_experiment(
     raw_dir: Path,
     seeds: tuple[int, ...],
     n_folds: int,
+    include_holdout: bool = False,
 ) -> dict[str, Any]:
-    frame = LabelStore.load_all(labels_dir, skip_errors=False)
+    if include_holdout:
+        print(f"WARNING: {holdout_warning()}", file=sys.stderr)
+    else:
+        check_no_holdout_city_overlap(labels_dir)
+    holdout = holdout_record(labels_dir, include_holdout)
+    frame = LabelStore.load_all(
+        labels_dir,
+        skip_errors=False,
+        exclude_datasets=None if include_holdout else HOLDOUT_DATASETS,
+    )
     frame = frame[frame["label"].isin({"match", "no_match"})].copy()
     frame = add_physical_features(frame, raw_dir)
 
@@ -455,6 +474,7 @@ def run_experiment(
             "threshold": 0.5,
             "n_rows": int(len(frame)),
             "n_groups": int(groups.nunique()),
+            **holdout,
             "feature_variants": {
                 name: list(features) for name, features in FEATURE_VARIANTS.items()
             },
@@ -478,10 +498,17 @@ def main() -> None:
     )
     parser.add_argument("--seeds", default="42,73,999")
     parser.add_argument("--folds", type=int, default=5)
+    parser.add_argument(
+        "--include-holdout",
+        action="store_true",
+        help="Also use the feature-study holdout (left out by default). Spends it.",
+    )
     args = parser.parse_args()
 
     seeds = tuple(int(value.strip()) for value in args.seeds.split(",") if value.strip())
-    result = run_experiment(args.labels_dir, args.raw_dir, seeds, args.folds)
+    result = run_experiment(
+        args.labels_dir, args.raw_dir, seeds, args.folds, include_holdout=args.include_holdout
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
 
