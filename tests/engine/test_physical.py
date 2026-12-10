@@ -15,6 +15,7 @@ from crosswalk_engine.physical import (
     segment_flag_ranges,
     segment_level_ranges,
     tag_is_set,
+    tunnel_is_set,
 )
 from shapely import LineString
 
@@ -121,7 +122,7 @@ def test_physical_inputs_never_change_the_other_features():
 def test_tags():
     assert [tag_is_set(v) for v in ("yes", "viaduct", "building_passage", True)] == [True] * 4
     assert [tag_is_set(v) for v in (None, float("nan"), "no", "No", "", False)] == [False] * 6
-    assert [layer_value(v) for v in ("1", "-2", "1;2", None, "x", 3.0)] == [1, -2, 1, 0, 0, 3]
+    assert [layer_value(v) for v in ("1", "-2", " 2 ", None, "x", 3.0)] == [1, -2, 2, 0, 0, 3]
     with pytest.raises(ValueError, match="unknown physical domains"):
         parse_domains("bridge,level")
 
@@ -254,6 +255,7 @@ def test_missing_tags_of_any_kind_are_absent(missing):
     from crosswalk_engine.physical import layer_value, parse_domains, tag_is_set
 
     assert tag_is_set(missing) is False
+    assert tunnel_is_set(missing) is False
     assert layer_value(missing) == 0
     assert parse_domains(missing) == frozenset()
     assert parse_domains(["bridge", missing]) == {"bridge"}
@@ -307,3 +309,40 @@ def test_physical_conflict_on_computed_features():
     """The ground way under the bridge conflicts; along the whole street it doesn't."""
     rows = [_physical(LineString([(0, 1), (250, 1)])), _physical(LineString([(116, 1), (134, 1)]))]
     assert physical_conflict(np.array([list(r.values()) for r in rows])).tolist() == [False, True]
+
+
+# OSM tags read as Overture's transportation conversion reads them, so that an unchanged OSM
+# way agrees with the segment Overture made from it.
+
+
+def test_a_culvert_or_passage_is_not_a_tunnel():
+    """Overture sets is_tunnel for tunnel=yes and building_passage only. A culvert carries
+    water under the road; the road itself isn't in a tunnel."""
+    assert [tunnel_is_set(v) for v in ("yes", "building_passage", "Yes", True)] == [True] * 4
+    assert [tunnel_is_set(v) for v in ("culvert", "passage", "no", "", False)] == [False] * 5
+
+
+@pytest.mark.parametrize("tunnel", ["culvert", "passage"])
+def test_a_culvert_way_agrees_with_a_segment_without_tunnel(tunnel):
+    row = _physical(LineString([(0, 1), (100, 1)]), tunnel=tunnel)
+    assert row["tunnel_fraction_delta"] == 0.0
+
+
+def test_a_multi_valued_layer_is_ground():
+    """Overture writes no level rule for a layer that isn't one number (``-1;0``): level 0."""
+    assert [layer_value(v) for v in ("-1;0", "-1;1", "1;2", "1 m")] == [0, 0, 0, 0]
+    row = _physical(LineString([(0, 1), (100, 1)]), layer="-1;0")
+    assert row["vertical_nonzero_fraction_delta"] == 0.0
+    assert row["vertical_sign_delta"] == 0.0
+
+
+def test_a_fractional_layer_is_truncated_like_overture():
+    assert [layer_value(v) for v in ("1.5", "-1.5", "0.5")] == [1, -1, 0]
+
+
+def test_segment_tags_are_read_the_same_way():
+    from crosswalk_engine.physical import whole_segment_level_rules, whole_segment_road_flags
+
+    assert whole_segment_road_flags(None, "culvert") == []
+    assert whole_segment_road_flags(None, "building_passage") == [{"values": ["is_tunnel"]}]
+    assert whole_segment_level_rules("-1;0") == []

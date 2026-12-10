@@ -70,7 +70,7 @@ the other isn't). The inputs, all optional:
 |---|---|---|
 | `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Where flag rules overlap the stretch has all their flags; where level rules overlap the earlier one wins; a stretch no rule covers has no flag and level 0 |
 | `base_bridge`, `base_tunnel`, `base_layer` | segment | Instead of Overture's rules, for networks without them: tags for the whole segment, read like the road's. Lower fidelity (below) |
-| `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road: `bridge`/`tunnel` any value but `no`, `layer` an integer (OSM's tags, for example) |
+| `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road, read as Overture reads OSM's: `bridge` any value but `no`; `tunnel` only `yes` or `building_passage` (a `culvert` carries water under the road); `layer` one number, anything else (`-1;0`) level 0 |
 | `physical_domains` | road | Which of `bridge`, `tunnel`, `layer` the road's source records, as a list or a comma-separated string |
 
 **A feature is computed only where the road declares its domain.** `physical_domains` says

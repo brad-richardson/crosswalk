@@ -69,7 +69,7 @@ def parse_domains(value: Any) -> frozenset[str]:
 
 
 def tag_is_set(value: Any) -> bool:
-    """An OSM ``bridge`` or ``tunnel`` tag: any value but ``no`` (absent means no)."""
+    """An OSM ``bridge`` tag: any value but ``no`` (absent means no)."""
     if _missing(value):
         return False
     if isinstance(value, (bool, np.bool_)):
@@ -77,14 +77,37 @@ def tag_is_set(value: Any) -> bool:
     return str(value).strip().lower() not in _FALSE_TAGS
 
 
+# The ``tunnel`` values that put the road itself in a tunnel, as Overture reads OSM (its
+# transportation conversion sets ``is_tunnel`` for these two only). ``culvert`` is a pipe
+# carrying water under the road, and ``passage`` isn't a tunnel there either.
+_TUNNEL_TAGS = frozenset({"yes", "building_passage"})
+
+
+def tunnel_is_set(value: Any) -> bool:
+    """An OSM ``tunnel`` tag: ``yes`` or ``building_passage`` (or a true boolean)."""
+    if _missing(value):
+        return False
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    return str(value).strip().lower() in _TUNNEL_TAGS
+
+
 def layer_value(value: Any) -> int:
-    """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground)."""
+    """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground).
+
+    Read as Overture reads it: one plain number, truncated to an integer. Anything else,
+    such as a list (``-1;0``) or a value with a unit, gets no level from Overture, which
+    means level 0, so it means 0 here too.
+    """
     if _missing(value):
         return 0
     try:
-        return int(round(float(str(value).split(";")[0].strip())))
+        return int(float(str(value).strip()))
     except ValueError:
         return 0
+
+
+_IS_SET = {"bridge": tag_is_set, "tunnel": tunnel_is_set}
 
 
 def segment_flag_ranges(road_flags: Any) -> list[tuple[float, float, frozenset[str]]]:
@@ -139,7 +162,7 @@ def compute_physical_features(
                 if domain not in declared:
                     continue
                 flag = _FLAG_OF_DOMAIN[domain]
-                road_set = tags is not None and tag_is_set(tags[i])
+                road_set = tags is not None and _IS_SET[domain](tags[i])
                 road_rules = _clip([(0.0, 1.0, road_set)], *road_span)
                 ref_fraction = _fraction(ref_flags, lambda flags, f=flag: f in flags)
                 road_fraction = _fraction(road_rules, bool)
@@ -290,7 +313,14 @@ def whole_segment_road_flags(bridge: Any, tunnel: Any) -> list[dict[str, Any]]:
     ``scoring``). The tags are read like a road's (``tag_is_set``); the rule has no
     ``between``, so it covers the whole segment.
     """
-    values = [f for f, tag in (("is_bridge", bridge), ("is_tunnel", tunnel)) if tag_is_set(tag)]
+    values = [
+        f
+        for f, tag, is_set in (
+            ("is_bridge", bridge, tag_is_set),
+            ("is_tunnel", tunnel, tunnel_is_set),
+        )
+        if is_set(tag)
+    ]
     return [{"values": values}] if values else []
 
 
