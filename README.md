@@ -128,7 +128,7 @@ flowchart TB
 |---------|-------------|
 | **Bridge File** | Links local segment IDs to Overture GERS IDs with confidence scores |
 | **M:N Matching** | Multiple segments on either side can match (different carriageway modeling or segmentation) |
-| **Features** | 83 features across 17 categories in the shipped model: geometric, semantic, topological, alignment, and more. The engine's Spark model uses 34 pair-local ones |
+| **Features** | 83 features across 17 categories in the shipped model: geometric, semantic, topological, alignment, and more. The engine's Spark model uses 38: 34 pair-local ones and 4 physical (bridge, tunnel, level) ones |
 | **Labeling** | Human-in-the-loop training data creation via web UI |
 
 ## Quick Start
@@ -249,7 +249,7 @@ See [docs/DATASET_INGESTION.md](docs/DATASET_INGESTION.md) for detailed instruct
 
 ### Step 2: Stitch (Feature Computation + Matching + Optimization)
 
-The shipped model uses 83 features for each candidate pair across 17 categories (`FEATURE_COLUMNS` in `config.py`). The engine (`engine/crosswalk_engine/`) computes the 34 pair-local ones, a subset of these, which its Spark model uses. All 83 by category:
+The shipped model uses 83 features for each candidate pair across 17 categories (`FEATURE_COLUMNS` in `config.py`). The engine (`engine/crosswalk_engine/`) computes the 34 pair-local ones, a subset of these, and its Spark model adds 4 physical ones (bridge, tunnel and level agreement, for OSM ways only) that aren't among the 83: 38 in all. All 83 by category:
 
 | Category | Count | Examples |
 |----------|-------|----------|
@@ -333,7 +333,7 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | `crosswalk stitch` | Run the stitch pipeline (pair matching + M:N optimization) |
 | `crosswalk fetch-overture` | Fetch Overture road segments for a bbox (or `--clip-target`), no dataset YAML needed |
 | `crosswalk train` | Train the 83-feature model on labeled data (optional — a pretrained model is bundled; `--ship` rebuilds the bundled one) |
-| `crosswalk export-spark-model` | Train and export the engine's 34-feature model (`--ship` rebuilds the bundled one) |
+| `crosswalk export-spark-model` | Train and export the engine's 38-feature model (`--ship` rebuilds the bundled one) |
 | `crosswalk eval` | Grouped out-of-fold evaluation with `--scheme` (`loro` is the headline), or score an existing model on its holdout with `--model` |
 | `crosswalk backfill` | Recompute features for labeled pairs (`--snapshot` to compute them from a pinned snapshot) |
 | `crosswalk snapshot build/verify/migrate` | Pin the data label features are computed from, and map labels onto a new snapshot (carry, re-id or park) |
@@ -350,6 +350,10 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | | `data fetch reference` | Fetch Overture/OSM reference |
 | | `data fetch all` | Fetch both target and reference |
 | | `data fetch list` | List available datasets |
+| | `data fetch overture` / `data fetch osm` | Fetch the Overture or OSM reference alone |
+| | `data fetch verify` | Verify dataset configs are valid and reachable |
+| | `data reclassify` | Fix wrong road class mappings in raw parquet and the data store |
+| | `data stitch-*` | Stitching-label tools (batch, queue, rekey, reinterpret sets, pair bridge) |
 | | `data topology` | Reconstruct network topology |
 | | `data repair` | Repair topology issues |
 | | `data quality` | Dataset quality fingerprint |
@@ -373,6 +377,7 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | | `agent run` | Run agent on batch |
 | | `agent import` | Import agent labels from CSV |
 | | `agent consensus` | Analyze agent consensus |
+| | `agent stitch-*`, `test-batch`, `sweep`, `eval-sweep`, `panel-stats`, `export` | Stitching panel runs and evaluation (see [docs/LABELLING.md](docs/LABELLING.md)) |
 
 Run `crosswalk --help` or `crosswalk <command> --help` for detailed options.
 
@@ -405,7 +410,7 @@ src/crosswalk/
 ├── agent_labeling/     # AI agent labeling batch generation
 └── utils/              # Shared utilities
 
-engine/                 # crosswalk_engine: alignment, 34 pair-local features, Spark-model scoring, link picking (self-contained)
+engine/                 # crosswalk_engine: alignment, 34 pair-local and 4 physical features, Spark-model scoring, link picking (self-contained)
 │   └── examples/       #   Example scored pairs and picked links that copies of the engine check against
 eval/manifests/         # Frozen fold assignments for crosswalk eval --scheme
 datasets/               # YAML dataset configs (us_boston_streets.yaml, etc.)

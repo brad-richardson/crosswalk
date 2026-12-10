@@ -85,7 +85,7 @@ within 30 m, as in a scene, plus the case's own pair, and `pick_links` gets ever
 `expected.stretch`, as in `test_pair`; a `no_match` holds when it isn't linked. It is its own
 canary, recorded in the `[in_context]` table of `known_failures.toml`. `pick_links` never
 links a pair below the floor, so it can only change state for a `match` or for a pair that
-scores 0.5 or more (the known failures above). The case's way has all its candidates. Other
+scores 0.5 or more (the known failures below). The case's way has all its candidates. Other
 lines, and the case's segment where it reaches beyond the context, have only those within it,
 so their competition there is partial. Other network signals (whether a segment is on the
 way's path through the network, for example) can use the same context.
@@ -126,24 +126,19 @@ accept it.
 reason. It is recorded state, with no expectation that these get fixed. They run as
 `xfail(strict=True)`, so a known failure that starts passing fails CI just as a new failure
 does. Every canary failure message says how to accept the change: add, update or remove the case's
-line, with a one-line reason, in a reviewed PR. Three of them score 0.53 today, so a refit
-can flip them.
+line, with a one-line reason, in a reviewed PR.
 
-Today's 14 are:
+Today's 5 are all stacked roads: the Autopista Urbana Norte deck above the Anillo
+Periférico in Mexico City (both directions), the Tunnel des Almohades below its boulevard
+in Casablanca, and Upper and Lower Wacker Drive in Chicago (both directions). These still
+score as the same road: the model compares bridge, tunnel and level over the aligned
+stretch since FEATURE_VERSION 2026-12-10.1 (#535), and the four physical features fixed 9
+of the 14 cases that failed before, the Beijing same-name cycle track among them (roadmap,
+decisions log). The owner's note: bridges and direct overlaps
+are a weak case, especially for local data that may have no layering at all; these canaries
+are the yardstick for that work.
 
-- **Stacked roads (13):** elevated roads above streets, streets above tunnels, and Upper and
-  Lower Wacker Drive. The model has no bridge, tunnel, layer or level feature today, so
-  roads that line up in plan score as the same road. Few labelled pairs carry that
-  information and providers encode it differently; tried as features in 2026-07, it was too
-  sparse and provider-dependent to help
-  (`research/physical_feature_experiment_2026-07-15.md`). The owner's note: bridges and
-  direct overlaps are a weak case, especially for local data that may have no layering at
-  all. An experiment on OSM targets, which do carry bridge, tunnel and layer tags, may change
-  that; these canaries are its yardstick.
-- **A same-name cycle track (1):** in Beijing, a cycle track beside the street carries the
-  street's name, and the class difference isn't enough to keep it below 0.5.
-
-In context, `pick_links` keeps all 14 of these pairs out, because each way's own segment
+In context, `pick_links` keeps all 5 of these pairs out, because each way's own segment
 wins: `test_pair_in_context` passes for every pair case today, so the `[in_context]` table is
 empty. The pair tests check the score alone.
 

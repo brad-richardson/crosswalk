@@ -215,13 +215,12 @@ cross-`PYTHONHASHSEED` subprocess check).
 
 ## Box deployment runbook (the 20-core / 64 GB workhorse)
 
-The scale workhorse is the always-on Linux box: `ssh -p 9292 brad@192.168.1.92`
-(reachable over tailscale/LAN; the port is the custom SSH port). It doubles as a
+The scale workhorse is the always-on Linux box (reach it however you normally do). It doubles as a
 media server, so **cap the factory at 12 cores** to leave headroom.
 
 ```bash
 # 1. Sync code + install deps (uv is the runner)
-cd ~/dev/matcher && git pull
+cd <your crosswalk checkout> && git pull
 uv pip install -e ".[dev,ml,web]"
 
 # 2. Ensure the model exists (fresh clone) — required before scoring
