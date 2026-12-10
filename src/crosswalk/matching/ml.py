@@ -836,6 +836,15 @@ def _with_osm_groups(groups: pd.Series, osm_groups: np.ndarray) -> pd.Series:
     return pd.Series([*(f"human:{g}" for g in groups), *(f"osm:{g}" for g in osm_groups)])
 
 
+def _holdout_datasets(exclude_holdout: bool) -> frozenset[str]:
+    """The feature-study holdout's datasets when ``exclude_holdout``, else none."""
+    if not exclude_holdout:
+        return frozenset()
+    from ..evaluation.holdout import HOLDOUT_DATASETS
+
+    return HOLDOUT_DATASETS
+
+
 def _canonicalize_training_frame(df: pd.DataFrame, *, source: str) -> pd.DataFrame:
     """Validate unique pair keys and impose a canonical training row order."""
     missing = [column for column in _TRAINING_ROW_KEY if column not in df.columns]
@@ -1068,6 +1077,7 @@ class MLMatcher:
         seed: int = 42,
         refit_full: bool = False,
         osm_examples: bool = False,
+        exclude_holdout: bool = False,
         **kwargs,
     ) -> dict[str, Any]:
         """Train the model on labeled data.
@@ -1123,6 +1133,15 @@ class MLMatcher:
                   grouped folds that fit the calibrator, so the calibrator describes
                   the model that ships; ``cv_f1_*`` still scores human rows only.
                   Examples from the countries of ``exclude_datasets`` are left out.
+            exclude_holdout: Leave the feature-study holdout
+                  (:data:`crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) out of the
+                  human and agent labels, so out of training, the test split, the CV
+                  and any refit. Unlike ``exclude_datasets`` it keeps the OSM-drift
+                  examples of those countries (none is within 100 km of a holdout
+                  city). Recorded as ``training_options["exclude_holdout"]`` so
+                  ``model_holdout`` rebuilds the same split. ``crosswalk train`` sets
+                  it unless ``--ship`` or ``--include-holdout``; the default (False)
+                  is what shipping uses.
             **kwargs: Additional XGBoost parameters
 
         Returns:
@@ -1184,11 +1203,17 @@ class MLMatcher:
                 f"({len(self.feature_names)} features remaining)"
             )
 
+        # Datasets whose human and agent labels stay out: exclude_datasets, plus the
+        # feature-study holdout when asked. OSM-drift countries follow exclude_datasets only.
+        label_exclusions = sorted(set(exclude_datasets or []) | _holdout_datasets(exclude_holdout))
+        if exclude_holdout:
+            logger.info("Leaving out the feature-study holdout (exclude_holdout=True)")
+
         # Load all partitions using LabelStore
         df = LabelStore.load_all(
             Path(labels_dir),
             skip_errors=False,
-            exclude_datasets=exclude_datasets,
+            exclude_datasets=label_exclusions or None,
         )
         logger.info(
             f"Loaded {len(df)} labeled pairs from {df['dataset'].nunique() if 'dataset' in df.columns else 1} datasets"
@@ -1243,7 +1268,7 @@ class MLMatcher:
                 agent_labels = LabelStore.load_agent_labels(
                     agent_dir,
                     skip_errors=False,
-                    exclude_datasets=exclude_datasets,
+                    exclude_datasets=label_exclusions,
                 )
             else:
                 agent_labels = pd.DataFrame()
@@ -1264,9 +1289,9 @@ class MLMatcher:
                 agent_labels = agent_labels[agent_labels["label"].isin(valid_labels)].copy()
 
                 # Exclude same datasets if specified
-                if exclude_datasets and "dataset" in agent_labels.columns:
+                if label_exclusions and "dataset" in agent_labels.columns:
                     agent_labels = agent_labels[
-                        ~agent_labels["dataset"].isin(exclude_datasets)
+                        ~agent_labels["dataset"].isin(label_exclusions)
                     ].copy()
 
                 if len(agent_labels) > 0:
@@ -1610,6 +1635,7 @@ class MLMatcher:
                 "max_hausdorff_m": float(max_hausdorff_m),
                 "allow_stale_features": allow_stale_features,
                 **({"osm_examples": True} if osm_examples else {}),
+                **({"exclude_holdout": True} if exclude_holdout else {}),
             },
             "model_params": _json_safe(params),
             "runtime_versions": {
@@ -2692,7 +2718,10 @@ def model_holdout(
     metadata = matcher.training_metadata or {}
     options = metadata.get("training_options") or {}
     max_hausdorff_m = float(options.get("max_hausdorff_m", 1000.0))
-    excluded = sorted(options.get("exclude_datasets") or [])
+    excluded = sorted(
+        set(options.get("exclude_datasets") or [])
+        | _holdout_datasets(bool(options.get("exclude_holdout")))
+    )
 
     if metadata.get("refit") and not (datasets and set(datasets) <= set(excluded)):
         raise ValueError(

@@ -148,7 +148,10 @@ def main() -> None:
             changed = int(((vals.fillna(-9) - shipped.fillna(-9)).abs() > 1e-9).sum())
             df = base.copy()
             df["class_similarity"] = vals
-            res = run_loo_by_type_cv(labels=df, cv_folds=CV_FOLDS, seed=SEED)
+            # Opts in to the feature-study holdout: this ablation predates it and its
+            # recorded numbers pooled every human label. Re-running it as development
+            # work should drop include_holdout (and say so beside the new numbers).
+            res = run_loo_by_type_cv(labels=df, cv_folds=CV_FOLDS, seed=SEED, include_holdout=True)
             gm = res.group_metrics()
         finally:
             restore()
