@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
 from crosswalk.evaluation import HOLDOUT_DATASETS
+from crosswalk.evaluation.holdout import excluded_datasets
 from crosswalk.labeling.label_store import LabelStore
 from crosswalk.matching.ml import MLMatcher, model_holdout
 
@@ -252,7 +253,7 @@ def test_tune_model_leaves_the_holdout_out(labels_dir, tmp_path, monkeypatch, in
     seen = _capture_load_all(monkeypatch)
     with pytest.raises(_Loaded):
         module.run_tuning(str(labels_dir), str(tmp_path / "p.json"), include_holdout=include)
-    assert seen["exclude_datasets"] == (None if include else HOLDOUT_DATASETS)
+    assert seen["exclude_datasets"] == excluded_datasets(include)
 
 
 @pytest.mark.parametrize("include", [False, True])
@@ -261,7 +262,7 @@ def test_physical_experiment_leaves_the_holdout_out(labels_dir, tmp_path, monkey
     seen = _capture_load_all(monkeypatch)
     with pytest.raises(_Loaded):
         module.run_experiment(labels_dir, tmp_path, (42,), 2, include_holdout=include)
-    assert seen["exclude_datasets"] == (None if include else HOLDOUT_DATASETS)
+    assert seen["exclude_datasets"] == excluded_datasets(include)
 
 
 def test_scripts_refuse_a_new_dataset_in_a_holdout_city(labels_dir, tmp_path):

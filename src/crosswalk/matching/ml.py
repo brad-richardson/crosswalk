@@ -837,12 +837,10 @@ def _with_osm_groups(groups: pd.Series, osm_groups: np.ndarray) -> pd.Series:
 
 
 def _holdout_datasets(exclude_holdout: bool) -> frozenset[str]:
-    """The feature-study holdout's datasets when ``exclude_holdout``, else none."""
-    if not exclude_holdout:
-        return frozenset()
-    from ..evaluation.holdout import HOLDOUT_DATASETS
+    """Datasets training leaves out: the reserved ones always, the holdout when asked."""
+    from ..evaluation.holdout import excluded_datasets
 
-    return HOLDOUT_DATASETS
+    return excluded_datasets(include_holdout=not exclude_holdout)
 
 
 def _canonicalize_training_frame(df: pd.DataFrame, *, source: str) -> pd.DataFrame:

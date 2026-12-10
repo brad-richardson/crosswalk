@@ -1,0 +1,103 @@
+"""Datasets reserved for the next holdout are never developed on, evaluated or shipped.
+
+Every label tree here is synthetic and lives in tmp_path. The reserved dataset has no real
+labels yet; these tests only check that whatever labels it gets are left out everywhere.
+"""
+
+import pytest
+from typer.testing import CliRunner
+
+import crosswalk.matching.ml as ml_module
+from crosswalk.cli import app
+from crosswalk.evaluation import HOLDOUT_DATASETS, load_eval_frame
+from crosswalk.evaluation.holdout import (
+    RESERVED_HOLDOUT_DATASETS,
+    excluded_datasets,
+    holdout_record,
+)
+from crosswalk.matching.ml import MLMatcher
+
+from .test_dev_holdout_default import FAST_XGB, _load, _trained_datasets
+from .test_eval_holdout import DEV, HELD, _write_dataset
+
+RESERVED = "jp_sapporo_roads"
+pytest.importorskip("xgboost")
+
+
+@pytest.fixture
+def labels_dir(tmp_path):
+    root = tmp_path / "labels"
+    for i, ds in enumerate((*DEV, HELD, RESERVED)):
+        _write_dataset(root, ds, seed=i)
+    return root
+
+
+@pytest.fixture
+def fast_xgb(monkeypatch):
+    monkeypatch.setattr(
+        ml_module, "DEFAULT_XGB_PARAMS", {**ml_module.DEFAULT_XGB_PARAMS, **FAST_XGB}
+    )
+
+
+def test_reserved_is_separate_from_the_frozen_holdout():
+    assert RESERVED in RESERVED_HOLDOUT_DATASETS
+    assert not RESERVED_HOLDOUT_DATASETS & HOLDOUT_DATASETS
+    assert excluded_datasets(False) == HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
+    assert excluded_datasets(True) == RESERVED_HOLDOUT_DATASETS  # --include-holdout keeps them out
+
+
+@pytest.mark.parametrize("include_holdout", [False, True])
+def test_eval_frame_never_loads_reserved(labels_dir, include_holdout):
+    frame = load_eval_frame(labels_dir, include_holdout=include_holdout)
+    datasets = set(frame.meta["dataset"])
+    assert RESERVED not in datasets
+    assert (HELD in datasets) is include_holdout
+
+
+def test_holdout_record_lists_reserved(labels_dir):
+    assert holdout_record(labels_dir, True)["reserved_holdout_datasets"] == [RESERVED]
+
+
+def test_train_leaves_reserved_out_even_with_include_holdout(labels_dir, tmp_path, fast_xgb):
+    args = ["train", "--labels", str(labels_dir), "--no-osm-examples"]
+    out = tmp_path / "default.joblib"
+    result = CliRunner().invoke(app, [*args, "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert _trained_datasets(_load(out)) == set(DEV)
+
+    out = tmp_path / "included.joblib"
+    result = CliRunner().invoke(app, [*args, "-o", str(out), "--include-holdout"])
+    assert result.exit_code == 0, result.output
+    assert _trained_datasets(_load(out)) == {*DEV, HELD}
+
+
+def test_ship_style_training_does_not_train_on_reserved(labels_dir):
+    """`train --ship` and `export-spark-model` call train() with the holdout NOT excluded."""
+    matcher = MLMatcher()
+    matcher.train(labels_dir=str(labels_dir), seed=7, refit_full=True, **FAST_XGB)
+    meta = matcher.training_metadata
+    assert set(meta["refit"]["counts"]["training_datasets"]) == {*DEV, HELD}
+    assert RESERVED not in set(meta["counts"]["training_datasets"])
+
+
+def test_eval_model_refuses_a_reserved_dataset(labels_dir, tmp_path, fast_xgb):
+    out = tmp_path / "m.joblib"
+    result = CliRunner().invoke(
+        app, ["train", "--labels", str(labels_dir), "-o", str(out), "--no-osm-examples"]
+    )
+    assert result.exit_code == 0, result.output
+    for extra in ([], ["--include-holdout"]):
+        result = CliRunner().invoke(
+            app,
+            [
+                "eval",
+                "--model",
+                str(out),
+                "--labels",
+                str(labels_dir),
+                "--dataset",
+                RESERVED,
+                *extra,
+            ],
+        )
+        assert result.exit_code == 1 and "reserved for the next holdout" in result.output

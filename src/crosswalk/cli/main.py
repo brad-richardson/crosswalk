@@ -273,7 +273,11 @@ def _eval_existing_model(
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     from ..config import METRIC_AVERAGE, settings
-    from ..evaluation.holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
+    from ..evaluation.holdout import (
+        HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
+        check_no_holdout_city_overlap,
+    )
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
@@ -289,6 +293,13 @@ def _eval_existing_model(
 
     run_date = datetime.now(UTC)
 
+    requested_reserved = sorted(set(dataset) & RESERVED_HOLDOUT_DATASETS)
+    if requested_reserved:
+        console.print(
+            f"[red]{requested_reserved} are reserved for the next holdout and are never "
+            "scored (crosswalk.evaluation.holdout).[/red]"
+        )
+        raise typer.Exit(1)
     requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
     if requested_holdout and not include_holdout:
         console.print(
@@ -1107,8 +1118,8 @@ def register_commands(app: typer.Typer) -> None:
         # --ship trains on every label, holdout included, exactly as before the
         # holdout default existed; only development runs leave it out.
         from ..evaluation.holdout import (
-            HOLDOUT_DATASETS,
             check_no_holdout_city_overlap,
+            excluded_datasets,
             holdout_record,
         )
 
@@ -1129,7 +1140,7 @@ def register_commands(app: typer.Typer) -> None:
             labels_dir,
             skip_errors=False,
             exclude_datasets=sorted(
-                set(exclude_dataset) | (HOLDOUT_DATASETS if exclude_holdout else set())
+                set(exclude_dataset) | excluded_datasets(include_holdout=not exclude_holdout)
             )
             or None,
         )
