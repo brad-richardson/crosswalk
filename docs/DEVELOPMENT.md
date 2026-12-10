@@ -242,8 +242,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 - Compare numbers only within one split-manifest version and one label set
   (`manifest_version`, `labels_sha256` in `summary.json`). Use `paired_cluster_bootstrap`
   for an A/B on the same out-of-fold rows.
-- `eval --model` scores a trained model on its own training-time holdout; it refuses a shipped
-  model, which has none, and prints its recorded holdout metrics instead.
+- `eval --model` scores a trained model on its own training-time holdout. It refuses a model
+  refit on all labels (any `--ship` or `--refit-full` artifact, so every shipped model), which
+  has no holdout, and prints its recorded holdout metrics instead.
 - Judge models on wrong matches first (roadmap decision 2026-12-07): read MCC and no-match F1,
   and count the wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1.
 - For anything that changes which links are picked, also run the stitch gate (below).
@@ -281,12 +282,14 @@ scaling roadmap's M2):
 
 1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and an entry in
    `mbench/datasets.toml`.
-2. For each candidate floor, stitch with that floor and score it, from the main checkout (the
-   setting is read from the environment; `0` means keep everything):
+2. For each candidate floor, stitch with that floor and score it. Run this in a checkout that
+   has the dataset under `data/` (the mbench adapter runs `uv run crosswalk stitch <dataset>`
+   in the repo it was installed from). mbench has its own project, hence `--project mbench`.
+   The floor is read from the environment; `0` means keep everything:
 
    ```bash
    MATCHER_RESOLVER_PRUNE_OVERRIDES='{"<dataset>": 0.90}' \
-       uv run mbench run crosswalk <dataset> -c mbench/datasets.toml
+       uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml
    ```
 
 3. Pick the floor with the best filtered edge-F1 and group exact match, and confirm it beats
@@ -344,7 +347,7 @@ vs `labels/stitching/`), which pair-level F1 does not measure:
 # Fresh output for an armed dataset, then gate it (nonzero exit on regression)
 uv run crosswalk stitch us_boston_streets \
     -m xgboost -o data/output/us_boston_streets_bridge.parquet
-uv run mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
+uv run --project mbench mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
 ```
 
 The gate lives at benchmark time (not unit CI) because it needs `data/output`,

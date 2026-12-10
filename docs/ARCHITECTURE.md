@@ -87,8 +87,10 @@ Things to know:
   holdout or the evaluation harness. They haven't been tested with the 34 features.
 - **The 83-feature model stays in production for now** (Brad, 2026-12-07). The plan is to
   retire it for pair-local features only (roadmap 0.6), once the reduced model passes the
-  harness and stitch gates. The 2026-12-06 ablation found the 34 equal the 83 on
-  leave-one-dataset-out pooled F1 (0.9005 vs 0.9005), except Boston bike (roadmap, evidence).
+  harness and stitch gates. The 2026-12-06 ablation found the 34, with their own tuned
+  parameters, equal to the 83 on leave-one-dataset-out pooled F1 (0.9005 vs 0.9005), except
+  Boston bike (roadmap, evidence). The CLI harness uses one parameter set for both, so it won't
+  reproduce that exactly.
 - **Production loads the bundled model** even when `data/models/` holds a newer one. Opt in to
   another with `crosswalk stitch --model-path <path>` or `MATCHER_MODEL_PATH=<path>`; a missing
   explicit path fails instead of falling back. A model whose `feature_version` differs from
@@ -153,7 +155,7 @@ Two prunes follow:
   selected M:N, 1:N or N:1 group edge below a per-dataset floor. It never touches 1:1 matches
   and keeps each group's best edge. It applies only to datasets in the
   `resolver_prune_overrides` allowlist, while `resolver_prune_enabled` is on (default), when
-  the run has a dataset name (not raw `-r`/`-t` paths, #348) and the model is calibrated. Every
+  the run has a dataset name (raw `-r`/`-t` paths without one aren't pruned, #348) and the model is calibrated. Every
   run logs its decision. Pruned pairs are recorded in the sidecar (`pruned`, `n_pruned`).
 
 The shipped allowlist, as validated under the stitch gate when it was set:

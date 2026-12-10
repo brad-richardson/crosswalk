@@ -58,7 +58,7 @@ uv run crosswalk --help
 
   Reshipping needs Brad (see below).
 - **Feature code is hot:** it runs on 100K–1M+ pairs. Vectorized shapely and numpy first, `@njit(cache=True)` for loops. No per-geometry Python loops.
-- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
+- **Evaluation:** judge model and matching changes with the roadmap's harness (0.3) and the stitch gate (`uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml --gate`).
   - The headline metric is held-out-dataset (or held-out-region) performance, not segment CV.
   - Compare harness numbers only within one split-manifest version and one label set: `summary.json` records `manifest_version` and `labels_sha256`. A model's single holdout (`eval --model`) is not comparable across label versions.
 - **Labels and data:**

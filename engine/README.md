@@ -121,9 +121,10 @@ antimeridian) of scored pairs with the links `pick_links` picks, checked by
 **What `probability` is.** The model's raw score passed through one isotonic map (the
 `calibration` knots in `spark_manifest.json`), fitted on out-of-fold scores of all human
 labels. `score_pairs` always applies it; the manifest's `calibration.applied: false` only
-says the booster's own output is uncalibrated. It is one global map: the 2026-12-06 ablation
-found it barely helps on cities the model hasn't seen, and the best per-city thresholds ranged
-from 0.05 to 0.92 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
+says the booster's own output is uncalibrated. It is one global map. The 2026-12-06 ablation
+found that a global isotonic map barely helps when whole datasets are held out
+(leave-one-dataset-out), and that the best per-city thresholds ranged from 0.05 to 0.92
+(`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
 **What the model was trained on.** 4,976 human-labelled pairs from 33 datasets (road,
@@ -133,12 +134,15 @@ OSM-drift examples that crosswalk's 83-feature model trains on haven't been test
 34 features. Feature version `2026-12-06.1`, features computed from the pinned snapshot S1
 (Overture release 2026-11-18.0). Details: `docs/SPARK_MODEL_CARD.md`.
 
-**How to retrain** (from a crosswalk checkout, with its `data/`; reshipping needs the repo
-owner's approval):
+**How to retrain** (from a crosswalk checkout; reshipping needs the repo owner's approval):
 
-1. `crosswalk snapshot migrate data/snapshots/S1`, then
-   `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`, so every label's
-   features are at the current `FEATURE_VERSION` (`docs/DEVELOPMENT.md`).
+1. Only after a feature change: recompute the label features. The committed
+   `labels/features/` are already at the current `FEATURE_VERSION`, so a retrain on the same
+   labels can skip this. Recomputing needs the snapshot's data in `data/snapshots/S1`, which
+   isn't in git, and `data fetch` can't rebuild it: it always fetches the latest Overture
+   release, and S1 is 2026-11-18.0. Without it, move the labels to a new snapshot instead
+   (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
+   `backfill --snapshot`).
 2. `crosswalk export-spark-model --ship`: refits on all labels, writes `spark_model.json` and
    `spark_manifest.json` into `src/crosswalk/_model/`, and regenerates the model card's
    metrics. It refuses a tree with tracked changes.

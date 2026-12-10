@@ -19,8 +19,8 @@ console script are `crosswalk`. The old `matcher` console script was removed on
   spark_model_json, spark_manifest` (see docs/ARCHITECTURE.md).
 - The **engine** `crosswalk_engine` (`engine/crosswalk_engine/`), which scores
   pairs with the Spark model and picks links (see `engine/README.md`).
-- The sdist is trimmed to `src/` + `README.md` + `pyproject.toml`
-  (`[tool.hatch.build.targets.sdist]`) — without that it drags labels/research/
+- The sdist is trimmed to `src/`, `engine/crosswalk_engine/`, `README.md` and
+  `pyproject.toml` (`[tool.hatch.build.targets.sdist]`) — without that it drags labels/research/
   mbench (~11 MB).
 
 ## Pre-release checklist
@@ -75,9 +75,10 @@ console script are `crosswalk`. The old `matcher` console script was removed on
    > **Use >= 300 trials, and sanity-check the selected point across datasets
    > before shipping it** (`crosswalk.evaluation.harness.run_oof` under `lodo`
    > with the candidate's `params`; `eval --loo` was removed on 2026-12-10). A
-   > 100-trial run of this exact search (the count used through 2026-07-03) selected a point that was *worse than not retuning at all*:
-   > LOO-by-type F1 0.8763 against 0.8777 for simply reusing the previous feature
-   > set's hyperparameters, and ~30% slower to score. Epsilon-compact selection
+   > 100-trial run of this exact search (the count used through 2026-07-03)
+   > selected a point that was *worse than not retuning at all*: LOO-by-type F1
+   > 0.8763 against 0.8777 for simply reusing the previous feature set's
+   > hyperparameters, and ~30% slower to score. Epsilon-compact selection
    > optimizes inner-CV F1 -- a within-distribution metric -- and breaks ties on
    > `n_estimators * max_depth`, a proxy that mispredicted traversal cost by 4x on
    > that trial. CV F1 alone does not catch this.
