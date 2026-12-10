@@ -98,6 +98,41 @@ def test_refuses_and_changes_nothing(tmp_path, monkeypatch, overrides):
     assert path.read_text() == HEADER + "".join(ROWS)
 
 
+def test_refuses_a_pair_with_two_rows(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    path.write_text(HEADER + "".join(ROWS) + ROWS[0])
+    with pytest.raises(SystemExit, match="2 rows"):
+        _run(_ledger(tmp_path), tmp_path, monkeypatch)
+    assert path.read_text() == HEADER + "".join(ROWS) + ROWS[0]
+
+
+def test_refuses_a_ledger_that_lists_a_pair_twice(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    ledger = _ledger(tmp_path)
+    ledger.write_text(ledger.read_text() + ledger.read_text().splitlines()[1] + "\n")
+    with pytest.raises(SystemExit, match="twice"):
+        _run(ledger, tmp_path, monkeypatch)
+    assert path.read_text() == HEADER + "".join(ROWS)
+
+
+def test_refuses_a_row_corrected_under_another_session(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    _run(_ledger(tmp_path), tmp_path, monkeypatch)
+    after = path.read_text()
+    with pytest.raises(SystemExit, match="stored no_match"):
+        _run(_ledger(tmp_path, session_id="another-review"), tmp_path, monkeypatch)
+    assert path.read_text() == after
+
+
+def test_rolls_back_a_dataset_when_a_check_fails(tmp_path, monkeypatch):
+    path = _labels(tmp_path)
+    monkeypatch.setattr(alc, "_same", lambda a, b: False)  # every row looks changed
+    with pytest.raises(SystemExit, match="changed outside"):
+        _run(_ledger(tmp_path), tmp_path, monkeypatch)
+    assert path.read_text() == HEADER + "".join(ROWS)
+    assert not path.with_suffix(".csv.bak").exists()
+
+
 def test_refuses_a_holdout_dataset(tmp_path, monkeypatch):
     _labels(tmp_path)
     ledger = _ledger(

@@ -42,7 +42,9 @@ at 0.5; city rows are the 4,066 pairs every run scores):
 roadmap), so the city rows have a different truth and aren't strictly comparable: city wrong /
 missed / F1 205 / 221 / 0.9089. On the OSM sets, whose truth didn't change: drift 137 wrong /
 156 missed, ref chains 37 wrong, source-linked 415 wrong (21 stacked negatives). Canary pair
-cases failing: still the same 5 known failures.
+cases failing: still the same 5 known failures. Six single-seed fits on each label set put the OSM rise
+beyond seed noise but small: drift wrong 123–139 → 133–141 (missed 158–164 → 148–153), ref
+chains 34–37 → 36–39, source-linked 390–409 → 413–432.
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,

@@ -121,7 +121,7 @@ Brad kept two overlaps under 5 m as matches, both between footpaths. One reason 
 | 2026-12-09 | 31 short pieces labelled `match`, mostly inside junctions (cases 1, 3 and 4) | All match | 26 no match at first look and 3 after a closer one; 2 stay match |
 | 2026-12-10 | 94 human pair labels an LLM audit of 264 flagged as likely wrong, mostly where the model disagreed with the label; MI-1 to MI-4 clarified the same day | 86 match, 8 no match | 81 match → no match, 6 no match → match, 7 confirmed |
 
-Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The label changes are in #507, which waits for the next retrain.
+Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The changes up to 2026-12-09 are in #507, which waits for a retrain; the 2026-12-10 ones are in `labels/corrections/2026-12-10_audit.csv` (confirmations in `2026-12-10_audit_confirmed.csv`), applied and retrained on the same day.
 
 ## Using this page
 

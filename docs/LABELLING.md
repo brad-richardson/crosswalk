@@ -14,7 +14,8 @@ review, and the row's previous labeler, timestamp and session id), then run
 `LabelStore.update_label`, so only `label`, `labeler`, `labeled_at` and `session_id` change;
 ids, the aligned stretch and the stored geometry and features don't. It refuses a pair that
 doesn't resolve to exactly one row, a stored verdict that isn't the ledger's old one, and the
-holdout and reserved datasets. Features don't depend on the verdict, so no backfill is needed;
+holdout and reserved datasets and holdout cities. Record confirmed labels, which change
+nothing, in a separate `*_confirmed.csv` beside the ledger. Features don't depend on the verdict, so no backfill is needed;
 the shipped models are refit (needs Brad).
 
 This material moved here from `ARCHITECTURE.md` on 2026-12-10, unchanged apart from module
