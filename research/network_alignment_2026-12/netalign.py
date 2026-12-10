@@ -431,15 +431,14 @@ def compute_features_with(ref: Roads, target: Roads, override: list) -> PairFeat
         engine_features._is_usable(engine_features._to_line_array(ref.lines))
         & engine_features._is_usable(engine_features._to_line_array(target.lines))
     )
-    order = iter(usable)
-    original = engine_features.linestring_alignment
+    original = engine_features.align_line_arrays
 
-    def aligned(r, t):
-        a = override[next(order)]
-        return a if a is not None else original(r, t)
+    def aligned(ref_lines, target_lines):
+        own = original(ref_lines, target_lines)
+        return [o if override[i] is None else override[i] for i, o in zip(usable, own)]
 
-    engine_features.linestring_alignment = aligned
+    engine_features.align_line_arrays = aligned
     try:
         return engine_features.compute_features(ref, target)
     finally:
-        engine_features.linestring_alignment = original
+        engine_features.align_line_arrays = original
