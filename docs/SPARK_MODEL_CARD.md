@@ -38,6 +38,11 @@ at 0.5; city rows are the 4,066 pairs every run scores):
 | Canary pair cases failing | 14 | | 10 | 5 |
 
 "Alignment fixes only" is the 34 features at feature version 2026-12-10.1, human labels only.
+**Refit after the label audit (2026-12-10, same recipe):** 87 human labels changed (see the
+roadmap), so the city rows have a different truth and aren't strictly comparable: city wrong /
+missed / F1 205 / 221 / 0.9089. On the OSM sets, whose truth didn't change: drift 137 wrong /
+156 missed, ref chains 37 wrong, source-linked 415 wrong (21 stacked negatives). Canary pair
+cases failing: still the same 5 known failures.
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
