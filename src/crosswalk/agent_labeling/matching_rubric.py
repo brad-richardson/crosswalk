@@ -9,10 +9,10 @@ outer newline), so documentation and executable prompts fail CI if they drift.
 
 from __future__ import annotations
 
-MATCHING_RUBRIC_VERSION = "2026-12-10+f63081a19365"
+MATCHING_RUBRIC_VERSION = "2026-12-10+322c3e92281f"
 CANONICAL_RULES_DOC = "docs/MATCHING_MERGING_RULES.md"
 
-MATCH_IDENTITY_RUBRIC = """CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-10+f63081a19365)
+MATCH_IDENTITY_RUBRIC = """CANONICAL MATCH-IDENTITY RUBRIC (version 2026-12-10+322c3e92281f)
 Apply these rules to each candidate pair before considering group-level conflicts:
 MI-1. Identity and role: a match requires the aligned portions to represent the same physical traveled way with the same network role. ALONG matches ALONG on the same facility; ACROSS matches only the same dedicated transverse crossing; TURN/CONNECTOR matches only the same facility or hierarchy transition. A regular turn through an ordinary intersection remains ALONG, as does a through facility that merely passes over or under another facility. Treat role compatibility as the default identity gate; document any real-world exception explicitly in this canonical contract rather than inferring one from geometry alone.
 MI-2. Representation differences: segmentation points, segment lengths, names, and class tags may differ. One abstract centerline may match each constituent split carriageway as M:N, but the physically separate opposite carriageways do not match each other. Do not force a 1:1 mapping.
@@ -21,13 +21,13 @@ MI-4. Parallel features: laterally separate carriageways, frontage/service roads
 MI-5. Evidence, not verdicts: geometry, direction, topology, names, classes, model scores, overlap lengths, and SLIVER/BORDERLINE tags are evidence. No single tag, score, name, class mismatch, or overlap threshold overrides physical identity and network role. Small offsets from GPS or digitization are acceptable when the paths represent the same way.
 MI-6. Replacement test: if replacing one aligned subline with the other would change movement intent (for example ALONG becomes ACROSS or a mainline becomes a ramp), the pair is not a match."""
 
-PAIR_LABEL_RUBRIC = """PAIR-LABEL OUTPUT CONTRACT (version 2026-12-10+f63081a19365)
+PAIR_LABEL_RUBRIC = """PAIR-LABEL OUTPUT CONTRACT (version 2026-12-10+322c3e92281f)
 PL-1. match: the pair satisfies the canonical match-identity rubric.
 PL-2. no_match: the pair represents different physical features or roles, or has no plausible aligned subline after ordinary data noise.
 PL-3. unsure: the available evidence cannot determine physical identity or network role reliably. Use uncertainty instead of guessing.
-PL-4. Pair labels record identity, not the final link: label a same-role identity edge a match even when it is short (MI-3) or another candidate also matches, and leave keeping or dropping it to graph-level resolution. Pair labeling is not recall-biased: a wrong match is much worse than a lost one, so when identity itself is in doubt, label the pair unsure rather than match."""
+PL-4. Pair labels record identity, not the final link: label a same-role identity edge a match even when it is short (subject to MI-3) or another candidate also matches, and leave keeping or dropping it to graph-level resolution and link picking. Pair labeling is not recall-biased: a wrong match is much worse than a lost one, so when identity itself is in doubt, label the pair unsure rather than match."""
 
-STITCH_ASSIGNMENT_RUBRIC = """STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-10+f63081a19365)
+STITCH_ASSIGNMENT_RUBRIC = """STITCH-ASSIGNMENT OUTPUT CONTRACT (version 2026-12-10+322c3e92281f)
 SA-1. Judge identity first: apply the canonical match-identity rubric independently to every displayed candidate edge. Graph resolution may decide which identity-compatible edges coexist; it must not redefine different features or roles as matches.
 SA-2. Preserve legitimate M:N structure: keep all mutually consistent identity edges created by different segmentation or centerline/carriageway representation. Do not prefer a smaller set merely because it is simpler.
 SA-3. Resolve actual conflicts only after role-incompatible and different-feature candidates are removed. Among the remaining mutually exclusive identity matches, consider neighborhood support, corridor continuity, and aligned coverage together. No single signal is a universal ordering: longer overlap must not by itself override stronger structural evidence, and a supported short same-way edge may remain as a junction anchor. When the evidence does not establish an exact final set, choose NONE for human review.
