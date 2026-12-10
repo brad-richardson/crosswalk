@@ -1,0 +1,97 @@
+# RESERVED HOLDOUT: Sapporo is reserved as the Japanese region of the NEXT
+# feature-study holdout and is to be labelled blind (pairs shown without model
+# scores). Do not use its labels for selection, tuning, calibration or screening.
+# It is not yet in crosswalk.evaluation.holdout; add it there (and to
+# docs/FEATURE_STUDY.md) when its labels land, before any development run.
+name: jp_sapporo_roads
+display_name: Sapporo City Certified Road Network
+type: road
+description: City of Sapporo certified road network (札幌市認定路線網図), the
+  prefectural roads (道道) and city roads (市道) certified in Sapporo, mostly one line
+  per certified route. National roads (国道) are not in the data.
+source:
+  type: download
+  # 2025-09 release (shapes and attributes as of 2025-09-16). The portal's robots.txt
+  # disallows /api/ and asks for a 10 s crawl delay: fetch this file URL only.
+  url: https://ckan.pf-sapporo.jp/dataset/sapporo_authorized_road/resource/7baa220e-f0e0-4a80-a39d-dd6119e3394c/download/sapporoauthorizedroad202509.zip
+  portal_url: https://ckan.pf-sapporo.jp/dataset/sapporo_authorized_road
+  file_format: shp
+fetch:
+  id_prefix: jp_sapporo
+  # Built by crosswalk.fetch.derive.derive_jp_sapporo_roads:
+  # <路線区分>-<区コード>-<路線番号>-<part>, e.g. 3-20-03775-2. Route type, ward and
+  # route number identify a certified route; the 33 routes drawn as several lines
+  # (71 lines, 2025-09 release) number their parts by bounding box (west edge, then
+  # south edge).
+  derive: jp_sapporo_roads
+  id_column: _route_part_id
+  # 路線名 is the administrative route name (e.g. 主要道道小樽定山渓線,
+  # 平岸１条１１丁目２号線), not a signed street name. Overture rarely names the
+  # streets these overlap, and names that share a district prefix (新琴似１条５号線
+  # vs 新琴似2条通) look alike, so name similarity is weak or misleading here except
+  # on 主要道道.
+  name_column: 路線名
+  # The source has no class column. _road_kind comes from 路線区分 (2 prefectural,
+  # 3 city), the certified kind stated in the route name, and the legal width
+  # (幅員最小, right of way) for city roads; see crosswalk.fetch.derive. Checked
+  # against Overture 2026-11-18.0: of the length of vehicle-class Overture segments
+  # overlapping a 6 m buffer of each line by more than 10 m, prefectural_major is
+  # 96% primary, prefectural_general 91% secondary, city_major 93% primary and
+  # city_wide 94% tertiary (84-92% when every overlap is counted). Other city roads
+  # are 57% residential, 27% unclassified and 13% tertiary, and no width band below
+  # 20 m is mostly one class, so they stay unknown rather than carry a guessed class.
+  class_column: _road_kind
+  class_mapping:
+    prefectural_major: primary # 主要道道 (major prefectural road)
+    prefectural_general: secondary # 一般道道 (general prefectural road)
+    city_major: primary # 主要市道 (major city road)
+    city_wide: tertiary # city road, right of way >= 20 m throughout
+    city: unknown # other city roads
+    pedestrian_road: footway # …歩道線, 地下歩道線 (pedestrian-only certified roads)
+    # …自転車道線 / 自転車通線 (cycle roads): path, not cycleway. The long prefectural
+    # cycle roads run beside arterials for kilometres, and cycleway scores 0.7
+    # against a road but only 0.5 against footway or path; path keeps them in the
+    # pedestrian tier, where a parallel road scores 0.1.
+    cycle_road: path
+    shared_path: path # …自歩道線 (shared cycle and pedestrian road)
+  # 未供用 marks certified routes not yet open to traffic (22 rows); they may not be
+  # built, so they can't be checked against Overture.
+  exclude:
+    供用区分:
+    - 未供用
+  bbox:
+  - 141.03
+  - 42.87
+  - 141.51
+  - 43.19
+  crs: EPSG:4326
+notes: 'Source: 札幌市建設局総務部道路認定課 via the Sapporo open data portal, CC BY 4.0.
+  Shapefile in JGD2000 / Japan Plane Rectangular CS XII (EPSG:2454), Shift-JIS
+  attributes. Fields: 路線区分 (2 prefectural, 3 city), 区コード (ward; 00 for
+  prefectural roads and routes spanning wards), 路線番号, 路線名, 幅員最小/幅員最大
+  (legal width, m), 供用区分 (未供用 = not yet open). 12 rows have no geometry and are
+  dropped. National roads (国道) are not certified by the city and are absent, so
+  Overture trunk segments on national roads have no counterpart here.'
+quality_fingerprint:
+  computed_at: '2026-12-10T03:45:00.645443+00:00'
+  total_segments: 22301
+  name_coverage_ratio: 1.0
+  class_coverage_ratio: 0.0305
+last_fetch:
+  reference:
+    fetched_at: '2026-12-10T03:26:39.787280+00:00'
+    bbox:
+    - 141.03
+    - 42.87
+    - 141.51
+    - 43.19
+    bbox_buffered:
+    - 141.01771114273035
+    - 42.861016888250084
+    - 141.52228885726964
+    - 43.19898311174991
+    bbox_buffer_m: 1000.0
+    feature_count: 179850
+    geometry_types:
+    - LineString
+    output_path: data/raw

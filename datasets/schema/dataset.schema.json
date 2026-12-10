@@ -208,6 +208,10 @@
         },
         "polygon_to_centerline": {
           "type": "boolean"
+        },
+        "derive": {
+          "description": "Name of a source-specific derivation in crosswalk.fetch.derive that adds columns (e.g. a composite id or a road kind) before conforming. Download sources only.",
+          "type": "string"
         }
       }
     },
