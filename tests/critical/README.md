@@ -75,7 +75,9 @@ these cases keep it that way.
 
 `known_failures.toml` lists the cases that fail today, each with a one-line reason. They run
 as `xfail(strict=True)`: when a change makes one pass, the test fails until its line is
-removed, so a fix is always recorded.
+removed, so a fix is always recorded. Removing a line because its case now passes is fine in
+a reviewed PR (three of them score 0.53 today, so a refit can flip them); adding one needs
+the owner.
 
 Today's 14 are:
 
@@ -93,7 +95,8 @@ segment wins; the pair tests check the score alone.
 ## Adding a case
 
 1. Pick a situation whose answer doesn't depend on judgment, away from the label datasets'
-   cities and the evaluation holdouts.
+   cities and the evaluation holdouts. (One case, the Seoul overpass, is in a city listed in
+   `src/crosswalk/evaluation/regions.toml`; it had no labels when the set was made.)
 2. Store the OSM way and Overture segment(s) as the existing cases do, with ids and versions,
    from a dated OSM extract and a named Overture release (record both if they differ from
    the file's `osm_extract` and `overture_release`). For a scene, keep the lines that matter

@@ -1,6 +1,6 @@
 # Critical cases that fail today, with the reason. Each runs as xfail(strict=True): when one
-# starts passing, the test fails until its line is removed here. Only the repo owner adds a
-# line (see README.md).
+# starts passing, the test fails until its line is removed here (fine in a reviewed PR).
+# Only the repo owner adds a line (see README.md).
 
 # Stacked roads: the engine has no bridge, tunnel, layer or level input, so roads that line
 # up in plan score as the same road.

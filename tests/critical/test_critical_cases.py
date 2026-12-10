@@ -47,7 +47,11 @@ def _cases(kind):
         pytest.param(
             case,
             id=case["id"],
-            marks=[pytest.mark.xfail(strict=True, reason=KNOWN_FAILURES[case["id"]])]
+            marks=[
+                pytest.mark.xfail(
+                    strict=True, raises=AssertionError, reason=KNOWN_FAILURES[case["id"]]
+                )
+            ]
             if case["id"] in KNOWN_FAILURES
             else [],
         )
@@ -146,6 +150,8 @@ def test_pair(case, model):
     pair = _score([_pair_row(way, segment)], model).iloc[0]
     probability = pair["probability"]
     expected = case["expected"]
+    if segment["subtype"] == ROAD_SUBTYPE:
+        assert not pd.isna(probability), "a road pair must be scored"
     if expected["verdict"] == "no_match":
         assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']}"
         return
@@ -158,7 +164,7 @@ def test_pair(case, model):
 
 @pytest.mark.parametrize("case", _cases("scene"))
 def test_scene(case, model):
-    """Pick links among every nearby pair; each focus way gets its must links and no other."""
+    """Pick links among every nearby pair; each focus way gets its must links, no must-not."""
     ways, segments = case["osm"], case["overture"]
     way_lines, segment_lines = project_area_to_metres(_lines(ways), _lines(segments))
     near = shapely.STRtree(segment_lines).query(
@@ -212,6 +218,10 @@ def test_the_set_is_whole():
     for case in CASES:
         lines = [*_lines(case["osm"]), *_lines(case["overture"])]
         assert all(line.geom_type == "LineString" for line in lines), case["id"]
+        if case["kind"] == "pair":
+            assert case["expected"]["verdict"] in ("match", "no_match"), case["id"]
+            if case["expected"]["verdict"] == "match":
+                assert len(case["expected"]["stretch"]["segment_fraction"]) == 2, case["id"]
         if case["kind"] == "scene":
             known = {segment["id"] for segment in case["overture"]}
             for way, expected in case["expected"].items():
