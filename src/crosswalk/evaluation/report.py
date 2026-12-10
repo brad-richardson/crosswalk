@@ -27,7 +27,7 @@ from .folds import (
     without_datasets,
 )
 from .harness import base_xgb_params, load_eval_frame, run_oof
-from .holdout import HOLDOUT_DATASETS, holdout_record
+from .holdout import excluded_datasets, holdout_record
 from .metrics import summarize
 
 FEATURE_SETS = {"full": list(FEATURE_COLUMNS), "spark": list(SPARK_PORTABLE_FEATURES)}
@@ -73,7 +73,7 @@ def freeze_manifest(
         scheme,
         k,
         previous=load_manifest(path),
-        carry_datasets=() if include_holdout else HOLDOUT_DATASETS,
+        carry_datasets=excluded_datasets(include_holdout),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
@@ -132,9 +132,8 @@ def run_scheme_eval(
     kfold = scheme in KFOLD_SCHEMES
     mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
     manifest = load_manifest(mpath) if kfold else None
-    if not include_holdout:
-        # The holdout's frozen pairs are absent on purpose, not "no longer labelled".
-        manifest = without_datasets(manifest, HOLDOUT_DATASETS)
+    # Left-out datasets' frozen pairs are absent on purpose, not "no longer labelled".
+    manifest = without_datasets(manifest, excluded_datasets(include_holdout))
     seeds = tuple(range(n_seeds))
     params_name, params = FEATURE_SET_PARAMS[feature_set]
     probs = run_oof(

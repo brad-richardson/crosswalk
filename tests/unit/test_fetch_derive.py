@@ -264,7 +264,9 @@ def test_sapporo_config_end_to_end(tmp_path):
     }
     assert all(i.startswith("jp_sapporo_") for i in gdf["id"])
     assert gdf["id"].is_unique
-    assert gdf["names"].iloc[0] == {"primary": "一般道道花畔札幌線"}
+    # The administrative route name is not a street name: nothing the matcher compares.
+    assert gdf["names"].isna().all() or all(n is None for n in gdf["names"])
+    assert gdf["source_tags"].iloc[0]["路線名"] == "一般道道花畔札幌線"
 
 
 def test_sapporo_ids_ignore_exclude_and_bbox(tmp_path):

@@ -245,6 +245,12 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   a model trained on them (a shipped or `--include-holdout` one), which its fingerprint check
   needs, and scores none of them. A labelled dataset in a
   holdout city that isn't in the list is refused.
+  `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside on 2026-12-10 for the next
+  holdout; no labels yet) are a separate set: every path above leaves them out, `--include-holdout`
+  does not bring them back, and `train --ship` and `export-spark-model` do not train on them
+  (the current holdout is measured before it ships; a reserved dataset has not been). `eval
+  --model` and `analyze errors` refuse them in `--dataset`. They stay out until promoted into
+  `HOLDOUT_REGIONS` and `FEATURE_STUDY.md` by hand.
   `--include-holdout` uses them, warns, and records `holdout_included: true` in `summary.json`
   (`eval --model` notes it in the results CSV). That spends the holdout reserved for
   [`FEATURE_STUDY.md`](FEATURE_STUDY.md)'s stage-4 read, so don't pass it for development

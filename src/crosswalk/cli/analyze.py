@@ -328,7 +328,9 @@ def analyze_errors(
     from ..config import METRIC_AVERAGE
     from ..evaluation.holdout import (
         HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
+        excluded_datasets,
         holdout_label_rows,
         holdout_warning,
     )
@@ -348,6 +350,13 @@ def analyze_errors(
     matcher = MLMatcher()
     matcher.load_model(str(model), allow_version_mismatch=True)
 
+    requested_reserved = sorted(set(dataset) & RESERVED_HOLDOUT_DATASETS)
+    if requested_reserved:
+        console.print(
+            f"[red]{requested_reserved} are reserved for the next holdout and are never "
+            "analyzed (crosswalk.evaluation.holdout).[/red]"
+        )
+        raise typer.Exit(1)
     if include_holdout:
         console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
     else:
@@ -366,7 +375,7 @@ def analyze_errors(
 
     console.print("[blue]Loading labels...[/blue]")
     all_labels = LabelStore.load_all(
-        labels_dir, exclude_datasets=None if include_holdout else HOLDOUT_DATASETS
+        labels_dir, exclude_datasets=excluded_datasets(include_holdout)
     )
     console.print(f"  Total labels: {len(all_labels)}")
     if not include_holdout:

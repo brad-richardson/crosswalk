@@ -223,7 +223,9 @@ def run_loo_by_type_cv(
     from .config import METRIC_AVERAGE
     from .evaluation.holdout import (
         HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
+        excluded_datasets,
         holdout_warning,
         labelled_datasets,
         refuse_holdout_city_overlap,
@@ -252,7 +254,7 @@ def run_loo_by_type_cv(
             check_no_holdout_city_overlap(labels_dir)
         _log("[blue]Loading labels...[/blue]")
         all_labels = LabelStore.load_all(
-            labels_dir, exclude_datasets=None if include_holdout else HOLDOUT_DATASETS
+            labels_dir, exclude_datasets=excluded_datasets(include_holdout)
         )
     else:
         all_labels = labels
@@ -260,6 +262,7 @@ def run_loo_by_type_cv(
         if not include_holdout:
             refuse_holdout_city_overlap(set(all_labels["dataset"]))
             all_labels = all_labels[~all_labels["dataset"].isin(HOLDOUT_DATASETS)]
+        all_labels = all_labels[~all_labels["dataset"].isin(RESERVED_HOLDOUT_DATASETS)]
     holdout_excluded = [] if include_holdout else holdout_present
     if holdout_excluded:
         _log(

@@ -1,8 +1,10 @@
 # RESERVED HOLDOUT: Sapporo is reserved as the Japanese region of the NEXT
 # feature-study holdout and is to be labelled blind (pairs shown without model
 # scores). Do not use its labels for selection, tuning, calibration or screening.
-# It is not yet in crosswalk.evaluation.holdout; add it there (and to
-# docs/FEATURE_STUDY.md) when its labels land, before any development run.
+# It is listed in crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS, which every
+# eval, train (including --ship), tuning and analysis path leaves out, with or without
+# --include-holdout. Promote it into HOLDOUT_REGIONS (and docs/FEATURE_STUDY.md) when
+# its labels land.
 name: jp_sapporo_roads
 display_name: Sapporo City Certified Road Network
 type: road
@@ -25,12 +27,13 @@ fetch:
   # south edge).
   derive: jp_sapporo_roads
   id_column: _route_part_id
-  # 路線名 is the administrative route name (e.g. 主要道道小樽定山渓線,
+  # No name_column: 路線名 is the administrative route name (e.g. 主要道道小樽定山渓線,
   # 平岸１条１１丁目２号線), not a signed street name. Overture rarely names the
   # streets these overlap, and names that share a district prefix (新琴似１条５号線
-  # vs 新琴似2条通) look alike, so name similarity is weak or misleading here except
-  # on 主要道道.
-  name_column: 路線名
+  # vs 新琴似2条通) look alike, so the matcher must not compare it: names stay empty.
+  # The fetch schema has no route property, and an alias-only names struct promotes the
+  # alias to the primary name, so 路線名 is kept only as a raw attribute in
+  # source_tags (every source column is).
   # The source has no class column. _road_kind comes from 路線区分 (2 prefectural,
   # 3 city), the certified kind stated in the route name, and the legal width
   # (幅員最小, right of way) for city roads; see crosswalk.fetch.derive. Checked
@@ -75,7 +78,7 @@ notes: 'Source: 札幌市建設局総務部道路認定課 via the Sapporo open 
 quality_fingerprint:
   computed_at: '2026-12-10T03:45:00.645443+00:00'
   total_segments: 22301
-  name_coverage_ratio: 1.0
+  name_coverage_ratio: 0.0
   class_coverage_ratio: 0.0305
 last_fetch:
   reference:
