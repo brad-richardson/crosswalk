@@ -1,0 +1,89 @@
+name: in_thrissur_pmgsy_roads
+display_name: PMGSY Rural Roads (Thrissur, Kerala)
+type: road
+description: District Rural Road Plan (DRRP) roads from the PMGSY GeoSadak rural
+  connectivity datasets of the Ministry of Rural Development, Government of India
+  (NRIDA), around Thrissur, Kerala. Mostly village roads and other district roads,
+  with the major district, state and national roads they connect to. One line per
+  planned road (a whole route, median about 1 km), named and classified.
+source:
+  type: download
+  # The official portal (portal_url) was not reachable when this was added, so the
+  # file comes from the datameet mirror of its 2022 snapshot (Road_DRRP, Kerala),
+  # pinned to a commit so the fetch is reproducible. The zip holds one shapefile,
+  # Road_DRRP2, in WGS 84.
+  url: https://raw.githubusercontent.com/datameet/pmgsy-geosadak/ae9940c94ea61ebb1503952622b990aa1f0ec9d6/data/Road_DRRP/Kerala.zip
+  portal_url: https://geosadak-pmgsy.nic.in/opendata/
+  file_format: shp
+fetch:
+  id_prefix: in_thrissur_pmgsy
+  # ER_ID is the road's record id. 207 ids in the Kerala file repeat across 807
+  # lines: a road drawn as several parts, each part with the same attributes. In
+  # this bbox only ER_ID 885965 repeats (two parts meeting end to end); the H3
+  # suffix of the target id tells them apart (8860312e07, 8860312e31). Across all
+  # of Kerala 221 parts would share both ER_ID and H3 cell and be dropped as
+  # duplicates, so check again before widening the bbox.
+  id_column: ER_ID
+  name_column: RoadName
+  # RoadCatego, from the Indian road hierarchy: NH national highway, SH state
+  # highway, MDR major district road, ODR other district road, VR village road,
+  # TRACK track; PMGSY prefixes its own rural roads with RR(...). Checked against
+  # Overture 2026-11-18.0 (length share of Overture segments within 6 m of each
+  # line): NH 83% trunk, SH 87% primary, MDR 55% secondary (22% tertiary). The
+  # rural ODR and VR roads look alike in Overture: ODR 44% unclassified, 30%
+  # residential, 15% tertiary; VR 43% unclassified, 31% residential, 18%
+  # tertiary. Both map to unclassified, the most common class and the usual OSM
+  # India tag for village roads; mapping ODR to tertiary would disagree with
+  # Overture on 85% of its length. OT (other, 1 line) and missing values stay
+  # unknown.
+  class_column: RoadCatego
+  class_mapping:
+    NH: trunk
+    SH: primary
+    MDR: secondary
+    RR(ODR): unclassified
+    RR(VR): unclassified
+    RR(TRACK): track
+  # The bbox filter keeps whole lines that intersect the bbox (no clipping), as for
+  # other download sources: 31 of 1687 lines run past the 1 km buffer of the
+  # Overture reference, 125 of 2608 km, so those tails have nothing to match.
+  bbox:
+  - 76.05
+  - 10.35
+  - 76.4
+  - 10.65
+  crs: EPSG:4326
+notes: 'Source: PMGSY Rural Connectivity Datasets (Road_DRRP), Ministry of Rural
+  Development / NRIDA, Government Open Data License - India; 2022 snapshot via the
+  datameet/pmgsy-geosadak mirror (Kerala.zip, committed 2022-02-23). Fields: ER_ID
+  (record id), DRRP_ROAD_ (DRRP road code, e.g. RR(VR)T17), RoadCatego, RoadName,
+  RoadOwner (KRRDA, PWD, PR, ...), STATE_ID, DISTRICT_I, BLOCK_ID; all kept in
+  source_tags. Lines are whole planned roads, much longer than Overture segments,
+  so most matches are many Overture segments to one road. Checked 2026-12-10 that
+  OSM here was not traced from PMGSY: median offset to OSM 4.0 m, 0.49% of PMGSY
+  vertices within 0.5 m of an OSM node, and no OSM source tag cites PMGSY (4
+  ways mention it in a note).
+  Training dataset (not part of any holdout).'
+quality_fingerprint:
+  computed_at: '2026-12-10T03:51:18.622934+00:00'
+  total_segments: 1687
+  name_coverage_ratio: 1.0
+  class_coverage_ratio: 0.0972
+last_fetch:
+  reference:
+    fetched_at: '2026-12-10T03:46:25.797082+00:00'
+    bbox:
+    - 76.05
+    - 10.35
+    - 76.4
+    - 10.65
+    bbox_buffered:
+    - 76.04086390346917
+    - 10.34101688825009
+    - 76.40913609653083
+    - 10.65898311174991
+    bbox_buffer_m: 1000.0
+    feature_count: 75556
+    geometry_types:
+    - LineString
+    output_path: data/raw

@@ -265,6 +265,21 @@ panel_confidence = 0.9
 panel_reviewed_at = "2026-07-06"
 note = "Panel needs_human (see research/license_burndown_2026_07.md): I independently confirmed the dossier's primary evidence: the BMC ArcGIS Streets FeatureServer (org r6MmJtuWAzMawmJ8) genuinely returns empty copyrightText/description/serviceDescription and carries no licenseInfo, terms of use, or owner field. Owner identification (Brihanmumbai Municipal Corporation) is corroborated by the OpenCity explainer."
 
+[datasets.in_thrissur_pmgsy_roads]
+display_name = "PMGSY Rural Roads (Thrissur, Kerala)"
+status = "approved"
+geometry_status = "approved"
+license = "Government Open Data License – India (GODL)"
+attribution = "Ministry of Rural Development, 2022, PMGSY Rural Connectivity Datasets (Road_DRRP), https://geosadak-pmgsy.nic.in/opendata/. Published under Government Open Data License – India: https://data.gov.in/government-open-data-license-india. Identifiers derived from a normalized copy of the source."
+geometry_attribution = "Ministry of Rural Development, 2022, PMGSY Rural Connectivity Datasets (Road_DRRP), https://geosadak-pmgsy.nic.in/opendata/. Published under Government Open Data License – India: https://data.gov.in/government-open-data-license-india. This copy was retrieved on 2026-12-10 from the datameet/pmgsy-geosadak mirror of the 2022 release (Kerala), reduced to the lines that reach the Thrissur area, converted to GeoParquet, with record ids and road classes added. It is not an official Government of India distribution, does not imply endorsement by the Government of India or the Ministry of Rural Development, and is provided without warranty."
+geometry_note = "Normalized copy of the source (Thrissur-area lines selected, converted to GeoParquet, ids and road classes added)."
+likely_license = "Government Open Data License – India (GODL)"
+license_url = "https://data.gov.in/government-open-data-license-india"
+source_url = "https://geosadak-pmgsy.nic.in/opendata/"
+note = "Fetched from the datameet mirror (https://github.com/datameet/pmgsy-geosadak, data/Road_DRRP/Kerala.zip, pinned commit) because the official portal was unreachable; 2022 snapshot."
+review_note = "Approved by Brad 2026-12-10 for bridges and geometry after the 2026-12-10 licence review. Licence: Government Open Data License – India, Gazette of India Extraordinary No. 42, 13 February 2017 (MeitY No. 8(2)/2013-EG-I), text checked 2026-12-10 against the gazette copy. Grant: 'worldwide, royalty-free, non-exclusive license to use, adapt, publish (either in original, or in adapted and/or derivative forms), translate, display, add value, and create derivative works (including products and services), for all lawful commercial and non-commercial purposes'. Conditions: attribution in the section 5 template (attribution above follows the citation PMGSY prescribes), no implied endorsement, no warranty. Exemption 6(b): sensitive or non-shareable data is outside the licence; termination 7(c): the provider may revoke the licence for a dataset later found to fall under section 6, so re-check before each publish that the Road_DRRP data is still offered as open data. PMGSY places the data under GODL in its terms of use (archived copy PMGSY-TnC-archived.html in the mirror) and the mirror README repeats the citation; the same terms add that users, by using or downloading the data, self-certify that they are within the rights granted under the Department of Science and Technology's 2021 'Guidelines for acquiring and producing Geospatial Data and Geospatial Data Services including Maps' (or any policy that follows it); re-check that position if those guidelines change. Mirror provenance: datameet/pmgsy-geosadak, Kerala.zip committed 2022-02-23, fetched from commit ae9940c9 (sha256 549ecfa213460bdac1a93d4b5b871c4bb2922989c3766f5fa68a6512e233f69e)."
+decision = "Owner decision 2026-12-10: bridges and geometry approved for publishing under GODL with the section 5 attribution; never imply endorsement by the Government of India."
+
 [datasets.jp_tokyo_emergency_roads]
 display_name = "Japan MLIT Tokyo Emergency Transport Roads"
 status = "pending_review"
