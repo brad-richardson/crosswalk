@@ -29,7 +29,7 @@ Nothing here is a shipped model.
 
 `test_netalign.py` covers the slicing: collinear pieces, a piece digitised the other way, far and moderate offsets, the nearer of two parallels, a target running beyond the network, a short piece between two junctions, a turn at a junction, junctions on an interior, and features with and without an override.
 
-**Features.** The engine's own `compute_features`, with the path's stretch passed in as the pair's alignment (`compute_features_with` replaces only the call to `linestring_alignment`). Pairs whose segment isn't on the path keep today's alignment and features, so parallels and sidewalks are still scored as today. There are two feature variants:
+**Features.** The engine's own `compute_features`, with the path's stretch passed in as the pair's alignment (`compute_features_with` replaces only the engine's alignment call, `align_line_arrays`). Pairs whose segment isn't on the path keep today's alignment and features, so parallels and sidewalks are still scored as today. There are two feature variants:
 
 - **n1:** the stretch on the whole lines. Coverage features describe the stretch as a share of the whole target.
 - **ns, "sliced":** the target cut to its stretch, so the pair compares the stretch with the segment's part, and target coverage is 1.

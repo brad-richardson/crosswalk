@@ -15,9 +15,9 @@ from shapely import LineString
 
 from .alignment import (
     AlignmentResult,
+    align_line_arrays,
     compute_coverage_features,
     create_subline,
-    linestring_alignment,
 )
 from .contract import FEATURE_NAMES, PHYSICAL_FEATURE_NAMES
 from .geometry import (
@@ -129,8 +129,9 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
         return PairFeatures(alignments, matrix, np.full((n, len(PHYSICAL_FEATURE_NAMES)), np.nan))
 
     ref_parts, target_parts = np.empty(len(usable), object), np.empty(len(usable), object)
+    usable_alignments = align_line_arrays(ref_lines[usable], target_lines[usable])
     for k, i in enumerate(usable):
-        alignment = alignments[i] = linestring_alignment(ref_lines[i], target_lines[i])
+        alignment = alignments[i] = usable_alignments[k]
         ref_parts[k] = extract_aligned_part(
             ref_lines[i], alignment.overture_start_frac, alignment.overture_end_frac
         )
