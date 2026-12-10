@@ -20,6 +20,7 @@ from loguru import logger
 from shapely.geometry import LineString
 
 from ..config import ALIGNMENT_FULL_TOLERANCE, FEATURE_COLUMNS, FEATURE_VERSION
+from ..evaluation.holdout import LabelPurpose, reader_exclusions
 from ..utils.frames import set_cell
 
 
@@ -598,6 +599,9 @@ class LabelStore:
         skip_errors: bool = True,
         required_datasets: Collection[str] | None = None,
         exclude_datasets: Collection[str] | None = None,
+        *,
+        purpose: LabelPurpose = "development",
+        include_holdout: bool = False,
     ) -> pd.DataFrame:
         """Load all human labels joined with features for ML training.
 
@@ -613,6 +617,11 @@ class LabelStore:
                         mode every requested human and feature partition must exist.
             exclude_datasets: Datasets to omit before strict partition loading
                         and the human-feature join.
+            purpose: Why the labels are read (``crosswalk.evaluation.holdout.LabelPurpose``).
+                        The default, ``"development"``, leaves out the feature-study
+                        holdout and the reserved datasets; see ``label_exclusions``.
+            include_holdout: With ``"development"``, keep the feature-study holdout
+                        (an explicit ``--include-holdout`` run).
 
         Returns:
             DataFrame with all labels joined with features and 'dataset' column
@@ -632,6 +641,8 @@ class LabelStore:
             skip_errors=skip_errors,
             required_datasets=required_datasets,
             exclude_datasets=exclude_datasets,
+            purpose=purpose,
+            include_holdout=include_holdout,
         )
         if len(human_labels) == 0:
             return pd.DataFrame(columns=HUMAN_LABEL_COLUMNS + FEATURE_COLUMNS + ["dataset"])
@@ -658,6 +669,9 @@ class LabelStore:
             features_dir,
             skip_errors=skip_errors,
             required_datasets=human_datasets if not skip_errors else None,
+            exclude_datasets=None if not skip_errors else exclude_datasets,
+            purpose=purpose,
+            include_holdout=include_holdout,
         )
         if len(features) == 0:
             if not skip_errors:
@@ -726,6 +740,9 @@ class LabelStore:
         skip_errors: bool = True,
         required_datasets: Collection[str] | None = None,
         exclude_datasets: Collection[str] | None = None,
+        *,
+        purpose: LabelPurpose = "development",
+        include_holdout: bool = False,
     ) -> pd.DataFrame:
         """Load human labels from normalized format.
 
@@ -734,6 +751,10 @@ class LabelStore:
             skip_errors: If True, skip partitions that fail to load.
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
+            purpose: Why the labels are read; the default, ``"development"``, leaves out
+                the feature-study holdout and the reserved datasets (see
+                ``crosswalk.evaluation.holdout.label_exclusions``).
+            include_holdout: With ``"development"``, keep the feature-study holdout.
 
         Returns:
             DataFrame with human labels and 'dataset' column
@@ -745,7 +766,12 @@ class LabelStore:
             return pd.DataFrame(columns=HUMAN_LABEL_COLUMNS + ["dataset"])
 
         dfs = []
-        excluded = {str(value) for value in (exclude_datasets or [])}
+        excluded = reader_exclusions(
+            purpose=purpose,
+            include_holdout=include_holdout,
+            required_datasets=required_datasets,
+            exclude_datasets=exclude_datasets,
+        )
         if required_datasets is None:
             partition_dirs = sorted(human_dir.glob("dataset=*"), key=lambda path: path.name)
         else:
@@ -796,6 +822,9 @@ class LabelStore:
         skip_errors: bool = True,
         required_datasets: Collection[str] | None = None,
         exclude_datasets: Collection[str] | None = None,
+        *,
+        purpose: LabelPurpose = "development",
+        include_holdout: bool = False,
     ) -> pd.DataFrame:
         """Load agent labels from normalized format.
 
@@ -804,6 +833,10 @@ class LabelStore:
             skip_errors: If True, skip partitions that fail to load.
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
+            purpose: Why the labels are read; the default, ``"development"``, leaves out
+                the feature-study holdout and the reserved datasets (see
+                ``crosswalk.evaluation.holdout.label_exclusions``).
+            include_holdout: With ``"development"``, keep the feature-study holdout.
 
         Returns:
             DataFrame with agent labels and 'dataset' column
@@ -815,7 +848,12 @@ class LabelStore:
             return pd.DataFrame(columns=AGENT_LABEL_COLUMNS + ["dataset"])
 
         dfs = []
-        excluded = {str(value) for value in (exclude_datasets or [])}
+        excluded = reader_exclusions(
+            purpose=purpose,
+            include_holdout=include_holdout,
+            required_datasets=required_datasets,
+            exclude_datasets=exclude_datasets,
+        )
         if required_datasets is None:
             partition_dirs = sorted(agent_dir.glob("dataset=*"), key=lambda path: path.name)
         else:

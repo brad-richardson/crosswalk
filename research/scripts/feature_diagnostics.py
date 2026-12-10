@@ -25,6 +25,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from crosswalk_engine.geometry import MAX_DISTANCE_METERS
 
 from crosswalk.config import FEATURE_CATEGORIES, FEATURE_COLUMNS
+from crosswalk.evaluation.holdout import label_partitions, partition_dataset
 
 # Boundary/default values that indicate a feature may not have been computed meaningfully
 BOUNDARY_VALUES = {
@@ -43,11 +44,14 @@ CONSTANT_THRESHOLD = 1e-12  # Variance below this = constant feature
 
 def load_all_features(labels_dir: Path, dataset_filter: str | None = None) -> pd.DataFrame:
     """Load all labeled features parquet files into a single DataFrame."""
-    feature_dirs = sorted(labels_dir.glob("dataset=*/data.parquet"))
+    # label_partitions leaves out the feature-study holdout and the reserved datasets.
+    feature_dirs = [p / "data.parquet" for p in label_partitions(labels_dir)]
 
     frames = []
     for parquet_path in feature_dirs:
-        dataset_name = parquet_path.parent.name.replace("dataset=", "")
+        if not parquet_path.is_file():
+            continue
+        dataset_name = partition_dataset(parquet_path.parent)
         if dataset_filter and dataset_name != dataset_filter:
             continue
         df = pd.read_parquet(parquet_path)

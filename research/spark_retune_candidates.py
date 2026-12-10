@@ -52,6 +52,8 @@ cands = {f"eps_compact_rank{n}": t for n, t in enumerate(elig[:4], 1)}
 cands["best_f1"] = max(trials, key=lambda t: t[1])
 cands = {k: v for k, v in cands.items()}
 
+# Since 2026-12-10 the loader's default leaves out the feature-study holdout and the
+# reserved datasets (crosswalk.evaluation.holdout); the committed results predate it.
 labels = LabelStore.load_all(Path("labels"))
 feats = list(SPARK_PORTABLE_FEATURES)
 results = {}

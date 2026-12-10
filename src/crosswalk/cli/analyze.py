@@ -330,7 +330,6 @@ def analyze_errors(
         HOLDOUT_DATASETS,
         RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
-        excluded_datasets,
         holdout_label_rows,
         holdout_warning,
     )
@@ -374,9 +373,7 @@ def analyze_errors(
             raise typer.Exit(1) from exc
 
     console.print("[blue]Loading labels...[/blue]")
-    all_labels = LabelStore.load_all(
-        labels_dir, exclude_datasets=excluded_datasets(include_holdout)
-    )
+    all_labels = LabelStore.load_all(labels_dir, include_holdout=include_holdout)
     console.print(f"  Total labels: {len(all_labels)}")
     if not include_holdout:
         held = holdout_label_rows(labels_dir)
@@ -678,7 +675,11 @@ def analyze_labels(
 
     labels_dir = Path(labels_dir)
 
-    console.print("[blue]Loading labels...[/blue]\n")
+    console.print("[blue]Loading labels...[/blue]")
+    console.print(
+        "[dim]Leaves out the feature-study holdout and the reserved datasets "
+        "(crosswalk.evaluation.holdout).[/dim]\n"
+    )
 
     # Try legacy format first
     legacy_labels = LabelStore.load_all(labels_dir)

@@ -14,6 +14,8 @@ from pathlib import Path
 import pandas as pd
 from loguru import logger
 
+from ..evaluation.holdout import LabelPurpose, label_partitions
+
 DEFAULT_STITCHING_DIR = Path("labels/stitching")
 
 # Label semantics (see docs/LABELLING.md "Stitching labels"):
@@ -386,11 +388,18 @@ class StitchingLabelStore:
     @staticmethod
     def load_all(
         labels_dir: Path = DEFAULT_STITCHING_DIR,
+        *,
+        purpose: LabelPurpose = "development",
+        include_holdout: bool = False,
     ) -> pd.DataFrame:
         """Load all stitching labels across all dataset partitions.
 
         Args:
             labels_dir: Base stitching labels directory
+            purpose: Why the labels are read; the default, ``"development"``, leaves out
+                the feature-study holdout and the reserved datasets (see
+                ``crosswalk.evaluation.holdout.label_exclusions``).
+            include_holdout: With ``"development"``, keep the feature-study holdout.
 
         Returns:
             DataFrame with all stitching labels and 'dataset' column
@@ -400,9 +409,9 @@ class StitchingLabelStore:
             return pd.DataFrame(columns=STITCHING_LABEL_COLUMNS)
 
         dfs = []
-        for partition_dir in labels_dir.glob("dataset=*"):
-            if not partition_dir.is_dir():
-                continue
+        for partition_dir in label_partitions(
+            labels_dir, purpose=purpose, include_holdout=include_holdout
+        ):
             csv_path = partition_dir / "data.csv"
             if csv_path.exists():
                 try:

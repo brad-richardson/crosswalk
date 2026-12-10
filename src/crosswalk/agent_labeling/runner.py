@@ -120,6 +120,12 @@ def select_few_shot_examples(
         required = {"ref_id", "target_id", "label"}
         if not required.issubset(df.columns):
             continue
+        # Batches built before the holdout guard may carry holdout or reserved ground
+        # truth; it never becomes a few-shot example (crosswalk.evaluation.holdout).
+        if "dataset" in df.columns:
+            from ..evaluation.holdout import excluded_datasets
+
+            df = df[~df["dataset"].isin(excluded_datasets())]
 
         for _, row in df.iterrows():
             ref_id = str(row["ref_id"])

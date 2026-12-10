@@ -1162,6 +1162,11 @@ def analyze_diagnostic(
         if not isinstance(frozen, dict) or not str(frozen.get("fix_id", "")).strip():
             raise ValueError("fix-frozen marker must be JSON with a nonblank fix_id")
 
+    # The feature-study holdout's and the reserved datasets' stitching labels are never
+    # read here (crosswalk.evaluation.holdout); their packs have no human label.
+    from ..evaluation.holdout import excluded_datasets
+
+    withheld = excluded_datasets()
     labels_cache: dict[str, dict[str, frozenset[tuple[str, str]]]] = {}
     per_pack = []
     results_present = 0
@@ -1178,7 +1183,9 @@ def analyze_diagnostic(
             results_present += 1
         dataset = pack["dataset_id"]
         if dataset not in labels_cache:
-            labels_cache[dataset] = _strict_human_labels(Path(labels_root), dataset)
+            labels_cache[dataset] = (
+                {} if dataset in withheld else _strict_human_labels(Path(labels_root), dataset)
+            )
         human = labels_cache[dataset].get(pack["group_id"])
         per_pack.append(_analyze_pack(plan, pack, results, human))
 
@@ -1247,6 +1254,9 @@ def analyze_diagnostic(
         "audit_modal_agreement": sum(row["audit_agrees_with_modal"] is True for row in per_pack),
         "none_reason_counts": dict(none_reasons),
         "human_labels_available": sum(row["human_label_available"] for row in per_pack),
+        "human_labels_withheld_datasets": sorted(
+            {row["dataset_id"] for row in per_pack} & withheld
+        ),
         "modal_exact_human": sum(row["modal_exact_human"] is True for row in per_pack),
         "human_menu_inexpressible": sum(row["human_menu_expressible"] is False for row in per_pack),
         "by_dataset": {key: dict(value) for key, value in by_dataset.items()},

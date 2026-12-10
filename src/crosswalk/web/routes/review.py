@@ -5,11 +5,12 @@ import logging
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
 
+from ...evaluation.holdout import refuse_excluded
 from ..jinja import templates
 from ..services import (
     delete_review_label,
     get_labels_for_review,
-    list_datasets,
+    reviewable_datasets,
     update_review_label,
 )
 
@@ -33,12 +34,19 @@ async def review_page(
         filter: Filter by label type (all, match, no_match, unsure)
         page: Zero-based page number
     """
-    datasets = list_datasets()
+    # The feature-study holdout and the reserved datasets are never offered or shown.
+    datasets = reviewable_datasets()
     labels = []
     total = 0
     page_size = 50
+    error = None
 
     if dataset:
+        try:
+            refuse_excluded([dataset])
+        except ValueError as exc:
+            error = str(exc)
+    if dataset and error is None:
         try:
             labels, total = get_labels_for_review(
                 dataset, filter_type=filter, page=page, page_size=page_size
@@ -58,6 +66,7 @@ async def review_page(
         "page": page,
         "page_size": page_size,
         "has_more": has_more,
+        "error": error,
     }
     return templates.TemplateResponse(request, "review/page.html", context)
 
@@ -79,7 +88,10 @@ async def update_label(
         dataset: Dataset ID
         label: New label value (match, no_match, unsure)
     """
-    success = update_review_label(dataset, gers_id, target_id, label)
+    try:
+        success = update_review_label(dataset, gers_id, target_id, label)
+    except ValueError as exc:
+        return HTMLResponse(str(exc), status_code=403)
 
     if not success:
         logger.warning("Label not found for update: %s / %s", gers_id, target_id)
@@ -120,7 +132,10 @@ async def delete_label(
         target_id: Target segment ID
         dataset: Dataset ID
     """
-    success = delete_review_label(dataset, gers_id, target_id)
+    try:
+        success = delete_review_label(dataset, gers_id, target_id)
+    except ValueError as exc:
+        return HTMLResponse(str(exc), status_code=403)
 
     if not success:
         logger.warning("Label not found for delete: %s / %s", gers_id, target_id)

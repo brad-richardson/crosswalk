@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from crosswalk.evaluation.holdout import label_partitions, refuse_excluded
 from crosswalk.resolver.extract import (
     build_edge_table,
     load_sidecar_groups,
@@ -55,8 +56,12 @@ def _find_sidecar(data_root: Path, dataset: str) -> tuple[Path | None, str]:
 
 def _load_inputs(data_root: Path, datasets: list[str] | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     labels_root = data_root / "labels" / "stitching"
-    label_paths = sorted(labels_root.glob("dataset=*/data.csv"))
+    # Tuning input: the feature-study holdout and the reserved datasets stay out.
+    label_paths = [
+        p / "data.csv" for p in label_partitions(labels_root) if (p / "data.csv").is_file()
+    ]
     if datasets:
+        refuse_excluded(datasets)
         wanted = set(datasets)
         label_paths = [p for p in label_paths if p.parent.name.removeprefix("dataset=") in wanted]
 

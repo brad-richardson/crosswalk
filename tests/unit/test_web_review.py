@@ -62,7 +62,7 @@ def _make_labels():
 def mock_review_services():
     """Mock the service functions used by review routes."""
     with (
-        patch("crosswalk.web.routes.review.list_datasets") as mock_list,
+        patch("crosswalk.web.routes.review.reviewable_datasets") as mock_list,
         patch("crosswalk.web.routes.review.get_labels_for_review") as mock_get_labels,
         patch("crosswalk.web.routes.review.update_review_label") as mock_update,
         patch("crosswalk.web.routes.review.delete_review_label") as mock_delete,
