@@ -1,5 +1,10 @@
 # mbench dataset configuration
 # Paths are filenames resolved against data_dir / labels_dir at runtime.
+#
+# `holdout = true` marks the feature-study holdout (docs/FEATURE_STUDY.md; the list
+# lives in crosswalk.evaluation.holdout, and a crosswalk test keeps these marks equal
+# to it). `mbench run-batch` skips them unless --include-holdout; `mbench run <tool>
+# <dataset>` still runs one by name.
 
 [defaults]
 data_dir = "../data/raw"
@@ -46,6 +51,7 @@ target = "us_boston_bike_network_v1.0.parquet"
 connectors = "us_boston_bike_network_overture_connectors_v1.0.parquet"
 
 [datasets.us_frisco_trails]
+holdout = true
 reference = "us_frisco_trails_overture_segments_v1.0.parquet"
 target = "us_frisco_trails_v1.0.parquet"
 connectors = "us_frisco_trails_overture_connectors_v1.0.parquet"
@@ -95,11 +101,13 @@ connectors = "us_fort_collins_sidewalks_overture_connectors_v1.0.parquet"
 # to the canonical v1.0 snapshot (research/scripts/rekey_seattle_target.py); the earlier
 # v2.0 sidecar pointer referenced a file that never existed on the pipeline host.
 [datasets.us_seattle_sidewalks]
+holdout = true
 reference = "us_seattle_sidewalks_overture_segments_v1.0.parquet"
 target = "us_seattle_sidewalks_v1.0.parquet"
 connectors = "us_seattle_sidewalks_overture_connectors_v1.0.parquet"
 
 [datasets.de_berlin_roads]
+holdout = true
 reference = "de_berlin_roads_overture_segments_v1.0.parquet"
 target = "de_berlin_roads_v1.0.parquet"
 connectors = "de_berlin_roads_overture_connectors_v1.0.parquet"
