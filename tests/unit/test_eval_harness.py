@@ -389,6 +389,8 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     assert summary["manifest_coverage"]["pairs_in_manifest"] == 1.0
     assert len(summary["labels_sha256"]) == 64
     assert summary["xgb_params_name"] == "DEFAULT_XGB_PARAMS"
+    assert summary["xgb_params"]["max_depth"] == 10  # DEFAULT_XGB_PARAMS, as recorded
+    assert "scale_pos_weight" in summary["xgb_per_fold"]
     ten = CliRunner().invoke(app, ["eval", "--scheme", "seg", "-k", "3", "--skip-save"])
     assert ten.exit_code == 0, ten.output
     assert "3 folds" in ten.output and "No frozen manifest" in ten.output

@@ -160,9 +160,9 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "feature_set": result.feature_set,
         "feature_version": FEATURE_VERSION,
         "xgb_params_name": result.params_name,
-        # Per fold the harness also sets random_state (the seed), n_jobs=1 and
-        # scale_pos_weight = negatives / positives in the training fold.
         "xgb_params": result.xgb_params,
+        "xgb_per_fold": "objective binary:logistic, eval_metric logloss, random_state = seed, "
+        "n_jobs 1, scale_pos_weight = negatives / positives in the training fold",
         "n_seeds": result.n_seeds,
         "k": result.k,
         "threshold": 0.5,

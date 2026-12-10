@@ -133,9 +133,11 @@ def load_eval_frame(
 
 
 def base_xgb_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """``DEFAULT_XGB_PARAMS`` overridden by ``params``, as ``MLMatcher.train`` merges them.
+    """``DEFAULT_XGB_PARAMS`` overridden by ``params``, the base merge ``MLMatcher.train`` does.
 
-    ``_xgb_params`` adds the per-fold settings (seed, one thread, ``scale_pos_weight``).
+    ``_xgb_params`` then sets the per-fold keys (objective, eval_metric, seed, one thread,
+    ``scale_pos_weight``), which win over ``params``; ``train()`` lets its kwargs win instead.
+    Neither parameter set names those keys, so the result is the same.
     """
     from ..matching.ml import DEFAULT_XGB_PARAMS
 
