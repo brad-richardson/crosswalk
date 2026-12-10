@@ -48,9 +48,11 @@ The lab computes the 34 pair-local features with the engine's own functions
   one side is on a bridge, in a tunnel, off level 0 or across level 0 and the other isn't.
   Overture's `road_flags`/`level_rules` ranges are clipped to the alignment; the road's
   `bridge`/`tunnel`/`layer` tags cover the whole road. Each is computed only where the road
-  declares the domain (`physical_domains`), otherwise missing. In the lab,
-  `features/engine_physical.py` derives the declaration from the dataset YAML's
-  `bridge_column`/`tunnel_column`/`level_column`. The 83-feature model doesn't use them.
+  declares the domain (`physical_domains`), otherwise missing. Only OSM ways declare it
+  (the presence effect, decided 2026-12-10): in the lab, only the automatic OSM rows in
+  `labels/auto` carry physical values, and city labels read NaN in training and evaluation
+  even where a dataset's YAML maps bridge, tunnel or level columns. The 83-feature model
+  doesn't use them.
 - `scoring.score_pairs(pairs, model)` takes WKB lines in longitude and latitude, projects each
   pair to metres in the segment's UTM zone, aligns it, computes the 38 features, and returns
   `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`).

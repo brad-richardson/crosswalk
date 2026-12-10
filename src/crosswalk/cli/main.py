@@ -1751,33 +1751,6 @@ def register_commands(app: typer.Typer) -> None:
             include_holdout=include_holdout,
         )
 
-    @app.command("backfill-physical")
-    def backfill_physical(
-        snapshot: Path = typer.Option(
-            ...,
-            "--snapshot",
-            help="The pinned snapshot directory the labels' features were computed from "
-            "(e.g. data/snapshots/S1). Its file hashes are verified.",
-        ),
-        labels_dir: Path = typer.Option(Path("labels"), "--labels", "-l", help="Labels directory"),
-        only_datasets: list[str] = typer.Option(
-            None, "--dataset", "-D", help="Only these datasets (repeatable)."
-        ),
-    ):
-        """Compute the engine's physical features for labelled pairs (bridge, tunnel, layer).
-
-        Only datasets whose YAML declares a physical domain (bridge_column, tunnel_column,
-        level_column) get them; every other dataset's are NaN by definition. The engine
-        recomputes each pair from the snapshot's files, physical inputs included, and only
-        the four physical columns of labels/features are written.
-        """
-        import json
-
-        from ..features.engine_physical import backfill_label_physical
-
-        report = backfill_label_physical(labels_dir, snapshot, list(only_datasets or []) or None)
-        console.print(json.dumps(report, indent=1))
-
     @app.command()
     def backfill(
         labels_dir: Path = typer.Option(

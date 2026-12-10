@@ -1279,10 +1279,9 @@ class MLMatcher:
         )
         df = _canonicalize_training_frame(df, source="Human")
         if engine_physical:
-            # Only datasets that declare a physical domain store these; elsewhere NaN.
-            for column in ENGINE_PHYSICAL_FEATURES:
-                if column not in df.columns:
-                    df[column] = np.nan
+            # Physical inputs are for OSM targets only: human (city) labels read NaN, even
+            # if a column were stored (the presence effect, decided 2026-12-10).
+            df[ENGINE_PHYSICAL_FEATURES] = np.nan
 
         # Load agent labels if agent_weight > 0. They are intentionally NOT
         # merged into the human label DataFrame: the train/test split below is

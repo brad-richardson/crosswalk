@@ -7,7 +7,6 @@ import pandas as pd
 import pytest
 
 from crosswalk.config import ENGINE_PHYSICAL_FEATURES, FEATURE_COLUMNS
-from crosswalk.features.engine_physical import declared_domains, target_physical_columns
 from crosswalk.labeling.osm_drift import load_osm_drift_examples
 from crosswalk.labeling.osm_physical import (
     MASK_SHARE,
@@ -84,63 +83,27 @@ def test_osm_rows_keep_away_from_the_holdout_and_canaries(osm_rows):
     assert not left_out & set(masked.loc[masked["dataset"] == "osm_drift", "target_id"])
 
 
-def test_label_features_hold_physical_values_only_where_declared():
-    """Datasets that declare a domain carry the columns (backfill-physical); others don't."""
+def test_city_labels_carry_no_physical_values():
+    """Physical inputs are for OSM targets only: no city dataset stores them."""
     for path in sorted((LABELS / "features").glob("dataset=*/data.parquet")):
-        dataset = path.parent.name.removeprefix("dataset=")
         columns = set(pd.read_parquet(path).columns)
-        if declared_domains(dataset):
-            assert set(ENGINE_PHYSICAL_FEATURES) <= columns, f"run backfill-physical: {dataset}"
-        else:
-            assert not set(ENGINE_PHYSICAL_FEATURES) & columns, dataset
+        assert not set(ENGINE_PHYSICAL_FEATURES) & columns, path.parent.name
 
 
-def test_city_provenance_comes_from_the_yaml():
-    assert declared_domains("gb_london_roads") == {"tunnel"}
-    assert declared_domains("fi_helsinki_roads") == {"bridge", "tunnel", "layer"}
-    assert declared_domains("us_boston_streets") == frozenset()
-    assert target_physical_columns("us_boston_streets", pd.DataFrame({"id": ["a"]})) is None
+def test_the_eval_frame_reads_city_physical_values_as_missing(tmp_path):
+    """Even a stored column (say, from an old backfill) reaches neither eval nor training."""
+    import shutil
 
+    from crosswalk.evaluation.harness import load_eval_frame
 
-def test_city_targets_declare_only_known_values():
-    targets = pd.DataFrame(
-        {
-            "id": ["a", "b", "c"],
-            "source_tags": [
-                {"silta_alik": 1},  # a bridge, level 1
-                {"silta_alik": -11},  # a tunnel, level -11
-                {"silta_alik": None},  # nothing known
-            ],
-        }
-    )
-    columns = target_physical_columns("fi_helsinki_roads", targets)
-    assert columns["bridge"].tolist() == [True, False, False]
-    assert columns["tunnel"].tolist() == [False, True, False]
-    assert columns["layer"].tolist()[:2] == [1, -11]
-    assert columns["physical_domains"].tolist() == [
-        "bridge,tunnel,layer",
-        "bridge,tunnel,layer",
-        "bridge,tunnel",
-    ]
-
-
-def test_segments_without_overture_columns_leave_the_features_missing():
-    from crosswalk_engine.scoring import pair_features
-    from shapely import LineString, to_wkb
-
-    from crosswalk.features.engine_physical import add_engine_physical_columns
-
-    line = to_wkb(LineString([(24.9, 60.1), (24.901, 60.1)]))
-    pairs = pd.DataFrame(
-        {"id": ["a"], "base_id": ["s"], "geometry": [line], "base_geometry": [line]}
-    )
-    targets = pd.DataFrame({"id": ["a"], "source_tags": [{"silta_alik": 1}]})
-    segments = pd.DataFrame({"id": ["s"]})
-    pairs = add_engine_physical_columns(
-        pairs, "fi_helsinki_roads", targets, segments, np.array([0]), np.array([0])
-    )
-    assert "base_road_flags" not in pairs and "base_level_rules" not in pairs
-    assert np.isnan(pair_features(pairs).physical).all()
+    labels = tmp_path / "labels"
+    shutil.copytree(LABELS, labels, ignore=shutil.ignore_patterns("auto"))
+    path = labels / "features" / "dataset=fi_helsinki_roads" / "data.parquet"
+    stored = pd.read_parquet(path)
+    stored[ENGINE_PHYSICAL_FEATURES] = 0.0
+    stored.to_parquet(path, index=False)
+    frame = load_eval_frame(labels, feature_names=[*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
+    assert np.isnan(frame.X[:, frame.columns(ENGINE_PHYSICAL_FEATURES)]).all()
 
 
 @pytest.mark.parametrize("scheme", ["seg", "spatial"])

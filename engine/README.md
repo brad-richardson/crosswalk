@@ -69,6 +69,14 @@ declaration a missing tag means "unknown", and the feature stays missing: a city
 table that never records bridges must not look like ground level everywhere. `layer`
 declares the two level features. Without Overture's columns too, all four are missing.
 
+**Declare domains for OSM ways only** (decided 2026-12-10). The model learned the four
+features from OSM pairs. Given to city road tables that do record bridges or levels, they
+cost recall through their mere presence: with values for Helsinki, Utah and Sydney, missed
+matches there rose from 44 to 85, and 40 of the 43 newly missed pairs had all four deltas at
+exactly 0. Without them, across the cities, the model made 241 wrong matches and missed 303
+(F1 0.8862), against 219 and 315 with them. So leave `physical_domains` empty for any road
+that isn't an OSM way, even where its source records the domain.
+
 Things to know:
 
 - **Ranges are clipped to the alignment.** A segment whose bridge covers 116–134 m of 250 m
@@ -173,8 +181,7 @@ segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as th
 together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
 layer; their physical values are hidden on half of them, so the model also learns to judge
-a pair without them. Human rows have physical values only for the 7 cities whose data
-records the domain. The calibration map is fitted on human rows only. No OSM row within 10 km
+a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
 of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.1`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.

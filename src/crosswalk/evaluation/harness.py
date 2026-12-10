@@ -144,8 +144,9 @@ def load_eval_frame(
     df = _canonicalize_training_frame(df, source="Evaluation").reset_index(drop=True)
 
     # Like train(): a missing feature column is an error unless it is pending backfill.
-    # The engine's physical features exist only for datasets that declare a domain.
-    optional = PENDING_BACKFILL_FEATURES | set(ENGINE_PHYSICAL_FEATURES)
+    # The engine's physical features are for OSM targets only: city labels read NaN.
+    df[ENGINE_PHYSICAL_FEATURES] = np.nan
+    optional = PENDING_BACKFILL_FEATURES
     missing = sorted(set(names) - set(df.columns) - optional)
     if missing:
         raise ValueError(

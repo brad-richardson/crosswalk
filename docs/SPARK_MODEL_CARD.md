@@ -12,17 +12,17 @@ Since 2026-12-10 it has 38 features: the 34 pair-local ones below and 4 physical
 (`bridge_fraction_delta`, `tunnel_fraction_delta`, `vertical_nonzero_fraction_delta`,
 `vertical_sign_delta`, from `crosswalk_engine.physical`). The physical ones compare Overture's
 `road_flags`/`level_rules` with the road's bridge/tunnel/layer tags over the aligned stretch,
-and are computed only where the road's source declares the domain (engine README, "Bridges,
-tunnels and levels"); elsewhere they are missing and the model uses the other 34.
+and are given for OSM ways only (engine README, "Bridges, tunnels and levels"); elsewhere
+they are missing and the model uses the other 34.
 
 **Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,985 human labels
 from 34 datasets, plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on
-half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human rows
-carry physical values only for the 7 datasets whose YAML declares the domain (backfilled by
-`crosswalk backfill-physical`). The calibration map is fitted on human rows only. The "48764
+half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human (city)
+rows have no physical values, even for datasets whose YAML maps bridge, tunnel or level
+columns. The calibration map is fitted on human rows only. The "48764
 labels" in the generated block counts the OSM rows; the holdout and CV numbers are on human
 rows.
 
