@@ -25,5 +25,5 @@ samename-beijing-picai-hutong-cycleway = "A cycle track beside the street, with 
 # test_pair_in_context: each pair case's verdict when links are picked with its context, a
 # canary of its own (README.md). Same rules: a pair case here is recorded as failing in
 # context, and a change in either direction fails CI. Empty on 2026-12-10: every pair holds in
-# context, including the 14 above, where each way's own segment wins.
+# context, including the 9 above, where each way's own segment wins.
 [in_context]

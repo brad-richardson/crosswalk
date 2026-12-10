@@ -122,3 +122,33 @@ def test_city_targets_declare_only_known_values():
         "bridge,tunnel,layer",
         "bridge,tunnel",
     ]
+
+
+def test_segments_without_overture_columns_leave_the_features_missing():
+    from crosswalk_engine.scoring import pair_features
+    from shapely import LineString, to_wkb
+
+    from crosswalk.features.engine_physical import add_engine_physical_columns
+
+    line = to_wkb(LineString([(24.9, 60.1), (24.901, 60.1)]))
+    pairs = pd.DataFrame(
+        {"id": ["a"], "base_id": ["s"], "geometry": [line], "base_geometry": [line]}
+    )
+    targets = pd.DataFrame({"id": ["a"], "source_tags": [{"silta_alik": 1}]})
+    segments = pd.DataFrame({"id": ["s"]})
+    pairs = add_engine_physical_columns(
+        pairs, "fi_helsinki_roads", targets, segments, np.array([0]), np.array([0])
+    )
+    assert "base_road_flags" not in pairs and "base_level_rules" not in pairs
+    assert np.isnan(pair_features(pairs).physical).all()
+
+
+@pytest.mark.parametrize("scheme", ["seg", "spatial"])
+def test_kfold_schemes_refuse_osm_rows(scheme):
+    from crosswalk.evaluation.harness import ExtraTrainingRows, run_oof
+
+    extra = ExtraTrainingRows(
+        X=np.zeros((1, 1)), y=np.zeros(1), group=np.array(["drift"]), region=np.array(["x"])
+    )
+    with pytest.raises(ValueError, match="span every region"):
+        run_oof(None, scheme, extra=extra)

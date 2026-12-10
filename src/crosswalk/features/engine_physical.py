@@ -99,12 +99,10 @@ def add_engine_physical_columns(
     for column in ROAD_COLUMNS:
         pairs[column] = road[column].to_numpy(dtype=object)[target_index]
     for column in SEGMENT_COLUMNS:
-        values = (
-            segments[column].to_numpy(dtype=object)
-            if column in segments
-            else np.full(len(segments), None, dtype=object)
-        )
-        pairs[f"base_{column}"] = values[segment_index]
+        # Without Overture's column the engine leaves the features it feeds missing; a
+        # column of None would read as "no flag, level 0".
+        if column in segments:
+            pairs[f"base_{column}"] = segments[column].to_numpy(dtype=object)[segment_index]
     return pairs
 
 
@@ -117,7 +115,7 @@ def backfill_label_physical(
     from the snapshot's own files and scored for features by the engine (as
     ``score_pairs`` would, physical columns included). Only the four physical columns are
     written; the 83 stored features and the snapshot marker are left alone. Datasets that
-    declare nothing get no columns: their physical features are NaN by definition.
+    declare nothing get no columns, and values left from an earlier declaration are cleared.
     """
     import geopandas as gpd
     import shapely
@@ -134,6 +132,14 @@ def backfill_label_physical(
         if datasets and ds not in datasets:
             continue
         if not declared_domains(ds):
+            stored = pd.read_parquet(path)
+            present = [c for c in PHYSICAL_FEATURE_NAMES if c in stored]
+            if present and stored[present].notna().any(axis=None):
+                # The dataset no longer declares a domain: its old values must not train.
+                stored[present] = np.nan
+                stored.to_parquet(path, index=False)
+                report[ds] = {"cleared": len(stored), "domains": []}
+                logger.info(f"{ds}: declares no domain, cleared its physical values")
             continue
         if ds not in manifest.datasets:
             raise ValueError(f"{ds} declares physical domains but isn't in the snapshot")

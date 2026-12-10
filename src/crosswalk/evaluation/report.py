@@ -137,14 +137,21 @@ def run_scheme_eval(
         feature_names=[*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES],
         include_holdout=include_holdout,
     )
+    kfold = scheme in KFOLD_SCHEMES
     extra = None
     if feature_set == "spark":
-        if engine_osm_examples_present(labels_dir):
+        if kfold:
+            # OSM rows are kept out of a fold by region, and a k-fold test fold spans every
+            # region: almost none would remain, at the whole OSM weight.
+            logger.warning(
+                f"--scheme {scheme} trains on human labels only; the engine model also "
+                "trains on OSM rows, so use --scheme loro, locity or lodo to measure it"
+            )
+        elif engine_osm_examples_present(labels_dir):
             extra = engine_osm_rows(labels_dir, frame.feature_names)
         else:
             logger.warning(f"No engine OSM examples under {labels_dir}/auto: human labels only")
     holdout = holdout_record(labels_dir, include_holdout)
-    kfold = scheme in KFOLD_SCHEMES
     mpath = manifest_path(scheme, k, manifest_dir) if kfold else None
     manifest = load_manifest(mpath) if kfold else None
     # Left-out datasets' frozen pairs are absent on purpose, not "no longer labelled".
@@ -165,6 +172,7 @@ def run_scheme_eval(
     meta, y, p = frame.meta[scored].reset_index(drop=True), frame.y[scored], probs[scored]
     summary = summarize(meta, y, p, n_boot=n_boot)
     summary["n_unscored"] = int((~scored).sum())
+    summary["osm_training_rows"] = 0 if extra is None else int(len(extra.y))
     oof = frame.meta[["dataset", "gers_id", "target_id", "region", "city"]].copy()
     oof["pair_key"] = pair_keys(frame.meta)
     oof["label"] = frame.y
@@ -225,6 +233,7 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "manifest_coverage": result.manifest_coverage,
         **result.holdout,
         "n_unscored": s["n_unscored"],
+        "osm_training_rows": s.get("osm_training_rows", 0),
         "n_regions": s["n_regions"],
         "n_datasets": s["n_datasets"],
         "pooled": s["pooled"],

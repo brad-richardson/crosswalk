@@ -4,6 +4,7 @@ import math
 import random
 
 import numpy as np
+import pandas as pd
 import pytest
 from crosswalk_engine.contract import FEATURE_NAMES, PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features
@@ -201,3 +202,13 @@ def test_engine_feature_version_is_crosswalks():
     from crosswalk.config import FEATURE_VERSION as CROSSWALK
 
     assert FEATURE_VERSION == CROSSWALK
+
+
+@pytest.mark.parametrize("missing", [None, float("nan"), np.float32("nan"), pd.NA])
+def test_missing_tags_of_any_kind_are_absent(missing):
+    from crosswalk_engine.physical import layer_value, parse_domains, tag_is_set
+
+    assert tag_is_set(missing) is False
+    assert layer_value(missing) == 0
+    assert parse_domains(missing) == frozenset()
+    assert parse_domains(["bridge", missing]) == {"bridge"}

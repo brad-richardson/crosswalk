@@ -11,7 +11,7 @@ import pandas as pd
 from loguru import logger
 
 from ..config import ENGINE_PHYSICAL_FEATURES, FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
-from .folds import Fold, make_folds
+from .folds import KFOLD_SCHEMES, Fold, make_folds
 from .holdout import check_no_holdout_city_overlap, excluded_datasets
 from .regions import dataset_geography
 
@@ -264,6 +264,10 @@ def run_oof(
 
     if not seeds:
         raise ValueError("run_oof needs at least one seed")
+    if extra is not None and scheme in KFOLD_SCHEMES:
+        raise ValueError(
+            f"extra rows are kept out of a fold by region; {scheme} folds span every region"
+        )
     cols = frame.columns(list(features or frame.feature_names))
     folds = make_folds(frame, scheme, k=k, manifest=manifest)
     workers = n_workers or min(8, os.cpu_count() or 1)

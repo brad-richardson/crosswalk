@@ -18,6 +18,7 @@ without Overture's column, the feature is NaN, and the model falls back on geome
 """
 
 import math
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -31,19 +32,29 @@ _FALSE_TAGS = frozenset({"", "no", "false", "0"})
 _DIGITS = 7  # fractions are rounded like the training data's rules
 
 
+def _missing(value: Any) -> bool:
+    """None, NaN of any float type, or pandas' ``NA`` (string and Arrow columns)."""
+    if value is None:
+        return True
+    pandas = sys.modules.get("pandas")  # pd.NA exists only if pandas made the value
+    if pandas is not None and value is pandas.NA:
+        return True
+    return isinstance(value, (float, np.floating)) and math.isnan(value)
+
+
 def parse_domains(value: Any) -> frozenset[str]:
     """Return the declared domains: a list of names, or one string of comma-separated names.
 
     Raises:
         ValueError: For a name that isn't ``bridge``, ``tunnel`` or ``layer``.
     """
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if _missing(value):
         return frozenset()
     if isinstance(value, str):
         names = value.split(",")
     else:
         names = list(value.tolist() if hasattr(value, "tolist") else value)
-    domains = frozenset(str(name).strip().lower() for name in names) - {""}
+    domains = frozenset(str(n).strip().lower() for n in names if not _missing(n)) - {""}
     unknown = domains - set(PHYSICAL_DOMAINS)
     if unknown:
         raise ValueError(f"unknown physical domains {sorted(unknown)}; use {PHYSICAL_DOMAINS}")
@@ -52,7 +63,7 @@ def parse_domains(value: Any) -> frozenset[str]:
 
 def tag_is_set(value: Any) -> bool:
     """An OSM ``bridge`` or ``tunnel`` tag: any value but ``no`` (absent means no)."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if _missing(value):
         return False
     if isinstance(value, (bool, np.bool_)):
         return bool(value)
@@ -61,7 +72,7 @@ def tag_is_set(value: Any) -> bool:
 
 def layer_value(value: Any) -> int:
     """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground)."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if _missing(value):
         return 0
     try:
         return int(round(float(str(value).split(";")[0].strip())))
