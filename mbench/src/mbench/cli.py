@@ -19,23 +19,6 @@ app = typer.Typer(
 console = Console()
 
 
-def cbench_deprecated() -> None:
-    """Deprecated ``cbench`` console-script alias: warn, then forward to ``mbench``.
-
-    The harness was renamed ``cbench`` -> ``mbench`` (2026-07-05). This shim keeps
-    the old entry point working while emitting a deprecation warning to stderr;
-    it will be removed in a future release.
-    """
-    import sys
-
-    print(
-        "warning: 'cbench' has been renamed to 'mbench'. The 'cbench' alias is "
-        "deprecated and will be removed in a future release; please use 'mbench'.",
-        file=sys.stderr,
-    )
-    app()
-
-
 def _parse_opts(opt: list[str]) -> dict[str, str]:
     """Parse --opt key=value pairs into a dict.
 

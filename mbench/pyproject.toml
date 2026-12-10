@@ -31,8 +31,6 @@ dev = ["pytest>=8.0", "ruff>=0.17.6"]
 
 [project.scripts]
 mbench = "mbench.cli:app"
-# Deprecated alias: warns and forwards to `mbench`. Remove in a future release.
-cbench = "mbench.cli:cbench_deprecated"
 
 [build-system]
 requires = ["hatchling"]

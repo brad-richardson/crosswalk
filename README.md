@@ -4,7 +4,7 @@
 
 **[Browse the published bridge tables live](https://brad-richardson.github.io/crosswalk/)** — look up how your city's street IDs map to the open map, right in your browser. This is an early work in progress: coverage grows city by city, and [feedback is welcome](https://github.com/brad-richardson/crosswalk/issues).
 
-> **Named "crosswalk"** because that is the data-integration term for exactly what this tool produces — a table mapping IDs in one scheme to another (here: local IDs ↔ Overture GERS IDs) — and, fittingly, a literal road feature. Installed from PyPI as [`crosswalk-py`](docs/RELEASING.md) (the console script is `crosswalk`). Previously named `matcher`; the deprecated `matcher` console-script alias still works and warns.
+> **Named "crosswalk"** because that is the data-integration term for exactly what this tool produces — a table mapping IDs in one scheme to another (here: local IDs ↔ Overture GERS IDs) — and, fittingly, a literal road feature. Installed from PyPI as [`crosswalk-py`](docs/RELEASING.md) (the console script is `crosswalk`). Previously named `matcher`; the old `matcher` console script was removed on 2026-12-10.
 
 ## Why this matters
 
@@ -289,7 +289,7 @@ Label pairs as `match`, `no_match`, or `unsure`, then retrain:
 
 ```bash
 crosswalk train
-crosswalk eval  # Cross-validation evaluation (default: 5-fold)
+crosswalk eval --scheme loro  # Grouped out-of-fold evaluation, leave one region out
 ```
 
 ### Step 4: Integration
@@ -325,7 +325,7 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | `crosswalk stitch` | Run the stitch pipeline (pair matching + M:N optimization) |
 | `crosswalk fetch-overture` | Fetch Overture road segments for a bbox (or `--clip-target`), no dataset YAML needed |
 | `crosswalk train` | Train ML model on labeled data (optional — a pretrained model is bundled) |
-| `crosswalk eval` | Cross-validation evaluation (or evaluate existing model with `--model`) |
+| `crosswalk eval` | Grouped out-of-fold evaluation with `--scheme` (`loro` is the headline), or score an existing model on its holdout with `--model` |
 | `crosswalk backfill` | Recompute features for labeled pairs |
 | `crosswalk snapshot build/verify` | Pin the data label features are computed from (`backfill --snapshot`) |
 | `crosswalk ui` | Launch web UI (labeling, label review, integration QA) |
@@ -351,10 +351,8 @@ crosswalk class discover data/raw/new_dataset.parquet \
 | | `analyze integrate` | Integrate unmatched segments |
 | | `analyze validate` | Run validation experiments (Overture provenance) |
 | **class** | `class discover` | Discover class mappings |
-| | `class analyze` | Analyze class confusion |
-| | `class detect-non-roads` | Detect non-road features |
-| | `class train-predictor` | Train class predictor |
-| | `class predict` | Apply class predictor |
+| | `class update-mappings` | Derive class mappings from labelled matches |
+| | `class suggest-mapping` | Suggest initial class mappings by keyword |
 | **agent** | `agent batch` | Generate candidates for agent labeling |
 | | `agent run` | Run agent on batch |
 | | `agent import` | Import agent labels from CSV |
@@ -377,7 +375,6 @@ src/crosswalk/
 ├── topology/           # Network topology reconstruction
 ├── labeling/           # Label, feature, and data stores
 ├── datasets/           # Dataset configuration & discovery
-├── classification/     # Road class prediction
 ├── integration/        # Unmatched segment integration
 ├── integration_qa/     # QA app for integration review
 ├── screen/             # Screening tests (water bodies, buildings, landcover)

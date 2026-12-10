@@ -2699,7 +2699,7 @@ def model_holdout(
             "This model was refit on all labels, so it has no holdout: scoring "
             "it on labelled rows would be in-sample. Its holdout metrics (from the "
             "reporting model) are in training_metadata['holdout_metrics']; use "
-            "`crosswalk eval` without --model for fresh cross-validated numbers "
+            "`crosswalk eval --scheme loro` for fresh out-of-fold numbers "
             "(human labels only, so without the OSM-drift examples). "
             "Datasets the model excluded at training can still be scored with --dataset."
         )
