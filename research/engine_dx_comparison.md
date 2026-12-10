@@ -4,7 +4,7 @@
 
 > _Harness renamed `cbench` → `mbench` (2026-07-05). Mentions of "cbench" below are historical; the harness is now invoked as `mbench` (the deprecated `cbench` alias was removed on 2026-12-10)._
 
-**Trigger:** the head-to-head in [`docs/BENCHMARK_RESULTS.md`](../docs/BENCHMARK_RESULTS.md)
+**Trigger:** the head-to-head in [`research/history/BENCHMARK_RESULTS.md`](history/BENCHMARK_RESULTS.md)
 showed Valhalla **Meili** reaching **F1 0.994** on Boston roads from *one pip
 dependency, no training, no labels, ~12 s* — while `matcher` needs a clone, a heavy
 install, a trained model, and a data fetch before it does anything. This note makes
@@ -65,7 +65,7 @@ target = local roads) — the same starting point `cbench` gives every adapter.
 - **Data prep (the key DX win):** the adapter does the Overture→routable-graph conversion *itself and automatically* — `cbench/src/cbench/convert/pbf.py` turns the reference parquet into an OSM PBF (GERS id carried as the OSM `way_id`, connector coords collapsed to shared nodes), then `valhalla_build_tiles` builds the tileset. **Tiles are cached per reference file** (keyed by name+size+mtime), so the dominant cost is paid once; repeat runs reuse them. The user supplies nothing but the two parquets `cbench` already resolves.
 - **Config:** all defaulted (`costing=pedestrian` covers roads *and* sidewalks, `densify_m=10`, `search_radius=25`, overlap filter `0.10`/`8 m`). Zero knobs required.
 - **Time:** **12.0 s** Boston cold (7 s of which is the one-time tile build), **5.0 s** match-only with cached tiles; 15 s FC, 29 s Seattle. ~6–17× faster than matcher.
-- **What breaks (operational routes from `docs/BENCHMARKING.md`; quality analysis in `research/meili_baseline.md`):**
+- **What breaks (operational routes from `research/history/BENCHMARKING.md`; quality analysis in `research/meili_baseline.md`):**
   - Both **Docker** routes are dead ends on Apple Silicon — the ghcr.io ARM image **stalls at 0 bytes/s** on blob download, and the Docker Hub amd64 image **segfaults under qemu** in `valhalla_build_tiles`. The in-process `pyvalhalla` wheel is the *only* working path (and the reason it scores 4 not 5 on deps).
   - Py 3.11 can't install `pyvalhalla`, so the adapter is unavailable on the 3.11 cbench CI env — its pure logic is unit-tested there instead.
   - **Quality ceiling, not an operational break:** no first-class no-match (map-matching snaps every trace onto *something*), so precision is lost to parallel-geometry snaps (sidewalk → adjacent road centerline 2.4–3.0 m away). Perfect recall, precision tax.
@@ -110,7 +110,7 @@ Net: matcher's steps score (2) and time score (2) are dragged down entirely by *
 
 ### Rejected-engines survey — "is there another engine besides Valhalla?"
 
-Recorded answer, from the baseline-landscape verification in `docs/BENCHMARKING.md`
+Recorded answer, from the baseline-landscape verification in `research/history/BENCHMARKING.md`
 (the #275 arc). Weighted by **MATCH-stage output only** (can it emit
 segment↔segment correspondences headlessly?).
 

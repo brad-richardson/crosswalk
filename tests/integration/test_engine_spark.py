@@ -67,6 +67,16 @@ def test_finds_and_scores_pairs(sedona, model_files):  # noqa: F811
     assert score["probability"] > 0.5
 
 
+def test_pairs_only_road_segments(sedona):  # noqa: F811
+    roads = _create_roads(
+        sedona, [("road", "LINESTRING (25 70.00001, 25.003 70.00001)", *[None] * 4)]
+    )
+    rows = [(name, "LINESTRING (25 70, 25.003 70)", *[None] * 4) for name in ("road", "rail", "x")]
+    segments = _create_roads(sedona, rows).selectExpr("*", "nullif(id, 'x') AS subtype")
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    assert sorted(row["base_id"] for row in pairs.collect()) == ["road", "x"]
+
+
 @pytest.mark.parametrize("latitude", [70, -70])
 def test_radius_is_in_metres_on_every_side(sedona, latitude):  # noqa: F811
     metre = 1 / 111_400

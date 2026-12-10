@@ -12,7 +12,7 @@ from loguru import logger
 
 from ..config import FEATURE_COLUMNS, PENDING_BACKFILL_FEATURES
 from .folds import Fold, make_folds
-from .holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
+from .holdout import check_no_holdout_city_overlap, excluded_datasets
 from .regions import dataset_geography
 
 H3_RES = 6  # ~36 km2 cells for the spatial scheme
@@ -101,7 +101,7 @@ def load_eval_frame(
     df = LabelStore.load_all(
         labels_dir,
         skip_errors=False,
-        exclude_datasets=None if include_holdout else HOLDOUT_DATASETS,
+        exclude_datasets=excluded_datasets(include_holdout),
     )
     if df.empty or "label" not in df.columns:
         raise ValueError(f"No labels found under {labels_dir}")

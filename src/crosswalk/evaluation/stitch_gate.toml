@@ -1,0 +1,44 @@
+# Stitch-level quality gate: `crosswalk eval --stitch <dataset>`.
+#
+# The gate runs the engine path that ships (engine score_pairs with the shipped
+# 34-feature model, then pick_links) and scores its links against the curated
+# stitching labels in labels/stitching/. The floors below were measured with the
+# [engine] settings in this file; change one and re-measure the floors.
+#
+# Each [gate.<dataset>] block sets a floor on the SLIVER-FILTERED edge-F1 and
+# exact-match of the picked links. The gate AUTO-ARMS: a floor is enforced only
+# once >= min_mapped_groups pair labels map to current groups; below that the gate
+# reports skip_unarmed (non-blocking). Once a baseline is established,
+# `armed = true` makes mapping loss a failure instead of letting the gate
+# self-unarm; `min_mapping_rate` protects the established label population even
+# when the mapped count stays above the auto-arm threshold; `min_labels_total`
+# protects against deleting labels while keeping a perfect mapping rate (it counts
+# pair + set labels, so pair->set conversions don't read as deletions). Floors are
+# baseline minus a margin. Re-measure when the labels, the model or the link
+# picking change materially (docs/DEVELOPMENT.md, "Stitch-level quality gate").
+
+[engine]
+# Pairs: every road and Overture segment within this distance (metres).
+radius_m = 50.0
+# pick_links' probability floor.
+min_probability = 0.5
+
+# us_boston_streets baseline (2026-12-10, engine path with the settings above, the
+# shipped spark_model.json, and the 125 stitching labels as rekeyed on 2026-12-09):
+# 118/119 pair labels mapped, 6/6 set labels; filtered edge-F1 0.9057, filtered
+# exact-match 0.5847, 0 sliver-affected. The earlier lab-path gate (2026-07-12:
+# F1 0.9120, exact 0.5714 on the grouping optimizer, 112/113 pair labels) isn't
+# directly comparable: the label set has changed since, and engine groups include
+# single links with their candidate and rejected pairs, which the lab sidecar leaves
+# out, so labels map differently (`--picker lab` prints lab numbers with the lab
+# mapping). The floors keep that gate's margins:
+# F1 0.9057-0.0820 -> 0.82; exact 0.5847-0.0714 -> 0.51. min_labels_total keeps
+# the earlier ~89% retention (106 of 119) of today's 125 labels -> 111. Set labels
+# are scored (membership/boundary/coverage) but not gated: 6 is too few.
+[gate.us_boston_streets]
+armed = true
+min_mapped_groups = 30
+min_mapping_rate = 0.90
+min_labels_total = 111
+f1_filtered_floor = 0.82
+exact_filtered_floor = 0.51

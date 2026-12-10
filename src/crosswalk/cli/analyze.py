@@ -287,6 +287,12 @@ def analyze_errors(
         "-c",
         help="Minimum model confidence to consider 'high confidence' errors",
     ),
+    include_holdout: bool = typer.Option(
+        False,
+        "--include-holdout",
+        help="Also analyze the feature-study holdout (7 regions, 9 datasets; "
+        "docs/FEATURE_STUDY.md), which is left out by default. Spends it: the run warns.",
+    ),
 ):
     """Analyze prediction errors to diagnose model performance issues.
 
@@ -299,6 +305,9 @@ def analyze_errors(
 
     Use this to diagnose why certain datasets underperform and whether issues
     are model failures or potential label quality problems.
+
+    The feature-study holdout (crosswalk.evaluation.holdout) is left out unless
+    --include-holdout is passed.
 
     Examples:
         # Analyze errors on all labeled datasets
@@ -317,6 +326,14 @@ def analyze_errors(
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 
     from ..config import METRIC_AVERAGE
+    from ..evaluation.holdout import (
+        HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
+        check_no_holdout_city_overlap,
+        excluded_datasets,
+        holdout_label_rows,
+        holdout_warning,
+    )
     from ..labeling.label_store import LabelStore
     from ..matching.ml import MLMatcher
 
@@ -333,9 +350,40 @@ def analyze_errors(
     matcher = MLMatcher()
     matcher.load_model(str(model), allow_version_mismatch=True)
 
+    requested_reserved = sorted(set(dataset) & RESERVED_HOLDOUT_DATASETS)
+    if requested_reserved:
+        console.print(
+            f"[red]{requested_reserved} are reserved for the next holdout and are never "
+            "analyzed (crosswalk.evaluation.holdout).[/red]"
+        )
+        raise typer.Exit(1)
+    if include_holdout:
+        console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
+    else:
+        requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
+        if requested_holdout:
+            console.print(
+                f"[red]{requested_holdout} belong to the feature-study holdout; pass "
+                "--include-holdout to analyze them.[/red]"
+            )
+            raise typer.Exit(1)
+        try:
+            check_no_holdout_city_overlap(labels_dir)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+
     console.print("[blue]Loading labels...[/blue]")
-    all_labels = LabelStore.load_all(labels_dir)
+    all_labels = LabelStore.load_all(
+        labels_dir, exclude_datasets=excluded_datasets(include_holdout)
+    )
     console.print(f"  Total labels: {len(all_labels)}")
+    if not include_holdout:
+        held = holdout_label_rows(labels_dir)
+        console.print(
+            f"  Left out the feature-study holdout: {len(held)} dataset(s), "
+            f"{sum(held.values()):,} label rows (--include-holdout to use them)"
+        )
 
     # Filter to valid labels only
     valid_labels = {"match", "no_match"}

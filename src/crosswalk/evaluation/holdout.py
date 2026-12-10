@@ -2,12 +2,22 @@
 
 ``docs/FEATURE_STUDY.md`` froze these datasets on 2026-12-06 for its stage-4 read. Their
 labels are never used for selection, tuning, calibration or screening, so
-``crosswalk eval`` leaves them out unless ``--include-holdout`` is passed, and records
-which way each run went.
+``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
+``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave them
+out unless ``--include-holdout`` (``include_holdout=True``) is passed, and say which way
+each run went. ``crosswalk eval --stitch`` refuses them, and datasets in a holdout city.
 
 This module is the single source of truth for the dataset list in ``src/``. The
 study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the hash
 of the frozen key list), stays as it was; a unit test checks that the two lists agree.
+
+``RESERVED_HOLDOUT_DATASETS`` are datasets set aside for the NEXT holdout (Sapporo, 2026-12-10).
+They have no labels yet and are not in the frozen study record, so they are a separate set.
+Every path that leaves out the holdout also leaves them out, ``--include-holdout`` does not
+bring them back, and ``train --ship`` / ``export-spark-model`` do not train on them (the
+current holdout is shipped after it is measured; a reserved dataset has not been). They stay
+out until they are promoted into ``HOLDOUT_REGIONS`` (and ``docs/FEATURE_STUDY.md``) by
+hand; there is no flag for them.
 
 Nothing here keeps a holdout verdict: :func:`holdout_label_rows` only counts CSV records.
 """
@@ -32,6 +42,21 @@ HOLDOUT_REGIONS: dict[str, tuple[str, ...]] = {
 HOLDOUT_DATASETS: frozenset[str] = frozenset(
     d for datasets in HOLDOUT_REGIONS.values() for d in datasets
 )
+
+#: Datasets reserved for the next holdout. Always excluded from development, evaluation and
+#: shipping until promoted into :data:`HOLDOUT_REGIONS`.
+RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset({"jp_sapporo_roads"})
+
+
+def excluded_datasets(include_holdout: bool = False) -> frozenset[str]:
+    """Datasets a development or evaluation run leaves out.
+
+    The reserved datasets are always out; the feature-study holdout is out unless
+    ``include_holdout``.
+    """
+    if include_holdout:
+        return RESERVED_HOLDOUT_DATASETS
+    return HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
 
 
 def labelled_datasets(labels_dir: Path) -> list[str]:
@@ -79,7 +104,12 @@ def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
 
 def check_no_holdout_city_overlap(labels_dir: Path) -> None:
     """Refuse a development run when a non-holdout labelled dataset is in a holdout city."""
-    overlap = holdout_city_overlap(labelled_datasets(labels_dir))
+    refuse_holdout_city_overlap(labelled_datasets(labels_dir))
+
+
+def refuse_holdout_city_overlap(datasets: Iterable[str]) -> None:
+    """:func:`check_no_holdout_city_overlap` for datasets already in hand."""
+    overlap = holdout_city_overlap(datasets)
     if overlap:
         raise ValueError(
             f"Labelled datasets share a city with the feature-study holdout: {overlap}. "
@@ -95,6 +125,7 @@ def holdout_record(labels_dir: Path, include: bool) -> dict[str, Any]:
     return {
         "holdout_included": bool(include),
         "holdout_datasets": sorted(HOLDOUT_DATASETS),
+        "reserved_holdout_datasets": sorted(RESERVED_HOLDOUT_DATASETS),
         "holdout_datasets_present": sorted(rows),
         "holdout_datasets_excluded": [] if include else sorted(rows),
         "holdout_label_rows_excluded": 0 if include else int(sum(rows.values())),

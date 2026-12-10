@@ -27,6 +27,15 @@ values between tuning and training (defaults: 0.2 and 42). If either changes,
 the holdout set changes and previously tuned params are no longer guaranteed
 to be independent of it — re-run tuning with the same values.
 
+FEATURE-STUDY HOLDOUT
+=====================
+The feature-study holdout (``crosswalk.evaluation.holdout``) is left out before
+the split, as ``crosswalk train`` does by default, so tuning never sees it and
+the split above is the one a default ``crosswalk train`` makes. ``--include-holdout``
+opts in (it spends the holdout; the results JSON records ``holdout_included``).
+The shipped models split every label, holdout included, so their recorded
+holdout metrics are not guaranteed independent of params tuned this way.
+
 The objective mirrors deployment as closely as possible: no early stopping
 (``train()`` does not early-stop), per-fold ``scale_pos_weight`` computed from
 the fold's training labels (``train()`` computes it from its training set),
@@ -234,15 +243,36 @@ def run_tuning(
     feature_set: str = "full",
     epsilon: float | None = None,
     seed: int = 42,
+    include_holdout: bool = False,
 ):
     """Run hyperparameter tuning on the training portion of a fixed-seed split."""
+    from crosswalk.evaluation.holdout import (
+        check_no_holdout_city_overlap,
+        excluded_datasets,
+        holdout_record,
+        holdout_warning,
+    )
     from crosswalk.labeling.label_store import LabelStore
 
+    if include_holdout:
+        logger.warning(holdout_warning())
+    else:
+        check_no_holdout_city_overlap(Path(labels_dir))
+    holdout = holdout_record(Path(labels_dir), include_holdout)
     logger.info("Loading data...")
     # Tuning must use the complete declared input set.  A skipped/corrupt
     # partition would silently change the configured-seed split and invalidate trial
     # comparisons.
-    df = LabelStore.load_all(Path(labels_dir), skip_errors=False)
+    df = LabelStore.load_all(
+        Path(labels_dir),
+        skip_errors=False,
+        exclude_datasets=excluded_datasets(include_holdout),
+    )
+    if not include_holdout:
+        logger.info(
+            f"Left out the feature-study holdout: {len(holdout['holdout_datasets_excluded'])} "
+            f"dataset(s), {holdout['holdout_label_rows_excluded']:,} label rows"
+        )
 
     # --- Mirror MLMatcher.train() preprocessing exactly ---
     # Any divergence here changes the row set the split is computed on, which
@@ -366,6 +396,7 @@ def run_tuning(
         "n_features": len(matcher.feature_names),
         "size_penalty_per_tree": size_penalty_per_tree,
         "seed": seed,
+        **holdout,
         "protocol": (
             f"tuned on seed-{seed}/test_size-0.2 training portion only (test set never seen)"
         ),
@@ -416,6 +447,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Tune despite stale/mixed feature_version labels (same escape hatch as train())",
     )
+    parser.add_argument(
+        "--include-holdout",
+        action="store_true",
+        help="Also tune on the feature-study holdout (left out by default). Spends it.",
+    )
 
     args = parser.parse_args()
 
@@ -427,4 +463,5 @@ if __name__ == "__main__":
         args.feature_set,
         args.epsilon,
         args.seed,
+        args.include_holdout,
     )

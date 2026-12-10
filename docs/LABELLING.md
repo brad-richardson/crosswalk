@@ -60,9 +60,9 @@ ratifications are left untouched; idempotent, with a `.csv.bak` backup).
 **Eval.** Pair labels are scored on edge-level precision/recall/F1 and exact
 match (the stitch gate's enforced metrics). Set labels are excluded from those
 pools and scored on membership exact-match / boundary precision / coverage — see
-[BENCHMARKING.md](BENCHMARKING.md) "Stitch-level quality gate". The scoring core is shared between
-`crosswalk.agent_labeling.stitch_eval` and the matcher-free `mbench.eval.stitch_metrics`,
-parity-guarded by `tests/unit/test_mbench_set_metric_parity.py`.
+[DEVELOPMENT.md](DEVELOPMENT.md) "Stitch-level quality gate". The set-label scoring core is
+`crosswalk.agent_labeling.stitch_eval.set_label_metrics`, which the gate's
+`crosswalk.evaluation.stitch_metrics` imports.
 
 **Drift-aware review queue.** `group_id` is a content hash of the exact
 ref/target id sets, so regenerating the optimizer output re-mints ids for

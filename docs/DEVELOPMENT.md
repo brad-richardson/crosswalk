@@ -241,14 +241,41 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   `research/feature_study_2026-12/holdout.json` the frozen record it must match). Every scheme,
   both feature sets and `eval --model` (which drops those rows from the model's own split) skip
   them and print how many datasets and label rows (CSV records, any verdict) were left out.
-  `--scheme` never loads their labels; `eval --model` loads them only to rebuild the model's
-  split, which its fingerprint check needs, and scores none of them. A labelled dataset in a
+  `--scheme` never loads their labels; `eval --model` loads them only to rebuild the split of
+  a model trained on them (a shipped or `--include-holdout` one), which its fingerprint check
+  needs, and scores none of them. A labelled dataset in a
   holdout city that isn't in the list is refused.
+  `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside on 2026-12-10 for the next
+  holdout; no labels yet) are a separate set: every path above leaves them out, `--include-holdout`
+  does not bring them back, and `train --ship` and `export-spark-model` do not train on them
+  (the current holdout is measured before it ships; a reserved dataset has not been). `eval
+  --model` and `analyze errors` refuse them in `--dataset`. They stay out until promoted into
+  `HOLDOUT_REGIONS` and `FEATURE_STUDY.md` by hand.
   `--include-holdout` uses them, warns, and records `holdout_included: true` in `summary.json`
   (`eval --model` notes it in the results CSV). That spends the holdout reserved for
   [`FEATURE_STUDY.md`](FEATURE_STUDY.md)'s stage-4 read, so don't pass it for development
   numbers. `--freeze-manifest` keeps the holdout's frozen fold assignments as they are.
   Harness runs before 2026-12-10 included the holdout (their `labels_sha256` differs).
+- **The other development paths leave it out too** (2026-12-10), with the same
+  `--include-holdout` opt-in, warning and holdout-city refusal:
+  - `crosswalk train` (without `--ship`) leaves it out of training, the 20% test split, the CV
+    and `--refit-full`, records `training_options.exclude_holdout` and a
+    `feature_study_holdout` block in the artifact's `training_metadata`, and `eval --model`
+    rebuilds that split. OSM-drift examples from holdout countries still train (no area is
+    near a holdout city). `train --ship` and `export-spark-model --ship` are unchanged: they
+    train on every label after measuring their split, and `train --ship` refuses
+    `--include-holdout`. `export-spark-model` without `--ship` also still trains and measures
+    on every label. So a default `crosswalk train` no longer reproduces the shipped
+    model's reporting split; when CI's artifact left the holdout out,
+    `tests/regression/test_model_evaluation.py` gates it on its own split and compares the
+    bundled model with the shipped recipe trained in the test.
+  - `crosswalk analyze errors`, `scripts/tune_model.py`, `scripts/physical_feature_experiment.py`
+    and `eval_utils.run_loo_by_type_cv` (`include_holdout=True` to opt in). Tuning's split is
+    now the default `crosswalk train` split, not the shipped models'.
+  - `crosswalk eval --stitch` refuses a holdout dataset, or one in a holdout city (the stitch
+    gate, below). mbench's `run-batch`, which skipped them too, was retired the same day.
+  - Frozen `research/` scripts keep their recorded inputs: `research/scripts/class_sim_ablation.py`
+    passes `include_holdout=True` explicitly.
 - Each feature set is fitted with its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`,
   `spark` with `SPARK_PORTABLE_XGB_PARAMS`, as `export-spark-model` fits the shipped Spark model.
   `summary.json` records them; `spark` runs from before 2026-12-10 used `DEFAULT_XGB_PARAMS`.
@@ -314,16 +341,15 @@ The confidence-drop prune (ARCHITECTURE.md, "Link picking") only applies to data
 `resolver_prune_overrides`. To add one, tune its floor first (the #284 recipe, from the old
 scaling roadmap's M2):
 
-1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and an entry in
-   `mbench/datasets.toml`.
-2. For each candidate floor, stitch with that floor and score it. Run this in a checkout that
-   has the dataset under `data/` (the mbench adapter runs `uv run crosswalk stitch <dataset>`
-   in the repo it was installed from). mbench has its own project, hence `--project mbench`.
-   The floor is read from the environment; `0` means keep everything:
+1. The dataset needs stitching labels (`labels/stitching/dataset=<name>/`) and its files
+   under `data/raw`.
+2. For each candidate floor, stitch with that floor and score it. `--picker lab` runs
+   `crosswalk stitch` (the grouping optimizer and its prune) instead of the engine and only
+   reports the metrics. The floor is read from the environment; `0` means keep everything:
 
    ```bash
    MATCHER_RESOLVER_PRUNE_OVERRIDES='{"<dataset>": 0.90}' \
-       uv run --project mbench mbench run crosswalk <dataset> -c mbench/datasets.toml
+       uv run crosswalk eval --stitch <dataset> --picker lab
    ```
 
 3. Pick the floor with the best filtered edge-F1 and group exact match, and confirm it beats
@@ -370,21 +396,43 @@ Include comparison in PR description:
 
 Note: Numbers may not change for code cleanup/edge case fixes - include comparison for transparency.
 
+### Canary cases (every PR)
+
+`tests/critical/` holds 71 hand-picked OSM-way and Overture-segment canary cases with stored geometry and owner-confirmed answers (bridges, tunnels, frontage roads, sidewalks, rail in streets, divided roads, interchanges, the antimeridian). They run with the shipped engine model in the normal test job, in a few seconds, and are never used for training or tuning. Each case's state is pinned: the cases the engine gets wrong today are recorded in `known_failures.toml`, and CI fails on any change in either direction. To accept a change, update that file with a one-line reason in a reviewed PR (no owner sign-off needed); changing an expected answer or the set of cases needs the owner. See [`tests/critical/README.md`](../tests/critical/README.md).
+
 ### Stitch-level quality gate (matching-logic PRs)
 
-For PRs touching matching logic, feature computation, or the optimizer, also run
-the **stitch-level quality gate** before merging. It enforces per-dataset floors
-on the optimizer's M:N group edge selection (sliver-filtered edge-F1 / exact-match
-vs `labels/stitching/`), which pair-level F1 does not measure:
+For PRs touching the engine's scoring or link picking, the shipped Spark model, or the
+stitching labels, also run the **stitch-level quality gate** before merging. It runs the
+engine path that ships (every road and Overture segment within 50 m, `score_pairs` with
+`spark_model.json`, then `pick_links`), scores the links against `labels/stitching/` and
+enforces per-dataset floors on the sliver-filtered edge-F1 and group exact match, which
+pair-level F1 does not measure:
 
 ```bash
-# Fresh output for an armed dataset, then gate it (nonzero exit on regression)
-uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/us_boston_streets_bridge.parquet
-uv run --project mbench mbench run crosswalk us_boston_streets -c mbench/datasets.toml --gate
+uv run crosswalk eval --stitch us_boston_streets   # exits 1 below an armed floor
+uv run crosswalk eval --stitch us_boston_streets --picker lab   # lab pipeline, metrics only
 ```
 
-The gate lives at benchmark time (not unit CI) because it needs `data/output`,
-which CI doesn't have; its machinery is CI-tested via `mbench/tests/test_gate.py`.
-Floors live in `mbench/datasets.toml` (`[gate.*]`) and auto-arm as the stitching
-label base grows. See [`BENCHMARKING.md`](BENCHMARKING.md) "Stitch-level quality gate".
+Boston takes about a minute on 8 processes (`--workers`); `--save-run DIR` keeps the links
+and groups. Like `eval --scheme`, it refuses a feature-study holdout dataset unless
+`--include-holdout` is passed.
+
+- **Where things live:** `crosswalk/evaluation/engine_stitch.py` (the run and the conversion
+  into groups), `stitch_metrics.py` (label mapping and scores), `stitch_gate.py` (floors)
+  and `stitch_gate.toml` (the engine settings and the floors, with each baseline). The
+  machinery is tested in CI on committed fixtures (`tests/unit/test_stitch_gate.py`,
+  `test_stitch_metrics.py`, `test_engine_stitch.py`); the gate itself needs `data/raw`.
+- **What is scored:** each pair label maps to every current group its edges touch (group
+  ids change when the picker regroups); the predicted edges are the links in those groups.
+  Junction slivers are dropped from both sides before the filtered metrics. Set labels
+  (membership only) are reported but not gated.
+- **Arming:** a floor is enforced once `min_mapped_groups` pair labels map. `armed = true`
+  keeps it enforced if mapping drops; `min_mapping_rate` and `min_labels_total` catch lost
+  mappings and deleted labels. A requested gate fails closed on a malformed config.
+- **Floors** are the measured baseline minus a margin (F1 −0.082, exact −0.0714). Re-measure
+  and update `stitch_gate.toml`, with the baseline and date in its comment, when the labels,
+  the model or the link-picking rules change materially.
+
+Until 2026-12-10 the gate scored the lab's grouping optimizer through the `mbench` harness;
+`research/history/BENCHMARKING.md` has that history.

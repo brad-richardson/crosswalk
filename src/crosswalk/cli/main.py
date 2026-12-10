@@ -193,6 +193,152 @@ def _print_holdout_record(record: dict) -> None:
         )
 
 
+def _stitch_eval(
+    *,
+    dataset: str,
+    labels_dir: Path,
+    picker: str,
+    workers: int,
+    save_run: Path | None,
+    include_holdout: bool,
+) -> None:
+    """``crosswalk eval --stitch``: score picked links against the stitching labels.
+
+    ``engine`` (the default) runs the engine path that ships and applies the gate
+    floors in ``crosswalk/evaluation/stitch_gate.toml``; a blocking result exits 1.
+    ``lab`` runs ``crosswalk stitch`` (83-feature model and grouping optimizer) and
+    only reports its metrics, for comparison: the floors were measured on the engine.
+    """
+    from ..evaluation.holdout import (
+        HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
+        refuse_holdout_city_overlap,
+    )
+    from ..evaluation.stitch_gate import (
+        evaluate_gate,
+        load_engine_settings,
+        load_gate_config,
+        read_gate_config,
+    )
+    from ..evaluation.stitch_metrics import (
+        evaluate_stitch_groups,
+        load_stitch_labels,
+        validated_groups_sidecar,
+    )
+
+    if dataset in RESERVED_HOLDOUT_DATASETS:
+        console.print(f"[red]{dataset} is reserved for the next holdout and is never scored.[/red]")
+        raise typer.Exit(1)
+    if dataset in HOLDOUT_DATASETS and not include_holdout:
+        console.print(
+            f"[red]{dataset} belongs to the feature-study holdout; pass --include-holdout "
+            "to score it.[/red]"
+        )
+        raise typer.Exit(1)
+    if not include_holdout:
+        try:
+            refuse_holdout_city_overlap([dataset])
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+    _print_holdout_policy(include_holdout and dataset in HOLDOUT_DATASETS)
+
+    labels = load_stitch_labels(labels_dir / "stitching", dataset)
+    if labels is None:
+        console.print(f"[red]No stitching labels for {dataset} under {labels_dir}/stitching[/red]")
+        raise typer.Exit(1)
+    try:
+        config = read_gate_config()
+        engine = load_engine_settings(config)
+        floors = load_gate_config(config, strict=True).get(dataset)
+    except (OSError, ValueError) as exc:  # GateConfigError and TOMLDecodeError too
+        console.print(f"[red]Stitch gate config error: {exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    if picker == "engine":
+        from ..evaluation.engine_stitch import run_engine, save_run_files, to_groups
+
+        console.print(
+            f"Engine path on {dataset}: pairs within {engine.radius_m:g} m, "
+            f"pick_links(min_probability={engine.min_probability:g})"
+        )
+        try:
+            run = run_engine(dataset, engine.radius_m, engine.min_probability, workers)
+        except (FileNotFoundError, ValueError) as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        bridge, groups = to_groups(run)
+        groups = validated_groups_sidecar({"groups": groups}) if groups else None
+        if save_run is not None:
+            save_run_files(bridge, groups or [], save_run)
+            console.print(f"Wrote the links and groups to {save_run}")
+    else:
+        import tempfile
+
+        from ..datasets.loader import DatasetLoader
+        from ..evaluation.stitch_metrics import read_lab_output
+        from ..pipeline import run_pipeline
+
+        loader = DatasetLoader()
+        ref, tgt = loader.find_reference_path(dataset), loader.find_target_path(dataset)
+        if ref is None or tgt is None:
+            console.print(f"[red]No target or Overture file for {dataset!r} in data/raw[/red]")
+            raise typer.Exit(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = save_run or Path(tmp)
+            out.mkdir(parents=True, exist_ok=True)
+            bridge_path = out / "bridge.parquet"
+            # Same buffer as `crosswalk stitch`; the dataset name engages its prune.
+            run_pipeline(
+                reference_path=ref,
+                target_path=tgt,
+                output_path=bridge_path,
+                buffer_distance_m=50.0,
+                n_jobs=workers,
+                prune_dataset_key=dataset,
+            )
+            bridge, groups = read_lab_output(bridge_path)
+
+    result = evaluate_stitch_groups(bridge, labels, groups=groups)
+    console.print(
+        f"\n[bold]{dataset} ({picker})[/bold]: {result.groups_evaluated} pair labels mapped "
+        f"of {result.pair_labels_total} (rate {result.pair_label_mapping_rate:.4f}; "
+        f"clean {result.pair_labels_mapped_clean}, partial {result.pair_labels_mapped_partial}, "
+        f"split {result.pair_labels_mapped_split}, lost {result.pair_labels_lost})"
+    )
+    console.print(
+        f"  edge P/R/F1 {result.precision:.4f} / {result.recall:.4f} / {result.f1:.4f}, "
+        f"exact {result.exact_match_rate:.4f}"
+    )
+    console.print(
+        f"  sliver-filtered P/R/F1 {result.precision_filtered:.4f} / "
+        f"{result.recall_filtered:.4f} / {result.f1_filtered:.4f}, "
+        f"exact {result.exact_match_rate_filtered:.4f} "
+        f"({result.groups_sliver_affected} sliver-affected)"
+    )
+    console.print(
+        f"  set labels: {result.set_groups_evaluated} of {result.set_labels_total} mapped, "
+        f"membership exact {result.set_membership_exact_rate:.4f}, "
+        f"boundary {result.set_boundary_precision:.4f}, coverage {result.set_coverage:.4f}"
+    )
+    for labeler, metrics in result.metrics_by_labeler.items():
+        console.print(
+            f"  {labeler}: n={metrics['n']} F1={metrics['f1']:.4f} "
+            f"exact={metrics['exact_match_rate']:.4f}"
+        )
+
+    if picker != "engine":
+        console.print(
+            "[yellow]Lab path: metrics only. The floors are for the engine path.[/yellow]"
+        )
+        return
+    outcome = evaluate_gate(dataset, result, floors)
+    colour = {"pass": "green", "fail": "red", "skip_unarmed": "yellow"}.get(outcome.status, "dim")
+    console.print(f"[{colour}]Stitch gate {outcome.status.upper()}[/{colour}]: {outcome.message}")
+    if outcome.blocking:
+        raise typer.Exit(1)
+
+
 def _model_training_sha256(metadata: dict | None) -> str | None:
     """Fingerprint of the rows the artifact's booster was fit on (the refit's, if refit)."""
     metadata = metadata or {}
@@ -265,14 +411,19 @@ def _eval_existing_model(
 ) -> None:
     """Evaluate an existing trained model on its own training-time holdout.
 
-    The model's split is rebuilt on every label, holdout included, as train() made it
-    (the split fingerprint needs that frame); then the rows of the feature-study holdout
-    are dropped unless ``include_holdout``, so none of them is scored.
+    The model's split is rebuilt on the labels train() used (the split fingerprint needs
+    that frame): with the feature-study holdout for a shipped or ``--include-holdout``
+    model, without it for a default ``crosswalk train`` model. Then any holdout rows are
+    dropped unless ``include_holdout``, so none of them is scored.
     """
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     from ..config import METRIC_AVERAGE, settings
-    from ..evaluation.holdout import HOLDOUT_DATASETS, check_no_holdout_city_overlap
+    from ..evaluation.holdout import (
+        HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
+        check_no_holdout_city_overlap,
+    )
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
@@ -288,6 +439,13 @@ def _eval_existing_model(
 
     run_date = datetime.now(UTC)
 
+    requested_reserved = sorted(set(dataset) & RESERVED_HOLDOUT_DATASETS)
+    if requested_reserved:
+        console.print(
+            f"[red]{requested_reserved} are reserved for the next holdout and are never "
+            "scored (crosswalk.evaluation.holdout).[/red]"
+        )
+        raise typer.Exit(1)
     requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
     if requested_holdout and not include_holdout:
         console.print(
@@ -1037,8 +1195,8 @@ def register_commands(app: typer.Typer) -> None:
         refit_full: bool = typer.Option(
             False,
             "--refit-full",
-            help="After measuring the holdout, refit on ALL labels (holdout metrics are "
-            "recorded in the artifact's training_metadata).",
+            help="After measuring the holdout, refit on ALL the run's labels (holdout "
+            "metrics are recorded in the artifact's training_metadata).",
         ),
         ship: bool = typer.Option(
             False,
@@ -1053,12 +1211,25 @@ def register_commands(app: typer.Typer) -> None:
             help="Also train on the automatic OSM-drift examples in labels/auto/osm_drift "
             "(training rows only; never in the holdout). The shipped model uses them.",
         ),
+        include_holdout: bool = typer.Option(
+            False,
+            "--include-holdout",
+            help="Also use the feature-study holdout (7 regions, 9 datasets; "
+            "docs/FEATURE_STUDY.md), which is left out of training, the test split and "
+            "the CV by default. Spends it: the run warns and the artifact records "
+            "holdout_included: true. --ship always trains on every label and refuses it.",
+        ),
     ):
         """Train an ML model on labeled data.
 
         Loads labels from normalized format:
         - labels/human/dataset=*/data.csv (metadata)
         - labels/features/dataset=*/data.parquet (computed features)
+
+        Leaves out the feature-study holdout (crosswalk.evaluation.holdout) unless
+        --include-holdout is passed. --ship builds the bundled model, which trains
+        on every label (holdout included) after measuring its split; this default
+        doesn't touch it.
 
         Examples:
             crosswalk train
@@ -1067,8 +1238,8 @@ def register_commands(app: typer.Typer) -> None:
             # Train geometry-only model (no name/class features)
             crosswalk train --exclude-semantic -o data/models/geom_only.joblib
 
-            # Leave-one-out: train without Frisco labels to test generalization
-            crosswalk train -x us_frisco_trails -o data/models/no_frisco.joblib
+            # Leave-one-out: train without Boston labels to test generalization
+            crosswalk train -x us_boston_streets -o data/models/no_boston.joblib
 
             # Train with weak supervision from agent labels
             crosswalk train --agent-weight 0.5 --min-agent-confidence 0.7
@@ -1090,11 +1261,34 @@ def register_commands(app: typer.Typer) -> None:
             )
             raise typer.Exit(1)
 
+        # --ship trains on every label, holdout included, exactly as before the
+        # holdout default existed; only development runs leave it out.
+        from ..evaluation.holdout import (
+            check_no_holdout_city_overlap,
+            excluded_datasets,
+            holdout_record,
+        )
+
+        exclude_holdout = not (ship or include_holdout)
+        if ship:
+            _reject_options_with_ship(ctx, ["include_holdout"])
+        else:
+            if exclude_holdout:
+                try:
+                    check_no_holdout_city_overlap(labels_dir)
+                except ValueError as exc:
+                    console.print(f"[red]{exc}[/red]")
+                    raise typer.Exit(1) from exc
+            _print_holdout_policy(include_holdout)
+
         console.print(f"[blue]Loading labels from {labels_dir}...[/blue]")
         df = LabelStore.load_all(
             labels_dir,
             skip_errors=False,
-            exclude_datasets=exclude_dataset,
+            exclude_datasets=sorted(
+                set(exclude_dataset) | excluded_datasets(include_holdout=not exclude_holdout)
+            )
+            or None,
         )
         console.print(f"  Found {len(df)} labels from {df['dataset'].nunique()} datasets")
 
@@ -1155,7 +1349,12 @@ def register_commands(app: typer.Typer) -> None:
             min_agent_confidence=min_agent_confidence,
             seed=seed,
             osm_examples=osm_examples,
+            exclude_holdout=exclude_holdout,
         )
+        if not ship:
+            record = holdout_record(labels_dir, include_holdout)
+            matcher.training_metadata["feature_study_holdout"] = record
+            _print_holdout_record(record)
 
         # Save model
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -1393,6 +1592,29 @@ def register_commands(app: typer.Typer) -> None:
             help="With --scheme seg|spatial: write eval/manifests/<scheme>-k<folds>.json from the "
             "current labels (version bumps when assignments change).",
         ),
+        stitch: str | None = typer.Option(
+            None,
+            "--stitch",
+            help="Stitch gate: run the engine path that ships (score_pairs, then pick_links) "
+            "on this dataset, score its links against labels/stitching and apply the floors "
+            "in crosswalk/evaluation/stitch_gate.toml. Exits 1 on a regression. Needs the "
+            "dataset under data/raw.",
+        ),
+        picker: str = typer.Option(
+            "engine",
+            "--picker",
+            help="With --stitch: engine (the default, gated) or lab (crosswalk stitch with "
+            "the grouping optimizer; metrics only, for comparison).",
+        ),
+        workers: int = typer.Option(
+            8, "--workers", "-w", help="With --stitch: processes for scoring."
+        ),
+        save_run: Path | None = typer.Option(
+            None,
+            "--save-run",
+            help="With --stitch: also write the links (bridge.parquet) and groups to this "
+            "directory.",
+        ),
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
@@ -1405,7 +1627,8 @@ def register_commands(app: typer.Typer) -> None:
 
         --scheme runs the grouped out-of-fold harness (roadmap 0.3); loro
         (leave one region out) is the headline. --model scores an existing
-        trained model on its own training-time holdout. One of the two is required.
+        trained model on its own training-time holdout. --stitch runs the stitch
+        gate on one dataset. One of the three is required.
 
         Both leave out the feature-study holdout (crosswalk.evaluation.holdout)
         unless --include-holdout is passed.
@@ -1420,7 +1643,47 @@ def register_commands(app: typer.Typer) -> None:
             # Evaluate an existing model (single holdout)
             crosswalk eval --model data/models/matcher_model.joblib
             crosswalk eval -m data/models/combined.joblib -d us_boston_streets
+
+            # Stitch gate (engine path; exits 1 on a regression)
+            crosswalk eval --stitch us_boston_streets
+            crosswalk eval --stitch us_boston_streets --picker lab
         """
+        stitch_only = _explicit_options(ctx, ["picker", "workers", "save_run"])
+        if stitch is not None:
+            others = _explicit_options(
+                ctx,
+                [
+                    "model",
+                    "scheme",
+                    "dataset",
+                    "folds",
+                    "seed",
+                    "seeds",
+                    "feature_set",
+                    "freeze_manifest",
+                    "by_dataset",
+                    "output_dir",
+                    "skip_save",
+                ],
+            )
+            if others:
+                console.print(f"[red]--stitch can't be combined with {others}[/red]")
+                raise typer.Exit(1)
+            if picker not in ("engine", "lab"):
+                console.print("[red]--picker must be engine or lab[/red]")
+                raise typer.Exit(1)
+            _stitch_eval(
+                dataset=stitch,
+                labels_dir=labels_dir,
+                picker=picker,
+                workers=workers,
+                save_run=save_run,
+                include_holdout=include_holdout,
+            )
+            return
+        if stitch_only:
+            console.print(f"[red]These options need --stitch: {stitch_only}[/red]")
+            raise typer.Exit(1)
         if scheme is not None:
             if model is not None or dataset:
                 console.print("[red]--scheme can't be combined with --model or --dataset[/red]")
@@ -1452,7 +1715,7 @@ def register_commands(app: typer.Typer) -> None:
             raise typer.Exit(1)
         if model is None:
             console.print(
-                "[red]Pass --scheme (e.g. --scheme loro, the headline) or --model. "
+                "[red]Pass --scheme (e.g. --scheme loro, the headline), --model or --stitch. "
                 "The old default segment CV and --loo were removed; --scheme replaces them.[/red]"
             )
             raise typer.Exit(1)

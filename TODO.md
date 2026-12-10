@@ -587,8 +587,9 @@ Remaining items, roughly in value order:
   #424's pruned-ownership snapshot proved the pattern. OPEN PRODUCT QUESTION:
   where the pipeline finds the predecessor sidecar (previous `data/output`
   artifact? explicit `--prior-sidecar`? store a lineage ledger next to
-  labels?). The crosswalk↔mbench semantic divergences are now pinned by
-  `tests/unit/test_mbench_drift_parity.py` in the meantime.
+  labels?). The divergences between the two mappers (`stitch_eval` and the
+  stitch gate's `evaluation.stitch_metrics`) are pinned by
+  `tests/unit/test_stitch_label_mapping_drift.py` in the meantime.
 - **`stitch_runner` schedule API**: add `forget_groups(batch_dir, group_ids)`
   and a cross-batch schedule entry point so `run_physical_stitch_wave.py`
   stops duplicating the timeout-breaker constant and doing surgery on
@@ -608,7 +609,7 @@ Remaining items, roughly in value order:
   attributes untouched" — configured flags rebuild the whole column); name the
   `is_bridge`/`is_tunnel`/`is_covered`/`is_indoor` flag vocabulary once;
   shared groups-sidecar schema module (producer `pipeline/runner.py`, consumer
-  `resolver/extract.py`, validator `mbench/adapters/crosswalk.py` each encode
+  `resolver/extract.py`, validator `evaluation/stitch_metrics.py` each encode
   it independently); eventual retirement note for the legacy `is_bridge`
   sidecar key.
 
@@ -621,7 +622,7 @@ Stitching assignment truth is separate from pairwise identity labels and lives
 under `labels/stitching/dataset={id}/data.csv`. The implemented workflow now
 includes current group/candidate generation, evidence packs, multi-agent panel
 voting and consensus, safe automatic export, drift-aware human-review queues,
-reject-all labels, and stitch evaluation in core/mbench. Panel disagreement,
+reject-all labels, and stitch evaluation (`crosswalk eval --stitch`). Panel disagreement,
 low confidence, unsafe class combinations, and size-gated cases route to human
 review rather than silently becoming labels.
 
@@ -633,7 +634,7 @@ be exported. Ambiguous historical stitching labels remain quarantined in
 
 **Location:** `src/crosswalk/labeling/stitching_store.py`,
 `src/crosswalk/agent_labeling/`, `src/crosswalk/web/routes/stitching.py`,
-`mbench/src/mbench/eval/stitch_metrics.py`
+`src/crosswalk/evaluation/stitch_metrics.py`
 
 ### HIGH: Expand Candidate-Backed Stitch Ground Truth
 
@@ -754,24 +755,6 @@ Currently partially implemented in `src/crosswalk/integration/`.
 
 - `crosswalk stitch` — Pair matching + M:N optimization (done)
 - `matcher merge` — Network integration (currently `crosswalk analyze integrate`, rename/restructure)
-
-### mbench: Merge Evaluation Mode
-
-**Priority:** Low
-
-Add a MERGE evaluation mode to mbench for assessing integration quality (geometry replacement, attribute transfer). The current STITCH mode already handles pair-level F1. Graph consistency metrics (junction coverage, gap rate, false net-new rate) can be added to the existing STITCH evaluation when graph-level resolution is implemented.
-
-**Location:** `mbench/src/mbench/eval/`
-
-### mbench: Add README
-
-**Priority:** Low
-
-mbench has no README. Add one documenting:
-- What mbench does (benchmarking conflation tools)
-- Available adapters (matcher, hootenanny)
-- Current evaluation (pair-level F1) and planned MERGE mode
-- CLI usage and examples
 
 ### Audit Existing Labels for Rule Change Impact
 

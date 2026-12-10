@@ -32,6 +32,11 @@ Things to know:
 
 - **Geometry is WKB in longitude and latitude.** Each pair is projected to metres in the
   segment's UTM zone. The functions below `score_pairs` expect metres.
+- **Segments must be roads.** The model knows Overture road segments only, and a tram line or
+  ferry ramp can line up with a street exactly. Pass the segment's Overture subtype
+  (`base_subtype` in pairs, `subtype` in a table of segments) and every segment whose subtype
+  is given and isn't `road` is dropped: it is never scored (its row comes back empty), paired
+  or linked. Without the column, pass road segments only.
 - **Names** can be plain strings or Overture `names` structs. With structs, the most alike
   pair of names is compared.
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
@@ -98,7 +103,7 @@ Things to know:
 | `model` | Loads the model and calibrates its scores |
 | `projection` | Longitude and latitude to metres, per pair or per area |
 | `features` | Aligned pairs to a feature matrix |
-| `contract` | The 34 feature names, in model order |
+| `contract` | The 34 feature names, in model order, and the segment subtype it takes |
 | `alignment` | Finds the overlap between two lines |
 | `geometry`, `names`, `road_classes` | The features themselves |
 | `kernels` | Compiled helpers |
@@ -181,5 +186,8 @@ from this code.
 - Crosswalk trains on these same functions. A change to any feature value needs a
   `FEATURE_VERSION` bump and a retrained model.
 - After a feature change or a new Spark model, run `scripts/build_engine_examples.py`.
+- Crosswalk's canary cases (`tests/critical/`) fail on any change in the engine's answers.
+  Accept a change in `known_failures.toml`, as their README says. Never tune the engine on
+  them.
 - After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
   lab's interval assignment calls `links.py` too, and needs no retrain.

@@ -184,17 +184,21 @@ class PublishReport:
 # --------------------------------------------------------------------------
 # Gate floors + display metadata (best-effort context for the credibility page)
 # --------------------------------------------------------------------------
-def load_gate_floors(mbench_toml: Path) -> dict[str, dict[str, Any]]:
-    """Parse ``[gate.<dataset>]`` floor blocks from ``mbench/datasets.toml``.
+def load_gate_floors(gate_toml: Path) -> dict[str, dict[str, Any]]:
+    """Parse ``[gate.<dataset>]`` floor blocks from the stitch gate config.
+
+    The config is ``crosswalk/evaluation/stitch_gate.toml``
+    (``crosswalk.evaluation.stitch_gate.GATE_CONFIG_PATH``).
 
     Returns ``{dataset: {min_mapped_groups, f1_filtered_floor, exact_filtered_floor}}``.
     These are the *configured* stitch-gate floors (the honest, human-curated
     quality bar), not a live measurement — the credibility page cites them as the
     validation bar where stitching labels exist.
     """
-    if not mbench_toml.exists():
+    if not gate_toml.exists():
         return {}
-    data = tomllib.load(mbench_toml.open("rb"))
+    with open(gate_toml, "rb") as f:
+        data = tomllib.load(f)
     return dict(data.get("gate", {}) or {})
 
 
@@ -762,9 +766,12 @@ def render_credibility_page(report: PublishReport) -> str:
   suits your use case.</div>
   <div class="caveat"><strong>Quality gate coverage is partial.</strong> The quality
   gate checks how well many-to-many match groups are assembled, but only where curated
-  review labels exist; datasets showing "not yet gated" haven't had that check.</div>
+  review labels exist; datasets showing "not yet gated" haven't had that check. Its
+  floors are measured on crosswalk's engine (the matcher that ships to other
+  pipelines), not on these tables.</div>
   <div class="caveat"><strong>Per-dataset validation varies.</strong> Match quality
-  is benchmarked on a few datasets (see the repo's <code>BENCHMARK_RESULTS.md</code>);
+  is benchmarked on a few datasets (see the repo's
+  <code>research/history/BENCHMARK_RESULTS.md</code>);
   treat un-benchmarked datasets as provisional.</div>
   </details>
 

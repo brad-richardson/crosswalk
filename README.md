@@ -27,7 +27,7 @@ Published bridge tables are queryable in your browser (no download) via the Duck
 Crosswalk is a **matcher + stitch-resolver** — it produces GERS bridge tables (segment ↔ segment correspondences), not merged geometry. It is not the only way to relate path-like data to a network, and honesty about that is the point:
 
 - **If you just need pair-level correspondence of path-like data (GPS traces, a road layer) to a routable Overture/OSM network, [Valhalla Meili](https://github.com/valhalla/valhalla) is excellent** — say so plainly. It is fast, ARM-native, and hits perfect recall on our benchmarks.
-- **Crosswalk's benchmark F1 edge carries home-field advantage**: the shipped model was trained on labels from the same datasets it is benchmarked on, while Meili and GraphHopper ran zero-shot. [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md) has the numbers and the benchmark's own methodology caveats (this home-field caveat is stated here, not there).
+- **Crosswalk's benchmark F1 edge carries home-field advantage**: the shipped model was trained on labels from the same datasets it is benchmarked on, while Meili and GraphHopper ran zero-shot. [research/history/BENCHMARK_RESULTS.md](research/history/BENCHMARK_RESULTS.md) has the numbers (recorded with the mbench harness, retired 2026-12-10; the tag `mbench-final` reproduces them) and the benchmark's own methodology caveats (this home-field caveat is stated here, not there).
 - **What crosswalk does that a map-matcher does not:** bidirectional coverage QA (which *reference* segments have no local counterpart, not just the other way around); M:N group semantics (stitching/bridge groups map-matchers don't emit); cross-modal handling (sidewalk ≠ road ≠ cycleway); calibrated confidence plus a human/agent review workflow; and it works on non-routable or messy inputs and on local↔local matching, not only trace-to-graph snapping.
 - An [ensemble with Meili was tested and did not help](research/meili_ensemble_experiment.md) — crosswalk does not promise ensembling.
 
@@ -415,7 +415,7 @@ labels/                 # Normalized training labels
 │   ├── migrations/     #   How labels map onto each pinned snapshot (snapshot migrate)
 │   ├── snapshots/      #   Manifests of the pinned snapshots
 │   └── auto/           #   Automatic training examples, not human labels (Parquet)
-docs/                   # Architecture docs, dataset ingestion guide, benchmarks
+docs/                   # Architecture docs, dataset ingestion guide
 research/               # Point-in-time research documents; finished one-off scripts in research/scripts/, superseded plans in research/history/
 ```
 

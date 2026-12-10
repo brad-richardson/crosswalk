@@ -31,6 +31,9 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
 ``id``, ``base_id``                    The road and the Overture segment
 ``geometry``, ``base_geometry``        LineStrings as WKB, in longitude and latitude
 ``class``, ``base_class``              Optional. Overture road classes
+``base_subtype``                       Optional. The segment's Overture subtype. A segment
+                                       whose subtype is given and isn't ``road`` is never
+                                       chosen, nor used to find junctions
 ``probability``                        From ``score_pairs``. Rows without one are never
                                        chosen
 ``start``, ``end``                     The overlap, as fractions of the road's length. A
@@ -66,6 +69,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely import LineString
 
+from .contract import ROAD_SUBTYPE
 from .projection import project_area_to_metres
 
 # Rule 1: a junction sliver covers less than this fraction of both lines, and less than
@@ -138,7 +142,8 @@ def pick_links(
         min_probability: The lowest probability a link may have.
         roads: Optional. Every road of the area: ``id``, ``geometry`` (WKB in longitude and
             latitude) and optionally ``class``. Pairs whose road isn't here are never chosen.
-        segments: Optional. Every segment of the area, with the same columns.
+        segments: Optional. Every segment of the area, with the same columns and optionally
+            ``subtype``: segments whose subtype is given and isn't ``road`` are left out.
 
     Returns:
         The chosen rows, with ``group`` and ``component`` columns.
@@ -153,6 +158,8 @@ def pick_links(
         if table is not None:
             _check_columns(table, NETWORK_COLUMNS, name)
     own = [_read_lines(pairs["geometry"]), _read_lines(pairs["base_geometry"])]
+    if "base_subtype" in pairs:
+        own[1][_is_other_subtype(pairs["base_subtype"])] = None
     sides = []
     for prefix, lines, table in (("", own[0], roads), ("base_", own[1], segments)):
         if table is None:
@@ -160,6 +167,8 @@ def pick_links(
             classes = pairs.get(f"{prefix}class")
         else:
             ids, lines, classes = table["id"], _read_lines(table["geometry"]), table.get("class")
+            if prefix and "subtype" in table:
+                lines[_is_other_subtype(table["subtype"])] = None
         sides.append(_first_lines(ids, lines, classes))
     road_lines, segment_lines = project_area_to_metres(sides[0][1], sides[1][1])
     road_network = Network(sides[0][0], road_lines, sides[0][2])
@@ -191,6 +200,11 @@ def _check_columns(table: pd.DataFrame, required: Sequence[str], name: str) -> N
         raise ValueError(f"{name} is missing the columns {', '.join(missing)}")
 
 
+def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
+    """Segments whose subtype is given and isn't a road (see ``contract.ROAD_SUBTYPE``)."""
+    return (subtypes.notna() & (subtypes != ROAD_SUBTYPE)).to_numpy(dtype=bool)
+
+
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
@@ -211,10 +225,11 @@ def pick_links_in_metres(
     """Pick links, with the lines already in one metric projection.
 
     Args:
-        pairs: Scored pairs, as for ``pick_links``. Geometry and class columns are ignored:
-            they come from ``roads`` and ``segments``.
+        pairs: Scored pairs, as for ``pick_links``. Geometry, class and subtype columns are
+            ignored: they come from ``roads`` and ``segments``.
         roads: Every road of the area, found by ``id``.
-        segments: Every segment of the area, found by ``base_id``.
+        segments: Every road segment of the area, found by ``base_id``. Leave out rail and
+            water segments: nothing here checks the subtype.
         min_probability: The lowest probability a link may have.
 
     Returns:

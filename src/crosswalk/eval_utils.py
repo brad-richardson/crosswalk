@@ -120,6 +120,10 @@ class LooTypeCvResult:
     seed: int = 0
     quality_threshold: float = DEFAULT_QUALITY_THRESHOLD
     run_date: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # The feature-study holdout: whether the run used it, and which of its datasets it
+    # dropped (those present in the input) when it didn't.
+    holdout_included: bool = False
+    holdout_datasets_excluded: list[str] = field(default_factory=list)
 
     def to_frame(self) -> pd.DataFrame:
         """Return the per-(fold, dataset) rows as a DataFrame."""
@@ -176,6 +180,7 @@ def run_loo_by_type_cv(
     quality_threshold: float = DEFAULT_QUALITY_THRESHOLD,
     xgb_params: dict[str, Any] | None = None,
     log: Callable[[str], None] | None = None,
+    include_holdout: bool = False,
 ) -> LooTypeCvResult:
     """Run leave-one-out by type cross-validation.
 
@@ -201,6 +206,11 @@ def run_loo_by_type_cv(
             this function and ignored if passed.
         log: Optional callable for progress output (e.g. ``console.print``).
             Receives rich-markup strings. No-op if None.
+        include_holdout: Also use the feature-study holdout
+            (:data:`crosswalk.evaluation.holdout.HOLDOUT_DATASETS`). By default its
+            datasets are dropped (from a directory, not even loaded), and a labelled
+            dataset sharing a city with it is refused. The result records which way
+            the run went.
 
     Returns:
         LooTypeCvResult with per-(fold, dataset) rows plus per-group and
@@ -211,6 +221,15 @@ def run_loo_by_type_cv(
     from xgboost import XGBClassifier
 
     from .config import METRIC_AVERAGE
+    from .evaluation.holdout import (
+        HOLDOUT_DATASETS,
+        RESERVED_HOLDOUT_DATASETS,
+        check_no_holdout_city_overlap,
+        excluded_datasets,
+        holdout_warning,
+        labelled_datasets,
+        refuse_holdout_city_overlap,
+    )
     from .labeling.label_store import LabelStore
     from .matching.ml import DEFAULT_XGB_PARAMS, MLMatcher
 
@@ -224,14 +243,32 @@ def run_loo_by_type_cv(
         params.pop(key, None)
     run_date = datetime.now(UTC)
 
+    if include_holdout:
+        _log(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
     if isinstance(labels, (str, Path)):
         labels_dir = Path(labels)
         if not labels_dir.exists():
             raise FileNotFoundError(f"Labels directory not found: {labels_dir}")
+        holdout_present = sorted(HOLDOUT_DATASETS & set(labelled_datasets(labels_dir)))
+        if not include_holdout:
+            check_no_holdout_city_overlap(labels_dir)
         _log("[blue]Loading labels...[/blue]")
-        all_labels = LabelStore.load_all(labels_dir)
+        all_labels = LabelStore.load_all(
+            labels_dir, exclude_datasets=excluded_datasets(include_holdout)
+        )
     else:
         all_labels = labels
+        holdout_present = sorted(HOLDOUT_DATASETS & set(all_labels["dataset"]))
+        if not include_holdout:
+            refuse_holdout_city_overlap(set(all_labels["dataset"]))
+            all_labels = all_labels[~all_labels["dataset"].isin(HOLDOUT_DATASETS)]
+        all_labels = all_labels[~all_labels["dataset"].isin(RESERVED_HOLDOUT_DATASETS)]
+    holdout_excluded = [] if include_holdout else holdout_present
+    if holdout_excluded:
+        _log(
+            f"  Left out the feature-study holdout: {len(holdout_excluded)} dataset(s) "
+            "(include_holdout to use them)"
+        )
 
     n_total = len(all_labels)
     _log(f"  Total labels: {n_total}")
@@ -378,6 +415,8 @@ def run_loo_by_type_cv(
         n_valid_labels=n_valid,
         n_duplicates_dropped=n_dropped,
         cv_folds=n_folds,
+        holdout_included=include_holdout,
+        holdout_datasets_excluded=holdout_excluded,
         seed=seed,
         quality_threshold=quality_threshold,
         run_date=run_date,
