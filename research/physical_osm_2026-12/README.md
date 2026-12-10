@@ -4,6 +4,8 @@
 
 **Answer: yes for OSM targets, but not as a plain addition.** On OSM pairs the four alignment-aware deltas halve the engine's false matches and fix 9 of the 13 stacked-road critical cases. On city datasets that carry no physical fields the same model makes more false matches (178 vs 116), and where a city dataset does carry them, their mere presence changes its decisions (a proxy effect). A version that hides physical values on half the OSM training rows (Cm) keeps most of the OSM gain and loses the city penalty. Recommendation below.
 
+**Shipped 2026-12-10** as arm Cm in the engine model (`labels/auto/osm_physical`, rebuilt by `build_training_set.py`; gate readout `ship_readout.py`, see `docs/SPARK_MODEL_CARD.md`).
+
 All engine numbers are out of region: for each region, a model trained on everything outside it (city labels and OSM pairs) scores everything inside it. Mean of 3 seeds, raw probability at 0.5. Nothing here is a shipped model.
 
 ## Production today vs the engine
