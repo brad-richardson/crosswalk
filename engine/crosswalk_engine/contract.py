@@ -3,7 +3,7 @@
 
 # The version of the feature values: crosswalk's FEATURE_VERSION, which changes whenever a
 # feature's value does. A model trained on other values must not load (MatchModel.load).
-FEATURE_VERSION = "2026-12-10.1"
+FEATURE_VERSION = "2026-12-10.2"
 
 # XGBoost doesn't check column names, so a changed order mis-scores without an error.
 # Distances and lengths are in metres, angles in degrees. Missing values are NaN.

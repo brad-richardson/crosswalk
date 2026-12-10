@@ -40,9 +40,16 @@ Things to know:
   is given and isn't `road` is dropped: it is never scored (its row comes back empty), paired
   or linked. Without the column, pass road segments only.
 - **Names** can be plain strings or Overture `names` structs. With structs, the most alike
-  pair of names is compared.
+  pair of names is compared. `names.common` may be a map, a list of (language, name) pairs or
+  a list of `key`/`value` structs; anything else raises an error.
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
-  keep their row, with every value missing but the ids and versions. Coordinates that aren't in degrees raise an error.
+  keep their row, with every value missing but the ids and versions, in `score_pairs` and
+  `score_nearby_pairs` alike. `find_nearby_pairs` never pairs a road or segment without a
+  geometry, so it gets no row there. Coordinates that aren't in degrees raise an error.
+- **Each id names one line.** `score_pairs` refuses an id that comes with two different lines.
+  Its output keeps the input's index; Spark's has only (`id`, `base_id`) to join on, so
+  `find_nearby_pairs` refuses a repeated id in either table when it is called, which runs a
+  Spark job over both tables (`check_ids=False` skips the check).
 - **Results can differ slightly between machines.** Where an overlap ends is sometimes a close
   call, and rounding in the last digit can tip it. About 3% of real pairs change by more than
   0.001 in probability, and 1 in 1,000 cross 0.5.
@@ -61,7 +68,7 @@ the other isn't). The inputs, all optional:
 
 | Column | Side | What |
 |---|---|---|
-| `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Earlier rules win where ranges overlap; a stretch no rule covers has no flag and level 0 |
+| `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Where flag rules overlap the stretch has all their flags; where level rules overlap the earlier one wins; a stretch no rule covers has no flag and level 0 |
 | `base_bridge`, `base_tunnel`, `base_layer` | segment | Instead of Overture's rules, for networks without them: tags for the whole segment, read like the road's. Lower fidelity (below) |
 | `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road: `bridge`/`tunnel` any value but `no`, `layer` an integer (OSM's tags, for example) |
 | `physical_domains` | road | Which of `bridge`, `tunnel`, `layer` the road's source records, as a list or a comma-separated string |
@@ -280,6 +287,7 @@ the features, the feature version and the XGBoost version. `crosswalk.spark`'s
 | `alignment` | Finds the overlap between two lines |
 | `geometry`, `names`, `road_classes` | The features themselves |
 | `kernels` | Compiled helpers |
+| `_jit` | The numba decorator they all use (disk cache off unless asked for) |
 
 ## Copying it elsewhere
 
@@ -290,10 +298,35 @@ The examples are 261 made-up pairs with the expected output, features and raw sc
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
 
-numba caches the compiled functions next to the code or, failing that, in the user's cache
-folder. Where neither can be written (a read-only install on a worker whose home is
-read-only too), importing the engine fails with `cannot cache function ...: no locator
-available`. Set `NUMBA_CACHE_DIR` to a writable folder, such as one under `/tmp`.
+### Deploying on Spark workers
+
+**numba's disk cache is off by default**, so the engine needs no writable folder: it runs from a
+read-only install, with a read-only home, and from a zip shipped with `addPyFile` or
+`--py-files` (tested). Every compiled function uses one decorator, `crosswalk_engine._jit.njit`.
+
+Without the cache, each Python process compiles the functions the first time it scores.
+Measured on one core (x86_64, Python 3.14, numba 0.68):
+
+| | Cache off | Disk cache, warm |
+|---|---|---|
+| Importing `crosswalk_engine.scoring` | 0.7 s | 0.7 s |
+| First `score_pairs` call, 1 pair | 2.8 s | 0.09 s |
+| Further compiling on the first larger batch | 0.3 s | 0.1 s |
+| Steady state | 0.48 ms per pair | 0.48 ms per pair |
+
+So the cost is about 3 s per Python worker process, not per task or batch: Spark reuses its
+Python workers by default (`spark.python.worker.reuse`), so each executor's workers compile
+once and keep the code for later tasks and jobs. With reuse turned off, every task pays it. No
+single function dominates: the longest are `compute_heading_consistency_numba` (1.1 s with
+`dedupe_coords_numba`, which it calls) and `_get_score_numba` (0.7 s).
+
+- **Opting in:** set `CROSSWALK_ENGINE_NUMBA_CACHE=1` to cache compiled code on disk, for local
+  development and CI (crosswalk's test suite does). numba writes to `NUMBA_CACHE_DIR`, else
+  next to the code, else to the user's cache folder (`~/.cache/numba`); for a zip it ignores
+  `NUMBA_CACHE_DIR`. Where it can write none of them, the engine warns and compiles in memory.
+  The variable is read when the engine is imported, so on Spark set it on the executors
+  (`spark.executorEnv.CROSSWALK_ENGINE_NUMBA_CACHE`), not only on the driver.
+- **Caching changes no result:** features and scores are bit-identical with and without it.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
@@ -310,14 +343,14 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
-**What the model was trained on** (since 2026-12-10). 4,985 human-labelled pairs from 34
+**What the model was trained on** (since 2026-12-10). 4,984 human-labelled pairs from 34
 datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
 segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
 together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
 layer; their physical values are hidden on half of them, so the model also learns to judge
 a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.1`,
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.2`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.
 
@@ -366,6 +399,7 @@ runs 1.9.0 only: adding a 1.7.2 leg is a workflow change.
 
 - Import only within this package (with relative imports) and from the dependencies in
   `pyproject.toml`, never from `crosswalk`. The folder must work when copied elsewhere.
+- Compile with `crosswalk_engine._jit.njit`, never numba's own decorator or `cache=True`.
 - After changing a compiled function in `kernels.py` or `alignment.py`, delete crosswalk's
   numba cache (`find src engine -name '*.nb[ic]' -delete`). Compiled code in `src` that calls
   it isn't rebuilt by itself.

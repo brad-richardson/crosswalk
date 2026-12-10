@@ -2,10 +2,11 @@
 """Compiled numeric helpers shared by the feature functions."""
 
 import numpy as np
-from numba import njit
+
+from ._jit import njit
 
 
-@njit(cache=True)
+@njit
 def compute_heading_numba(dx: float, dy: float) -> float:
     """Compute heading in degrees (0-360) from delta x/y.
 
@@ -20,7 +21,7 @@ def compute_heading_numba(dx: float, dy: float) -> float:
     return (heading + 360.0) % 360.0
 
 
-@njit(cache=True)
+@njit
 def angle_diff_numba(a: float, b: float) -> float:
     """Compute minimum angle difference in degrees (0-90).
 
@@ -44,7 +45,7 @@ def angle_diff_numba(a: float, b: float) -> float:
     return min(diff, opposite_diff)
 
 
-@njit(cache=True)
+@njit
 def collinear_gap_ratio_numba(
     coords_a: np.ndarray,
     coords_b: np.ndarray,
@@ -115,7 +116,7 @@ def collinear_gap_ratio_numba(
     return along_track_overlap
 
 
-@njit(cache=True)
+@njit
 def dedupe_coords_numba(coords: np.ndarray) -> np.ndarray:
     """Drop consecutive duplicate vertices (within 1e-9).
 
@@ -141,7 +142,7 @@ def dedupe_coords_numba(coords: np.ndarray) -> np.ndarray:
     return out[:m]
 
 
-@njit(cache=True)
+@njit
 def compute_shape_complexity_numba(
     coords: np.ndarray,
     angle_threshold: float,
@@ -183,7 +184,7 @@ def compute_shape_complexity_numba(
     return turn_count
 
 
-@njit(cache=True)
+@njit
 def compute_heading_consistency_numba(
     points: np.ndarray,
 ) -> float:
@@ -224,7 +225,7 @@ def compute_heading_consistency_numba(
     return max(0.0, 1.0 - avg_diff / 90.0)
 
 
-@njit(cache=True)
+@njit
 def compute_heading_at_fraction_numba(
     coords: np.ndarray,
     segment_lengths: np.ndarray,
@@ -293,7 +294,7 @@ def compute_heading_at_fraction_numba(
     return compute_heading_numba(ax - bx, ay - by)
 
 
-@njit(cache=True)
+@njit
 def compute_continuation_along_heading_numba(
     remainder_coords: np.ndarray,
     heading_dx: float,
@@ -323,7 +324,9 @@ def compute_continuation_along_heading_numba(
         dx = remainder_coords[i + 1, 0] - remainder_coords[i, 0]
         dy = remainder_coords[i + 1, 1] - remainder_coords[i, 1]
         seg_len = np.sqrt(dx * dx + dy * dy)
-        if seg_len < 1e-10:
+        # A step under a micrometre is a rounding leftover (a cut on a vertex): its direction
+        # means nothing, and following it could stop the walk at once.
+        if seg_len < 1e-6:
             continue
 
         # Normalize segment direction

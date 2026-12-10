@@ -70,6 +70,13 @@ follow, copied from the input as they are.
 
 Fractions follow each line's own direction, so ``start`` is never above ``end``. When
 ``is_reversed`` is true, ``start`` lies beside ``base_end``.
+
+**Each id names one line.** The fractions refer to it, so an id given with two different
+lines (a road split at the antimeridian that kept its id, say) is refused: give each piece
+its own id. The output keeps the input's index, which identifies each row even where a pair
+of ids repeats. ``spark.score_nearby_pairs`` gives the same rows for the same pairs, but
+Spark has no index: its rows are told apart by (``id``, ``base_id``) only, so
+``spark.find_nearby_pairs`` refuses a repeated id.
 """
 
 import re
@@ -82,6 +89,7 @@ import shapely
 from . import __version__
 from .contract import FEATURE_VERSION, ROAD_SUBTYPE
 from .features import PairFeatures, Roads, compute_features
+from .ids import check_one_line_per_id
 from .model import MatchModel
 from .physical import whole_segment_level_rules, whole_segment_road_flags
 from .projection import project_pairs_to_metres
@@ -115,8 +123,8 @@ def score_pairs(
 
     Raises:
         ValueError: If a geometry isn't WKB (as bytes or hex), any coordinate isn't a
-            longitude and latitude in degrees, or a ``pass_through`` column is missing or
-            has the name of an output column.
+            longitude and latitude in degrees, one id comes with two different lines, or a
+            ``pass_through`` column is missing or has the name of an output column.
     """
     pass_through = check_pass_through(pairs.columns, pass_through, OUTPUT_COLUMNS)
     result = pair_features(pairs)
@@ -177,6 +185,8 @@ def pair_features(pairs: pd.DataFrame) -> PairFeatures:
     """
     target_lines = _read_lines(pairs["geometry"])
     ref_lines = _read_lines(pairs["base_geometry"])
+    check_one_line_per_id(pairs["id"], target_lines, "pairs")
+    check_one_line_per_id(pairs["base_id"], ref_lines, "pairs")
     if "base_subtype" in pairs:
         subtype = pairs["base_subtype"]
         ref_lines[(subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)] = None
