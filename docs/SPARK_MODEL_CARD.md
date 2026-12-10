@@ -47,12 +47,13 @@ missed / F1 205 / 221 / 0.9089. On the OSM sets, whose truth didn't change: drif
 cases failing: still the same 5 known failures. Six single-seed fits on each label set put the OSM rise
 beyond seed noise but small: drift wrong 123–139 → 133–141 (missed 158–164 → 148–153), ref
 chains 34–37 → 36–39, source-linked 390–409 → 413–432.
-**Refit after the reviewed short-overlap corrections (2026-12-10, same recipe):** 52 more human
-labels changed from match to no match, so the city rows again have a different truth: city
-wrong / missed / F1 197 / 223 / 0.9080. On the OSM sets: drift 128 wrong / 154 missed, ref
-chains 39 wrong, source-linked 422 wrong (25 stacked negatives). Six single-seed fits on each
-label set: drift wrong 133–141 → 127–130, ref chains 36–39 → 38–42, source-linked 413–432 →
-420–446. Canary pair cases failing: 4; the Casablanca tunnel pair now passes, at 0.481.
+**Refit after 137 more corrections (2026-12-10, same recipe):** the 52 reviewed short-overlap
+labels and the wide audit's 85-pair batch (see the roadmap) changed from match to no match, so
+the city rows again have a different truth: city wrong / missed / F1 190 / 180 / 0.9167. On the
+OSM sets: drift 131 wrong / 149 missed, ref chains 40 wrong, source-linked 444 wrong (25 stacked
+negatives). Six single-seed fits on each label set: drift wrong 133–141 → 126–130, ref chains
+36–39 → 38–43, source-linked 413–432 → 441–464. Canary pair cases failing: 6, one new
+(`tunnel-casablanca-almohades`, 0.508).
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
