@@ -341,14 +341,14 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
-**What the model was trained on** (since 2026-12-10). 4,985 human-labelled pairs from 34
+**What the model was trained on** (since 2026-12-10). 4,984 human-labelled pairs from 34
 datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
 segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
 together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
 layer; their physical values are hidden on half of them, so the model also learns to judge
 a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.1`,
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.2`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.
 

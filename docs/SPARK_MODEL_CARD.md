@@ -15,7 +15,7 @@ Since 2026-12-10 it has 38 features: the 34 pair-local ones below and 4 physical
 and are given for OSM ways only (engine README, "Bridges, tunnels and levels"); elsewhere
 they are missing and the model uses the other 34.
 
-**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,985 human labels
+**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,984 human labels
 from 34 datasets (the feature-study holdout's 9 datasets included, after the reporting model
 was measured; the reserved `jp_sapporo_roads` excluded, as `RESERVED_HOLDOUT_DATASETS`
 always is), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
@@ -55,6 +55,15 @@ negatives). Six single-seed fits on each label set (the 3-seed figures average p
 they can fall outside these ranges): drift wrong 133–141 → 126–130, ref chains
 36–39 → 38–43, source-linked 413–432 → 441–464. Canary pair cases failing: 6, one new
 (`tunnel-casablanca-almohades`, 0.508).
+**Refit at FEATURE_VERSION 2026-12-10.2 (2026-12-10, same recipe and labels):** the engine fixes
+of the 2026-12-10 feature deep dive (a short segment on a long road is found, numbers have no
+soundex code, cut slivers and point overlaps, overlapping flag rules). Five single-seed fits on
+each, mean [range], against the refit above: city wrong 190.6 [187–194] → 187.0 [179–190],
+missed 187.8 → 190.8, F1 0.9146 → 0.9146; drift wrong 128.4 [126–130] → 130.0 [126–133]; ref
+chains 40.8 [38–43] → 41.0 [37–45]; source-linked 451 [441–462] → 457 [447–464]. Canary pair
+cases failing: 5; `tunnel-casablanca-almohades` passes again (0.35, its features unchanged). A
+direction-symmetric alignment score, from the same deep dive, is left out: it raised ref-chain
+wrong matches and city misses beyond seed noise.
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
