@@ -38,9 +38,11 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 
 from ..config import (
     ENGINE_PHYSICAL_FEATURES,
+    ENGINE_SCALE_POS_WEIGHT,
     FEATURE_COLUMNS,
     FEATURE_VERSION,
     METRIC_AVERAGE,
+    NATIVE_SCALE_POS_WEIGHT,
     PENDING_BACKFILL_FEATURES,
     SEMANTIC_FEATURES,
     default_worker_count,
@@ -832,6 +834,17 @@ def _json_safe(value: Any) -> Any:
 _TRAINING_ROW_KEY = ["dataset", "gers_id", "target_id"]
 
 
+def _class_ratio(y: np.ndarray, weights: np.ndarray | None = None) -> float:
+    """no_match / match of binary labels (by weight if given), 1.0 without matches.
+
+    Recorded for information only: the class weight itself is pinned
+    (``config.NATIVE_SCALE_POS_WEIGHT`` / ``ENGINE_SCALE_POS_WEIGHT``).
+    """
+    w = np.ones(len(y)) if weights is None else np.asarray(weights, dtype=float)
+    pos = float(w[y == 1].sum())
+    return float(w[y == 0].sum()) / pos if pos > 0 else 1.0
+
+
 def _fold_weights(
     rows: np.ndarray, n_human: int, osm_groups: np.ndarray | None
 ) -> dict[str, np.ndarray]:
@@ -1585,16 +1598,18 @@ class MLMatcher:
         X_train = self._cap_infinities(X_train)
         X_test = self._cap_infinities(X_test)
 
-        # Handle class imbalance
+        # Class weight: pinned per model (config.NATIVE/ENGINE_SCALE_POS_WEIGHT), never
+        # recomputed from the label mix, so label corrections can't move it. An
+        # explicit scale_pos_weight= kwarg overrides it for this run.
         if binary:
-            n_neg = (y_train == 0).sum()
-            n_pos = (y_train == 1).sum()
-            if engine_physical:  # weighted rows: balance the classes by weight
-                n_neg = weights_train[y_train == 0].sum()
-                n_pos = weights_train[y_train == 1].sum()
-            scale_pos_weight = n_neg / n_pos if n_pos > 0 else 1.0
+            label_ratio = _class_ratio(y_train, weights_train if engine_physical else None)
+            scale_pos_weight = (
+                ENGINE_SCALE_POS_WEIGHT if engine_physical else NATIVE_SCALE_POS_WEIGHT
+            )
             logger.info(
-                f"Class balance: {n_pos} positive, {n_neg} negative, scale={scale_pos_weight:.2f}"
+                f"Class weight: scale_pos_weight={kwargs.get('scale_pos_weight', scale_pos_weight)}"
+                f" ({'override' if 'scale_pos_weight' in kwargs else 'pinned'}); "
+                f"training rows' no_match/match ratio {label_ratio:.3f}"
             )
         else:
             scale_pos_weight = None
@@ -1607,7 +1622,6 @@ class MLMatcher:
             "n_jobs": -1,
         }
         if scale_pos_weight and binary:
-            # Prefer natural balance or calculated scale_pos_weight
             default_params["scale_pos_weight"] = scale_pos_weight
         if not binary:
             default_params["num_class"] = len(self.label_encoder)
@@ -1687,6 +1701,17 @@ class MLMatcher:
                 **({"engine_physical": True} if engine_physical else {}),
             },
             "model_params": _json_safe(params),
+            **(
+                {
+                    "class_weight": {
+                        "scale_pos_weight": _json_safe(params.get("scale_pos_weight")),
+                        "source": "override" if "scale_pos_weight" in kwargs else "pinned",
+                        "training_label_ratio": float(label_ratio),
+                    }
+                }
+                if binary
+                else {}
+            ),
             "runtime_versions": {
                 "crosswalk": __import__("crosswalk").__version__,
                 "python": platform.python_version(),
@@ -1915,7 +1940,6 @@ class MLMatcher:
                 osm_df=osm_df_all,
                 params=params,
                 binary=binary,
-                recompute_scale_pos_weight="scale_pos_weight" not in kwargs,
                 results=results,
                 engine_physical=engine_physical,
             )
@@ -1982,7 +2006,6 @@ class MLMatcher:
         osm_df: pd.DataFrame | None,
         params: dict[str, Any],
         binary: bool,
-        recompute_scale_pos_weight: bool,
         results: dict[str, Any],
         engine_physical: bool = False,
     ) -> None:
@@ -2034,18 +2057,9 @@ class MLMatcher:
             y_cal = np.concatenate([y, y_osm])
             groups = _with_osm_groups(groups, groups_osm)
 
+        # train()'s params as they are: scale_pos_weight is the pinned per-model
+        # constant (or the caller's override), not recomputed from all labels.
         full_params = dict(params)
-        if binary and recompute_scale_pos_weight:
-            # Mirror train(): set only when both classes give a positive ratio.
-            n_pos = int((y_fit == 1).sum())
-            spw = float((y_fit == 0).sum()) / n_pos if n_pos > 0 else 1.0
-            if engine_physical:  # weighted rows: balance the classes by weight
-                n_pos = float(weights[y_fit == 1].sum())
-                spw = float(weights[y_fit == 0].sum()) / n_pos if n_pos > 0 else 1.0
-            if spw:
-                full_params["scale_pos_weight"] = spw
-            else:
-                full_params.pop("scale_pos_weight", None)
 
         # Calibrator: isotonic on segment-grouped OOF predictions over every
         # human row and OSM-drift example (agent rows stay out, as in train()).
@@ -2102,6 +2116,19 @@ class MLMatcher:
                 else None
             ),
             "model_params": _json_safe(full_params),
+            **(
+                {
+                    "class_weight": {
+                        **metadata.get("class_weight", {}),
+                        "scale_pos_weight": _json_safe(full_params.get("scale_pos_weight")),
+                        "training_label_ratio": _class_ratio(
+                            y_fit, weights if engine_physical else None
+                        ),
+                    }
+                }
+                if binary
+                else {}
+            ),
         }
         results["refit"] = metadata["refit"]
         results["feature_importance"] = dict(
