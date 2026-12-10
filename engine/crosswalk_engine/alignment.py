@@ -96,7 +96,8 @@ def _interpolate_along_line(
         return coords[-1, 0], coords[-1, 1]
 
     # Binary search for the segment containing t: the first distance not below t, as
-    # np.searchsorted gives it (written out, it compiles in a fraction of the time).
+    # np.searchsorted gives it for any t that isn't NaN (written out, it compiles in a fraction
+    # of the time). A NaN t gives NaN, where np.searchsorted gave an index past the end.
     lo, hi = 0, len(distances)
     while lo < hi:
         mid = (lo + hi) // 2
@@ -1001,8 +1002,9 @@ def align_line_arrays(
 ) -> list[AlignmentResult]:
     """``linestring_alignment`` for each pair of two arrays of 2D LineStrings, in one call.
 
-    Gives the same results, bit for bit. The lines' coordinates, distances and seed points are
-    prepared for all pairs at once, and the search runs as one compiled loop. Every line must be
+    Gives the same results, bit for bit, for lines whose lengths are finite. The lines'
+    coordinates, distances and seed points are prepared for all pairs at once, and the search
+    runs as one compiled loop. Every line must be
     a 2D LineString (not empty); a line of no length gives the whole of both lines.
     """
     n = len(ref_lines)
@@ -1133,6 +1135,7 @@ def align_prepared_lines(
     """Align lines from ``prepare_line_data`` and ``project_seed_points`` output.
 
     Callers that align one road many times can keep that output instead of recomputing it.
+    Coordinates and distances are used as float64, as ``prepare_line_data`` gives them.
     Both lengths must be above zero.
     """
     # A length of zero divides by zero. As NumPy scalars (as ``prepare_line_data`` returns
