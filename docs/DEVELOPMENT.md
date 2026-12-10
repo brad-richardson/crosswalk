@@ -297,11 +297,11 @@ README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` dow
 
 - The Overture segments and connectors are there for all 34 datasets.
 - City files are there only where `datasets/licenses.toml` approves publishing the geometry
-  (21 of 34 as of 2026-12-10). The other 13 stay on the machine that built the snapshot until
-  their licences are reviewed; the bucket's README lists them.
+  (31 of 34 as of 2026-12-10). The other 3 stay on the machine that built the snapshot,
+  because their licences don't allow publishing or aren't settled; the bucket's README lists them.
 - **A downloaded snapshot isn't usable on its own yet.** `snapshot verify`, `snapshot migrate`
   and `backfill --snapshot` check every file in the manifest, so they refuse the snapshot until
-  the 13 withheld city files are put back at the versions the manifest names. The script lists
+  the 3 withheld city files are put back at the versions the manifest names. The script lists
   them and exits with status 2. The bucket copy is a backup of everything that may be
   published, not yet a complete replacement for the local one.
 - Upload a new snapshot the same way: the Overture files always, a city file only when its
