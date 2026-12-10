@@ -282,7 +282,27 @@ def load_datasets_config(config_path: Path) -> dict:
         for key in ("reference", "target"):
             if key not in ds:
                 raise ValueError(f"Dataset '{name}' missing required key '{key}' in {config_path}")
+        if not isinstance(ds.get("holdout", False), bool):
+            raise ValueError(f"Dataset '{name}' has a non-boolean 'holdout' in {config_path}")
     return config
+
+
+def _note_if_holdout(config_path: Path, dataset: str) -> None:
+    """One line when ``mbench run`` is given a dataset marked ``holdout = true``."""
+    try:
+        held = holdout_datasets(load_datasets_config(config_path))
+    except (FileNotFoundError, ValueError):
+        return
+    if dataset in held:
+        console.print(
+            f"[yellow]{dataset} belongs to the feature-study holdout; these numbers spend "
+            "it.[/yellow]"
+        )
+
+
+def holdout_datasets(config: dict) -> list[str]:
+    """Datasets marked ``holdout = true``: the feature-study holdout, kept out of batches."""
+    return sorted(name for name, ds in config["datasets"].items() if ds.get("holdout", False))
 
 
 @app.command()
@@ -355,6 +375,7 @@ def run(
 
     if connectors is not None and "connectors" not in kwargs:
         kwargs["connectors"] = connectors
+    _note_if_holdout(config, dataset)
 
     try:
         result = run_single(
@@ -417,10 +438,20 @@ def run_batch(
         "dataset's sliver-filtered edge-F1/exact-match falls below its "
         "[gate.*] floor in the config.",
     ),
+    include_holdout: bool = typer.Option(
+        False,
+        "--include-holdout",
+        help="Also run datasets marked `holdout = true` (the feature-study holdout), "
+        "which run-batch skips by default. Spends them.",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
     opt: list[str] = typer.Option([], "--opt", help="Tool option as key=value"),
 ) -> None:
-    """Run a tool on multiple datasets from a TOML config."""
+    """Run a tool on multiple datasets from a TOML config.
+
+    Datasets marked ``holdout = true`` are skipped unless ``--include-holdout``;
+    ``mbench run <tool> <dataset>`` still runs one by name.
+    """
     setup_logging(verbose)
 
     from mbench.runner import run_single
@@ -457,6 +488,25 @@ def run_batch(
             console.print(f"Available: {', '.join(datasets.keys())}")
             raise typer.Exit(1)
         datasets = {k: v for k, v in datasets.items() if k in dataset}
+
+    held = [name for name in holdout_datasets(cfg) if name in datasets]
+    if include_holdout:
+        if held:
+            console.print(
+                f"[bold red]WARNING: --include-holdout runs the feature-study holdout "
+                f"({', '.join(held)}); these numbers spend it.[/bold red]"
+            )
+    elif dataset and held:
+        console.print(
+            f"[red]{', '.join(held)} belong to the feature-study holdout; pass "
+            "--include-holdout to run them.[/red]"
+        )
+        raise typer.Exit(1)
+    elif held:
+        console.print(
+            f"Skipping the feature-study holdout: {', '.join(held)} (--include-holdout to run)."
+        )
+        datasets = {k: v for k, v in datasets.items() if k not in held}
 
     from mbench.runner import RunResult
 
@@ -560,6 +610,7 @@ def list_datasets(
     table.add_column("Target")
     table.add_column("Connectors")
     table.add_column("Labels", justify="center")
+    table.add_column("Holdout", justify="center")
 
     for name, ds_cfg in cfg["datasets"].items():
         labels_path = resolved_labels_dir / f"dataset={name}" / "data.csv"
@@ -570,6 +621,7 @@ def list_datasets(
             ds_cfg.get("target", "-"),
             ds_cfg.get("connectors", "-"),
             has_labels,
+            "yes" if ds_cfg.get("holdout", False) else "",
         )
 
     console.print(table)

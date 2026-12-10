@@ -13,7 +13,7 @@ from sklearn.metrics import f1_score
 
 from crosswalk.config import METRIC_AVERAGE, bundled_model_path, settings
 from crosswalk.labeling.label_store import LabelStore
-from crosswalk.matching.ml import MLMatcher, segment_aware_split
+from crosswalk.matching.ml import MLMatcher, model_holdout, segment_aware_split
 
 # Minimum acceptable F1 scores on the held-out test set. The production gate is
 # the important one; raw XGBoost classification remains visible for diagnosis.
@@ -44,6 +44,23 @@ def labels_dir() -> Path:
     return path
 
 
+def _gate_on_own_split(matcher: MLMatcher, labels_dir: Path) -> None:
+    """Production and raw F1 gates on the model's own holdout, rebuilt and verified."""
+    holdout = model_holdout(matcher, labels_dir)
+    assert holdout.verified, "CI's artifact's split no longer matches the labels it was fit on"
+    assert matcher.calibration_active, "CI's artifact has no active calibrator"
+    X, y = matcher._extract_features_and_labels(holdout.test_df, binary=True)
+    raw_f1 = f1_score(y, matcher.model.predict(matcher._cap_infinities(X)), average=METRIC_AVERAGE)
+    records = holdout.test_df.reindex(columns=matcher.feature_names).to_dict("records")
+    decisions = (matcher.predict(records) >= settings.scoring_match_threshold).astype(int)
+    production_f1 = f1_score(y, decisions, average=METRIC_AVERAGE)
+    assert production_f1 >= MIN_PRODUCTION_F1_SCORE, (
+        f"CI's artifact: production F1 {production_f1:.3f} on its own split is below "
+        f"{MIN_PRODUCTION_F1_SCORE} (raw F1={raw_f1:.3f})."
+    )
+    assert raw_f1 >= MIN_RAW_F1_SCORE, f"CI's artifact: raw F1 {raw_f1:.3f} on its own split"
+
+
 class TestModelEvaluation:
     """Test that model meets F1 score quality threshold on held-out test data."""
 
@@ -69,6 +86,31 @@ class TestModelEvaluation:
         # CI's, and its decisions are compared with a refit trained here.
         bundled_metadata = matchers["bundled"].training_metadata or {}
         bundled_refit = bundled_metadata.get("refit")
+        split = bundled_metadata.get("split") or {}
+        recipe = {
+            "labels_dir": str(labels_dir),
+            "seed": int(split.get("random_state", 42)),
+            "test_size": float(split.get("test_size", 0.2)),
+            "osm_examples": bool(
+                (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
+            ),
+        }
+        reference = None
+        ci_options = (matcher.training_metadata or {}).get("training_options") or {}
+        if ci_options.get("exclude_holdout"):
+            # `crosswalk train` leaves the feature-study holdout out by default, but the
+            # shipped recipe splits every label, holdout included. Gate CI's artifact on
+            # its own split, and compare the bundled model with the shipped recipe trained
+            # here: a refit (whose metadata describes its 80% reporting model) or, for a
+            # bundled model that isn't refit, that 80% model itself.
+            _gate_on_own_split(matcher, labels_dir)
+            if bundled_refit:
+                del matchers["ci-trained"]
+                reference = MLMatcher()
+                reference.train(refit_full=True, **recipe)
+            else:
+                matchers["ci-trained"] = MLMatcher()
+                matchers["ci-trained"].train(**recipe)
 
         # Load all labels
         all_labels = LabelStore.load_all(labels_dir, skip_errors=False)
@@ -130,7 +172,8 @@ class TestModelEvaluation:
                 f"threshold {MIN_RAW_F1_SCORE} (production F1={production_f1:.3f})."
             )
 
-        ci_metadata = matchers["ci-trained"].training_metadata or {}
+        reporting = reference if reference is not None else matchers["ci-trained"]
+        ci_metadata = reporting.training_metadata or {}
         assert ci_metadata.get("fingerprints") == bundled_metadata.get("fingerprints"), (
             "The bundled model was not trained from the same labeled data and split "
             "as CI's fresh artifact. Retrain and reship the bundled model."
@@ -144,23 +187,18 @@ class TestModelEvaluation:
                 f"Bundled model's recorded holdout production F1 {recorded_f1:.3f} is below "
                 f"{MIN_PRODUCTION_F1_SCORE}."
             )
-            assert abs(recorded_f1 - production_f1_scores["ci-trained"]) <= (
-                MAX_CROSS_PLATFORM_F1_DELTA
-            ), (
+            ci_f1 = (
+                ci_metadata["holdout_metrics"]["test_f1_production"]
+                if reference is not None
+                else production_f1_scores["ci-trained"]
+            )
+            assert abs(recorded_f1 - ci_f1) <= MAX_CROSS_PLATFORM_F1_DELTA, (
                 f"Bundled model's recorded holdout F1 {recorded_f1:.3f} differs from CI's "
-                f"{production_f1_scores['ci-trained']:.3f} for the same split."
+                f"{ci_f1:.3f} for the same split."
             )
-            split = bundled_metadata.get("split") or {}
-            reference = MLMatcher()
-            reference.train(
-                labels_dir=str(labels_dir),
-                refit_full=True,
-                seed=int(split.get("random_state", 42)),
-                test_size=float(split.get("test_size", 0.2)),
-                osm_examples=bool(
-                    (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
-                ),
-            )
+            if reference is None:
+                reference = MLMatcher()
+                reference.train(refit_full=True, **recipe)
             assert (reference.training_metadata["refit"]["training_data_sha256"]) == (
                 bundled_refit.get("training_data_sha256")
             ), "The bundled refit was not trained on the current labels. Reship it."
