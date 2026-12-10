@@ -10,11 +10,14 @@ segment:
 ``names``, ``base_names``              Optional. Strings or Overture ``names`` structs
 ``class``, ``base_class``              Optional. Overture road classes
 ``subclass``, ``base_subclass``        Optional. Overture road subclasses
+``base_subtype``                       Optional. The segment's Overture subtype. Only
+                                       ``road`` segments are compared; without this column,
+                                       pass road segments only
 =====================================  =====================================================
 
 The output has the same rows in the same order. Every value but the ids is missing for a pair
 that can't be compared, because a line is missing, broken, empty, of zero length or not a
-LineString:
+LineString, or because the segment's subtype is given and isn't ``road`` (rail and water):
 
 =====================================  =====================================================
 ``id``, ``base_id``                    As in the input
@@ -32,6 +35,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from .contract import ROAD_SUBTYPE
 from .features import Roads, compute_features
 from .model import MatchModel
 from .projection import project_pairs_to_metres
@@ -45,6 +49,9 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
     """
     target_lines = _read_lines(pairs["geometry"])
     ref_lines = _read_lines(pairs["base_geometry"])
+    if "base_subtype" in pairs:
+        subtype = pairs["base_subtype"]
+        ref_lines[(subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)] = None
     ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
     result = compute_features(
         _build_roads(pairs, ref_lines, "base_"), _build_roads(pairs, target_lines, "")

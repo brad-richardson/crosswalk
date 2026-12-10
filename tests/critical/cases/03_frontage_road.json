@@ -1,0 +1,196 @@
+{
+ "category": "frontage_road",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "frontage-houston-westloop",
+   "kind": "pair",
+   "category": "frontage_road",
+   "place": {
+    "city": "Houston",
+    "country": "United States"
+   },
+   "lon": -95.458585,
+   "lat": 29.736795,
+   "why": "The West Loop South frontage road runs 28 m beside the I-610 main lanes.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w895150706",
+     "version": 7,
+     "tags": {
+      "highway": "secondary",
+      "name": "West Loop South Frontage Road",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000500000020fc7a7459dd57c0e4dc81959ebc3d4091ff136d58dd57c0775fdf98afbc3d4033315d8855dd57c0ed03da67dfbc3d402e01f8a754dd57c0d4484be5edbc3d40b3614d6551dd57c02ba6d24f38bd3d40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "b11d60af-437a-4d53-a124-1f963c2dbb14",
+     "version": 3,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "West Loop South"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000400000050ebec1a63dd57c0003ed3a645bc3d40b1169f0260dd57c063dbfd8579bc3d405bcf108e59dd57c0725303cde7bc3d4064cf9ecb54dd57c07a3f243262bd3d40"
+    }
+   ]
+  },
+  {
+   "id": "frontage-lima-paseo-republica",
+   "kind": "pair",
+   "category": "frontage_road",
+   "place": {
+    "city": "Lima",
+    "country": "Peru"
+   },
+   "lon": -77.024368,
+   "lat": -12.094632,
+   "why": "Avenida Paseo de la Republica runs beside the sunken Via Expresa motorway.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w400892276",
+     "version": 20,
+     "tags": {
+      "highway": "primary",
+      "name": "Avenida Paseo de la República",
+      "oneway": "yes"
+     },
+     "wkb_hex": "010200000014000000b187f6b1824153c07f42870a1f2f28c028bbf48a824153c03d70dfb42a2f28c00b462575824153c0ff25a94c312f28c05e166e54824153c01d3460353b2f28c0405c8308824153c04eb6813b502f28c02fc37fba814153c0d8f335cb652f28c0c46b4da9814153c00e3e833c712f28c0176aa8ac814153c03f7be4c5782f28c03b1279dc814153c06bfb0dc97f2f28c04cc2853c824153c0ddbf68458a2f28c0af473c34874153c0a9baec7ce42f28c04f988b53884153c0dacc7c62f82f28c0ddbccc0b8b4153c0636cd73a273028c0c9737d1f8e4153c023be13b35e3028c02201fe848e4153c07ed64686663028c09f64613e8f4153c0bf524c94733028c00e5652dd924153c01152b7b3af3028c02f489ffb974153c01b2fdd24063128c035d7c45d984153c029de12ca0c3128c0f8c9ac399b4153c0b015d9733e3128c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "9cae35b3-3ef5-4f1d-ab68-3cd33859c929",
+     "version": 5,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Vía Expresa Luis Fernán Bedoya Reyes",
+      "common": {
+       "de": "Luis Fernán Bedoya Reyes Kraftfahrstraße",
+       "en": "Luis Fernán Bedoya Reyes Expressway"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000050000000cc803368c4153c094f2ff4f6a3028c0b2aa14f18c4153c0a7f6d84c743028c0cd61ad90a84153c0841a74f85a3228c0b427dc86ac4153c0e9656f84a03228c01db8b9e7af4153c0cd8d8e50d83228c0"
+    }
+   ]
+  },
+  {
+   "id": "frontage-auckland-westhaven",
+   "kind": "pair",
+   "category": "frontage_road",
+   "place": {
+    "city": "Auckland",
+    "country": "New Zealand"
+   },
+   "lon": 174.743398,
+   "lat": -36.839346,
+   "why": "Westhaven Drive runs 20 m beside the Auckland Northern Motorway.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w1217676901",
+     "version": 8,
+     "tags": {
+      "highway": "residential",
+      "name": "Westhaven Drive"
+     },
+     "wkb_hex": "010200000029000000535337bcc5d765402293e755f86a42c081704fa1c4d76540c429ceac006b42c078a51b17c4d76540e67d7786046b42c02e8f3523c3d7654048591a530b6b42c087365bd4c2d76540bdb156a30d6b42c0ba9ae1abc2d765405e19afd40e6b42c0b142db7bc2d76540694b6771106b42c05eba490cc2d76540316eb42d146b42c09dfa9babc1d76540ac21cc48186b42c06a0cdf67c1d7654063073aff1b6b42c082209b3fc1d76540263f3d111f6b42c0d6f0e31ec1d765403ca3ad4a226b42c0cdc6ef12c1d765400b896a00256b42c0df03cf18c1d765403f62aa4f286b42c08b338639c1d76540e21236f22f6b42c082209b3fc1d7654008c2ba96356b42c0f9539918c1d76540d082ab973a6b42c0d39dcce4c0d765407b8c4d863e6b42c056968d73c0d76540111956f1466b42c012b00c60c0d765405eb06543486b42c0a44ade4ac0d76540abd1ab014a6b42c05c6d6a45c0d765402d3afeb04a6b42c047228f3bc0d76540fd8117224c6b42c08cf1063dc0d76540e553b6fe4c6b42c047228f3bc0d76540b41199034e6b42c0f12c4146c0d7654049e5dcdc4e6b42c0d0d78750c0d76540e9c2fea14f6b42c0598d8065c0d765401e8e098c506b42c0c7f2ae7ac0d765401ea27664516b42c08f72309bc0d7654065d87278526b42c06e4b89c9c0d76540d5bb2eb2536b42c0ac71361dc1d7654022af624c556b42c01d13735ac1d765408c310b48566b42c085b8cdafc1d76540e5d2f885576b42c0493ec0a4c2d76540ef88af1b5b6b42c0607df266c3d76540e2ba18b95d6b42c051627c3dc4d76540c9b49146606b42c0b0f14f5fc5d765405c960a85636b42c009201043c6d765401f16c506666b42c016e75e16c9d76540ec45feaa6d6b42c0997dc3e9c9d76540a30392b06f6b42c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "646b1205-e508-4933-a085-82133d57520c",
+     "version": 7,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Auckland Northern Motorway",
+      "common": {
+       "en": "Auckland Northern Motorway",
+       "mk": "Северен оклендски автопат"
+      }
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "0102000000270000004a6249b9bbd76540aa8e6676276b42c0e706f98fbbd76540301812e62c6b42c02fcd6383bbd76540c235d2ad326b42c0bb90589cbbd76540363ae7a7386b42c0c10875ecbbd7654093fc2da63e6b42c0e7035d56bcd76540ef062c14446b42c05846d911bdd765408de612584a6b42c09f37baefbdd76540a78bb910506b42c0a15923ccbed765402ed3e583546b42c0b3aa6faabfd765405c316d49586b42c044ccdbc7c0d76540a7bc0cb55c6b42c0eaa8b40fc3d765404ac9bc9f646b42c0893b832bc5d76540d5e18d716a6b42c01f14ef5bc8d76540961b5602736b42c0c4e347a1d1d7654001ca9530896b42c070dfb42ad3d7654017b83cd68c6b42c022815028d5d76540af22a303926b42c02a49e878d6d76540ddae3ced956b42c07196ed9ed7d7654034ba83d8996b42c0509abcb7d8d76540e5ae6f719e6b42c0c9be750fdad76540f9beb854a56b42c096b37746dbd76540cb69aa82ac6b42c02d08e57ddcd76540b037d66ab46b42c0dc9e20b1ddd76540dce51192bb6b42c0ac17e87fded76540569929adbf6b42c0bd68345edfd765408425c396c36b42c03afaa93be0d7654005ca5ccfc66b42c02dbc81b8e1d76540d3612aa2cb6b42c0155d7237e3d76540ba275998cf6b42c0b7a1180fe5d76540700dc74ed36b42c0feeb81fbe6d76540a4b8f479d66b42c05057d2e5e8d76540a99d06b1d86b42c0733e86d8ead765400d2f2d8fda6b42c075bc13fdebd76540a8357282db6b42c0af833930efd765404d6e6f12de6b42c0fb592c45f2d7654004125ecce06b42c0b22b2d23f5d76540325c78b9e36b42c087ffcfbcf7d76540721184d0e66b42c02df3b116fad7654065fb35fee96b42c0"
+    }
+   ]
+  },
+  {
+   "id": "frontage-johannesburg-valley-m1",
+   "kind": "pair",
+   "category": "frontage_road",
+   "place": {
+    "city": "Johannesburg",
+    "country": "South Africa"
+   },
+   "lon": 28.038501,
+   "lat": -26.175506,
+   "why": "The Valley Road runs 16 m beside the M1 motorway.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w19045447",
+     "version": 11,
+     "tags": {
+      "highway": "residential",
+      "name": "The Valley Road"
+     },
+     "wkb_hex": "01020000001e0000006afbb20f0d0a3c40fc6f253b362c3ac082b34a9f0c0a3c408ea152db3c2c3ac0e443f57b070a3c4018f1f851682c3ac039622d3e050a3c40ad18ae0e802c3ac01df9cd0e020a3c401c02ec489a2c3ac0b26dac1ff6093c40a00fe03ebc2c3ac08ae6012cf2093c40f316b435c72c3ac0ebfaaa01ef093c40967f8868cf2c3ac0e7a507aaeb093c403fc571e0d52c3ac04331c390e6093c40a05225cade2c3ac0a038807edf093c4095e12eb1e82c3ac0a8d94d3adb093c40ce435cefed2c3ac01660692ad5093c40efedf19df32c3ac0dd11a9c4d0093c402ed10fd9f62c3ac097152fbbcc093c40819b2045f82c3ac0289a07b0c8093c40da0efc5ef92c3ac06cac6983b8093c4097b7d90efc2c3ac0f1fcfdbd6f093c400784317d0a2d3ac0119a136a3c093c40f0ac3830142d3ac0c77f2667cd083c4062669fc7282d3ac05d05e7429b083c4075b22f34322d3ac047020d3675083c40bfa7284d392d3ac06c674e4d38083c40cbceec04452d3ac0165685611b083c40ce03b39d4a2d3ac0d18d55ef15083c40aae518da4a2d3ac00e2840b912083c400a3609394a2d3ac05d8940f50f083c407b95c679492d3ac04c3e2c8a0d083c402fd0a403482d3ac0a76153420b083c405f741eba452d3ac01a29a5b107083c4074f7efb03f2d3ac0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "43d26264-8c96-48ab-890b-44714ee30f5e",
+     "version": 1,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": "link",
+     "names": null,
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "010200000014000000a90881a66f093c407afb73d1902d3ac060ac6f6072093c401a6ec0e7872d3ac0ff97c68a75093c40a6f919cd802d3ac0969a98897d093c401f190687722d3ac01d8f19a88c093c40735996f9582d3ac04ef454e295093c40569f06674b2d3ac02ceba3f89d093c4056de44e33f2d3ac0af8a81bfa9093c40641f6459302d3ac0c27aede3b2093c40edf9f59e252d3ac0156b5d0fcb093c40b4b92011092d3ac05e49f25cdf093c40d85537cdf12c3ac0c9303894eb093c40386167afe32c3ac00dc51d6ff2093c4090977f3edb2c3ac0e766c92df7093c40343795fbd32c3ac03e2a59a9fb093c4027f0f384ca2c3ac0b262b83a000a3c404b4dccc4be2c3ac0ece4c237030a3c40d3ab5c03b62c3ac057d7fc53050a3c401ce09398b12c3ac056a3b2bc060a3c4089b663eaae2c3ac0042ad2b30f0a3c40b087403f9d2c3ac0"
+    }
+   ]
+  }
+ ]
+}

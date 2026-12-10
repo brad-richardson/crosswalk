@@ -1,0 +1,424 @@
+{
+ "category": "hard_geography",
+ "osm_extract": "2026-11-30",
+ "overture_release": "2026-11-18.0",
+ "reviewed": "2026-12-10",
+ "cases": [
+  {
+   "id": "geo-taveuni-antimeridian-own",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Taveuni",
+    "country": "Fiji"
+   },
+   "lon": 179.996306,
+   "lat": -16.796318,
+   "why": "West Coast Road on Taveuni ends exactly on the 180th meridian.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.026,
+      0.782
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w385055695",
+     "version": 3,
+     "tags": {
+      "highway": "primary",
+      "name": "West Coast Road"
+     },
+     "wkb_hex": "01020000000c0000008d56ff31fe7f6640eacda8f92acb30c0874b3382f27f6640c0cb0c1b65cb30c0b3b112f3ec7f6640fa9b508880cb30c0093543aae87f664076c3b64599cb30c0b7b2e9ade67f66406f5fac14a7cb30c08e507d31e57f6640046a7b05b3cb30c0a9786d80e37f6640cc1940aec3cb30c045436beae17f66405ca49aa3d8cb30c02d08e57ddc7f66406a9a1ce32fcc30c0c50666e0db7f6640317daf2138cc30c01331804bdb7f66407ba6f2d13dcc30c06062e245d57f66407fae6cd564cc30c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "1aaeb9d0-109d-4e2c-9721-1a1c033c0551",
+     "version": 1,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "West Coast Road"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [
+       {
+        "between": [
+         0.9092,
+         0.9351
+        ]
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": [
+        0.9092,
+        0.9351
+       ]
+      }
+     ],
+     "wkb_hex": "01020000001700000000000000008066404dda54dd23cb30c08d56ff31fe7f6640eacda8f92acb30c0874b3382f27f6640c0cb0c1b65cb30c0b3b112f3ec7f6640fa9b508880cb30c0093543aae87f664076c3b64599cb30c0b7b2e9ade67f66406f5fac14a7cb30c08e507d31e57f6640046a7b05b3cb30c0a9786d80e37f6640cc1940aec3cb30c045436beae17f66405ca49aa3d8cb30c02d08e57ddc7f66406a9a1ce32fcc30c0c50666e0db7f6640317daf2138cc30c01331804bdb7f66407ba6f2d13dcc30c06062e245d57f66407fae6cd564cc30c0629f008ad17f66403ed1d09a7acc30c07b5dd08ccf7f6640859a7c0e87cc30c01c412ac5ce7f6640585f13888dcc30c093a23ac2ce7f6640ab329de799cc30c0020b0511ce7f6640a4e2ff8ea8cc30c01dba8f92cd7f6640df985423aacc30c01aaf2fc8cc7f6640e335afeaaccc30c07abda02acb7f66408ca37213b5cc30c07ba93352ca7f664014f70e6db6cc30c0664aeb6fc97f6640f6dd639fb6cc30c0"
+    }
+   ]
+  },
+  {
+   "id": "geo-taveuni-antimeridian-touch",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Taveuni",
+    "country": "Fiji"
+   },
+   "lon": 179.996186,
+   "lat": -16.800918,
+   "why": "Two pieces of a street that meet on the antimeridian, one ending at +180 and one starting at -180: only an end touch.",
+   "expected": {
+    "verdict": "no_match"
+   },
+   "osm": [
+    {
+     "id": "w620313010",
+     "version": 2,
+     "tags": {
+      "highway": "residential"
+     },
+     "wkb_hex": "01020000001f00000090a740c1e07f66404346f6f708cd30c00c056c07e37f6640441e1c4707cd30c04ceec1b5e47f66407a933a5c06cd30c054e1cff0e67f664061bbc50d09cd30c0bc69e9c0e87f6640ee83e27d0bcd30c0a0cecb17ea7f66409524743c0bcd30c0221add41ec7f664026bdb90908cd30c0d759e322ed7f66402d2a3d2e05cd30c003fbf900ee7f66401cabde2b04cd30c0d0f29771ee7f6640e55d9ac706cd30c0241f0599ee7f66404d58d1d50ccd30c0aa53d44fee7f6640b46675bc13cd30c03f5b62c0ed7f664075d487e41acd30c08d124fd1ec7f664000e1e8cf23cd30c049b9a063ec7f66409c44ce0c2ccd30c0ce609d74ec7f6640ffb5172c30cd30c034f8fbc5ec7f6640911b8f6335cd30c00fd7c5c8ed7f66409a5544f23acd30c0774b72c0ee7f6640be3f941e3ccd30c0d95e0b7aef7f66403500659d3bcd30c076e679cbf07f6640ef03eb9337cd30c07276210cf27f6640f75c01e033cd30c095a58c6ef37f6640ffc9840431cd30c05e55acd0f67f6640e6f10fb633cd30c0072c1444f87f6640e6f10fb633cd30c05187156ef97f66406f1dd25e33cd30c0b5183c4cfb7f664007239b502dcd30c0646a5c49fc7f6640e41071732acd30c04e3052defd7f6640e41071732acd30c0fe8172dbfe7f6640e41071732acd30c00000000000806640d391127129cd30c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "a0ca94e7-cc56-440d-9d69-5924675e7c6d",
+     "version": 1,
+     "subtype": "road",
+     "class": "residential",
+     "subclass": null,
+     "names": null,
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000800000000000000008066c0d391127129cd30c0e3be7a81fe7f66c07676e8aa2fcd30c0ef9a4649fe7f66c0a39aed6536cd30c0a84aa5e9fd7f66c02da74e513fcd30c0541e38c2fd7f66c0f389e18f47cd30c0e140ed5cfd7f66c00e43f5204ecd30c0e4237376fc7f66c017693dd752cd30c0208a13a9fa7f66c06df882bb58cd30c0"
+    }
+   ]
+  },
+  {
+   "id": "geo-mcmurdo-hut-point-road",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "McMurdo Station",
+    "country": "Antarctica"
+   },
+   "lon": 166.660475,
+   "lat": -77.843513,
+   "why": "Hut Point Road at McMurdo Station, 77.8 S.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      0.344
+     ],
+     "segment_fraction": [
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w133795306",
+     "version": 19,
+     "tags": {
+      "highway": "residential",
+      "name": "Hut Point Road"
+     },
+     "wkb_hex": "01020000001900000085e6dfd341d5644088b201220e7653c0a39d899f35d56440c0a959b1097653c06ba79ce528d56440d63b37c8ff7553c0930db5b725d56440efcbf4a6fd7553c0161e8f7421d5644044183f8dfb7553c0f750476c1cd564409e0ab8e7f97553c086cd5bd016d5644098ac40e3f87553c090b28f5f09d5644087bab486f77553c0ea7d3e2502d56440177838cbf67553c0197c5006fdd4644064158090f67553c039a16bbaf9d464403aaddba0f67553c0f91c0e01f6d46440a54929e8f67553c00176244df2d4644040c6376ff77553c0d434de0cedd46440636b6c65f87553c0b8585183e9d46440cebf023df97553c0f3a55c86e4d4644015522399fa7553c05e6397a8ded46440bad2d798fc7553c056d3f544d7d4644036a094ffff7553c0fef73b6fbed4644041063c7a0d7653c080513871a8d464400b838d46197653c091306711a5d46440c343bd851a7653c0d94b09779dd46440df5394a61c7653c09f5a7d7595d4644002243f871e7653c0941e3cc98cd464408aea083b207653c0021c316982d464407ffd6bd41e7653c0"
+    }
+   ],
+   "overture": [
+    {
+     "id": "01741846-9818-4585-92ef-f1a146c63430",
+     "version": 1,
+     "subtype": "road",
+     "class": "residential",
+     "subclass": null,
+     "names": {
+      "primary": "Hut Point Road"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000900000085e6dfd341d5644088b201220e7653c0a39d899f35d56440c0a959b1097653c06ba79ce528d56440d63b37c8ff7553c0930db5b725d56440efcbf4a6fd7553c0161e8f7421d5644044183f8dfb7553c0f750476c1cd564409e0ab8e7f97553c086cd5bd016d5644098ac40e3f87553c090b28f5f09d5644087bab486f77553c0ea7d3e2502d56440177838cbf67553c0"
+    }
+   ]
+  },
+  {
+   "id": "geo-longyearbyen-vei-500",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Longyearbyen",
+    "country": "Svalbard (Norway)"
+   },
+   "lon": 15.638094,
+   "lat": 78.218818,
+   "why": "Vei 500 in Longyearbyen, 78.2 N.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.425,
+      0.68
+     ],
+     "segment_fraction": [
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w19841073",
+     "version": 36,
+     "tags": {
+      "highway": "tertiary",
+      "name": "Vei 500"
+     },
+     "wkb_hex": "01020000001c0000000f70f728123e2f40cb83f414b98d5340194a37d3ce3e2f40bc61365cbf8d534097fdbad39d3f2f4018dcc5eac58d534091d03bbab6402f40c6be092acf8d53409bc8cc052e432f40dfa238ece38d5340b98f3754e7442f40662728eaf18d5340cce0deeb5a452f401d0d96a0f58d534006c8862469452f40b8729b15f68d5340fe4c182884452f40e105b6eff68d53401ca4969cc9452f4039e9222af98d53402ae0432edd452f4092d2c7d7f98d53403a26e6b402462f402c4c3a25fb8d5340b0af75a911462f40ea2bfea5fb8d5340739d465a2a472f40b0952b17058e5340d957c3ea34472f4045c82f72058e5340e2ae5e4546472f402739bb10068e5340aa0b789961472f40d37cdf09078e5340408dd6ac8e472f40ba90fde2088e53400a39a572c9472f40a6d1e4620c8e5340ea2521ec6f482f405a9f724c168e5340e9bd8cbd72482f4048a7ae7c168e5340b73c7bd399482f40a6194119198e534020c1430713492f4096647847218e534044d5f90159492f406fd575a8268e53402fe065868d4a2f4057128f7a3e8e5340b857e6adba4a2f401abdbfe6418e5340061f9441ff4a2f40d52b1b8c478e5340a708707a174b2f40ec7b1eed498e5340"
+    }
+   ],
+   "overture": [
+    {
+     "id": "90eefa95-abd2-4110-af71-5dfb59e107a9",
+     "version": 1,
+     "subtype": "road",
+     "class": "tertiary",
+     "subclass": null,
+     "names": {
+      "primary": "Vei 500"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000a000000b98f3754e7442f40662728eaf18d534006c8862469452f40b8729b15f68d5340fe4c182884452f40e105b6eff68d53401ca4969cc9452f4039e9222af98d53403a26e6b402462f402c4c3a25fb8d5340d957c3ea34472f4045c82f72058e5340aa0b789961472f40d37cdf09078e5340408dd6ac8e472f40ba90fde2088e53400a39a572c9472f40a6d1e4620c8e5340ea2521ec6f482f405a9f724c168e5340"
+    }
+   ]
+  },
+  {
+   "id": "geo-utqiagvik-ahkovak",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Utqiagvik",
+    "country": "United States"
+   },
+   "lon": -156.774888,
+   "lat": 71.287825,
+   "why": "Ahkovak Street in Utqiagvik, 71.3 N.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      0.44
+     ],
+     "segment_fraction": [
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w1062800021",
+     "version": 6,
+     "tags": {
+      "highway": "tertiary",
+      "name": "Ahkovak Street"
+     },
+     "wkb_hex": "01020000000e00000079c3c771f19863c0705b00bf6bd25140357a3540e99863c046dc52bd6bd2514063f030eddb9863c0879dceba6bd2514099e1f54fa69863c08da2bdb06bd2514063997e89789863c0bd265aa86bd25140b4136fae6b9863c0ffe7d5a56bd25140d4f9a69f669863c064682be56bd25140908d9b75619863c0daaf96966cd25140c5d5b7825c9863c0395673ca6dd2514073147bc3589863c0af6c301e6fd251409cf05c29559863c08571811571d25140ab0bd352549863c0250a88a471d25140fa9d81ec509863c0424871e973d25140de93e23e4d9863c010cf6d1d77d25140"
+    }
+   ],
+   "overture": [
+    {
+     "id": "c8ed2b3d-ee90-440d-8338-3f9d7866d0e1",
+     "version": 1,
+     "subtype": "road",
+     "class": "tertiary",
+     "subclass": null,
+     "names": {
+      "primary": "Ahkovak Street"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [],
+      "is_tunnel": []
+     },
+     "level_rules": [],
+     "wkb_hex": "01020000000400000079c3c771f19863c0705b00bf6bd25140357a3540e99863c046dc52bd6bd2514063f030eddb9863c0879dceba6bd2514099e1f54fa69863c08da2bdb06bd25140"
+    }
+   ]
+  },
+  {
+   "id": "geo-stockholm-utm-edge",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Stockholm",
+    "country": "Sweden"
+   },
+   "lon": 17.99913,
+   "lat": 59.323468,
+   "why": "Essingeleden crosses 18 E, the border of UTM zones 33 and 34.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.072,
+      0.451
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w653639360",
+     "version": 2,
+     "tags": {
+      "highway": "motorway",
+      "name": "Essingeleden",
+      "bridge": "yes",
+      "layer": "1",
+      "oneway": "yes"
+     },
+     "wkb_hex": "01020000000e0000001178bbb953ff314048307a13e8a84d40f3412a2048ff3140f74c405deea84d40e129e44a3dff3140ff0af4e4f5a84d406e313f3734ff31404223d8b8fea84d404ecf60f82dff3140b5bf588407a94d40497abda02aff314027288fb811a94d40de1fef552bff314010c75fff1aa94d407d676ac82eff31404e0e9f7422a94d40fd61f0d533ff3140df6dde3829a94d40576eb3c23eff3140b0b03b3833a94d400b9e9d6747ff3140f502a21639a94d40b2fff0a952ff31406330da3e3fa94d405dca541c62ff3140658d7a8846a94d4030e01bf972ff31402c4833164da94d40"
+    }
+   ],
+   "overture": [
+    {
+     "id": "8c24da89-50a0-41a5-8e14-f1a553a86075",
+     "version": 1,
+     "subtype": "road",
+     "class": "motorway",
+     "subclass": null,
+     "names": {
+      "primary": "Essingeleden"
+     },
+     "oneway": "forward",
+     "flags": {
+      "is_bridge": [
+       {
+        "between": null
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": null
+      }
+     ],
+     "wkb_hex": "010200000017000000c19547927bff3140ecac7191d6a84d4097a8836165ff3140ed31ec8bdfa84d401178bbb953ff314048307a13e8a84d40f3412a2048ff3140f74c405deea84d40e129e44a3dff3140ff0af4e4f5a84d406e313f3734ff31404223d8b8fea84d404ecf60f82dff3140b5bf588407a94d40497abda02aff314027288fb811a94d40de1fef552bff314010c75fff1aa94d407d676ac82eff31404e0e9f7422a94d40fd61f0d533ff3140df6dde3829a94d40576eb3c23eff3140b0b03b3833a94d400b9e9d6747ff3140f502a21639a94d40b2fff0a952ff31406330da3e3fa94d405dca541c62ff3140658d7a8846a94d4030e01bf972ff31402c4833164da94d4000975bb5c6ff3140ef2fcc5367a94d408db1b8a40f0032402b18f08d7ca94d40b3ae76b92d003240ec23a6fa84a94d40321f10e84c00324083401d458ca94d4030cfefa07e0032401338c8da95a94d40d6f78667ae003240c1aa7af99da94d4059edabbc2e013240e6acf47fb3a94d40"
+    }
+   ]
+  },
+  {
+   "id": "geo-tromso-bridge-own",
+   "kind": "pair",
+   "category": "hard_geography",
+   "place": {
+    "city": "Tromso",
+    "country": "Norway"
+   },
+   "lon": 18.975084,
+   "lat": 69.651939,
+   "why": "Tromso Bridge against its own segment at 69.6 N.",
+   "expected": {
+    "verdict": "match",
+    "stretch": {
+     "way_fraction": [
+      0.0,
+      1.0
+     ],
+     "segment_fraction": [
+      0.012,
+      0.974
+     ]
+    }
+   },
+   "osm": [
+    {
+     "id": "w38705387",
+     "version": 42,
+     "tags": {
+      "highway": "primary",
+      "name": "Tromsøbrua",
+      "bridge": "yes",
+      "layer": "1"
+     },
+     "wkb_hex": "010200000019000000b09a9dfb61fc3240cd3571178669514065cd7e935cfc3240735a01cf87695140b03500c056fc3240d78f036589695140c5a464de4ffc3240f4e791f58a69514088a5dcd847fc32401d6107848c695140ab86b3113efc32401684f23e8e6951408c3045b934fc32405d4425bf8f6951405ca32fce29fc32405006fd3b91695140af9811de1efc3240b5f6e39b92695140090fe4ea11fc32409692e52494695140411768d201fc3240ef8ff7aa95695140e3a194b5f2fb3240e83fb50b9769514039c3c36ae2fb324035d7c45d98695140824aa654d3fb32401d0588829969514044e68013c0fb32406f8a7db89a695140abed26f8a6fb3240c26b97369c695140f3a1557776fb3240384e0af39e695140e36f7b82c4fa3240f75388eca869514049ff81284efa32407d64ce8eaf695140b57867a329f93240c23577f4bf6951401484e11236f832404f6331a0cd695140e719fb928df7324021ee450fd7695140b385d6790af732400b20216fde69514000112c58f4f63240f980e5addf695140e1babdffeaf63240e1df5630e0695140"
+    }
+   ],
+   "overture": [
+    {
+     "id": "c7f2fa66-9e80-466c-b6e2-f6b9616848de",
+     "version": 3,
+     "subtype": "road",
+     "class": "primary",
+     "subclass": null,
+     "names": {
+      "primary": "Tromsøbrua"
+     },
+     "oneway": null,
+     "flags": {
+      "is_bridge": [
+       {
+        "between": [
+         0.0123,
+         0.9737
+        ]
+       }
+      ],
+      "is_tunnel": []
+     },
+     "level_rules": [
+      {
+       "value": 1,
+       "between": [
+        0.0123,
+        0.9737
+       ]
+      }
+     ],
+     "wkb_hex": "01020000001e000000e9b413ca67fc3240cec87b30846951403259dc7f64fc32402d6f586485695140b09a9dfb61fc3240cd3571178669514065cd7e935cfc3240735a01cf87695140b03500c056fc3240d78f036589695140c5a464de4ffc3240f4e791f58a69514088a5dcd847fc32401d6107848c695140ab86b3113efc32401684f23e8e6951408c3045b934fc32405d4425bf8f6951405ca32fce29fc32405006fd3b91695140af9811de1efc3240b5f6e39b92695140090fe4ea11fc32409692e52494695140411768d201fc3240ef8ff7aa95695140e3a194b5f2fb3240e83fb50b9769514039c3c36ae2fb324035d7c45d98695140824aa654d3fb32401d0588829969514044e68013c0fb32406f8a7db89a695140abed26f8a6fb3240c26b97369c695140f3a1557776fb3240384e0af39e695140e36f7b82c4fa3240f75388eca869514049ff81284efa32407d64ce8eaf695140b57867a329f93240c23577f4bf6951401484e11236f832404f6331a0cd695140e719fb928df7324021ee450fd7695140b385d6790af732400b20216fde69514000112c58f4f63240f980e5addf695140e1babdffeaf63240e1df5630e0695140e3a9471adcf63240573ecbf3e0695140ae23b31fcef6324051f1248ee169514003c9e0cdbff6324063cf4312e2695140"
+    }
+   ]
+  }
+ ]
+}

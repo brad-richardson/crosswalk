@@ -107,6 +107,11 @@ city = "jp_tokyo"
 country = "jp"
 region = "east_asia"
 
+[datasets.jp_sapporo_roads]
+city = "jp_sapporo"
+country = "jp"
+region = "east_asia"
+
 [datasets.ke_kisumu_roads]
 city = "ke_kisumu"
 country = "ke"
