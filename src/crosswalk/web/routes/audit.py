@@ -15,6 +15,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from ...config import FEATURE_CATEGORIES, FEATURE_COLUMNS
+from ...evaluation.holdout import RESERVED_HOLDOUT_DATASETS
 from ...features.semantic import display_name
 from ...labeling.data_store import DataStore
 from ...labeling.feature_store import FeatureStore
@@ -47,7 +48,13 @@ _AUDIT_CACHE_MAX = 8
 
 
 def _load_audit_data(dataset: str) -> dict:
-    """Load and join labels + features + data for a dataset. Cached."""
+    """Load and join labels + features + data for a dataset. Cached.
+
+    A dataset reserved for the next holdout shows nothing: its labels aren't looked at
+    during development.
+    """
+    if dataset in RESERVED_HOLDOUT_DATASETS:
+        return {"pairs": [], "features_df": pd.DataFrame()}
     if dataset in _audit_cache:
         return _audit_cache[dataset]
 
@@ -141,7 +148,7 @@ def _load_audit_data(dataset: str) -> dict:
 
 
 def _list_audit_datasets() -> list[str]:
-    """List datasets that have labels."""
+    """List datasets that have labels, except those reserved for the next holdout."""
     human_dir = LABELS_DIR / "human"
     if not human_dir.exists():
         return []
@@ -150,7 +157,7 @@ def _list_audit_datasets() -> list[str]:
         if partition_dir.is_dir():
             ds = partition_dir.name.split("=")[1]
             csv_path = partition_dir / "data.csv"
-            if csv_path.exists():
+            if csv_path.exists() and ds not in RESERVED_HOLDOUT_DATASETS:
                 datasets.append(ds)
     return datasets
 

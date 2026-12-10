@@ -242,6 +242,17 @@ def generate_agent_test_batch(
             target_names if isinstance(target_names, dict) else None,
         )
 
+    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
+
+    # Datasets reserved for the next holdout never feed LLM-labeler calibration.
+    reserved = sorted(set(datasets or ()) & RESERVED_HOLDOUT_DATASETS)
+    if reserved:
+        console.print(
+            f"[red]Error: {', '.join(reserved)} is reserved for the next holdout; its labels "
+            "can't be used for agent testing[/red]"
+        )
+        raise typer.Exit(1)
+
     # Load human labels
     if not labels_dir.exists():
         console.print(f"[red]Error: Labels directory not found: {labels_dir}[/red]")
@@ -257,7 +268,7 @@ def generate_agent_test_batch(
     all_labels = []
     for f in label_files:
         dataset = f.parent.name.replace("dataset=", "")
-        if datasets and dataset not in datasets:
+        if (datasets and dataset not in datasets) or dataset in RESERVED_HOLDOUT_DATASETS:
             continue
         df = pd.read_csv(f)
         df["dataset"] = dataset

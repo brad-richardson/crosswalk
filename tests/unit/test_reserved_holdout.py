@@ -1,8 +1,10 @@
 """Datasets reserved for the next holdout are never developed on, evaluated or shipped.
 
-Every label tree here is synthetic and lives in tmp_path. The reserved dataset has no real
-labels yet; these tests only check that whatever labels it gets are left out everywhere.
+Most label trees here are synthetic and live in tmp_path. The last test reads the repo's own
+labels: Sapporo's blind labels (2026-12-10) are in labels/human and must never load by default.
 """
+
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -15,6 +17,7 @@ from crosswalk.evaluation.holdout import (
     excluded_datasets,
     holdout_record,
 )
+from crosswalk.labeling.label_store import LabelStore
 from crosswalk.matching.ml import MLMatcher
 
 from .test_dev_holdout_default import FAST_XGB, _load, _trained_datasets
@@ -101,3 +104,46 @@ def test_eval_model_refuses_a_reserved_dataset(labels_dir, tmp_path, fast_xgb):
             ],
         )
         assert result.exit_code == 1 and "reserved for the next holdout" in result.output
+
+
+def test_repo_reserved_labels_are_never_loaded():
+    """The real labels/human holds Sapporo's labels; the default eval frame never loads them."""
+    labels = Path(__file__).parents[2] / "labels"
+    if not (labels / "human" / f"dataset={RESERVED}" / "data.csv").is_file():
+        pytest.skip("no labels for the reserved dataset in this checkout")
+    stored = LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
+    assert len(stored) > 0
+    # --include-holdout keeps it out too (excluded_datasets(True) is checked above); this test
+    # doesn't load the feature-study holdout's labels.
+    kept = LabelStore.load_human_labels(labels / "human", exclude_datasets=excluded_datasets())
+    assert RESERVED not in set(kept["dataset"])
+    frame = load_eval_frame(labels)
+    datasets = set(frame.meta["dataset"])
+    assert RESERVED not in datasets
+    assert "in_thrissur_pmgsy_roads" in datasets
+    assert not datasets & HOLDOUT_DATASETS
+
+
+def test_agent_test_batch_never_samples_reserved(labels_dir, tmp_path):
+    human = labels_dir / "human"
+    result = CliRunner().invoke(
+        app, ["agent", "test-batch", "-l", str(human), "-o", str(tmp_path), "-d", RESERVED]
+    )
+    assert result.exit_code == 1 and "reserved for the next holdout" in result.output
+    # Only the reserved partition left: nothing to sample, even without -d.
+    only = tmp_path / "only"
+    (only / f"dataset={RESERVED}").mkdir(parents=True)
+    (only / f"dataset={RESERVED}" / "data.csv").write_bytes(
+        (human / f"dataset={RESERVED}" / "data.csv").read_bytes()
+    )
+    result = CliRunner().invoke(app, ["agent", "test-batch", "-l", str(only), "-o", str(tmp_path)])
+    assert result.exit_code == 1 and "No labels found" in result.output
+
+
+def test_audit_page_hides_reserved(labels_dir, monkeypatch):
+    from crosswalk.web.routes import audit
+
+    monkeypatch.setattr(audit, "LABELS_DIR", labels_dir)
+    assert RESERVED not in audit._list_audit_datasets()
+    assert set(DEV) <= set(audit._list_audit_datasets())
+    assert audit._load_audit_data(RESERVED)["pairs"] == []
