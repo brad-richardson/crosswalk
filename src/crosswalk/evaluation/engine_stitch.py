@@ -149,7 +149,7 @@ def score(pairs: pd.DataFrame, workers: int) -> pd.DataFrame:
         with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker) as pool:
             parts = list(pool.map(_score_chunk, _chunks(pairs)))
     if not parts:
-        return pd.DataFrame(columns=["id", "base_id", "probability"])
+        raise ValueError("No pairs to score: no road is within the radius of a segment")
     return pd.concat(parts)
 
 
@@ -163,9 +163,10 @@ def _directions(
     if ONEWAY_LR_COLUMN not in frame.columns:
         return None
     values = dict(zip(frame["id"], frame[ONEWAY_LR_COLUMN].to_numpy(), strict=True))
-    low = np.fmin(start.to_numpy(dtype=float), end.to_numpy(dtype=float))
-    high = np.fmax(start.to_numpy(dtype=float), end.to_numpy(dtype=float))
-    low, high = np.nan_to_num(low, nan=0.0), np.nan_to_num(high, nan=1.0)
+    # A missing fraction is the line's start or end, as in pick_links.
+    start_, end_ = start.to_numpy(dtype=float), end.to_numpy(dtype=float)
+    start_, end_ = np.nan_to_num(start_, nan=0.0), np.nan_to_num(end_, nan=1.0)
+    low, high = np.minimum(start_, end_), np.maximum(start_, end_)
     return [
         extract_lr_value(values.get(i), a, b) if values.get(i) is not None else None
         for i, a, b in zip(ids, low, high, strict=True)
@@ -251,15 +252,21 @@ def to_groups(run: EngineRun) -> tuple[pd.DataFrame, list[dict]]:
     likely = scored[scored["probability"].fillna(0.0) >= RECOVERY_MIN_PROBABILITY]
     by_segment: dict[str, list[Any]] = defaultdict(list)
     by_road: dict[str, list[Any]] = defaultdict(list)
-    for row in scored.itertuples(index=False):
+    # Most likely row first, so a pair repeated in the input (duplicate ids) takes the
+    # row pick_links would choose.
+    ordered = scored.sort_values("probability", ascending=False, kind="stable", na_position="last")
+    for row in ordered.itertuples(index=False):
         by_segment[row.base_id].append(row)
         by_road[row.id].append(row)
     likely_pairs = set(zip(likely["base_id"], likely["id"], strict=True))
     road_geometry = dict(zip(run.roads["id"], run.roads.geometry, strict=True))
     segment_geometry = dict(zip(run.segments["id"], run.segments.geometry, strict=True))
-    road_class = dict(zip(run.roads["id"], run.roads.get("class", pd.Series(dtype=object))))
-    segment_class = dict(
-        zip(run.segments["id"], run.segments.get("class", pd.Series(dtype=object)))
+    road_class, segment_class = (
+        {
+            i: (c if isinstance(c, str) else None)  # NaN would be invalid JSON
+            for i, c in zip(frame["id"], frame.get("class", pd.Series(dtype=object)))
+        }
+        for frame in (run.roads, run.segments)
     )
 
     groups: list[dict] = []

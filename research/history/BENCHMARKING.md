@@ -57,7 +57,7 @@ mbench list-tools
 
 Datasets marked `holdout = true` in `mbench/datasets.toml` (`us_frisco_trails`,
 `us_seattle_sidewalks`, `de_berlin_roads`) belong to the feature-study holdout
-([FEATURE_STUDY.md](FEATURE_STUDY.md)), reserved for its stage-4 read. `run-batch`
+([FEATURE_STUDY.md](../../docs/FEATURE_STUDY.md)), reserved for its stage-4 read. `run-batch`
 skips them and says so; `--include-holdout` runs them with a warning, and naming one
 with `--dataset` needs the flag too. `mbench run <tool> <dataset>` still runs one by
 name. mbench doesn't import crosswalk, so a crosswalk test keeps the marks equal to

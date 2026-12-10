@@ -211,7 +211,6 @@ def _stitch_eval(
     """
     from ..evaluation.holdout import HOLDOUT_DATASETS, refuse_holdout_city_overlap
     from ..evaluation.stitch_gate import (
-        GateConfigError,
         evaluate_gate,
         load_engine_settings,
         load_gate_config,
@@ -245,7 +244,7 @@ def _stitch_eval(
         config = read_gate_config()
         engine = load_engine_settings(config)
         floors = load_gate_config(config, strict=True).get(dataset)
-    except (OSError, GateConfigError) as exc:
+    except (OSError, ValueError) as exc:  # GateConfigError and TOMLDecodeError too
         console.print(f"[red]Stitch gate config error: {exc}[/red]")
         raise typer.Exit(1) from exc
 
@@ -258,7 +257,7 @@ def _stitch_eval(
         )
         try:
             run = run_engine(dataset, engine.radius_m, engine.min_probability, workers)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             console.print(f"[red]{exc}[/red]")
             raise typer.Exit(1) from exc
         bridge, groups = to_groups(run)
@@ -317,7 +316,7 @@ def _stitch_eval(
     )
     for labeler, metrics in result.metrics_by_labeler.items():
         console.print(
-            f"  [{labeler}] n={metrics['n']} F1={metrics['f1']:.4f} "
+            f"  {labeler}: n={metrics['n']} F1={metrics['f1']:.4f} "
             f"exact={metrics['exact_match_rate']:.4f}"
         )
 

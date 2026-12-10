@@ -73,3 +73,10 @@ def test_labels_score_against_the_engine_links(run):
     assert result.groups_evaluated == 1
     assert result.f1_filtered == pytest.approx(1.0)
     assert result.exact_match_rate_filtered == pytest.approx(1.0)
+
+
+def test_no_pairs_is_an_error():
+    roads = gpd.GeoDataFrame({"id": ["road-a"]}, geometry=[_line(0, 100, 0)], crs=4326)
+    segments = gpd.GeoDataFrame({"id": ["seg-far"]}, geometry=[_line(0, 100, 900)], crs=4326)
+    with pytest.raises(ValueError, match="No pairs to score"):
+        run_on_networks(roads, segments, radius_m=50.0, min_probability=0.5, workers=1)

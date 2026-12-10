@@ -26,8 +26,12 @@ min_probability = 0.5
 # us_boston_streets baseline (2026-12-10, engine path with the settings above, the
 # shipped spark_model.json, and the 125 stitching labels as rekeyed on 2026-12-09):
 # 118/119 pair labels mapped, 6/6 set labels; filtered edge-F1 0.9057, filtered
-# exact-match 0.5847, 0 sliver-affected. Floors keep the margins of the earlier
-# lab-path gate (2026-07-12: F1 0.9120, exact 0.5714 on the grouping optimizer):
+# exact-match 0.5847, 0 sliver-affected. The earlier lab-path gate (2026-07-12:
+# F1 0.9120, exact 0.5714 on the grouping optimizer, 112/113 pair labels) isn't
+# directly comparable: the label set has changed since, and engine groups include
+# single links with their candidate and rejected pairs, which the lab sidecar leaves
+# out, so labels map differently (`--picker lab` prints lab numbers with the lab
+# mapping). The floors keep that gate's margins:
 # F1 0.9057-0.0820 -> 0.82; exact 0.5847-0.0714 -> 0.51. min_labels_total keeps
 # the earlier ~89% retention (106 of 119) of today's 125 labels -> 111. Set labels
 # are scored (membership/boundary/coverage) but not gated: 6 is too few.
