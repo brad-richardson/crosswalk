@@ -19,7 +19,7 @@ from .alignment import (
     create_subline,
     linestring_alignment,
 )
-from .contract import FEATURE_NAMES
+from .contract import FEATURE_NAMES, PHYSICAL_FEATURE_NAMES
 from .geometry import (
     MAX_DISTANCE_METERS,
     compute_collinear_gap_ratio,
@@ -32,7 +32,13 @@ from .geometry import (
     compute_shape_complexity,
     compute_sinuosity,
 )
-from .names import compute_name_numeric_match, compute_name_similarity, resolve_best_name_variant
+from .names import (
+    as_struct,
+    compute_name_numeric_match,
+    compute_name_similarity,
+    resolve_best_name_variant,
+)
+from .physical import compute_physical_features
 from .road_classes import compute_class_similarity, get_expected_half_width
 
 # At or above this coverage the whole line is compared. It is close to 1 so that ends
@@ -46,16 +52,38 @@ class Roads:
 
     ``names`` holds Overture ``names`` structs, plain strings or None. ``classes`` and
     ``subclasses`` hold Overture road classes and subclasses, or None.
+
+    Physical evidence (``physical``), all optional. The segments' side reads
+    ``road_flags`` and ``level_rules``, Overture's rules with their ``between`` ranges (a
+    missing value means no flag and level 0). The roads' side reads ``bridge``, ``tunnel``
+    and ``layer``, tags of the whole road, and ``physical_domains``, which of the three each
+    road declares. Without a column, the features that need it are NaN.
     """
 
     lines: Sequence[LineString | None]
     names: Sequence[Any] | None = None
     classes: Sequence[str | None] | None = None
     subclasses: Sequence[str | None] | None = None
+    road_flags: Sequence[Any] | None = None
+    level_rules: Sequence[Any] | None = None
+    bridge: Sequence[Any] | None = None
+    tunnel: Sequence[Any] | None = None
+    layer: Sequence[Any] | None = None
+    physical_domains: Sequence[Any] | None = None
 
     def __post_init__(self) -> None:
         """Reject columns of different lengths."""
-        for column in (self.names, self.classes, self.subclasses):
+        for column in (
+            self.names,
+            self.classes,
+            self.subclasses,
+            self.road_flags,
+            self.level_rules,
+            self.bridge,
+            self.tunnel,
+            self.layer,
+            self.physical_domains,
+        ):
             if column is not None and len(column) != len(self.lines):
                 raise ValueError("every column needs one entry per line")
 
@@ -64,12 +92,21 @@ class Roads:
 class PairFeatures:
     """``matrix`` has one row per pair, with columns in ``FEATURE_NAMES`` order.
 
-    A pair with an unusable line (missing, empty, zero length or not a LineString) has no
-    alignment and a row of NaN. Don't score those rows: the model returns a number for them.
+    ``physical`` has the same rows, with columns in ``PHYSICAL_FEATURE_NAMES`` order, and
+    ``model_matrix`` is the two side by side, in ``MODEL_FEATURE_NAMES`` order, as the model
+    reads them. A pair with an unusable line (missing, empty, zero length or not a
+    LineString) has no alignment and a row of NaN. Don't score those rows: the model returns
+    a number for them.
     """
 
     alignments: list[AlignmentResult | None]
     matrix: np.ndarray
+    physical: np.ndarray
+
+    @property
+    def model_matrix(self) -> np.ndarray:
+        """The columns the model reads, in ``MODEL_FEATURE_NAMES`` order."""
+        return np.hstack([self.matrix, self.physical])
 
 
 def compute_features(ref: Roads, target: Roads) -> PairFeatures:
@@ -89,7 +126,7 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
     ref_lines, target_lines = _to_line_array(ref.lines), _to_line_array(target.lines)
     usable = np.flatnonzero(_is_usable(ref_lines) & _is_usable(target_lines))
     if not len(usable):
-        return PairFeatures(alignments, matrix)
+        return PairFeatures(alignments, matrix, np.full((n, len(PHYSICAL_FEATURE_NAMES)), np.nan))
 
     ref_parts, target_parts = np.empty(len(usable), object), np.empty(len(usable), object)
     for k, i in enumerate(usable):
@@ -137,7 +174,16 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
         row |= compute_intersection_overlap_features(ref_lines[i], target_lines[i], alignment)
         row |= _compute_name_features(ref_names[i], target_names[i])
         matrix[i] = [row[name] for name in FEATURE_NAMES]
-    return PairFeatures(alignments, matrix)
+    physical = compute_physical_features(
+        alignments,
+        segment_road_flags=_as_list(ref.road_flags),
+        segment_level_rules=_as_list(ref.level_rules),
+        bridge=_as_list(target.bridge),
+        tunnel=_as_list(target.tunnel),
+        layer=_as_list(target.layer),
+        domains=_as_list(target.physical_domains),
+    )
+    return PairFeatures(alignments, matrix, physical)
 
 
 def extract_aligned_part(line: LineString, start: float, end: float) -> LineString:
@@ -169,6 +215,7 @@ def _compute_name_features(ref_names: Any, target_names: Any) -> dict[str, float
 
 
 def _to_names_struct(names: Any) -> Any:
+    names = as_struct(names)  # a Spark Row, without Arrow
     if isinstance(names, str):
         return {"primary": names}
     # Tables with gaps hold NaN where a name is missing.
@@ -192,15 +239,19 @@ def _is_usable(lines: np.ndarray) -> np.ndarray:
 
 def _to_lists(roads: Roads) -> list[list[Any]]:
     """Return names, classes and subclasses by position, whatever a pandas index says."""
-    lists = []
-    for column in (roads.names, roads.classes, roads.subclasses):
-        if column is None:
-            lists.append([None] * len(roads.lines))
-        elif hasattr(column, "to_pylist"):  # Arrow
-            lists.append(column.to_pylist())
-        else:
-            lists.append(list(column))
-    return lists
+    return [
+        [None] * len(roads.lines) if column is None else _as_list(column)
+        for column in (roads.names, roads.classes, roads.subclasses)
+    ]
+
+
+def _as_list(column: Sequence[Any] | None) -> list[Any] | None:
+    """A column by position, whatever a pandas index says; None stays None."""
+    if column is None:
+        return None
+    if hasattr(column, "to_pylist"):  # Arrow
+        return column.to_pylist()
+    return list(column)
 
 
 def _cap(distance: float) -> float:

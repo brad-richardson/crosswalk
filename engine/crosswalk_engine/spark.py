@@ -5,6 +5,10 @@
 and latitude), and optionally ``names``, ``class`` and ``subclass``, as in ``scoring``.
 ``segments`` may also have Overture's ``subtype``: only ``road`` segments are paired. Without
 it, pass road segments only.
+
+Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
+``level_rules`` on ``segments``; ``bridge``, ``tunnel``, ``layer`` and ``physical_domains``
+on ``roads``.
 """
 
 import json
@@ -27,6 +31,8 @@ SCORE_SCHEMA = (
     "base_start double, base_end double, is_reversed boolean"
 )
 _OPTIONAL_COLUMNS = ("names", "class", "subclass")
+_OPTIONAL_SEGMENT_COLUMNS = ("road_flags", "level_rules")
+_OPTIONAL_ROAD_COLUMNS = ("bridge", "tunnel", "layer", "physical_domains")
 _METRES_PER_DEGREE = 110_500  # Slightly low, so boxes are never too small.
 
 
@@ -54,7 +60,10 @@ def find_nearby_pairs(roads: "DataFrame", segments: "DataFrame", radius_m: float
     return (
         boxes.alias("road")
         .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
-        .select(*_select_side(roads, "road", ""), *_select_side(segments, "segment", "base_"))
+        .select(
+            *_select_side(roads, "road", "", _OPTIONAL_ROAD_COLUMNS),
+            *_select_side(segments, "segment", "base_", _OPTIONAL_SEGMENT_COLUMNS),
+        )
     )
 
 
@@ -75,13 +84,13 @@ def _load_model(model_json: str, manifest_json: str) -> MatchModel:
     return MatchModel.load(model_json.encode(), json.loads(manifest_json))
 
 
-def _select_side(table: "DataFrame", alias: str, prefix: str) -> list:
+def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]) -> list:
     return [
         F.col(f"{alias}.id").cast("string").alias(f"{prefix}id"),
         F.expr(f"ST_AsBinary({alias}.geometry)").alias(f"{prefix}geometry"),
         *(
             F.col(f"{alias}.{column}").alias(f"{prefix}{column}")
-            for column in _OPTIONAL_COLUMNS
+            for column in (*_OPTIONAL_COLUMNS, *physical)
             if column in table.columns
         ),
     ]

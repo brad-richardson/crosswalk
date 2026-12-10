@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import FEATURE_NAMES, MODEL_FEATURE_NAMES
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
@@ -43,7 +43,7 @@ class TestModel:
         np.testing.assert_array_equal(model.calibrate(raw), expected)
 
     def test_rows_without_features_are_not_scored(self, model):
-        matrix = np.zeros((3, len(FEATURE_NAMES)))
+        matrix = np.zeros((3, len(MODEL_FEATURE_NAMES)))
         matrix[1] = np.nan
         matrix[2, 5] = np.nan
         assert np.isnan(model.calibrate(model.predict_raw_scores(matrix))).tolist() == [0, 1, 0]
@@ -60,6 +60,60 @@ class TestModel:
         model_json = json.loads(spark_model_json()) | {"version": version}
         with pytest.raises(ValueError, match="can't safely read"):
             MatchModel.load(json.dumps(model_json).encode(), spark_manifest())
+
+    def test_rejects_another_feature_version(self):
+        manifest = spark_manifest() | {"feature_version": "2000-01-01.1"}
+        with pytest.raises(ValueError, match="feature version"):
+            MatchModel.load(spark_model_json().encode(), manifest)
+
+
+class _Row(tuple):
+    """Stands in for a Spark Row, which toPandas returns for structs without Arrow."""
+
+    def __new__(cls, **fields):
+        row = super().__new__(cls, fields.values())
+        row._fields = fields
+        return row
+
+    def asDict(self, recursive=False):  # noqa: N802
+        def plain(value):
+            if recursive and isinstance(value, _Row):
+                return value.asDict(True)
+            if recursive and isinstance(value, list):
+                return [plain(v) for v in value]
+            return value
+
+        return {k: plain(v) for k, v in self._fields.items()}
+
+
+class TestSparkRows:
+    def test_names_as_rows_score_like_dicts(self, model):
+        names = {"primary": "中央大街", "common": {"en": "Main Street"}}
+        as_dict = _pairs([ROAD], [ROAD], names=["Main St"], base_names=[names])
+        as_row = _pairs([ROAD], [ROAD], names=["Main St"], base_names=[_Row(**names)])
+        pd.testing.assert_frame_equal(score_pairs(as_dict, model), score_pairs(as_row, model))
+
+    def test_physical_rules_as_rows(self):
+        from crosswalk_engine.scoring import pair_features
+
+        columns = {"bridge": ["yes"], "layer": ["1"], "physical_domains": [["bridge", "layer"]]}
+        as_dict = _pairs(
+            [ROAD],
+            [ROAD],
+            base_road_flags=[[{"values": ["is_bridge"], "between": [0.0, 0.5]}]],
+            base_level_rules=[[{"value": 1, "between": None}]],
+            **columns,
+        )
+        as_row = _pairs(
+            [ROAD],
+            [ROAD],
+            base_road_flags=[[_Row(values=["is_bridge"], between=[0.0, 0.5])]],
+            base_level_rules=[[_Row(value=1, between=None)]],
+            **columns,
+        )
+        expected = pair_features(as_dict).physical
+        assert not np.isnan(expected[0, [0, 2, 3]]).any()
+        np.testing.assert_array_equal(pair_features(as_row).physical, expected)
 
 
 class TestProjection:
@@ -116,6 +170,41 @@ class TestScorePairs:
         bare = score_pairs(_pairs(roads, segments), model)
         empty = {f"{p}{c}": None for p in ("", "base_") for c in ("names", "class", "subclass")}
         pd.testing.assert_frame_equal(bare, score_pairs(_pairs(roads, segments, **empty), model))
+
+    def test_physical_columns_without_a_declaration_change_nothing(self, model):
+        """A table with the physical columns but no declared domain scores as one without."""
+        roads, segments = [ROAD, ROAD], [ROAD, ROAD]
+        bare = score_pairs(_pairs(roads, segments), model)
+        undeclared = {
+            "bridge": ["yes", None],
+            "tunnel": [None, "yes"],
+            "layer": ["1", "-1"],
+            "physical_domains": [None, ""],
+            "base_road_flags": [[{"values": ["is_bridge"], "between": None}], None],
+            "base_level_rules": [[{"value": 1, "between": None}], None],
+        }
+        pd.testing.assert_frame_equal(
+            bare, score_pairs(_pairs(roads, segments, **undeclared), model)
+        )
+
+    def test_physical_columns_reach_the_model(self, model, monkeypatch):
+        seen = {}
+        monkeypatch.setattr(
+            MatchModel, "predict_raw_scores", lambda self, m: seen.update(m=m) or np.zeros(len(m))
+        )
+        pairs = _pairs(
+            [ROAD, ROAD],
+            [ROAD, ROAD],
+            bridge=["yes", None],
+            layer=["1", None],
+            physical_domains=[["bridge", "tunnel", "layer"], "bridge,tunnel,layer"],
+            base_road_flags=[None, None],
+            base_level_rules=[None, None],
+        )
+        score_pairs(pairs, model)
+        physical = seen["m"][:, len(FEATURE_NAMES) :]
+        # A bridge at layer 1 over a ground street disagrees everywhere; the ground way agrees.
+        assert physical.tolist() == [[1.0, 0.0, 1.0, 0.5], [0.0, 0.0, 0.0, 0.0]]
 
     def test_names_reach_the_right_side(self, model, monkeypatch):
         seen = {}

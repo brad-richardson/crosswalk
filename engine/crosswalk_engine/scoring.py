@@ -15,6 +15,25 @@ segment:
                                        pass road segments only
 =====================================  =====================================================
 
+Optional physical evidence: whether the two are on the same deck. It is compared over the
+stretch where they overlap only (``physical``), and only for roads that declare it:
+
+=====================================  =====================================================
+``base_road_flags``                    The segment's Overture ``road_flags`` (``values`` and
+                                       ``between``). Missing means no flag
+``base_level_rules``                   The segment's Overture ``level_rules`` (``value`` and
+                                       ``between``). Missing means level 0
+``physical_domains``                   What the road declares: a list of ``bridge``,
+                                       ``tunnel`` and ``layer``, or one string of them
+                                       separated by commas. OSM ways declare all three.
+                                       Missing or empty: no physical features for that pair
+``bridge``, ``tunnel``                 The road's tags, for the whole road. Any value but
+                                       ``no`` (or false) is a bridge or tunnel; missing is not
+``layer``                              The road's layer, for the whole road. Missing is 0
+=====================================  =====================================================
+
+Without these columns every pair scores on geometry, names and classes alone, as before.
+
 The output has the same rows in the same order. Every value but the ids is missing for a pair
 that can't be compared, because a line is missing, broken, empty, of zero length or not a
 LineString, or because the segment's subtype is given and isn't ``road`` (rail and water):
@@ -36,7 +55,7 @@ import pandas as pd
 import shapely
 
 from .contract import ROAD_SUBTYPE
-from .features import Roads, compute_features
+from .features import PairFeatures, Roads, compute_features
 from .model import MatchModel
 from .projection import project_pairs_to_metres
 
@@ -47,15 +66,7 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
     Raises:
         ValueError: If any coordinate isn't a longitude and latitude in degrees.
     """
-    target_lines = _read_lines(pairs["geometry"])
-    ref_lines = _read_lines(pairs["base_geometry"])
-    if "base_subtype" in pairs:
-        subtype = pairs["base_subtype"]
-        ref_lines[(subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)] = None
-    ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
-    result = compute_features(
-        _build_roads(pairs, ref_lines, "base_"), _build_roads(pairs, target_lines, "")
-    )
+    result = pair_features(pairs)
     overlaps = np.full((len(pairs), 4), np.nan)
     is_reversed = pd.array([None] * len(pairs), dtype="boolean")
     for i, alignment in enumerate(result.alignments):
@@ -71,7 +82,7 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
         {
             "id": pairs["id"],
             "base_id": pairs["base_id"],
-            "probability": model.calibrate(model.predict_raw_scores(result.matrix)),
+            "probability": model.calibrate(model.predict_raw_scores(result.model_matrix)),
             "start": overlaps[:, 0],
             "end": overlaps[:, 1],
             "base_start": overlaps[:, 2],
@@ -82,6 +93,28 @@ def score_pairs(pairs: pd.DataFrame, model: MatchModel) -> pd.DataFrame:
     )
 
 
+def pair_features(pairs: pd.DataFrame) -> PairFeatures:
+    """Project each pair to metres and compute its features: ``score_pairs`` without the model.
+
+    Takes the same table as ``score_pairs``.
+    """
+    target_lines = _read_lines(pairs["geometry"])
+    ref_lines = _read_lines(pairs["base_geometry"])
+    if "base_subtype" in pairs:
+        subtype = pairs["base_subtype"]
+        ref_lines[(subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)] = None
+    ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
+    return compute_features(
+        _build_roads(pairs, ref_lines, "base_", _SEGMENT_PHYSICAL),
+        _build_roads(pairs, target_lines, "", _ROAD_PHYSICAL),
+    )
+
+
+# Physical columns each side reads, as named in ``Roads``.
+_SEGMENT_PHYSICAL = ("road_flags", "level_rules")
+_ROAD_PHYSICAL = ("bridge", "tunnel", "layer", "physical_domains")
+
+
 def _read_lines(wkb: pd.Series) -> np.ndarray:
     """Parse WKB, with None for anything unreadable."""
     values = wkb.to_numpy(dtype=object, na_value=None)
@@ -90,6 +123,14 @@ def _read_lines(wkb: pd.Series) -> np.ndarray:
     return shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
 
 
-def _build_roads(pairs: pd.DataFrame, lines: np.ndarray, prefix: str) -> Roads:
-    columns = (f"{prefix}{name}" for name in ("names", "class", "subclass"))
-    return Roads(lines, *(pairs[c].to_list() if c in pairs else None for c in columns))
+def _build_roads(
+    pairs: pd.DataFrame, lines: np.ndarray, prefix: str, physical: tuple[str, ...]
+) -> Roads:
+    def column(name: str):
+        return pairs[f"{prefix}{name}"].to_list() if f"{prefix}{name}" in pairs else None
+
+    return Roads(
+        lines,
+        *(column(name) for name in ("names", "class", "subclass")),
+        **{name: column(name) for name in physical},
+    )

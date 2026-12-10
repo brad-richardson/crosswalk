@@ -10,7 +10,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from crosswalk_engine.contract import FEATURE_NAMES
+from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 
 ENGINE = Path(__file__).parents[2] / "engine"
 MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
@@ -18,7 +18,7 @@ MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
 
 def test_contract_matches_the_shipped_model():
     manifest = json.loads((files("crosswalk") / "_model" / "spark_manifest.json").read_text())
-    assert list(FEATURE_NAMES) == manifest["features"]
+    assert list(MODEL_FEATURE_NAMES) == manifest["features"]
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)

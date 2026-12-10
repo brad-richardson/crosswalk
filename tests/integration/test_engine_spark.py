@@ -77,6 +77,37 @@ def test_pairs_only_road_segments(sedona):  # noqa: F811
     assert sorted(row["base_id"] for row in pairs.collect()) == ["road", "x"]
 
 
+def test_physical_columns_reach_the_workers(sedona, model_files):  # noqa: F811
+    """Overture's rules and the road's tags and domains travel with the pairs and are used."""
+    from crosswalk_engine.scoring import pair_features
+
+    road = "LINESTRING (25 70.00001, 25.003 70.00001)"
+    roads = _create_roads(sedona, [("road", road, None, None, "primary", None)]).selectExpr(
+        "*",
+        "'yes' AS bridge",
+        "CAST(NULL AS string) AS tunnel",
+        "'1' AS layer",
+        "array('bridge', 'tunnel', 'layer') AS physical_domains",
+    )
+    segments = _create_roads(
+        sedona, [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
+    ).selectExpr(
+        "*",
+        "array(named_struct('values', array('is_bridge'), 'between', array(0.0D, 0.5D)))"
+        " AS road_flags",
+        "array(named_struct('value', 1, 'between', CAST(NULL AS array<double>))) AS level_rules",
+    )
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    assert {"bridge", "tunnel", "layer", "physical_domains"} <= set(pairs.columns)
+    assert {"base_road_flags", "base_level_rules"} <= set(pairs.columns)
+    for arrow in ("true", "false"):  # without Arrow, structs arrive as Rows
+        sedona.conf.set("spark.sql.execution.arrow.pyspark.enabled", arrow)
+        physical = pair_features(pairs.toPandas()).physical
+        assert physical.tolist() == [[0.5, 0.0, 0.0, 0.0]], arrow
+    (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
+    assert score["probability"] == score["probability"]  # scored
+
+
 @pytest.mark.parametrize("latitude", [70, -70])
 def test_radius_is_in_metres_on_every_side(sedona, latitude):  # noqa: F811
     metre = 1 / 111_400
