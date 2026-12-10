@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -67,7 +68,7 @@ def _labeled_at(row: pd.Series) -> str | None:
 
 def _valid_timestamp(text: str) -> bool:
     try:
-        return pd.Timestamp(text).tzinfo is not None
+        return datetime.fromisoformat(text).tzinfo is not None
     except ValueError:
         return False
 
@@ -108,7 +109,11 @@ def _plan(ledger: pd.DataFrame, labels_dir: Path) -> dict[str, list[tuple[int, p
                 problems.append(f"{lid}: {len(hits)} rows in {dataset}")
                 continue
             current = stored.loc[hits[0]]
-            if current["label"] == row["new_label"] and current["session_id"] == row["session_id"]:
+            if (
+                current["label"] == row["new_label"]
+                and current["session_id"] == row["session_id"]
+                and _labeled_at(row) in (None, current["labeled_at"])
+            ):
                 continue  # already applied
             if current["label"] != row["old_label"]:
                 problems.append(f"{lid}: stored {current['label']}, ledger says {row['old_label']}")

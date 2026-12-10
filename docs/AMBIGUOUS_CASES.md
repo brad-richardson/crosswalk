@@ -118,7 +118,7 @@ Brad kept two overlaps under 5 m as matches, both between footpaths. One reason 
 | 2026-12-08 | How much coverage saves a link under 5 m | 10%, then 20% was considered | 50%, or 10% between foot and cycle ways |
 | 2026-12-08 | How far apart the same junction may be (case 1) | 20 m | 10 m |
 | 2026-12-08 | Two city lines along one road (case 9) | Link only the better one | Link both |
-| 2026-12-09 | 31 short pieces labelled `match`, mostly inside junctions (cases 1, 3 and 4) | All match | 26 no match at first look and 3 after a closer one; 2 stay match |
+| 2026-12-09 | 31 short pieces labelled `match`, mostly inside junctions (cases 1, 3 and 4) | All match | 26 no match at first look and 3 after a closer one; 2 stay match (labels not changed yet: pending a later audit) |
 | 2026-12-10 | 94 human pair labels an LLM audit of 264 flagged as likely wrong, mostly where the model disagreed with the label; MI-1 to MI-4 clarified the same day | 86 match, 8 no match | 81 match → no match, 6 no match → match, 7 confirmed |
 
 Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The 2026-12-10 audit's changes are in `labels/corrections/2026-12-10_audit.csv` (confirmations in `2026-12-10_audit_confirmed.csv`), applied and retrained on the same day. Of the 2026-12-07 review's 59 no matches, 52 were applied on 2026-12-10 through `labels/corrections/2026-12-07_short_overlap.csv`; the other 7 were already corrected by the audit (`2026-12-07_short_overlap_confirmed.csv`). The 140 labels the same-junction rule picked on 2026-12-08 and 2026-12-09 (draft #507, not merged) keep their labels until a later audit, listed in `labels/corrections/pending/short_overlap_rule_2026-12-08.csv`.
