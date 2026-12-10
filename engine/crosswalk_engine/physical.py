@@ -22,6 +22,7 @@ presence (40 of 43 newly missed matches had all four deltas at 0), so other sour
 ``physical_domains`` empty (decided 2026-12-10; engine README).
 """
 
+import functools
 import json
 import math
 import sys
@@ -89,13 +90,17 @@ def layer_value(value: Any) -> int:
 def segment_flag_ranges(road_flags: Any) -> list[tuple[float, float, frozenset[str]]]:
     """Overture ``road_flags`` as ranges covering the whole segment, gaps meaning no flag.
 
-    Where rules overlap, the earlier rule wins, as in crosswalk's Overture reader.
+    Flags add up: where rules overlap, the stretch has the flags of all of them, so a bridge
+    rule isn't lost under an overlapping rule with another flag.
     """
-    return _ranges(road_flags, frozenset(), _rule_flags)
+    return _ranges(road_flags, frozenset(), _rule_flags, combine=frozenset.union)
 
 
 def segment_level_ranges(level_rules: Any) -> list[tuple[float, float, int]]:
-    """Overture ``level_rules`` as ranges covering the whole segment, gaps meaning level 0."""
+    """Overture ``level_rules`` as ranges covering the whole segment, gaps meaning level 0.
+
+    A stretch has one level: where rules overlap, the earlier rule wins.
+    """
     return _ranges(level_rules, 0, _rule_level)
 
 
@@ -151,8 +156,12 @@ def compute_physical_features(
     return out
 
 
-def _ranges(rules: Any, default: Any, extract) -> list[tuple[float, float, Any]]:
-    """Disjoint ranges over [0, 1]: earlier rules win, gaps get ``default``."""
+def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float, float, Any]]:
+    """Disjoint ranges over [0, 1], gaps getting ``default``.
+
+    Where rules overlap, ``combine`` merges their values (in rule order); without it the
+    earlier rule wins.
+    """
     if isinstance(rules, (str, bytes)):  # rules stored as JSON text
         try:
             rules = json.loads(rules)
@@ -161,7 +170,7 @@ def _ranges(rules: Any, default: Any, extract) -> list[tuple[float, float, Any]]
         if rules is not None and not isinstance(rules, list):
             raise ValueError(f"Overture rules must be a list, got {type(rules).__name__}")
     found = []
-    for priority, rule in enumerate(map(as_struct, _plain_list(rules))):
+    for rule in map(as_struct, _plain_list(rules)):
         if not isinstance(rule, Mapping):
             continue
         value = extract(rule)
@@ -173,14 +182,19 @@ def _ranges(rules: Any, default: Any, extract) -> list[tuple[float, float, Any]]
         # A missing end is open: the rule runs to that end of the segment.
         start = 0.0 if _missing(between[0]) else float(between[0])
         end = 1.0 if _missing(between[1]) else float(between[1])
-        found.append((start, end, value, priority))
+        found.append((start, end, value))
     if not found:
         return [(0.0, 1.0, default)]
     cuts = sorted({0.0, 1.0, *(r[0] for r in found), *(r[1] for r in found)})
     pieces: list[tuple[float, float, Any]] = []
     for start, end in zip(cuts, cuts[1:], strict=False):
-        covering = [(p, v) for s, e, v, p in found if s <= start and end <= e]
-        value = min(covering, key=lambda c: c[0])[1] if covering else default
+        covering = [v for s, e, v in found if s <= start and end <= e]  # in rule order
+        if not covering:
+            value = default
+        elif combine is None:
+            value = covering[0]
+        else:
+            value = functools.reduce(combine, covering)
         if pieces and pieces[-1][2] == value:
             pieces[-1] = (pieces[-1][0], end, value)
         else:

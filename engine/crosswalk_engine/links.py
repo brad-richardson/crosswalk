@@ -80,6 +80,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString
 
 from .contract import ROAD_SUBTYPE
+from .ids import check_one_line_per_id
 from .projection import project_area_to_metres
 
 # Rule 1: a junction sliver covers less than this fraction of both lines, and less than
@@ -229,14 +230,14 @@ def pick_links(
     ):
         pair_ids = pairs[f"{prefix}id"]
         pair_classes = pairs.get(f"{prefix}class")
-        _check_one_line_per_id(pair_ids, lines, "pairs")
+        check_one_line_per_id(pair_ids, lines, "pairs")
         if table is None:
             ids, classes = pair_ids, pair_classes
         else:
             ids, table_lines = table["id"], _read_lines(table["geometry"])
-            _check_one_line_per_id(ids, table_lines, name)
+            check_one_line_per_id(ids, table_lines, name)
             _check_ids_found(pair_ids, ids, name)
-            _check_one_line_per_id(
+            check_one_line_per_id(
                 pd.concat([ids, pair_ids], ignore_index=True),
                 np.concatenate([table_lines, lines]),
                 f"pairs and {name}",
@@ -337,23 +338,6 @@ def _check_output_columns(pairs: pd.DataFrame, keep_dropped: bool) -> None:
 def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
     """Segments whose subtype is given and isn't a road (see ``contract.ROAD_SUBTYPE``)."""
     return (subtypes.notna() & (subtypes != ROAD_SUBTYPE)).to_numpy(dtype=bool)
-
-
-def _check_one_line_per_id(ids: pd.Series, lines: np.ndarray, name: str) -> None:
-    """Refuse an id given with two different lines: the spans would refer to either."""
-    ids = pd.Series(ids.to_numpy(dtype=object))
-    readable = ~shapely.is_missing(lines) & ids.notna().to_numpy()
-    if not ids[readable].duplicated().any():
-        return
-    codes, _ = pd.factorize(ids[readable])
-    _, first = np.unique(codes, return_index=True)
-    usable = lines[readable]
-    same = shapely.equals_exact(usable, usable[first[codes]], tolerance=0.0)
-    if not same.all():
-        example = ids[readable].iloc[int(np.argmin(same))]
-        raise ValueError(
-            f"{name} give the id {example!r} two different lines; give each line its own id"
-        )
 
 
 def _check_ids_found(pair_ids: pd.Series, ids: pd.Series, name: str) -> None:

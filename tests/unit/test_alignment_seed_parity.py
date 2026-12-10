@@ -38,6 +38,8 @@ from crosswalk_engine.alignment import (
     _find_agreeing_stretch,
     _find_best_alignment_numba,
     _get_score_numba,
+    _interpolate_along_line,
+    _nearest_along_line,
     _tighten_junction_overlap,
     linestring_alignment,
     prepare_line_data,
@@ -77,6 +79,7 @@ def _old_linestring_alignment(
     )
 
     midpoint_seed = proj_mid - target_length / 2.0
+    ref_mid_x, ref_mid_y = _interpolate_along_line(ref_coords, ref_distances, ref_length / 2.0)
 
     def _best_offset_with_endpoint_seeds(tgt_coords, tgt_distances, endpoint_seed_candidates):
         mp_score = _get_score_numba(
@@ -118,6 +121,23 @@ def _old_linestring_alignment(
             refinement_steps,
             midpoint_seed,
         )
+
+        # 2026-12-10.2 also searches from where the reference's midpoint lies on the target,
+        # in the live code and here alike; it doesn't touch the seeds under test.
+        ref_at, _ = _nearest_along_line(ref_mid_x, ref_mid_y, tgt_coords, tgt_distances)
+        rm_offset, rm_score = _find_best_alignment_numba(
+            ref_coords,
+            ref_distances,
+            ref_length,
+            tgt_coords,
+            tgt_distances,
+            target_length,
+            grid_samples,
+            refinement_steps,
+            ref_length / 2.0 - ref_at,
+        )
+        if rm_score > best_score:
+            best_offset, best_score = rm_offset, rm_score
 
         if best_ep_seed is not None:
             ep_offset, ep_score = _find_best_alignment_numba(
