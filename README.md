@@ -71,12 +71,12 @@ Matching is constrained by the segment's role in the network.
 | Road vs crosswalk at intersection | No Match | Different roles: ALONG vs ACROSS |
 | Crosswalk meets sidewalk at a corner | No Match | They share only the corner; a crosswalk-tagged line lying on a sidewalk-tagged one for most of its length is a match |
 | Short overlap at intersection | Match, except the next row | Same traveled way. The link step usually drops it when it covers under half of each line (a tenth for two foot or cycle ways) and under 5 m ([details](docs/ARCHITECTURE.md#short-links)) |
-| Overlap only because the same junction, split point or road end is drawn a few metres apart | No Match when under 10 m and under half of both lines | The two lines are consecutive pieces; an overlap covering more than half of either line is not this case |
+| Overlap at a junction, split point or road end where each line has another counterpart that carries it on past the overlap | No Match | Consecutive pieces each have their own match. Under 10 m and under half of both lines only raises the question; where one line has no other counterpart, it is a match only if the roles agree, the lines are in the same place and the overlap is that line's largest share; a piece straddling a single node matches its clearly larger share, and neither when near-even ([MI-3](docs/MATCHING_MERGING_RULES.md#shift-overlaps-mi-3)) |
 | Short colinear overlap near node | Match | Same traveled way for that subsegment; the same short-link rule applies to the link |
 
 ### Intersection Rule
 
-Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, the pair is labelled a match regardless of length, except for the shifted junction above. That is a labelling rule. The links crosswalk outputs lean the other way: a wrong link costs more than a lost one, so the link step drops short pieces (the rule in the table above) rather than keep them for a later stage.
+Never match different roles based on overlap alone (e.g., crosswalk overlapping a road is still No Match). For same-role overlaps near intersections: if any subsegment represents the same physical traveled way, the pair is labelled a match regardless of length, except for the shift overlap above. That is a labelling rule. The links crosswalk outputs lean the other way: a wrong link costs more than a lost one, so the link step drops short pieces (the rule in the table above) rather than keep them for a later stage.
 
 ### M:N Matching
 
