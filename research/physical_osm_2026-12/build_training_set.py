@@ -4,8 +4,10 @@ Arm C of this study, productionized: the new drift-style pairs and the source-li
 become training rows of the engine model, and the committed OSM-drift examples
 (``labels/auto/osm_drift``) get their physical values. Every feature is recomputed here
 with the engine itself (``crosswalk_engine.features.compute_features`` with the physical
-inputs), and checked against the study's own values: the 34 must be equal, the 4 physical
-deltas equal to 1e-9.
+inputs). At the study's feature version they must equal the study's own values (the 34
+exactly, the 4 physical deltas to 1e-9); after a FEATURE_VERSION bump the differences are
+only reported. The committed drift examples' 34 must equal theirs in labels/auto/osm_drift
+either way, so refresh those first (research/osm_drift_examples_2026-12/refresh_features.py).
 
 Usage: build_training_set.py <data dir of run_all.sh> <labels dir> [workers]
 Writes <labels dir>/auto/osm_physical/{data.parquet,drift_examples.parquet}.
@@ -27,6 +29,7 @@ from joblib import Parallel, delayed
 from crosswalk.config import FEATURE_VERSION
 
 PHYS = list(PHYSICAL_FEATURE_NAMES)
+STUDY_FEATURE_VERSION = "2026-12-06.1"  # the version run_all.sh computed the study's values at
 OSM_DOMAINS = list(PHYSICAL_DOMAINS)
 
 
@@ -85,7 +88,8 @@ def check(name: str, study: pd.DataFrame, ours: pd.DataFrame) -> None:
         same = np.isclose(a, b, rtol=0, atol=tol, equal_nan=True) | (a == b)
         bad = ~same.all(axis=1)
         print(f"{name}: {len(a) - bad.sum()}/{len(a)} rows equal on {len(cols)} columns")
-        assert not bad.any(), study.loc[bad, cols].head()
+        if FEATURE_VERSION == STUDY_FEATURE_VERSION:
+            assert not bad.any(), study.loc[bad, cols].head()
 
 
 def main() -> None:
