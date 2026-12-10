@@ -15,6 +15,7 @@ import pandas as pd
 from loguru import logger
 
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION
+from ..evaluation.holdout import LabelPurpose, reader_exclusions
 
 # Default directory for feature storage
 DEFAULT_FEATURES_DIR = Path("labels/features")
@@ -275,6 +276,10 @@ class FeatureStore:
         features_dir: Path = DEFAULT_FEATURES_DIR,
         skip_errors: bool = True,
         required_datasets: Collection[str] | None = None,
+        exclude_datasets: Collection[str] | None = None,
+        *,
+        purpose: LabelPurpose = "development",
+        include_holdout: bool = False,
     ) -> pd.DataFrame:
         """Load all feature partitions.
 
@@ -289,6 +294,11 @@ class FeatureStore:
             required_datasets: If provided, load only these dataset partitions.
                 In strict mode every requested partition must exist and load;
                 unrelated archival/orphan directories are ignored.
+            exclude_datasets: Dataset partitions to ignore.
+            purpose: Why the features are read; the default, ``"development"``, leaves
+                out the feature-study holdout and the reserved datasets (see
+                ``crosswalk.evaluation.holdout.label_exclusions``).
+            include_holdout: With ``"development"``, keep the feature-study holdout.
 
         Returns:
             DataFrame with all features and 'dataset' column
@@ -302,6 +312,12 @@ class FeatureStore:
             return pd.DataFrame(columns=columns)
 
         dfs = []
+        excluded = reader_exclusions(
+            purpose=purpose,
+            include_holdout=include_holdout,
+            required_datasets=required_datasets,
+            exclude_datasets=exclude_datasets,
+        )
 
         if required_datasets is None:
             partition_dirs = sorted(features_dir.glob("dataset=*"), key=lambda path: path.name)
@@ -318,6 +334,8 @@ class FeatureStore:
                     )
                 continue
             dataset_id = partition_dir.name.removeprefix("dataset=")
+            if dataset_id in excluded:
+                continue
             parquet_path = partition_dir / "data.parquet"
             if not parquet_path.exists():
                 if skip_errors:

@@ -20,15 +20,25 @@ current holdout is shipped after it is measured; a reserved dataset has not been
 out until they are promoted into ``HOLDOUT_REGIONS`` (and ``docs/FEATURE_STUDY.md``) by
 hand; there is no flag for them.
 
+Label readers enforce this by default. The bulk loaders (``LabelStore.load_all``,
+``load_human_labels``, ``load_agent_labels``, ``FeatureStore.load_all``,
+``StitchingLabelStore.load_all``) and :func:`label_partitions` take a ``purpose``
+(:data:`LabelPurpose`) and leave out :func:`label_exclusions` for it: ``"development"`` (the
+default) drops the holdout and the reserved datasets, ``include_holdout=True`` brings the
+holdout back, ``"ship"`` drops only the reserved datasets, and only the whole-set mechanics
+(``"backfill"``, ``"snapshot"``, ``"label_maintenance"``) read every partition.
+``tests/unit/test_holdout_readers.py`` fails on any other way of reading ``labels/`` and on
+any opt-in that isn't in its reviewed allowlist.
+
 Nothing here keeps a holdout verdict: :func:`holdout_label_rows` only counts CSV records.
 """
 
 from __future__ import annotations
 
 import csv
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 #: Holdout region (a city or natural area) -> its datasets, as frozen on 2026-12-06.
 HOLDOUT_REGIONS: dict[str, tuple[str, ...]] = {
@@ -60,6 +70,120 @@ def excluded_datasets(include_holdout: bool = False) -> frozenset[str]:
     return HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
 
 
+#: Why a reader loads labels. ``"development"`` (every reader's default) is evaluation,
+#: training, tuning, analysis, agent batches and review pages; ``"ship"`` is the refit of a
+#: shipped model (``train --ship``, ``export-spark-model --ship``), which uses the holdout
+#: after it is measured; ``"backfill"``, ``"snapshot"`` and ``"label_maintenance"`` (label
+#: import, corrections, rekeys and migrations) are the whole-set mechanics, the only readers
+#: that see the reserved datasets.
+LabelPurpose = Literal["development", "ship", "backfill", "snapshot", "label_maintenance"]
+
+#: Purposes that read every partition, the reserved datasets included. None of them shows,
+#: trains on or scores a verdict.
+WHOLE_SET_PURPOSES: frozenset[str] = frozenset({"backfill", "snapshot", "label_maintenance"})
+
+
+def label_exclusions(
+    purpose: LabelPurpose = "development", include_holdout: bool = False
+) -> frozenset[str]:
+    """Datasets a label reader with this ``purpose`` leaves out.
+
+    ``include_holdout`` applies to ``"development"`` only (an explicit ``--include-holdout``
+    run); the other purposes refuse it, so it can't be read as a second opt-in.
+    """
+    if include_holdout and purpose != "development":
+        raise ValueError(f"include_holdout applies to purpose='development' only, not {purpose!r}")
+    if purpose == "development":
+        return excluded_datasets(include_holdout)
+    if purpose == "ship":
+        return RESERVED_HOLDOUT_DATASETS
+    if purpose in WHOLE_SET_PURPOSES:
+        return frozenset()
+    raise ValueError(f"Unknown label purpose {purpose!r}; expected one of {LabelPurpose}")
+
+
+def refuse_excluded(
+    datasets: Iterable[str],
+    *,
+    include_holdout: bool = False,
+    purpose: LabelPurpose = "development",
+) -> None:
+    """Raise ``ValueError`` naming the requested datasets this reader may not load.
+
+    For commands that take a dataset name: a reserved dataset is always refused, a holdout
+    dataset unless ``include_holdout``. The message names datasets only.
+    """
+    blocked = sorted(set(datasets) & label_exclusions(purpose, include_holdout))
+    if not blocked:
+        return
+    reserved = [d for d in blocked if d in RESERVED_HOLDOUT_DATASETS]
+    held = [d for d in blocked if d not in RESERVED_HOLDOUT_DATASETS]
+    parts = []
+    if reserved:
+        parts.append(
+            f"{reserved} are reserved for the next holdout and are never read here "
+            "(crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS)"
+        )
+    if held:
+        hint = (
+            "; pass --include-holdout where the command offers it"
+            if purpose == "development"
+            else ""
+        )
+        parts.append(f"{held} belong to the feature-study holdout{hint}")
+    raise ValueError(". ".join(parts) + ".")
+
+
+def reader_exclusions(
+    *,
+    purpose: LabelPurpose = "development",
+    include_holdout: bool = False,
+    required_datasets: Collection[str] | None = None,
+    exclude_datasets: Collection[str] | None = None,
+) -> set[str]:
+    """The datasets a bulk label loader skips: the caller's ``exclude_datasets`` plus
+    :func:`label_exclusions` for ``purpose``.
+
+    Asking for an excluded dataset by name (``required_datasets``) raises rather than
+    returning a frame without it.
+    """
+    guarded = label_exclusions(purpose, include_holdout)
+    if required_datasets is not None:
+        refuse_excluded(
+            {str(d) for d in required_datasets} - {str(d) for d in exclude_datasets or ()},
+            include_holdout=include_holdout,
+            purpose=purpose,
+        )
+    return {str(d) for d in exclude_datasets or ()} | set(guarded)
+
+
+def partition_dataset(partition: Path) -> str:
+    """The dataset of a Hive partition directory (``dataset=<id>``)."""
+    return Path(partition).name.removeprefix("dataset=")
+
+
+def label_partitions(
+    root: Path,
+    *,
+    purpose: LabelPurpose = "development",
+    include_holdout: bool = False,
+) -> list[Path]:
+    """The ``dataset=*`` partition directories under a label root that ``purpose`` may read.
+
+    The one way to walk ``labels/{human,agent,features,stitching,votes}`` (or another
+    partitioned label root) outside the bulk loaders; sorted by name.
+    """
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    excluded = label_exclusions(purpose, include_holdout)
+    return [
+        p
+        for p in sorted(root.glob("dataset=*"), key=lambda path: path.name)
+        if p.is_dir() and partition_dataset(p) not in excluded
+    ]
+
+
 def labelled_datasets(labels_dir: Path) -> list[str]:
     """Datasets with a human-label partition under ``labels_dir`` (names only)."""
     human = Path(labels_dir) / "human"
@@ -86,7 +210,8 @@ def holdout_label_rows(labels_dir: Path) -> dict[str, int]:
 
 
 def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
-    """Datasets outside the holdout that share a city with it: dataset -> city.
+    """Datasets outside the holdout that share a city with it (or with a reserved
+    dataset): dataset -> city.
 
     The holdout is whole regions, so a new labelled dataset in a holdout city would bring
     that city's geography into development. Datasets missing from ``regions.toml`` are
@@ -95,10 +220,12 @@ def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
     from .regions import load_regions
 
     regions = load_regions()
-    cities = {regions[d]["city"] for d in HOLDOUT_DATASETS if d in regions}
+    # The reserved datasets' cities count too: they are the next holdout's regions.
+    withheld = HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
+    cities = {regions[d]["city"] for d in withheld if d in regions}
     return {
         d: regions[d]["city"]
-        for d in sorted(set(datasets) - HOLDOUT_DATASETS)
+        for d in sorted(set(datasets) - withheld)
         if d in regions and regions[d]["city"] in cities
     }
 

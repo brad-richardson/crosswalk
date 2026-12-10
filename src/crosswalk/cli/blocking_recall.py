@@ -45,6 +45,12 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
             "--max-missed",
             help="Maximum number of missed pairs to print",
         ),
+        include_holdout: bool = typer.Option(
+            False,
+            "--include-holdout",
+            help="Allow a feature-study holdout dataset (crosswalk.evaluation.holdout). "
+            "Reports aggregate counts only: no pair ids. Reserved datasets are always refused.",
+        ),
     ):
         """Measure blocking-stage recall: do labeled true matches survive candidate generation?
 
@@ -52,6 +58,9 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         given datasets and reports what fraction of human-labeled match pairs
         appear in the candidate set. Any true match lost at blocking never
         reaches the ML scorer and is invisible to downstream metrics.
+
+        The feature-study holdout and the reserved datasets are refused; with
+        --include-holdout a holdout dataset reports aggregate counts only.
 
         Example:
             crosswalk blocking-recall \\
@@ -62,8 +71,19 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         import geopandas as gpd
         from rich.table import Table
 
+        from ..evaluation.holdout import HOLDOUT_DATASETS, holdout_warning, refuse_excluded
         from ..labeling.label_store import LabelStore
         from ..quality.blocking_recall import compute_blocking_recall
+
+        try:
+            refuse_excluded([dataset], include_holdout=include_holdout)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        # A holdout dataset (only with --include-holdout) prints no pair ids.
+        aggregate_only = dataset in HOLDOUT_DATASETS
+        if aggregate_only:
+            console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
 
         for path in (reference_file, target_file):
             if not path.exists():
@@ -71,8 +91,9 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
                 raise typer.Exit(1)
 
         # Load human labels for the dataset
-        human_labels = LabelStore.load_human_labels(labels_dir / "human")
-        labels = human_labels[human_labels["dataset"] == dataset]
+        labels = LabelStore.load_human_labels(
+            labels_dir / "human", required_datasets=[dataset], include_holdout=include_holdout
+        )
         if len(labels) == 0:
             console.print(
                 f"[red]No human labels found for dataset '{dataset}' in {labels_dir}[/red]"
@@ -123,7 +144,11 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         console.print(buffer_table)
 
         # Missed pairs with distances
-        if result.missed:
+        if result.missed and aggregate_only:
+            console.print(
+                f"  {len(result.missed)} missed pairs (ids not shown for a holdout dataset)"
+            )
+        elif result.missed:
             missed_table = Table(title=f"Missed pairs (up to {max_missed})")
             missed_table.add_column("gers_id")
             missed_table.add_column("target_id")

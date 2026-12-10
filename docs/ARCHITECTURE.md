@@ -132,7 +132,8 @@ Things to know:
    human labels by segment component (seed 42, `namespaced-segment-component-group-shuffle`)
    and fits a reporting model on the rest; its holdout metrics go into the artifact.
    A plain `crosswalk train` first leaves the feature-study holdout (`evaluation/holdout.py`)
-   out of steps 1 to 4; `--ship` doesn't, so the shipped models split every label.
+   out of steps 1 to 4; `--ship` doesn't, so the shipped models split every label but the
+   reserved datasets (`RESERVED_HOLDOUT_DATASETS`), which every path leaves out.
 4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
    calibrator on out-of-fold scores over all rows. `--ship` writes the result into
    `src/crosswalk/_model/` (the engine model: `engine/crosswalk_engine/_model/`) and refuses

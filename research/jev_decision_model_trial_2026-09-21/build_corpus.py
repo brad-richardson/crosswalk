@@ -9,6 +9,8 @@ from crosswalk.labeling.label_store import LabelStore
 
 OUT = os.path.join(os.path.dirname(__file__), "corpus.parquet")
 
+# Since 2026-12-10 the loader's default leaves out the feature-study holdout and the
+# reserved datasets (crosswalk.evaluation.holdout); the committed results predate it.
 df = LabelStore.load_all()
 df = df[df["label"].isin(["match", "no_match"])].copy()  # drop 30 'unsure'
 

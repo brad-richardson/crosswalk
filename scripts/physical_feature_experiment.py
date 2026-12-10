@@ -32,7 +32,6 @@ from crosswalk.config import FEATURE_COLUMNS
 from crosswalk.datasets.schema import get_dataset_config
 from crosswalk.evaluation.holdout import (
     check_no_holdout_city_overlap,
-    excluded_datasets,
     holdout_record,
     holdout_warning,
 )
@@ -366,7 +365,7 @@ def run_experiment(
     frame = LabelStore.load_all(
         labels_dir,
         skip_errors=False,
-        exclude_datasets=excluded_datasets(include_holdout),
+        include_holdout=include_holdout,
     )
     frame = frame[frame["label"].isin({"match", "no_match"})].copy()
     frame = add_physical_features(frame, raw_dir)

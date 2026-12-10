@@ -5,7 +5,7 @@
     <!-- Filter bar -->
     <div class="review-filter-bar">
         <h2 class="review-title">Labels ({{ total }})</h2>
-        {% if dataset %}
+        {% if dataset and not error %}
         <div class="review-filters">
             <a href="/review?dataset={{ dataset }}&filter=all&page=0"
                class="filter-pill {% if filter == 'all' %}active{% endif %}">All</a>
@@ -21,7 +21,9 @@
 
     <!-- Label list -->
     <div class="review-list">
-        {% if labels %}
+        {% if error %}
+            <div class="review-empty">{{ error }}</div>
+        {% elif labels %}
             {% for label in labels %}
                 {% include "review/card.html" %}
             {% endfor %}

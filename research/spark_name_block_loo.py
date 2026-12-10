@@ -45,6 +45,8 @@ OLD = [f for f in NEW if f not in NAME_BLOCK]
 assert len(OLD) == 28 and len(NEW) == 34, (len(OLD), len(NEW))
 
 SEEDS = [42, 1, 2, 3, 4]
+# Since 2026-12-10 the loader's default leaves out the feature-study holdout and the
+# reserved datasets (crosswalk.evaluation.holdout); the committed results predate it.
 labels = LabelStore.load_all(Path("labels"))
 configs = {
     "before_28f_28p": (OLD, OLD_PARAMS),

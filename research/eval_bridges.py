@@ -21,6 +21,8 @@ from mbench.eval.labels import load_labels, load_stitch_labels
 from mbench.eval.metrics import evaluate
 from mbench.eval.stitch_metrics import evaluate_stitch_groups
 
+from crosswalk.evaluation.holdout import refuse_excluded
+
 
 def main():
     dataset = sys.argv[1]
@@ -28,6 +30,8 @@ def main():
     labels_stitch = sys.argv[3]
     bridges = sys.argv[4:]
 
+    # The feature-study holdout and the reserved datasets are never scored here.
+    refuse_excluded([dataset])
     gt = load_labels(Path(labels_human), dataset)
     stitch_labels = load_stitch_labels(Path(labels_stitch), dataset)
     adapter = CrosswalkAdapter()

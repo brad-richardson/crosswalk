@@ -266,9 +266,12 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     `feature_study_holdout` block in the artifact's `training_metadata`, and `eval --model`
     rebuilds that split. OSM-drift examples from holdout countries still train (no area is
     near a holdout city). `train --ship` and `export-spark-model --ship` are unchanged: they
-    train on every label after measuring their split, and `train --ship` refuses
-    `--include-holdout`. `export-spark-model` without `--ship` also still trains and measures
-    on every label. So a default `crosswalk train` no longer reproduces the shipped
+    train on every label except the reserved datasets, holdout included, after measuring
+    their split, and both refuse `--include-holdout`. `export-spark-model` without `--ship`
+    leaves the holdout out like `train` (since 2026-12-10, with the same `--include-holdout`
+    opt-in and `feature_study_holdout` record in its manifest). `MLMatcher.train()` itself
+    defaults to `exclude_holdout=True`; the ship commands pass `False`. So a default
+    `crosswalk train` no longer reproduces the shipped
     model's reporting split; when CI's artifact left the holdout out,
     `tests/regression/test_model_evaluation.py` gates it on its own split and compares the
     bundled model with the shipped recipe trained in the test.
@@ -277,8 +280,26 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     now the default `crosswalk train` split, not the shipped models'.
   - `crosswalk eval --stitch` refuses a holdout dataset, or one in a holdout city (the stitch
     gate, below). mbench's `run-batch`, which skipped them too, was retired the same day.
-  - Frozen `research/` scripts keep their recorded inputs: `research/scripts/class_sim_ablation.py`
-    passes `include_holdout=True` explicitly.
+  - The label loaders leave both sets out by default (2026-12-10, below), so the research
+    LOO and tuning scripts (`research/spark_name_block_loo.py`,
+    `research/spark_retune_candidates.py`, `research/spark_feature_expansion.py`,
+    `research/scripts/ablation_study.py`, `research/scripts/tier_penalty_evidence.py`,
+    `research/jev_decision_model_trial_2026-09-21/build_corpus.py`) no longer read the
+    holdout or the reserved datasets; their committed results predate that. So does
+    `research/scripts/class_sim_ablation.py`, which used to opt in unconditionally; its
+    `--include-holdout` flag now does that explicitly (the reserved datasets stay out).
+- **The label loaders enforce it** (2026-12-10). `LabelStore.load_all`, `load_human_labels`,
+  `load_agent_labels`, `FeatureStore.load_all`, `StitchingLabelStore.load_all` and
+  `crosswalk.evaluation.holdout.label_partitions` take `purpose=` (default `"development"`)
+  and `include_holdout=`; see `label_exclusions`. `"development"` drops the holdout and the
+  reserved datasets, `include_holdout=True` keeps the holdout, `"ship"` drops only the
+  reserved, and `"backfill"`, `"snapshot"` and `"label_maintenance"` (label import,
+  corrections, rekeys, schema migrations) read everything. Naming an excluded dataset in
+  `required_datasets` raises. The review and audit pages, agent batches (`agent sweep`,
+  `test-batch`, `stitch-batch`), `blocking-recall`, `class update-mappings` and the stitching
+  tools refuse or skip both sets. `tests/unit/test_holdout_readers.py` fails on any other read
+  of `labels/` and on any opt-in missing from its reviewed allowlist,
+  `tests/unit/holdout_reader_allowlist.toml`.
 - Each feature set is fitted with its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`,
   `spark` with `SPARK_PORTABLE_XGB_PARAMS`, as `export-spark-model` fits the shipped Spark model.
   `summary.json` records them; `spark` runs from before 2026-12-10 used `DEFAULT_XGB_PARAMS`.
@@ -297,7 +318,10 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 ## Each new Overture release
 
 Labels are tied to the release their features were computed from (snapshot S1 is release
-2026-11-18.0). To move to a new release:
+2026-11-18.0). S1 holds every labelled dataset, including the feature-study holdout and the
+reserved `jp_sapporo_roads` (`RESERVED_HOLDOUT_DATASETS`): snapshots, migrations and backfill
+are whole-set mechanics, and S1's manifest doesn't mark which datasets are reserved. To move
+to a new release:
 
 1. **Fetch** the new release's Overture segments and connectors for every labelled dataset, in
    a directory of their own. `crosswalk data fetch reference <dataset> --force -o <dir>`
@@ -320,8 +344,8 @@ Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored g
 get no features and are left out of training and evaluation until someone re-verifies them;
 there is no review queue for that yet.
 
-**Adding a dataset to an existing snapshot** (how Sapporo and Thrissur joined S1 on
-2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
+**Adding a dataset to an existing snapshot** (how Sapporo, a reserved dataset, and Thrissur
+joined S1 on 2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
 into a fresh one from its own files plus the new dataset's, all in one directory (symlinks are
 fine), at the same Overture release:
 

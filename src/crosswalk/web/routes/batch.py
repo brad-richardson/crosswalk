@@ -8,6 +8,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from shapely.geometry import mapping
 
+from ...evaluation.holdout import refuse_excluded
 from ..jinja import templates
 from ..services import (
     delete_batch_manifest,
@@ -512,6 +513,12 @@ async def generate_audit_batch(request: Request):
     datasets = list_datasets()
     if dataset not in datasets:
         return HTMLResponse(status_code=404, content=f"Unknown dataset: {dataset}")
+    # An audit batch shows labelled pairs: never for the feature-study holdout or the
+    # reserved datasets (crosswalk.evaluation.holdout).
+    try:
+        refuse_excluded([dataset])
+    except ValueError as exc:
+        return HTMLResponse(status_code=403, content=str(exc))
 
     pair_ids = [(str(r), str(t)) for r, t in pairs_raw]
     if not pair_ids:
