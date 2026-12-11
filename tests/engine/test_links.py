@@ -8,6 +8,7 @@ from crosswalk_engine.links import Network, pick_links, pick_links_in_metres
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
+from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
 from shapely import LineString
 
@@ -384,6 +385,23 @@ def test_one_id_with_two_lines_is_an_error():
     moved = road_table.assign(geometry=road_table["geometry"].iloc[::-1].to_numpy())
     with pytest.raises(ValueError, match="pairs and roads give the id 'w' two different"):
         pick_links(pairs, roads=moved, segments=segment_table)
+
+
+@pytest.mark.parametrize("column", ["id", "base_id"])
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_pair_with_a_missing_id_is_never_a_link(column, missing):
+    """From the engineer review: under pandas 2, ``isin`` matched a None id to itself."""
+    roads = {"w": _line((0, 0.5), (60, 0.5)), "w2": _line((60, 0.5), (600, 0.5))}
+    segments = {"a": _line((0, 0), (60, 0)), "b": _line((60, 0), (600, 0))}
+    pairs = _pairs([("w", "a", 1.0, 0, 1, 0, 1), ("w2", "b", 1.0, 0, 1, 0, 1)], roads, segments)
+    road_table, segment_table = _network_tables(pairs)
+    pairs = pd.concat([pairs, pairs.iloc[[0]].assign(**{column: missing})], ignore_index=True)
+    for networks in ({}, {"roads": road_table, "segments": segment_table}):
+        every = pick_links(pairs, keep_dropped=True, **networks)
+        assert every["drop_reason"].tolist() == [None, None, "unusable"]
+        assert pick_links(pairs, **networks).index.tolist() == [0, 1]
+    by_tile = pick_links_by_tile(pairs, keep_dropped=True)
+    assert by_tile["drop_reason"].tolist() == [None, None, "unusable"]
 
 
 def test_geometry_may_be_hex_wkb():

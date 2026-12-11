@@ -6,4 +6,4 @@ This package never imports ``crosswalk`` (the lab), and importing it loads nothi
 
 # The engine's own version, carried by every score row (``engine_version``). Raise it with
 # any change to what the engine returns or takes. ``pyproject.toml`` reads it from here.
-__version__ = "0.3.0"
+__version__ = "0.3.1"
