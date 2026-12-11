@@ -64,9 +64,18 @@ decide a gate.
   2026-12-06. The rows are the frozen key list `research/feature_study_2026-12/holdout_keys.csv`
   (git blob `06decc8ad6c43e273c7b85aac9b385734d829033`) as recorded by
   `research/feature_study_2026-12/holdout.json` (sha256
-  `3eab36d4a6db85f659c756d9a1a3ea4112a25e0451da89d0f6a3312745431605`). Per FEATURE_STUDY.md,
-  953 labels are read: the keys the migration retained, less the one the 25%-of-length rule
-  parked. Labels added to these datasets later are not part of the read.
+  `3eab36d4a6db85f659c756d9a1a3ea4112a25e0451da89d0f6a3312745431605`). Labels added to these
+  datasets after the freeze are not part of the read.
+- **Rows read:** the frozen keys that the development loader accepts, through the same path as
+  every development number and as training (`load_eval_frame`: match/no-match only, parked labels
+  out, pairs with Hausdorff distance over 1 km dropped as corrupt, current feature version).
+  FEATURE_STUDY.md counts 953 labels under the study's own loader, which doesn't apply the
+  training filters, so fewer may be read. **Consistency check:** the loader must accept exactly
+  **918** holdout rows (frozen or not), the number the shipped refit trained on: 4,975 human rows
+  in its manifest less the twin's 4,057 development rows, through the same loader, with labels
+  unchanged since. Any other number means labels or loader changed, and the read refuses before
+  scoring. The number of frozen keys read, of frozen keys not loaded and of later rows left out
+  are reported.
 - **Unit:** the region (city or natural area) as in `HOLDOUT_REGIONS`; Bogotá's two datasets and
   Geneva's two are one region each.
 - **Features:** each key's stored feature row at `FEATURE_VERSION` 2026-12-10.3. City rows carry
@@ -115,8 +124,12 @@ guard.
 
 **Guards:** macro-by-region match **recall** and macro-by-region **MCC**, point estimates.
 
-A region with no predicted match has no precision; it is left out of the precision macro and its
-bootstrap, as in development, and a macro that can't be computed fails its check.
+As in development, every macro skips a region where the metric is undefined: precision when the
+region has no predicted match, MCC when it has no predicted match or only one class. The bootstrap
+resamples the regions that have a precision. Those regions are named in the result, and a macro
+or bound that can't be computed fails its check. A row with no usable feature gets no
+probability (as `MatchModel` scores it): it is never a predicted match, so a labelled match
+there counts as missed, and that region's Brier and ECE are taken over scored rows only.
 
 **Confidence rule:** percentile bootstrap over the 7 regions, 10,000 resamples, numpy
 `default_rng(20261211)`. The one-sided 90% lower bound is the 10th percentile of the bootstrap
@@ -195,7 +208,8 @@ pass rates assume the holdout's labels follow the development rubric; the rubric
 ## 5. Reported but not gated
 
 - Pooled metrics; per-region precision, wrong matches, recall, missed matches, MCC, no-match F1,
-  Brier (calibrated) and ECE; the same at raw ≥ 0.5 for comparison with harness numbers.
+  Brier (calibrated) and ECE (all in the gated result); per-region values and the macro at raw
+  score ≥ 0.5, for comparison with harness numbers.
 - **Slices by type** (road, sidewalk, path/trail, bike): reportable only with ≥ 100 labels over
   ≥ 2 holdout regions, decided from the read's own counts; smaller slices are descriptive. Bike
   is Bogotá bike alone (27 labels, one region), so it is descriptive. **Trails have no
@@ -212,7 +226,7 @@ pass rates assume the holdout's labels follow the development rubric; the rubric
   (`spark_model.json` sha256 `843cab1c…`); otherwise reship first, with Brad. The tag and version
   bump are Brad's.
 - **Fail or conditional:** no tuning, threshold, feature or calibration change is made from holdout
-  results, and these 953 labels are not read again for a gate. The holdout is spent either way.
+  results, and these labels are not read again for a gate. The holdout is spent either way.
   Brad decides between freezing v1.0 with the result documented as a known limit, or more
   development work, whose next gate needs a new untouched set (Sapporo and other new regions).
 - The result JSON (`research/v1_gate_2026-12/holdout_read_result.json`) is committed as written,
@@ -221,22 +235,32 @@ pass rates assume the holdout's labels follow the development rubric; the rubric
 ## 7. Procedure and time limit
 
 1. This file is merged as approved. `read_holdout.py` pins its git blob (`REGISTRATION_BLOB`).
-2. Brad says when to read. Then, from the repository root:
+2. Brad says when to read. Then, from the repository root of a clean checkout of `main`:
    `uv run python research/v1_gate_2026-12/read_holdout.py <commit of the merged registration>`.
-   Before loading any holdout row it refuses unless: no result and no start marker exist; this
-   file at that commit (an ancestor of HEAD) and in the working tree has the pinned blob;
-   `holdout.json` has the sha256 of section 2, `holdout_keys.csv` the git blob of section 2,
-   and `holdout.json` records the key list's sha256 and the regions of `HOLDOUT_REGIONS`;
-   `FEATURE_VERSION` is 2026-12-10.3; and the twin (built from development labels if it isn't on
-   disk) has the `model.json` and calibration hashes of section 1.
-3. It writes a start marker, then loads the frozen keys' rows (`load_eval_frame` with
-   `include_holdout=True`, the one allowlisted opt-in). Before scoring it refuses, and removes the
-   marker, if a frozen verdict differs from the stored one, the row count isn't 953, or a row has
-   physical values. It then scores once and writes the result JSON (refusing to overwrite one).
-   It prints aggregates only (the verdict, the macro, per-region counts and rates), never a pair.
-   Once scoring has started the marker stays, so a crash can't lead to a second read.
-4. **Time limit:** if the read hasn't run by **2026-12-31**, or a conditional result hasn't been
-   decided within 7 days of the read, Brad decides on the v1.0 freeze without a further read.
+   Before loading any holdout row it refuses unless:
+   - it runs from the repository root, on or before 2026-12-31, with no tracked changes;
+   - no result exists (beside the script, at HEAD or on `origin/main`) and no start marker exists
+     (kept in the clone's shared git directory, so every worktree of the clone sees it);
+   - this file at that commit (an ancestor of HEAD and of `origin/main`) and in the working tree
+     has the pinned blob;
+   - `holdout.json` has the sha256 of section 2 and `holdout_keys.csv` the git blob of section 2,
+     and `holdout.json` records the key list's sha256 and the regions of `HOLDOUT_REGIONS`;
+   - `FEATURE_VERSION` is 2026-12-10.3;
+   - the twin (built from development labels if it isn't on disk) has the `model.json` and
+     calibration hashes of section 1.
+3. It fits the descriptive seed-43–46 twins (development labels only), writes the start marker,
+   and loads the holdout (`load_eval_frame` with `include_holdout=True`, the one allowlisted
+   opt-in). Before scoring it refuses, and removes the marker, if the loader doesn't accept 918
+   holdout rows, a frozen verdict differs from the stored one, or a row has physical values
+   (impossible by construction: the loader blanks them).
+4. It scores once. It writes the gated result (verdict, macro, bootstrap, per region, row counts,
+   HEAD and the blobs of the read's own code) atomically, refusing to overwrite a result, and
+   prints the verdict. Then it adds the descriptive items; an error there is recorded in the
+   file, not raised. Once scoring has started the marker stays, so a crash can't lead to a
+   second read. It prints aggregates only, never a pair.
+5. **Time limit:** if the read hasn't run by **2026-12-31** (the script refuses after that), or a
+   conditional result hasn't been decided within 7 days of the read, Brad decides on the v1.0
+   freeze without a further read.
 
 ## 8. Risks accepted with the approval
 

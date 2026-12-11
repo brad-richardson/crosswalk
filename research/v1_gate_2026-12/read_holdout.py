@@ -7,10 +7,12 @@ holdout: there is no second read.
 
 Before it loads any holdout row it refuses (and loads nothing) unless:
 
-- no result and no start marker exist (``holdout_read_result.json``, ``holdout_read.started``
-  beside this file): the read happens once;
-- the registration at ``<registration commit>`` (an ancestor of HEAD) and in the working tree is
-  the approved one (:data:`REGISTRATION_BLOB`);
+- it runs from the repository root, before the registered time limit, in a tree with no tracked
+  changes;
+- no result exists (beside this file, at HEAD or on ``origin/main``) and no start marker exists
+  (in the clone's shared git directory, so every worktree of the clone sees it);
+- the registration at ``<registration commit>`` (an ancestor of HEAD and of ``origin/main``) and
+  in the working tree is the approved one (:data:`REGISTRATION_BLOB`);
 - ``holdout.json`` and ``holdout_keys.csv`` are the frozen files, ``holdout.json`` names the
   key list's sha256 and the regions of ``crosswalk.evaluation.holdout.HOLDOUT_REGIONS``;
 - ``FEATURE_VERSION`` is the registered one;
@@ -18,19 +20,23 @@ Before it loads any holdout row it refuses (and loads nothing) unless:
   ``data/v1_gate/twin``; built there from development labels if missing) has the pinned
   model and calibration hashes.
 
-It then writes the start marker, loads the holdout rows of the frozen key list, refuses (before
-scoring) if any frozen verdict changed or the row count isn't the registered 953, scores them at
-the registered operating point, and writes one result JSON with the verdict. It prints
-aggregates only, never a pair.
+It then fits the descriptive seed-43–46 twins (development labels only), writes the start
+marker, and loads the holdout. Before scoring it refuses, and removes the marker, if the loader
+doesn't accept exactly :data:`EXPECTED_LOADED_ROWS` holdout rows or a frozen verdict changed.
+It scores the frozen keys once, writes the gated result atomically, prints the verdict, and only
+then adds the descriptive extras (an error there is recorded, not raised). It prints aggregates
+only, never a pair.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -46,18 +52,22 @@ REGISTRATION = Path("docs/V1_HOLDOUT_REGISTRATION.md")
 STUDY = Path("research/feature_study_2026-12")
 HOLDOUT_JSON = STUDY / "holdout.json"
 HOLDOUT_KEYS = STUDY / "holdout_keys.csv"
-RESULT = HERE / "holdout_read_result.json"
-STARTED = HERE / "holdout_read.started"
+RESULT_PATH = Path("research/v1_gate_2026-12/holdout_read_result.json")
+RESULT = REPO / RESULT_PATH
+MARKER_NAME = "crosswalk-v1-holdout-read.started"
 DEFAULT_TWIN = Path("data/v1_gate/twin")
 
 #: Git blob of the approved registration (``git rev-parse <commit>:docs/V1_HOLDOUT_REGISTRATION.md``).
-REGISTRATION_BLOB = "ed557178e79031f6de748c07cbd5c52aa9410cdd"
+REGISTRATION_BLOB = "1976b603d70f6149b782a98b48cbbbf2445b6dec"
 HOLDOUT_JSON_SHA256 = "3eab36d4a6db85f659c756d9a1a3ea4112a25e0451da89d0f6a3312745431605"
 HOLDOUT_KEYS_BLOB = "06decc8ad6c43e273c7b85aac9b385734d829033"
 FEATURE_VERSION = "2026-12-10.3"
 TWIN_MODEL_SHA256 = "a47b6a45d0bb79a6030f9f5efb78f05bd3160c44efd9d2ba59711a0ab4a3aca3"
 TWIN_CALIBRATION_SHA256 = "5b5d47e37a0359038e4e01a868be719eb340b508dfa01311eb0ee80ebda98f42"
-EXPECTED_ROWS = 953
+#: Holdout rows the training loader accepts: the shipped refit's 4,975 human rows (its
+#: manifest) less the twin's 4,057 development rows, read through the same loader.
+EXPECTED_LOADED_ROWS = 918
+LAST_DAY = date(2026, 12, 31)
 
 #: The approved bar (2026-12-11) and the confidence rule.
 BAR = {"precision": 0.88, "lower90": 0.80, "recall": 0.85, "mcc": 0.72}
@@ -76,30 +86,57 @@ class ReadRefused(RuntimeError):
 # --- preflight: nothing here reads a holdout row -------------------------------------------
 
 
-def _git(*args: str, cwd: Path = REPO) -> str:
+def _git(*args: str, cwd: Path = REPO, check: bool = True) -> str:
     out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
-    if out.returncode:
+    if out.returncode and check:
         raise ReadRefused(f"git {' '.join(args)} failed: {out.stderr.strip()}")
-    return out.stdout.strip()
+    return out.stdout.strip() if not out.returncode else ""
+
+
+def _git_ok(*args: str, cwd: Path = REPO) -> bool:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False).returncode == 0
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def check_not_read(result: Path = RESULT, started: Path = STARTED) -> None:
-    """The read happens once: refuse if it has finished or started."""
+def marker_path(root: Path = REPO) -> Path:
+    """The start marker, in the git directory every worktree of this clone shares."""
+    common = Path(_git("rev-parse", "--git-common-dir", cwd=root))
+    return (common if common.is_absolute() else root / common) / MARKER_NAME
+
+
+def check_environment(root: Path = REPO, today: date | None = None) -> None:
+    """Repository root, within the time limit, no tracked changes."""
+    if Path.cwd().resolve() != root.resolve():
+        raise ReadRefused(f"run from the repository root ({root}): label paths are relative")
+    if (today or datetime.now(UTC).date()) > LAST_DAY:
+        raise ReadRefused(f"past the registered time limit ({LAST_DAY}): Brad decides")
+    if _git("status", "--porcelain", "--untracked-files=no", cwd=root):
+        raise ReadRefused("the tree has tracked changes: commit or stash first")
+
+
+def check_not_read(result: Path = RESULT, started: Path | None = None, root: Path = REPO) -> None:
+    """The read happens once: refuse if a result or a start marker exists anywhere we can see."""
+    started = started if started is not None else marker_path(root)
     for path in (result, started):
         if Path(path).exists():
             raise ReadRefused(f"{path} exists: the holdout has been read (or a read started)")
+    for ref in ("HEAD", "origin/main"):
+        if _git_ok("cat-file", "-e", f"{ref}:{RESULT_PATH.as_posix()}", cwd=root):
+            raise ReadRefused(f"{ref} already has {RESULT_PATH}: the holdout has been read")
 
 
 def check_registration(commit: str, *, blob: str = REGISTRATION_BLOB, root: Path = REPO) -> str:
-    """The approved registration is at ``commit`` (an ancestor of HEAD) and in the tree."""
+    """The approved registration is at ``commit`` (merged: an ancestor of HEAD and of
+    origin/main) and in the working tree."""
     if blob == "PENDING":
         raise ReadRefused("no approved registration is pinned (REGISTRATION_BLOB)")
     full = _git("rev-parse", "--verify", f"{commit}^{{commit}}", cwd=root)
-    _git("merge-base", "--is-ancestor", full, "HEAD", cwd=root)
+    for ref in ("HEAD", "origin/main"):
+        if not _git_ok("merge-base", "--is-ancestor", full, ref, cwd=root):
+            raise ReadRefused(f"registration commit {full[:12]} isn't on {ref}")
     at_commit = _git("rev-parse", f"{full}:{REGISTRATION.as_posix()}", cwd=root)
     in_tree = _git("hash-object", str(root / REGISTRATION), cwd=root)
     if at_commit != blob or in_tree != blob:
@@ -160,24 +197,49 @@ def twin_files(
     return model_json, manifest
 
 
+def provenance(root: Path = REPO) -> dict:
+    """What ran: HEAD and the blobs of the read's own code."""
+    return {
+        "head": _git("rev-parse", "HEAD", cwd=root),
+        "read_holdout_py": _git("hash-object", str(HERE / "read_holdout.py"), cwd=root),
+        "dev_reference_py": _git("hash-object", str(HERE / "dev_reference.py"), cwd=root),
+    }
+
+
+def descriptive_models() -> dict:
+    """The seed-43-46 twins (development labels only), fitted before the holdout is opened."""
+    frame, osm = dev.load_frames()
+    Xo, yo, go, wo = dev.osm_arrays(osm)
+    seg = frame.meta["seg_group"].to_numpy()
+    return {
+        seed: dev.twin_fit(frame.X, frame.y, seg, Xo, yo, go, wo, seed, 4)
+        for seed in DESCRIPTIVE_SEEDS
+    }
+
+
 # --- the read --------------------------------------------------------------------------------
 
 
 def load_holdout(root: Path = REPO):
     """The frozen key list's holdout rows: features as training reads them, frozen verdicts.
 
-    Returns (X, y, meta) with meta's region (``HOLDOUT_REGIONS``) and type, and the
-    reconciliation counts. Refuses, before any scoring, if a frozen verdict changed.
+    Returns (X, rows, counts): ``rows`` has region (``HOLDOUT_REGIONS``), type and y. Refuses,
+    before any scoring, if the loader doesn't accept :data:`EXPECTED_LOADED_ROWS` holdout rows
+    or a frozen verdict changed.
     """
-    from crosswalk.evaluation.harness import load_eval_frame
+    from crosswalk.evaluation import harness
     from crosswalk.evaluation.holdout import HOLDOUT_DATASETS, HOLDOUT_REGIONS
 
-    frame = load_eval_frame(root / dev.LABELS, dev.feature_names(), include_holdout=True)
+    frame = harness.load_eval_frame(root / dev.LABELS, dev.feature_names(), include_holdout=True)
     held = frame.meta["dataset"].isin(HOLDOUT_DATASETS).to_numpy()
     meta = frame.meta.loc[held, ["dataset", "gers_id", "target_id", "label"]].reset_index()
     keys = pd.read_csv(root / HOLDOUT_KEYS, dtype=str)[["dataset", "gers_id", "target_id", "label"]]
     joined = meta.merge(
-        keys, on=["dataset", "gers_id", "target_id"], how="left", suffixes=("", "_frozen")
+        keys,
+        on=["dataset", "gers_id", "target_id"],
+        how="left",
+        suffixes=("", "_frozen"),
+        validate="one_to_one",
     )
     frozen = joined["label_frozen"].notna().to_numpy()
     changed = int((joined.loc[frozen, "label"] != joined.loc[frozen, "label_frozen"]).sum())
@@ -186,8 +248,14 @@ def load_holdout(root: Path = REPO):
         "rows_added_after_freeze_left_out": int((~frozen).sum()),
         "frozen_keys": int(len(keys)),
         "frozen_keys_read": int(frozen.sum()),
+        "frozen_keys_not_loaded": int(len(keys) - frozen.sum()),
         "frozen_verdicts_changed": changed,
     }
+    if counts["holdout_rows_loaded"] != EXPECTED_LOADED_ROWS:
+        raise ReadRefused(
+            f"the loader accepts {counts['holdout_rows_loaded']} holdout rows, registered "
+            f"{EXPECTED_LOADED_ROWS}"
+        )
     if changed:
         raise ReadRefused(f"{changed} frozen holdout verdicts changed since the freeze")
     rows = joined.loc[frozen].reset_index(drop=True)
@@ -200,19 +268,26 @@ def load_holdout(root: Path = REPO):
 
 
 def region_statistics(df: pd.DataFrame, prob: str) -> tuple[pd.DataFrame, dict]:
-    """Per-region rates (with ECE) and their macro."""
+    """Per-region rates (with ECE over scored rows) and their macro (NaN skipped)."""
     from crosswalk.matching.calibration import expected_calibration_error
 
     table = dev.unit_table(df, "region", prob)
-    table["ece"] = [
-        expected_calibration_error(g[prob].to_numpy(), g["y"].to_numpy())
-        for _, g in df.groupby("region", sort=True)
-    ]
+    eces = []
+    for _, g in df.groupby("region", sort=True):
+        ok = g[prob].notna().to_numpy()
+        eces.append(
+            expected_calibration_error(g[prob].to_numpy()[ok], g["y"].to_numpy()[ok])
+            if ok.any()
+            else float("nan")
+        )
+    table["ece"] = eces
     return table, dev.macro(table)
 
 
 def bootstrap_precision(table: pd.DataFrame) -> dict:
     """Percentile bootstrap over the regions of macro precision (registered seed)."""
+    if table["precision"].notna().sum() == 0:
+        return {"n_boot": N_BOOT, "seed": BOOT_SEED, "lower90": float("nan")}
     rng = np.random.default_rng(BOOT_SEED)
     boots = dev.bootstrap_macro(table, "precision", rng, N_BOOT)
     p5, p10, p50, p90, p95 = np.percentile(boots, [5, 10, 50, 90, 95])
@@ -239,10 +314,23 @@ def verdict(macro: dict, lower90: float) -> dict:
     return {"outcome": outcome, "bar": BAR, "checks": checks}
 
 
+def gated_result(df: pd.DataFrame) -> dict:
+    """The registered statistics at the operating point: per region, macro, bootstrap, verdict."""
+    table, mac = region_statistics(df, "probability")
+    boot = bootstrap_precision(table)
+    return {
+        "verdict": verdict(mac, boot["lower90"]),
+        "macro": mac,
+        "bootstrap": boot,
+        "per_region": table.to_dict("records"),
+        "regions_without_mcc": sorted(table.loc[table["mcc"].isna(), "region"].tolist()),
+    }
+
+
 def slices(df: pd.DataFrame) -> dict:
     out = {}
     for kind, g in df.groupby("type", sort=True):
-        table, mac = region_statistics(g, "probability")
+        _, mac = region_statistics(g, "probability")
         out[kind] = {
             "labels": int(len(g)),
             "regions": int(g["region"].nunique()),
@@ -255,55 +343,92 @@ def slices(df: pd.DataFrame) -> dict:
     return out
 
 
-def descriptive_seeds(X_holdout: np.ndarray, df: pd.DataFrame) -> dict:
-    """Macro of twins fit with seeds 43-46 (development labels only); descriptive."""
-    frame, osm = dev.load_frames()
-    Xo, yo, go, wo = dev.osm_arrays(osm)
-    out = {}
-    for seed in DESCRIPTIVE_SEEDS:
-        model, calibrator = dev.twin_fit(
-            frame.X, frame.y, frame.meta["seg_group"].to_numpy(), Xo, yo, go, wo, seed, 4
-        )
-        p = calibrator.transform(model.predict_proba(X_holdout)[:, 1])
-        _, mac = region_statistics(df.assign(probability=p), "probability")
-        out[str(seed)] = mac
-    return out
+def descriptive(df: pd.DataFrame, X: np.ndarray, models: dict) -> dict:
+    """Reported, not gated."""
+    raw_table, raw_macro = region_statistics(df, "raw")
+    seeds = {}
+    unusable = np.isnan(X).all(axis=1)  # as MatchModel: such a row has no score
+    for seed, (model, calibrator) in models.items():
+        p = calibrator.transform(model.predict_proba(X)[:, 1])
+        p[unusable] = np.nan
+        seeds[str(seed)] = region_statistics(df.assign(probability=p), "probability")[1]
+    table = dev.unit_table(df, "region", "probability")
+    return {
+        "pooled": dev.rates(dev.counts(df["y"].to_numpy(), df["probability"].to_numpy())),
+        "raw_at_0.5": {"macro": raw_macro, "per_region": raw_table.to_dict("records")},
+        "slices": slices(df),
+        "regions_below_precision_0.75": sorted(
+            table.loc[table["precision"] < LOW_PRECISION, "region"].tolist()
+        ),
+        "seeds_43_46": seeds,
+    }
 
 
-def run(commit: str, twin: Path, *, result: Path = RESULT, started: Path = STARTED) -> dict:
+def _clean(value):
+    """JSON-safe: NaN and infinities become null."""
+    if isinstance(value, dict):
+        return {str(k): _clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean(v) for v in value]
+    if isinstance(value, (np.floating, float)):
+        return None if not math.isfinite(float(value)) else float(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.bool_):
+        return bool(value)
+    return value
+
+
+def write_atomic(path: Path, data: dict, *, exclusive: bool) -> None:
+    """Write JSON through a temporary file; ``exclusive`` refuses an existing ``path``."""
+    path = Path(path)
+    if exclusive and path.exists():
+        raise ReadRefused(f"{path} exists")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(_clean(data), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def run(
+    commit: str,
+    twin: Path,
+    *,
+    result: Path = RESULT,
+    started: Path | None = None,
+    root: Path = REPO,
+) -> dict:
     from crosswalk_engine.model import MatchModel
 
-    if Path.cwd().resolve() != REPO:
-        raise ReadRefused(f"run from the repository root ({REPO}): label paths are relative")
-    check_not_read(result, started)
-    full = check_registration(commit)
-    check_holdout_record()
+    check_environment(root)
+    started = started if started is not None else marker_path(root)
+    check_not_read(result, started, root)
+    full = check_registration(commit, root=root)
+    check_holdout_record(root)
     check_versions()
     model_json, manifest = twin_files(twin)
     model = MatchModel.load(model_json, manifest)
+    ran = provenance(root)
+    print("fitting the descriptive seed-43-46 twins (development labels only)", flush=True)
+    models = descriptive_models()
 
     with open(started, "x", encoding="utf-8") as f:
         json.dump({"started_at": datetime.now(UTC).isoformat(), "registration": full}, f)
     try:
-        X, df, counts = load_holdout()
-        if counts["frozen_keys_read"] != EXPECTED_ROWS:
-            raise ReadRefused(
-                f"{counts['frozen_keys_read']} holdout rows, registered {EXPECTED_ROWS}"
-            )
+        X, df, counts = load_holdout(root)
         phys = dev.feature_names().index(dev.ENGINE_PHYSICAL_FEATURES[0])
-        if not np.isnan(X[:, phys:]).all():  # city rows carry no physical values
+        if not np.isnan(X[:, phys:]).all():  # by construction: load_eval_frame sets them NaN
             raise ReadRefused("holdout rows carry physical values; physical_conflict would apply")
     except BaseException:
         started.unlink()  # nothing scored: the read may be retried once the cause is fixed
         raise
 
+    # Scored from here on: the marker stays whatever happens, so there is no second read.
     raw = model.predict_raw_scores(X)
     df["raw"] = raw
-    df["probability"] = model.calibrate(raw)  # NaN (unscored) is never >= 0.5: not a link
-    table, mac = region_statistics(df, "probability")
-    boot = bootstrap_precision(table)
+    df["probability"] = model.calibrate(raw)  # NaN (unscored) is never >= 0.5: not a match
     out = {
         "registration": {"commit": full, "blob": REGISTRATION_BLOB},
+        "ran": ran,
         "read_at": datetime.now(UTC).isoformat(),
         "model": {
             "model_sha256": TWIN_MODEL_SHA256,
@@ -314,32 +439,27 @@ def run(commit: str, twin: Path, *, result: Path = RESULT, started: Path = START
         "operating_point": "calibrated probability >= 0.5, physical_conflict false (no city "
         "row has physical values)",
         "rows": {**counts, "unscored": int(np.isnan(raw).sum())},
-        "verdict": verdict(mac, boot["lower90"]),
-        "macro": mac,
-        "bootstrap": boot,
-        "per_region": table.to_dict("records"),
-        "descriptive": {
-            "pooled": dev.rates(dev.counts(df["y"].to_numpy(), df["probability"].to_numpy())),
-            "macro_raw_at_0.5": region_statistics(df, "raw")[1],
-            "slices": slices(df),
-            "regions_below_precision_0.75": sorted(
-                table.loc[table["precision"] < LOW_PRECISION, "region"].tolist()
-            ),
-            "seeds_43_46": descriptive_seeds(X, df),
-        },
     }
-    with open(result, "x", encoding="utf-8") as f:
-        f.write(json.dumps(out, indent=2, default=float) + "\n")
-    started.unlink()
+    try:
+        out.update(gated_result(df))
+    except Exception as exc:  # keep what was scored: never lose the one read silently
+        out["error"] = f"gated statistics failed: {exc!r}"
+        write_atomic(result, out, exclusive=True)
+        raise
+    write_atomic(result, out, exclusive=True)
+    print_summary(out)
+    try:
+        out["descriptive"] = descriptive(df, X, models)
+    except Exception as exc:
+        out["descriptive_error"] = repr(exc)
+    write_atomic(result, out, exclusive=False)
+    print(f"wrote {result}")
     return out
 
 
-def main(argv: list[str]) -> None:
-    if not argv or len(argv) > 2:
-        raise SystemExit(__doc__)
-    out = run(argv[0], Path(argv[1]) if len(argv) > 1 else REPO / DEFAULT_TWIN)
+def print_summary(out: dict) -> None:
     v, m, b = out["verdict"], out["macro"], out["bootstrap"]
-    print(f"VERDICT: {v['outcome'].upper()}  checks {v['checks']}")
+    print(f"VERDICT: {v['outcome'].upper()}  checks {v['checks']}", flush=True)
     print(
         f"macro over {m['units']} regions: precision {m['precision']:.4f} (90% lower bound "
         f"{b['lower90']:.4f}), recall {m['recall']:.4f}, MCC {m['mcc']:.4f}"
@@ -349,7 +469,12 @@ def main(argv: list[str]) -> None:
             f"  {row['region']:10s} n {row['n']:4.0f}  wrong {row['wrong']:3.0f}  missed "
             f"{row['missed']:3.0f}  precision {row['precision']:.3f}  recall {row['recall']:.3f}"
         )
-    print(f"wrote {RESULT}")
+
+
+def main(argv: list[str]) -> None:
+    if not argv or len(argv) > 2:
+        raise SystemExit(__doc__)
+    run(argv[0], Path(argv[1]) if len(argv) > 1 else REPO / DEFAULT_TWIN)
 
 
 if __name__ == "__main__":

@@ -323,7 +323,8 @@ def counts(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
         "fp": float((pred & ~y).sum()),
         "fn": float((~pred & y).sum()),
         "tn": float((~pred & ~y).sum()),
-        "brier_sum": float(((p - y) ** 2).sum()),
+        "brier_sum": float(np.nansum((p - y) ** 2)),  # over scored rows (NaN: no score)
+        "n_scored": float(np.isfinite(p).sum()),
     }
 
 
@@ -349,7 +350,7 @@ def rates(c: dict[str, float]) -> dict[str, float]:
         "f1": div(2 * tp, 2 * tp + fp + fn),
         "f1_no_match": div(2 * tn, 2 * tn + fn + fp),
         "mcc": div(tp * tn - fp * fn, mcc_den),
-        "brier": div(c["brier_sum"], n),
+        "brier": div(c["brier_sum"], c["n_scored"]),
     }
 
 
@@ -435,11 +436,11 @@ def simulate_reads(table: pd.DataFrame, kinds: dict[str, str], rng, n_sim=4000, 
     return out
 
 
-#: The bar options of the registration (PROPOSED): point macro precision, its one-sided 90%
+#: The bar options of the registration (the middle one approved 2026-12-11; the others considered): point macro precision, its one-sided 90%
 #: lower bound (None: not required), point macro recall and point macro MCC.
 OPTIONS = {
     "strict": {"precision": 0.90, "lower90": 0.85, "recall": 0.87, "mcc": 0.75},
-    "recommended": {"precision": 0.88, "lower90": 0.80, "recall": 0.85, "mcc": 0.72},
+    "approved": {"precision": 0.88, "lower90": 0.80, "recall": 0.85, "mcc": 0.72},
     "lenient": {"precision": 0.865, "lower90": None, "recall": 0.84, "mcc": 0.70},
 }
 SHIFTS = (0.0, 0.02, 0.04, 0.06, 0.08)

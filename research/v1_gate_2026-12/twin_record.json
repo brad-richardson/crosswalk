@@ -1,6 +1,7 @@
 {
   "model_sha256": "a47b6a45d0bb79a6030f9f5efb78f05bd3160c44efd9d2ba59711a0ab4a3aca3",
-  "manifest_sha256": "d57037ffe3081c8f33e2c73a8f4b242ae7c0c30801ae16c7f0fe31ef9cfea136",
+  "manifest_sha256": "ea098f5d3bb21b185aa3c7943020bdc0b8eda6d3e820335c1f385d529cb67bb4",
+  "calibration_sha256": "5b5d47e37a0359038e4e01a868be719eb340b508dfa01311eb0ee80ebda98f42",
   "human_rows": 4057,
   "osm_rows": 43779,
   "twin_fit_max_abs_raw_diff": 0.0,

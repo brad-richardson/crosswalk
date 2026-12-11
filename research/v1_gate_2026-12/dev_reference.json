@@ -1210,7 +1210,7 @@
               "pass": 0.001
             }
           },
-          "recommended": {
+          "approved": {
             "0.00": {
               "primary": 0.843,
               "pass": 0.80325
@@ -1310,7 +1310,7 @@
               "pass": 0.00025
             }
           },
-          "recommended": {
+          "approved": {
             "0.00": {
               "primary": 0.88075,
               "pass": 0.8485
