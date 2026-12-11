@@ -1,5 +1,7 @@
 """Picking links from scored pairs, in longitude and latitude."""
 
+import hashlib
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -44,7 +46,18 @@ def test_a_road_links_to_every_segment_along_it():
     assert list(links.columns) == [*pairs.columns, "group", "component"]
     assert links["component"].tolist() == [0, 0]
     assert links["group"].nunique() == 1
-    assert len(links["group"].iloc[0]) == 8
+    assert len(links["group"].iloc[0]) == 16
+
+
+def test_the_group_id_is_a_hash_of_its_members():
+    """16 hex digits of SHA-256 over the sorted segment ids, then the sorted road ids."""
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"a": _line((0, 1), (60, 1)), "b": _line((60, 1), (100, 1))}
+    pairs = _pairs([("t", "b", 0.6, 0.6, 1, 0, 1), ("t", "a", 0.9, 0, 0.6, 0, 1)], roads, segments)
+    expected = hashlib.sha256(b"a|b||t").hexdigest()[:16]
+    assert pick_links(pairs)["group"].tolist() == [expected, expected]
+    alone = pick_links(pairs.iloc[[1]])["group"].tolist()
+    assert alone == [hashlib.sha256(b"a||t").hexdigest()[:16]]  # other members, other id
 
 
 def test_only_the_best_segment_gets_a_stretch():

@@ -11,6 +11,7 @@ from shapely.geometry import LineString
 
 from crosswalk.evaluation.engine_stitch import run_on_networks, to_groups
 from crosswalk.evaluation.stitch_metrics import evaluate_stitch_groups, validated_groups_sidecar
+from crosswalk.matching.optimizer import compute_group_id
 
 LON, LAT = -71.06, 42.36
 M = 1 / 111_000  # about a metre of latitude, in degrees
@@ -59,7 +60,10 @@ def test_groups_hold_the_links_in_the_gate_format(run):
     validated = validated_groups_sidecar(json.loads(json.dumps({"groups": groups})))
     assert len(validated) == 1
     group = validated[0]
-    assert group["group_id"] == run.links["group"].iloc[0]
+    # The lab's labels key groups by compute_group_id's 8 digits: the engine's 16-digit
+    # group id starts with them, so a label's verbatim group id still matches.
+    assert group["group_id"] == compute_group_id({"seg-1"}, {"road-a", "road-b"})
+    assert group["group_id"] == run.links["group"].iloc[0][:8]
     assert all(edge["selected"] for edge in group["edges"])
     assert set(group["ref_geometries"]) == {"seg-1"}
     assert group["target_classes"] == {"road-a": "residential", "road-b": "residential"}

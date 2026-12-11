@@ -150,9 +150,11 @@ overlap, anything else where it runs both ways. Without an `oneway` column a roa
 to run both ways, so it never links to two carriageways (rule 4). OSM's raw `yes` or `-1`
 mean both ways here: convert them first. In Spark, give either table an `oneway` column and
 `find_nearby_pairs` carries it along (as `oneway` and `base_oneway`).
-Links that share a line form a group: `group` is its id (a hash of its ids, stable across
-runs) and `component` numbers the groups of the call, which tells them apart even if two
-hashes collide. The rules, in plain words:
+Links that share a line form a group. `group` identifies the group: 16 hex digits of a
+SHA-256 hash of its segment and road ids. The same members give the same `group` in every
+run, and it changes whenever a link joins or leaves the group. It isn't a key: join links on
+(`id`, `base_id`). `component` numbers the groups of the call, which tells them apart even
+if two hashes collide. The rules, in plain words:
 
 0. Stacked ways are never linked: a pair whose `physical_conflict` is true (a viaduct over a
    street, a passage under a sidewalk) is dropped whatever its probability. Pass
