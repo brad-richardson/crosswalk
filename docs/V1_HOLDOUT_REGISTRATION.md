@@ -1,8 +1,10 @@
-# v1.0 holdout read: pre-registration (DRAFT, not approved)
+# v1.0 holdout read: pre-registration
 
-**Status: DRAFT.** Every numeric bar below is **PROPOSED** and needs Brad's approval before
-anything reads the holdout. Nothing here has read it: all numbers come from development
-labels only (`purpose="development"` readers, holdout and reserved datasets left out).
+**Status: APPROVED by Brad on 2026-12-11** (the bar of section 4; the holdout is read as-is,
+without relabelling). **The read has not run.** It runs once, with
+[`read_holdout.py`](../research/v1_gate_2026-12/read_holdout.py), after this file is merged and
+when Brad says so. Every number here comes from development labels only (`purpose="development"`
+readers, holdout and reserved datasets left out).
 
 This registers transfer-ready item 4 of the [roadmap](ROADMAP.md#transfer-ready-gate): one read
 of the untouched final test set (0.3e) against a bar agreed beforehand, then a v1.0 freeze of
@@ -12,8 +14,8 @@ design of [`FEATURE_STUDY.md`](FEATURE_STUDY.md) (per-region values macro-averag
 holdout regions, percentile bootstrap over regions with 10,000 resamples, slices reportable only
 with ≥ 100 labels over ≥ 2 regions).
 
-Development numbers and the script behind them: [`research/v1_gate_2026-12/`](../research/v1_gate_2026-12/)
-(`dev_reference.py`, `dev_reference.json`, `twin_record.json`).
+Development numbers and the scripts: [`research/v1_gate_2026-12/`](../research/v1_gate_2026-12/)
+(`dev_reference.py`, `dev_reference.json`, `twin_record.json`; the read: `read_holdout.py`).
 
 ## 1. The model read: the development twin
 
@@ -37,7 +39,8 @@ the reserved `jp_sapporo_roads`) left out.
 **Differences from the shipped recipe:** only the dataset scope. Two notes:
 - `crosswalk export-spark-model` *without* `--ship` is **not** the twin: it keeps the 80%
   reporting model (`refit_full=False`). The twin needs `refit_full=True` with
-  `exclude_holdout=True`, which no CLI command offers; `dev_reference.py twin` makes the call.
+  `exclude_holdout=True`, which no CLI command offers; `dev_reference.py twin` (and the read
+  script, when the twin isn't on disk) makes the call through `dev_reference.build_twin`.
 - `n_jobs` differs (4 instead of -1, for a shared machine). It doesn't change the model: fits
   with 1, 3 and 4 threads give byte-identical `model.json`.
 
@@ -68,14 +71,32 @@ decide a gate.
   Geneva's two are one region each.
 - **Features:** each key's stored feature row at `FEATURE_VERSION` 2026-12-10.3. City rows carry
   no physical values (policy since 2026-12-10), as in training.
+- **Verdicts: read as-is** (Brad, 2026-12-11): the frozen verdicts of the key list, which are
+  also the stored labels (the read refuses if any differs). The holdout is not relabelled first.
 - `jp_sapporo_roads` stays reserved and is not read.
-- **Disclosures:** (a) FEATURE_STUDY.md's two stage-0 descriptive checks read holdout labels in
-  aggregate; (b) every reship since 2026-12-10 has measured a 20% segment-grouped split of
-  **all** human labels, holdout datasets included, and those F1 figures (for example "holdout
-  match F1 0.919 raw / 0.916 production") appear in the model card and decisions log. They mix
-  holdout rows into about 1,000 test rows and were never broken out by dataset, but they are not
-  nothing; (c) no label correction has touched the holdout, so its verdicts predate the MI-1 to
-  MI-4 rubric clarifications of 2026-12-10 (see risks).
+
+**Rubric mismatch (disclosed):** no label correction has touched the holdout, so its verdicts
+predate the 2026-12-10 rubric clarifications (MI-1 role over the stretch, MI-3 shift overlaps
+decided by the counterpart test, MI-4 a road line against a separately drawn cycleway or
+footway). On development, about 320 labels were corrected under them, almost all match → no
+match, mostly where the out-of-fold model already said no match. The twin learned the corrected
+rubric. On the holdout, the same kind of old-rubric match then counts against the model as a
+**missed** match, so the expected direction is **lower measured recall and MCC**. Precision is
+less exposed: a pair the model calls a match that the old rubric also called a match counts as
+correct either way, so if anything measured precision is slightly flattered. That is why recall
+and MCC guard rather than gate, and why a guard-only failure is conditional (section 4).
+
+**Contamination (disclosed):** the holdout isn't untouched.
+- FEATURE_STUDY.md's two stage-0 descriptive checks read holdout labels in aggregate (an
+  end-only-match count, and by-label summaries of revived features). No model was scored on them.
+- Every reship (`train --ship`, `export-spark-model --ship`) measures a 20% segment-grouped split
+  of **all** human labels, holdout datasets included, before refitting on everything. Those F1
+  figures (for example "holdout match F1 0.919 raw / 0.916 production") are in the model cards
+  and the decisions log, and were seen during development. They mix holdout rows into about
+  1,000 test rows and were never broken out by dataset, but they are aggregate information about
+  models scored on part of the holdout.
+- The shipped models themselves trained on the holdout (policy: it ships after measurement); that
+  is why the read uses the twin.
 
 ## 3. Operating point
 
@@ -93,6 +114,9 @@ TP / (TP + FP)). A wrong match is much worse than a missed one, so precision gat
 guard.
 
 **Guards:** macro-by-region match **recall** and macro-by-region **MCC**, point estimates.
+
+A region with no predicted match has no precision; it is left out of the precision macro and its
+bootstrap, as in development, and a macro that can't be computed fails its check.
 
 **Confidence rule:** percentile bootstrap over the 7 regions, 10,000 resamples, numpy
 `default_rng(20261211)`. The one-sided 90% lower bound is the 10th percentile of the bootstrap
@@ -117,20 +141,33 @@ So a model that generalises exactly as on development would show a 7-region macr
 anywhere from about 0.87 to 0.96, and the region bootstrap's lower bound sits about 0.04 under
 the point estimate. Any bar near 0.914 fails often by chance.
 
-### Bar options (all PROPOSED)
+### The bar (APPROVED, Brad, 2026-12-11)
 
-| | Strict | **Recommended** | Lenient |
-|---|---|---|---|
-| Macro precision, point | ≥ 0.90 | **≥ 0.88** | ≥ 0.865 |
-| Its one-sided 90% lower bound | ≥ 0.85 | **≥ 0.80** | not required (reported) |
-| Macro recall, point | ≥ 0.87 | **≥ 0.85** | ≥ 0.84 |
-| Macro MCC, point | ≥ 0.75 | **≥ 0.72** | ≥ 0.70 |
-| Derivation | reference − 0.014; bound = non-inferiority at δ = 0.06; guards ≈ 10th percentile of matched draws | ≈ 10th percentile of matched draws; bound ≈ 5th percentile, an absolute floor | 5th percentile of matched draws (consistency with development at 5%) |
+| Check | Bar |
+|---|---|
+| Macro precision over the 7 regions, point | **≥ 0.88** |
+| Its one-sided 90% lower bound (region bootstrap) | **≥ 0.80** |
+| Macro recall, point (guard) | **≥ 0.85** |
+| Macro MCC, point (guard) | **≥ 0.72** |
 
-What each would have implied on development (share of simulated 7-city reads that pass; every
-city's precision lowered by the shift, recall and MCC as on development; matched / any draws):
+Derivation: 0.88 is about the 10th percentile of type-matched 7-city development reads (0.876);
+the bound's 0.80 is about the 5th percentile of those reads' own lower bound (0.797), an absolute
+floor against a pass carried by a few strong regions while one collapses; the guards sit near
+the 5th percentile of matched reads (recall 0.859, MCC 0.729).
 
-| Precision shift | Strict | **Recommended** | Lenient |
+### Considered, not chosen
+
+| | Strict | Lenient |
+|---|---|---|
+| Macro precision, point | ≥ 0.90 | ≥ 0.865 |
+| Its one-sided 90% lower bound | ≥ 0.85 | not required |
+| Macro recall / MCC | ≥ 0.87 / ≥ 0.75 | ≥ 0.84 / ≥ 0.70 |
+| Derivation | reference − 0.014; bound = non-inferiority at δ = 0.06 | 5th percentile of matched reads |
+
+Share of simulated 7-city development reads each would pass (every city's precision lowered by
+the shift, recall and MCC as on development; matched / any draws):
+
+| Precision shift | Strict | **Approved** | Lenient |
 |---|---|---|---|
 | none (generalises as on development) | 0.60 / 0.53 | **0.85 / 0.80** | 0.94 / 0.91 |
 | −2 pp | 0.49 / 0.41 | **0.71 / 0.65** | 0.84 / 0.80 |
@@ -138,21 +175,21 @@ city's precision lowered by the shift, recall and MCC as on development; matched
 | −6 pp | 0.05 / 0.06 | **0.30 / 0.24** | 0.48 / 0.40 |
 | −8 pp | 0.00 / 0.00 | **0.05 / 0.06** | 0.24 / 0.19 |
 
-**Recommendation: the middle option.** Strict fails about 40% of reads of a model that is exactly
-as good as on development: that's the 7-region sample, not the model, and a failed read can't be
-repeated. Lenient passes about half the reads of a model whose precision is 6 pp worse
-(about 1.7 times the wrong matches), which is the error the project cares most about. The middle
-option fails 15% of the time by chance and passes a 6-pp-worse model about 30% of the time, and
-its lower-bound floor (0.80) stops a pass driven by a few strong regions while one collapses. No
-bar separates a 2–4 pp loss from chance with 7 regions; FEATURE_STUDY.md reached the same
-conclusion about power.
+**Why the middle option:** strict fails about 40% of reads of a model that is exactly as good as on
+development: that's the 7-region sample, not the model, and a failed read can't be repeated.
+Lenient passes about half the reads of a model whose precision is 6 pp worse (about 1.7 times
+the wrong matches), the error the project cares most about. The approved bar fails 15% of the
+time by chance and passes a 6-pp-worse model about 30% of the time. No bar separates a 2–4 pp
+loss from chance with 7 regions; FEATURE_STUDY.md reached the same conclusion about power. These
+pass rates assume the holdout's labels follow the development rubric; the rubric mismatch
+(section 2) makes a guard failure more likely than the table shows.
 
 ### Decision table
 
 | Result | Outcome |
 |---|---|
 | Primary passes and both guards pass | **Pass** |
-| Primary passes, a guard fails | **Conditional:** Brad decides (likely cause to check first: unaudited holdout labels, see risks) |
+| Primary passes, a guard fails | **Conditional:** Brad decides (likely cause to check first: the rubric mismatch, section 2) |
 | Primary fails | **Fail** |
 
 ## 5. Reported but not gated
@@ -178,38 +215,39 @@ conclusion about power.
   results, and these 953 labels are not read again for a gate. The holdout is spent either way.
   Brad decides between freezing v1.0 with the result documented as a known limit, or more
   development work, whose next gate needs a new untouched set (Sapporo and other new regions).
-- Results are recorded in this file, the decisions log and the model card, with every number of
-  sections 4 and 5.
+- The result JSON (`research/v1_gate_2026-12/holdout_read_result.json`) is committed as written,
+  and the outcome goes to the decisions log and the model card. This file stays as approved.
 
 ## 7. Procedure and time limit
 
-1. Brad approves (or edits) one bar option. The approved version of this file is committed; its
-   sha256 and commit are recorded in the read's output.
-2. A read script, written and reviewed after approval (it needs an entry in
-   `tests/unit/holdout_reader_allowlist.toml`), refuses to run unless: this file's sha256
-   matches the approved one; the twin it builds has the `model.json` and calibration hashes in
-   section 1; `holdout.json` and `holdout_keys.csv` have the hashes in section 2; and
-   `FEATURE_VERSION` is 2026-12-10.3. It scores once and writes everything in sections 4–5.
-3. **Time limit:** if the read hasn't run by **2026-12-31**, or a conditional result hasn't been
+1. This file is merged as approved. `read_holdout.py` pins its git blob (`REGISTRATION_BLOB`).
+2. Brad says when to read. Then, from the repository root:
+   `uv run python research/v1_gate_2026-12/read_holdout.py <commit of the merged registration>`.
+   Before loading any holdout row it refuses unless: no result and no start marker exist; this
+   file at that commit (an ancestor of HEAD) and in the working tree has the pinned blob;
+   `holdout.json` has the sha256 of section 2, `holdout_keys.csv` the git blob of section 2,
+   and `holdout.json` records the key list's sha256 and the regions of `HOLDOUT_REGIONS`;
+   `FEATURE_VERSION` is 2026-12-10.3; and the twin (built from development labels if it isn't on
+   disk) has the `model.json` and calibration hashes of section 1.
+3. It writes a start marker, then loads the frozen keys' rows (`load_eval_frame` with
+   `include_holdout=True`, the one allowlisted opt-in). Before scoring it refuses, and removes the
+   marker, if a frozen verdict differs from the stored one, the row count isn't 953, or a row has
+   physical values. It then scores once and writes the result JSON (refusing to overwrite one).
+   It prints aggregates only (the verdict, the macro, per-region counts and rates), never a pair.
+   Once scoring has started the marker stays, so a crash can't lead to a second read.
+4. **Time limit:** if the read hasn't run by **2026-12-31**, or a conditional result hasn't been
    decided within 7 days of the read, Brad decides on the v1.0 freeze without a further read.
 
-## 8. Risks to know before approving
+## 8. Risks accepted with the approval
 
-- **Unaudited holdout labels.** About 320 development labels were corrected on 2026-12-10, mostly
-  match → no match where the out-of-fold model said no match, and MI-3 was tightened. None was in
-  the holdout. Those disagreements remain there, which mostly lowers measured **recall** (the
-  model says no match on old-rubric short-overlap matches). Precision is less exposed. This is
-  why the guards are looser than the primary and a guard-only failure is conditional. A blind
-  re-label of the holdout under the current rubric, without model scores, before the read would
-  remove this; it's a labels change, so it's Brad's call.
-- **Trails are out of distribution:** two of the seven regions have trail labels and development
-  has none.
+- **Rubric mismatch** (section 2): lowers measured recall and MCC; handled by the conditional
+  outcome rather than by relabelling.
+- **Trails are out of distribution:** two of the seven regions (Geneva hiking routes, Frisco
+  trails) have trail labels, and development has none.
 - **Seven regions are few** (the tables above). One region like Hong Kong moves the macro by
   about 0.05.
-- **Contamination disclosed in section 2:** stage-0 aggregates and the reship split metrics that
-  mixed in holdout rows.
-- **`crosswalk eval` and `export-spark-model` (without `--ship`) count the holdout's label rows**
-  for their run record (`holdout_record`); no verdicts. `dev_reference.py` avoids both.
+- **Contamination** (section 2): stage-0 aggregates and the reship split metrics that mixed in
+  holdout rows.
 
 ## Appendix: development reference numbers
 

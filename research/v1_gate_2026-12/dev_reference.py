@@ -136,8 +136,9 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def cmd_twin(out: Path) -> None:
-    """Build the seed-42 twin through the shipping code path and check :func:`twin_fit`."""
+def build_twin(out: Path, seed: int = TWIN_SEED):
+    """Train the twin through the shipping code path; write ``model.json`` and
+    ``manifest.json`` (as ``export-spark-model`` would) under ``out``. Returns the matcher."""
     from crosswalk.matching.ml import MLMatcher
     from crosswalk.model_export import build_spark_model_manifest
 
@@ -145,13 +146,13 @@ def cmd_twin(out: Path) -> None:
     exclude = [f for f in FEATURE_COLUMNS if f not in SPARK_PORTABLE_FEATURES]
     matcher = MLMatcher()
     # export-spark-model --ship's call, except exclude_holdout=True (the development
-    # default) and n_jobs capped for a shared machine.
+    # default) and n_jobs capped for a shared machine (the model bytes don't depend on it).
     matcher.train(
         labels_dir=str(LABELS),
         test_size=0.2,
         binary=True,
         exclude_features=exclude,
-        seed=TWIN_SEED,
+        seed=seed,
         refit_full=True,
         osm_examples=True,
         engine_physical=True,
@@ -163,6 +164,19 @@ def cmd_twin(out: Path) -> None:
     matcher.model.get_booster().save_model(str(out / "model.json"))
     manifest = build_spark_model_manifest(matcher)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    return matcher
+
+
+def calibration_sha256(manifest: dict) -> str:
+    """The pinned hash of a manifest's calibration knots."""
+    canonical = json.dumps(manifest["calibration"], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def cmd_twin(out: Path) -> None:
+    """Build the seed-42 twin through the shipping code path and check :func:`twin_fit`."""
+    matcher = build_twin(out)
+    manifest = json.loads((out / "manifest.json").read_text())
 
     frame, osm = load_frames()
     Xo, yo, go, wo = osm_arrays(osm)
@@ -177,6 +191,7 @@ def cmd_twin(out: Path) -> None:
     record = {
         "model_sha256": _sha256(out / "model.json"),
         "manifest_sha256": _sha256(out / "manifest.json"),
+        "calibration_sha256": calibration_sha256(manifest),
         "human_rows": int(len(frame.y)),
         "osm_rows": int(len(osm)),
         "twin_fit_max_abs_raw_diff": float(np.max(np.abs(a - b))),
