@@ -226,8 +226,12 @@ def run_validation_experiment(
 
     # Load results
     bridge = pd.read_parquet(bridge_path)
-    unmatched_path = output_dir / "unmatched.parquet"
-    unmatched = pd.read_parquet(unmatched_path) if unmatched_path.exists() else pd.DataFrame()
+    unmatched_path = pipeline_result.unmatched_file
+    unmatched = (
+        pd.read_parquet(unmatched_path)
+        if unmatched_path is not None and unmatched_path.exists()
+        else pd.DataFrame()
+    )
 
     # Step 5: Evaluate
     logger.info("Step 5: Evaluating results...")

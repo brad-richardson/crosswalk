@@ -27,15 +27,24 @@ A published bridge table is **ID-only** (it carries no geometry). Columns, from
 | `gers_id` | string | Overture GERS segment id (the join key into the open map) |
 | `confidence` | float64 | Calibrated P(match) — pick your own precision/recall cutoff |
 | `match_type` | string | `1:1`, `1:N`, `N:1`, `M:N` |
-| `match_method` | string | `rule`, `xgboost`, `gnn` |
-| `match_decision` | string | `match`, `review`, or `no_match` |
-| `matched_at` | timestamp | Provenance |
-| `pipeline_version` | string | Provenance |
+| `match_method` | string | Always `xgboost`. Kept so the schema stays stable |
+| `match_decision` | string | `match` or `review` (rows judged `no_match` aren't written) |
+| `matched_at` | timestamp | When the bridge was written |
+| `pipeline_version` | string | crosswalk's version and the first 12 hex digits of the model file's SHA-256, e.g. `0.2.0+model.97050299034d`. Bridges written before this field was filled in say `0.1.0` |
 | `gers_start_frac`, `gers_end_frac` | float64 | Where the match starts/ends **along the GERS segment** (0–1) |
 | `local_start_frac`, `local_end_frac` | float64 | Where the match starts/ends **along the local segment** (0–1) |
 
 Filter to `match_decision = 'match'` for the headline join; `review` rows are
 lower-confidence and shipped for completeness.
+
+When you run `crosswalk stitch` yourself, it writes an unmatched report next to
+the bridge, named after it: `-o bridge.parquet` gives
+`bridge_unmatched.parquet`. It has one row per road of yours without a
+confident match: your `id`, `names` and `class` columns, the geometry (in the
+run's local UTM CRS) and `unmatched_reason` (`no_match_found` or
+`low_confidence_review`). Join it to your data on `id`. The input columns
+`stitch` expects are in the README's
+[Your input file](../../README.md#your-input-file).
 
 ## The join, in one query
 
