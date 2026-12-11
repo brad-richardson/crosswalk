@@ -236,7 +236,8 @@ def test_analyze_errors_leaves_the_holdout_out(labels_dir, tmp_path):
 
     result = CliRunner().invoke(app, [*base, "-o", str(tmp_path / "a")])
     assert result.exit_code == 0, result.output
-    assert f"Left out the feature-study holdout: 1 dataset(s), {N} label rows" in result.output
+    assert "Left out the feature-study holdout: 1 dataset(s) (" in result.output
+    assert "label rows" not in result.output
     assert f"  {HELD}: F1=" not in result.output
     assert all(f"  {ds}: F1=" in result.output for ds in DEV)
 
