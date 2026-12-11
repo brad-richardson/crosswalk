@@ -3,10 +3,9 @@
 **Status:** the bar of section 4 and reading the holdout as-is, without relabelling, were
 **APPROVED by Brad on 2026-12-11**. This text was then **amended after review on 2026-12-11**
 (which rows are read and the 918-row check in section 2, the rule for undefined metrics in
-section 4, the enforced time limit and the procedure in section 7) and **needs Brad's
-re-approval before merge**. **The read has not run.** It runs once, with
-[`read_holdout.py`](../research/v1_gate_2026-12/read_holdout.py), after this file is merged and
-when Brad says so. Every number here comes from development labels only (`purpose="development"`
+section 4, the enforced time limit and the procedure in section 7) and **RE-APPROVED by Brad
+on 2026-12-11**. **The read has not run.** It runs once, with
+[`read_holdout.py`](../research/v1_gate_2026-12/read_holdout.py), after this file is merged. Every number here comes from development labels only (`purpose="development"`
 readers, holdout and reserved datasets left out).
 
 This registers transfer-ready item 4 of the [roadmap](ROADMAP.md#transfer-ready-gate): one read

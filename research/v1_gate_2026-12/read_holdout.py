@@ -58,7 +58,7 @@ MARKER_NAME = "crosswalk-v1-holdout-read.started"
 DEFAULT_TWIN = Path("data/v1_gate/twin")
 
 #: Git blob of the approved registration (``git rev-parse <commit>:docs/V1_HOLDOUT_REGISTRATION.md``).
-REGISTRATION_BLOB = "14042947f19ac1b2ae3ec32729c6b1a7ad862492"
+REGISTRATION_BLOB = "225483d5b94ae5f35778642188814d92f72565f2"
 HOLDOUT_JSON_SHA256 = "3eab36d4a6db85f659c756d9a1a3ea4112a25e0451da89d0f6a3312745431605"
 HOLDOUT_KEYS_BLOB = "06decc8ad6c43e273c7b85aac9b385734d829033"
 FEATURE_VERSION = "2026-12-10.3"
