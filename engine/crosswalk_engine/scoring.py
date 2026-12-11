@@ -63,6 +63,15 @@ LineString, or because the segment's subtype is given and isn't ``road`` (rail a
 ``engine_version``                     ``crosswalk_engine.__version__``
 ``model_version``                      ``MatchModel.version``, a hash of the model's files
 ``feature_version``                    ``contract.FEATURE_VERSION``
+``physical_conflict``                  Stacked ways: the road declares a domain and the two
+                                       disagree on bridge, tunnel or level over most of the
+                                       overlap (``physical.physical_conflict``). Evidence,
+                                       not part of ``probability``: ``links.pick_links``
+                                       never links these pairs unless told to. False when
+                                       the road declares nothing; missing (NA) where the
+                                       pair isn't scored, like ``is_reversed``. Last, so
+                                       score tables from before engine 0.3.0 keep their
+                                       column positions
 =====================================  =====================================================
 
 The versions are filled in on every row, scored or not. Columns named in ``pass_through``
@@ -91,7 +100,7 @@ from .contract import FEATURE_VERSION, ROAD_SUBTYPE
 from .features import PairFeatures, Roads, compute_features
 from .ids import check_one_line_per_id
 from .model import MatchModel
-from .physical import whole_segment_level_rules, whole_segment_road_flags
+from .physical import physical_conflict, whole_segment_level_rules, whole_segment_road_flags
 from .projection import project_pairs_to_metres
 
 # The output's columns, before any pass-through ones.
@@ -108,6 +117,7 @@ OUTPUT_COLUMNS = (
     "engine_version",
     "model_version",
     "feature_version",
+    "physical_conflict",
 )
 
 
@@ -130,6 +140,7 @@ def score_pairs(
     result = pair_features(pairs)
     overlaps = np.full((len(pairs), 4), np.nan)
     is_reversed = pd.array([None] * len(pairs), dtype="boolean")
+    conflict = pd.array(physical_conflict(result.physical), dtype="boolean")
     for i, alignment in enumerate(result.alignments):
         if alignment is not None:
             overlaps[i] = (
@@ -139,6 +150,8 @@ def score_pairs(
                 alignment.overture_end_frac,
             )
             is_reversed[i] = alignment.is_reversed
+        else:
+            conflict[i] = pd.NA
     raw_scores = model.predict_raw_scores(result.model_matrix)
     return pd.DataFrame(
         {
@@ -154,6 +167,7 @@ def score_pairs(
             "engine_version": pd.Series(__version__, index=pairs.index, dtype=object),
             "model_version": pd.Series(model.version, index=pairs.index, dtype=object),
             "feature_version": pd.Series(FEATURE_VERSION, index=pairs.index, dtype=object),
+            "physical_conflict": conflict,
             **{column: pairs[column] for column in pass_through},
         },
         index=pairs.index,

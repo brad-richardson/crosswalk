@@ -35,7 +35,9 @@ def _to_spark(session, pairs, schema=PAIR_SCHEMA):
     for record in pairs.reindex(columns=names).to_dict("records"):
         rows.append(
             {
-                k: (None if v is None or (isinstance(v, float) and np.isnan(v)) else v)
+                k: (
+                    None if v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v)) else v
+                )
                 for k, v in record.items()
             }
         )
@@ -85,6 +87,24 @@ def test_picks_the_grid_links_by_tile(sedona, grid_pairs):  # noqa: F811
     picked = spark_functions.pick_links_by_tile(table, 0.5, tile_m=500.0)
     assert picked.columns == [*table.columns, "group", "component"]
     _same_links(picked.collect(), pick_links(grid_pairs, 0.5))
+
+
+def test_stacked_pairs_by_tile(sedona, grid_pairs):  # noqa: F811
+    """Rule 0 on Spark: a flagged pair is dropped unless allowed, and a null flag is no flag."""
+    pairs = grid_pairs.copy()
+    linked = pick_links(pairs, 0.5).index
+    conflicts = pd.array([False] * len(pairs), dtype="boolean")
+    conflicts[pairs.index.get_indexer(linked[:2])] = True
+    conflicts[pairs.index.get_indexer(linked[2:4])] = pd.NA
+    pairs["physical_conflict"] = conflicts
+    table = _to_spark(sedona, pairs, f"{PAIR_SCHEMA}, physical_conflict boolean")
+    for allow in (False, True):
+        picked = spark_functions.pick_links_by_tile(
+            table, 0.5, tile_m=500.0, keep_dropped=True, allow_physical_conflict=allow
+        )
+        expected = pick_links(pairs, 0.5, keep_dropped=True, allow_physical_conflict=allow)
+        assert (expected["drop_reason"] == "physical_conflict").sum() == (0 if allow else 2)
+        _same_links(picked.collect(), expected, keep_dropped=True)
 
 
 def test_a_long_road_brings_its_far_end_by_tile(sedona):  # noqa: F811

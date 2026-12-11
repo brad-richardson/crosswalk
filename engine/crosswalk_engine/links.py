@@ -5,6 +5,9 @@
 stretch of a road, or a match is only a piece of a junction, the choice depends on the
 other pairs nearby, so it needs every candidate of an area at once. Rules, in order:
 
+0. Dropped: a pair whose ``physical_conflict`` is true (stacked ways: a viaduct over a
+   street, a passage under a sidewalk), whatever its probability, unless the caller passes
+   ``allow_physical_conflict=True``.
 1. A pair is used once, in its row with the highest probability (the first on ties), and
    only if that probability is at least ``min_probability`` and the pair isn't a junction
    sliver: under half of both lines (a tenth when both are foot or cycle ways) and under
@@ -38,6 +41,9 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
                                        chosen, nor used to find junctions
 ``probability``                        From ``score_pairs``. Rows without one are never
                                        chosen
+``physical_conflict``                  Optional. From ``score_pairs``: true for stacked
+                                       ways, which are never chosen (rule 0). Missing
+                                       means no conflict
 ``start``, ``end``                     The overlap, as fractions of the road's length. A
                                        missing fraction means the line's start or end
 ``base_start``, ``base_end``           The overlap, as fractions of the segment's length
@@ -125,6 +131,8 @@ DROP_REASONS = {
     "unusable": "a line is missing or unreadable, the segment isn't a road, or an id isn't in "
     "its network",
     "no_probability": "the pair has no probability (it couldn't be scored)",
+    "physical_conflict": "the two are stacked ways: bridge, tunnel or level disagree over "
+    "most of the overlap (rule 0)",
     "below_floor": "the probability is under min_probability",
     "repeated_pair": "another row of the same pair is more likely (rule 1)",
     "sliver": "the overlap is a junction sliver (rule 1)",
@@ -164,6 +172,7 @@ def pick_links(
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
+    allow_physical_conflict: bool = False,
 ) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
 
@@ -197,6 +206,8 @@ def pick_links(
         segment_junctions: Optional. The segments' junctions, likewise. Overture's
             connectors where three or more street segments end or pass are these.
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
+        allow_physical_conflict: Let stacked ways (``physical_conflict``) be linked like
+            any other pair, instead of dropping them (rule 0).
 
     Returns:
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
@@ -264,7 +275,12 @@ def pick_links(
     usable &= pairs["id"].isin(road_network.ids).to_numpy()
     usable &= pairs["base_id"].isin(segment_network.ids).to_numpy()
     picked = pick_links_in_metres(
-        pairs[usable], road_network, segment_network, min_probability, keep_dropped=keep_dropped
+        pairs[usable],
+        road_network,
+        segment_network,
+        min_probability,
+        keep_dropped=keep_dropped,
+        allow_physical_conflict=allow_physical_conflict,
     )
     if not keep_dropped:
         return picked
@@ -377,6 +393,7 @@ def pick_links_in_metres(
     min_probability: float = 0.5,
     *,
     keep_dropped: bool = False,
+    allow_physical_conflict: bool = False,
 ) -> pd.DataFrame:
     """Pick links, with the lines already in one metric projection.
 
@@ -388,6 +405,7 @@ def pick_links_in_metres(
             water segments: nothing here checks the subtype.
         min_probability: The lowest probability a link may have.
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
+        allow_physical_conflict: As for ``pick_links``.
 
     Returns:
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
@@ -408,6 +426,11 @@ def pick_links_in_metres(
     with np.errstate(invalid="ignore"):
         reasons[probability < min_probability] = "below_floor"
     reasons[np.isnan(probability)] = "no_probability"
+    if not allow_physical_conflict:
+        # Rule 0: stacked ways are never links, and never a pair's best row either.
+        stacked = _physical_conflicts(pairs) & ~np.isnan(probability)
+        reasons[stacked] = "physical_conflict"
+        probability = np.where(stacked, np.nan, probability)
 
     candidates = _best_rows(segment_ids, road_ids, probability, min_probability)
     above = np.flatnonzero(pd.isna(reasons))
@@ -471,6 +494,29 @@ def pick_links_in_metres(
         _group_ids(segment_ids[links], road_ids[links], components),
         reasons if keep_dropped else None,
     )
+
+
+def _physical_conflicts(pairs: pd.DataFrame) -> np.ndarray:
+    """The ``physical_conflict`` column as booleans, missing (or no column) meaning false.
+
+    Accepts what Spark and pandas give: bool, nullable boolean, or objects with None (and 0 or
+    1). Anything else, text such as ``"False"`` for example, is refused rather than guessed.
+    """
+    if "physical_conflict" not in pairs:
+        return np.zeros(len(pairs), dtype=bool)
+    values = pairs["physical_conflict"].astype(object)
+    values = values.where(values.notna(), False)
+    readable = values.map(lambda v: isinstance(v, (bool, np.bool_)) or (_is_int(v) and v in (0, 1)))
+    if not readable.all():
+        raise ValueError(
+            "physical_conflict must be boolean (or missing): got "
+            f"{values[~readable].iloc[0]!r}. A text column, from CSV for example, isn't read."
+        )
+    return values.astype(bool).to_numpy()
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:
