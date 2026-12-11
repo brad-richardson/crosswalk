@@ -28,13 +28,13 @@ to your own consumers: your table is pair scores, not links.
 
 ## Three output shapes
 
-Crosswalk writes links in three shapes. They describe the same idea with different names and
-different models:
+Crosswalk writes links in three shapes. They describe the same idea with different column
+names, and the lab's with a different model:
 
 | | Engine links (`pick_links`) | Lab bridge table (`crosswalk stitch`, published bridges) | `engine_stitch` (evaluation only) |
 |---|---|---|---|
 | Model | The 38-feature engine model (v1.0) | The lab's 83-feature model | The 38-feature engine model |
-| Link picking | `pick_links` | The lab's grouping optimizer | `pick_links` |
+| Link picking | `pick_links` | The lab's grouping optimizer (by default) | `pick_links` |
 | Your road's id | `id` | `local_id` | `target_id` |
 | Overture segment id | `base_id` | `gers_id` | `ref_id` |
 | Score | `probability` | `confidence` | `confidence` (= `probability`) |
