@@ -71,17 +71,19 @@ def test_holdout_record_names_datasets_and_opens_no_label_file(
 
     real_open, real_io_open = builtins.open, io.open
     blocked = (f"dataset={HELD}", f"dataset={RESERVED}")
+    opened: list[str] = []
 
-    def guarded(opener):
+    def recording(opener):  # records rather than raises, so an except clause can't hide it
         def wrapper(file, *args, **kwargs):
-            assert not any(b in str(file) for b in blocked), f"opened {file}"
+            opened.append(str(file))
             return opener(file, *args, **kwargs)
 
         return wrapper
 
-    monkeypatch.setattr(builtins, "open", guarded(real_open))
-    monkeypatch.setattr(io, "open", guarded(real_io_open))
+    monkeypatch.setattr(builtins, "open", recording(real_open))
+    monkeypatch.setattr(io, "open", recording(real_io_open))
     record = holdout_record(labels_dir, include_holdout)
+    assert not [path for path in opened if any(b in path for b in blocked)]
     assert record["holdout_datasets_present"] == [HELD]
     assert record["holdout_datasets_excluded"] == ([] if include_holdout else [HELD])
     assert not any("rows" in key for key in record)

@@ -501,10 +501,10 @@ def _eval_existing_model(
         )
         study_holdout_note = "feature-study holdout included"
     else:
-        # model_holdout already dropped them; it reports counts only.
+        # model_holdout already dropped them; name how many datasets, never how many rows.
         console.print(
-            f"Left out the feature-study holdout: {holdout.holdout_rows_dropped:,} of the "
-            f"model's test rows from {len(holdout.holdout_datasets_dropped)} dataset(s) "
+            f"Left out the feature-study holdout: the model's test rows from "
+            f"{len(holdout.holdout_datasets_dropped)} dataset(s) "
             "(--include-holdout to score them)."
         )
         study_holdout_note = "feature-study holdout excluded"

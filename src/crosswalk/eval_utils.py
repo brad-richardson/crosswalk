@@ -225,8 +225,8 @@ def run_loo_by_type_cv(
         HOLDOUT_DATASETS,
         RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
+        holdout_datasets_present,
         holdout_warning,
-        labelled_datasets,
         refuse_holdout_city_overlap,
     )
     from .labeling.label_store import LabelStore
@@ -248,7 +248,7 @@ def run_loo_by_type_cv(
         labels_dir = Path(labels)
         if not labels_dir.exists():
             raise FileNotFoundError(f"Labels directory not found: {labels_dir}")
-        holdout_present = sorted(HOLDOUT_DATASETS & set(labelled_datasets(labels_dir)))
+        holdout_present = holdout_datasets_present(labels_dir)
         if not include_holdout:
             check_no_holdout_city_overlap(labels_dir)
         _log("[blue]Loading labels...[/blue]")
