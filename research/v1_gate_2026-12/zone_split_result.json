@@ -1,0 +1,206 @@
+{
+  "note": "diagnostic after the one-time read; the read's verdict (CONDITIONAL) stands",
+  "zone": "aligned_length_m < 10 and both coverages < 0.5",
+  "operating_point": "calibrated probability >= 0.5",
+  "counts": {
+    "holdout_rows_loaded": 918,
+    "rows_added_after_freeze_left_out": 0,
+    "frozen_keys": 1011,
+    "frozen_keys_read": 918,
+    "frozen_keys_not_loaded": 93,
+    "frozen_verdicts_changed": 0
+  },
+  "holdout_zone": {
+    "pairs": 281,
+    "matches": 91,
+    "matches_predicted_match": 13,
+    "no_matches_predicted_match": 0,
+    "by_region": {
+      "berlin": {
+        "pairs": 32,
+        "matches": 21
+      },
+      "bogota": {
+        "pairs": 66,
+        "matches": 46
+      },
+      "frisco": {
+        "pairs": 46,
+        "matches": 3
+      },
+      "geneva": {
+        "pairs": 8,
+        "matches": 1
+      },
+      "nairobi": {
+        "pairs": 6,
+        "matches": 2
+      },
+      "seattle": {
+        "pairs": 111,
+        "matches": 18
+      },
+      "tokyo": {
+        "pairs": 12,
+        "matches": 0
+      }
+    }
+  },
+  "development_zone": {
+    "pairs": 4057,
+    "zone_pairs": 1361,
+    "zone_matches": 38,
+    "zone_no_matches": 1323,
+    "matches": 2125
+  },
+  "all": {
+    "macro": {
+      "precision": 0.9130876360971529,
+      "recall": 0.7730761890538734,
+      "mcc": 0.5836550086152247
+    },
+    "lower90": 0.8815587657441107,
+    "per_region": [
+      {
+        "region": "berlin",
+        "n": 118.0,
+        "precision": 0.8636363636363636,
+        "recall": 0.6785714285714286,
+        "mcc": 0.3775415334097352,
+        "wrong": 9.0,
+        "missed": 27.0
+      },
+      {
+        "region": "bogota",
+        "n": 147.0,
+        "precision": 0.9402985074626866,
+        "recall": 0.5431034482758621,
+        "mcc": 0.3391583090888532,
+        "wrong": 4.0,
+        "missed": 53.0
+      },
+      {
+        "region": "frisco",
+        "n": 173.0,
+        "precision": 0.989010989010989,
+        "recall": 0.967741935483871,
+        "mcc": 0.9538327398811808,
+        "wrong": 1.0,
+        "missed": 3.0
+      },
+      {
+        "region": "geneva",
+        "n": 89.0,
+        "precision": 0.8048780487804879,
+        "recall": 0.6346153846153846,
+        "mcc": 0.4136955024908585,
+        "wrong": 8.0,
+        "missed": 19.0
+      },
+      {
+        "region": "nairobi",
+        "n": 37.0,
+        "precision": 0.9615384615384616,
+        "recall": 0.8333333333333334,
+        "mcc": 0.5916642629621972,
+        "wrong": 1.0,
+        "missed": 5.0
+      },
+      {
+        "region": "seattle",
+        "n": 193.0,
+        "precision": 0.8701298701298701,
+        "recall": 0.8271604938271605,
+        "mcc": 0.7436350135592239,
+        "wrong": 10.0,
+        "missed": 14.0
+      },
+      {
+        "region": "tokyo",
+        "n": 161.0,
+        "precision": 0.9621212121212122,
+        "recall": 0.927007299270073,
+        "mcc": 0.6660576989145245,
+        "wrong": 5.0,
+        "missed": 10.0
+      }
+    ],
+    "pairs": 918,
+    "matches": 593
+  },
+  "outside_zone": {
+    "macro": {
+      "precision": 0.9095542926241718,
+      "recall": 0.8762271331890421,
+      "mcc": 0.5217154614704026
+    },
+    "lower90": 0.876813236002518,
+    "per_region": [
+      {
+        "region": "berlin",
+        "n": 86.0,
+        "precision": 0.85,
+        "recall": 0.8095238095238095,
+        "mcc": 0.40306596917335225,
+        "wrong": 9.0,
+        "missed": 12.0
+      },
+      {
+        "region": "bogota",
+        "n": 81.0,
+        "precision": 0.9402985074626866,
+        "recall": 0.9,
+        "mcc": 0.48596307323516696,
+        "wrong": 4.0,
+        "missed": 7.0
+      },
+      {
+        "region": "frisco",
+        "n": 127.0,
+        "precision": 0.9888888888888889,
+        "recall": 0.9888888888888889,
+        "mcc": 0.9618618618618618,
+        "wrong": 1.0,
+        "missed": 1.0
+      },
+      {
+        "region": "geneva",
+        "n": 81.0,
+        "precision": 0.8048780487804879,
+        "recall": 0.6470588235294118,
+        "mcc": 0.3674136992531066,
+        "wrong": 8.0,
+        "missed": 18.0
+      },
+      {
+        "region": "nairobi",
+        "n": 31.0,
+        "precision": 0.9615384615384616,
+        "recall": 0.8928571428571429,
+        "mcc": 0.44976591388118475,
+        "wrong": 1.0,
+        "missed": 3.0
+      },
+      {
+        "region": "seattle",
+        "n": 82.0,
+        "precision": 0.8591549295774648,
+        "recall": 0.9682539682539683,
+        "mcc": 0.5471206162499254,
+        "wrong": 10.0,
+        "missed": 2.0
+      },
+      {
+        "region": "tokyo",
+        "n": 149.0,
+        "precision": 0.9621212121212122,
+        "recall": 0.927007299270073,
+        "mcc": 0.43681709663822077,
+        "wrong": 5.0,
+        "missed": 10.0
+      }
+    ],
+    "pairs": 637,
+    "matches": 502
+  }
+}
