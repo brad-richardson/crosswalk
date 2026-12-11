@@ -191,6 +191,9 @@
 "src/crosswalk/matching/ml.py::_holdout_datasets include_holdout=not exclude_holdout" = "the same exclusion as train()"
 "src/crosswalk/matching/ml.py::model_holdout include_holdout=True" = "rebuilds a model's own split (a shipped model trained on the holdout); the CLI drops holdout rows unless --include-holdout; reserved stay out"
 
+# --- The registered one-time read (docs/V1_HOLDOUT_REGISTRATION.md) ---------------------
+"research/v1_gate_2026-12/read_holdout.py::load_holdout include_holdout=True" = "the v1.0 holdout read, once: refuses unless every registered hash matches and no earlier read exists; scores the frozen keys only, prints aggregates only; reserved stay out"
+
 
 [whole_set_opt_ins]
 "src/crosswalk/cli/main.py::register_commands.backfill purpose='backfill'" = "backfill recomputes features for every label, reserved included"
