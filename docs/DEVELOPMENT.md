@@ -243,7 +243,8 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   Bogotá, Seattle, Geneva, Frisco, Nairobi; `crosswalk.evaluation.holdout` is the list, and
   `research/feature_study_2026-12/holdout.json` the frozen record it must match). Every scheme,
   both feature sets and `eval --model` (which drops those rows from the model's own split) skip
-  them and print how many datasets and label rows (CSV records, any verdict) were left out.
+  them and print how many datasets were left out (by name: run records and console lines
+  count no holdout rows).
   `--scheme` never loads their labels; `eval --model` loads them only to rebuild the split of
   a model trained on them (a shipped or `--include-holdout` one), which its fingerprint check
   needs, and scores none of them. A labelled dataset in a

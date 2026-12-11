@@ -270,7 +270,7 @@ def run_tuning(
     if not include_holdout:
         logger.info(
             f"Left out the feature-study holdout: {len(holdout['holdout_datasets_excluded'])} "
-            f"dataset(s), {holdout['holdout_label_rows_excluded']:,} label rows"
+            "dataset(s)"
         )
 
     # --- Mirror MLMatcher.train() preprocessing exactly ---

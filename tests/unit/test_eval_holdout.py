@@ -190,13 +190,14 @@ def test_cli_scheme_excludes_by_default_and_records_it(
     args = ["eval", "--scheme", "lodo", "--feature-set", feature_set, "--labels", str(labels_dir)]
     result = CliRunner().invoke(app, [*args, "-o", str(out)])
     assert result.exit_code == 0, result.output
-    assert f"Left out the feature-study holdout: 1 dataset(s), {N} label rows" in result.output
+    assert "Left out the feature-study holdout: 1 dataset(s) (" in result.output
+    assert "label rows" not in result.output
     assert "WARNING" not in result.output
     s = _summary(out)
     assert s["holdout_included"] is False
     assert s["holdout_datasets"] == sorted(HOLDOUT_DATASETS)
     assert s["holdout_datasets_excluded"] == [HELD]
-    assert s["holdout_label_rows_excluded"] == N
+    assert "holdout_label_rows_excluded" not in s
     assert s["n_datasets"] == len(DEV)
 
 
@@ -217,7 +218,7 @@ def test_cli_include_holdout_warns_and_records_it(labels_dir, tmp_path, monkeypa
     assert s["holdout_included"] is True
     assert s["holdout_datasets"] == sorted(HOLDOUT_DATASETS)
     assert s["holdout_datasets_present"] == [HELD]
-    assert s["holdout_datasets_excluded"] == [] and s["holdout_label_rows_excluded"] == 0
+    assert s["holdout_datasets_excluded"] == []
     assert s["n_datasets"] == len(DEV) + 1
 
 

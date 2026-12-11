@@ -11,7 +11,6 @@
 "src/crosswalk/evaluation/holdout.py::label_partitions" = "the guarded partition walk"
 "src/crosswalk/evaluation/holdout.py::partition_dataset" = "parses a partition name"
 "src/crosswalk/evaluation/holdout.py::labelled_datasets" = "dataset names only, for the holdout-city check"
-"src/crosswalk/evaluation/holdout.py::holdout_label_rows" = "counts CSV records of the holdout, reads no field"
 "src/crosswalk/labeling/label_store.py::<module>" = "default path constants"
 "src/crosswalk/labeling/label_store.py::LabelStore.__post_init__" = "per-dataset store: callers are reviewed below"
 "src/crosswalk/labeling/label_store.py::LabelStore.add" = "writes a new label (labelling UI)"
