@@ -442,6 +442,25 @@ now tuned with the same leakage-free protocol.
 
 ## Known Limitations
 
+- **v1.0 (frozen 2026-12-11) and its test-set read.** The one-time read of the feature-study
+  holdout was CONDITIONAL: macro precision 0.913 (90% lower bound 0.882), recall 0.773, MCC 0.584
+  ([registration](V1_HOLDOUT_REGISTRATION.md),
+  [result](../research/v1_gate_2026-12/holdout_read_result.json)). Most of the recall shortfall
+  is in short overlaps at junctions. The holdout labelled those as matches in January and February;
+  the December 2026 rules and `pick_links` treat them as no match. Outside that zone, recall is
+  0.876 and precision 0.910 (a diagnostic, not a gate:
+  [`zone_split.py`](../research/v1_gate_2026-12/zone_split.py)). Choices and trade-offs:
+  [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md).
+- **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there, with or without the
+  short-overlap zone.
+- **Junction slices score low by training, not only by policy.** The December labels make short
+  overlaps at junctions negatives, so lowering the threshold won't recover them. Use
+  `pick_links(..., keep_dropped=True)` to see what link picking dropped.
+- **An aligner mistake looks like a different road.** There is no label for "right segment, wrong
+  stretch", so such pairs were labelled `no_match`.
+- **City datasets with no road class.** Hong Kong, Tunis, Nairobi, Kisumu and the French hiking
+  trails have no class on the city side, so class features carry no signal there and link picking
+  treats them as roads (the 50% short-link limit, not the foot and cycle 10%).
 - **Use the engine, don't reimplement it.** The engine computes every feature with the same
   functions crosswalk trains on. Earlier Overture platform jobs reimplemented them and drifted
   (class similarity by subtype tier instead of `road_classes.compute_class_similarity`). Any
