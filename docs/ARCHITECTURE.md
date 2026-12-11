@@ -55,7 +55,11 @@ The lab computes the 34 pair-local features with the engine's own functions
   doesn't use them.
 - `scoring.score_pairs(pairs, model)` takes WKB lines in longitude and latitude, projects each
   pair to metres in the segment's UTM zone, aligns it, computes the 38 features, and returns
-  `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`).
+  `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`),
+  and `physical_conflict`: the pair is stacked (one line on a bridge, in a tunnel or off level
+  0 over most of the overlap where the other isn't). The probability doesn't change with it;
+  `links.pick_links` never links a flagged pair by default, and a caller that thresholds
+  `probability` itself must apply the flag too.
 - **It always calibrates.** `probability` is the raw score through the manifest's isotonic map
   (`model.MatchModel.calibrate`). The manifest's `calibration.applied: false` only says the
   booster's own output is uncalibrated.
@@ -75,7 +79,7 @@ the engine.
 The 83-feature model is committed under `src/crosswalk/_model/`, the engine model under
 `engine/crosswalk_engine/_model/` (package data, so a copy of the engine carries it:
 `MatchModel.load_bundled()`). Both ship in the wheel and carry
-`feature_version` 2026-12-10.2. CI keeps them in step with `config.FEATURE_VERSION`
+`feature_version` 2026-12-10.3. CI keeps them in step with `config.FEATURE_VERSION`
 (`tests/unit/test_shipped_model.py`, `tests/unit/test_shipped_spark_model.py`). The numbers
 below are from each artifact's `training_metadata`.
 

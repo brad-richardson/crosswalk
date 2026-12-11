@@ -47,6 +47,10 @@ def test_outputs(examples, pairs, model):
     assert actual["is_reversed"].astype(object).where(
         actual["is_reversed"].notna(), None
     ).tolist() == [example["output"]["is_reversed"] for example in examples]
+    conflict = actual["physical_conflict"].astype(object)
+    assert conflict.where(conflict.notna(), None).tolist() == [
+        example["output"]["physical_conflict"] for example in examples
+    ], REGENERATE
     for column in ["probability", "raw_score", *OVERLAP]:
         np.testing.assert_allclose(
             actual[column], expected[column].astype(float), atol=1e-6, err_msg=REGENERATE

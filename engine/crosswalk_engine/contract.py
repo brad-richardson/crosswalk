@@ -3,7 +3,7 @@
 
 # The version of the feature values: crosswalk's FEATURE_VERSION, which changes whenever a
 # feature's value does. A model trained on other values must not load (MatchModel.load).
-FEATURE_VERSION = "2026-12-10.2"
+FEATURE_VERSION = "2026-12-10.3"
 
 # XGBoost doesn't check column names, so a changed order mis-scores without an error.
 # Distances and lengths are in metres, angles in degrees. Missing values are NaN.
@@ -52,6 +52,12 @@ PHYSICAL_FEATURE_NAMES = (
     "vertical_nonzero_fraction_delta",
     "vertical_sign_delta",
 )
+
+# Stacked ways (``physical.physical_conflict``, the ``physical_conflict`` score column): the
+# road declares a domain and the two lines disagree on bridge, tunnel or level over more than
+# this share of the aligned stretch. Not a feature: the model never reads it, and
+# ``links.pick_links`` never links such a pair unless the caller allows it.
+PHYSICAL_CONFLICT_SHARE = 0.5
 
 # Every column the model reads, in order.
 MODEL_FEATURE_NAMES = FEATURE_NAMES + PHYSICAL_FEATURE_NAMES

@@ -138,7 +138,9 @@ class TestWholeSegmentTags:
             ({"base_bridge": "yes"}, {"base_road_flags": [{"values": ["is_bridge"]}]}),
             ({"base_bridge": True}, {"base_road_flags": [{"values": ["is_bridge"]}]}),
             ({"base_bridge": "no"}, {"base_road_flags": None}),
-            ({"base_tunnel": "culvert"}, {"base_road_flags": [{"values": ["is_tunnel"]}]}),
+            ({"base_tunnel": "building_passage"}, {"base_road_flags": [{"values": ["is_tunnel"]}]}),
+            # As Overture reads OSM: a culvert carries water under the road, no tunnel.
+            ({"base_tunnel": "culvert"}, {"base_road_flags": []}),
             (
                 {"base_bridge": "yes", "base_tunnel": "yes"},
                 {"base_road_flags": [{"values": ["is_bridge", "is_tunnel"]}]},

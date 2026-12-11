@@ -15,12 +15,18 @@ model = MatchModel.load_bundled()  # the model in crosswalk_engine/_model/
 score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 ```
 
-| id | base_id | probability | start | end | base_start | base_end | is_reversed |
-|---|---|---|---|---|---|---|---|
-| road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true |
+| id | base_id | probability | start | end | base_start | base_end | is_reversed | physical_conflict |
+|---|---|---|---|---|---|---|---|---|
+| road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true | false |
 
 Each row also carries `raw_score`, `engine_version`, `model_version` and `feature_version`
 (below), then any columns you name in `pass_through`.
+
+**Don't threshold `probability` alone.** `physical_conflict` marks stacked ways (a bridge
+or tunnel over a road it crosses, from the inputs' bridge, tunnel and layer); such a pair can
+score high, and `pick_links` never links it by default. Keep the column when you pass the
+scores on: without it `pick_links` can't apply that rule, and if you set your own cutoff,
+apply the flag too.
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
@@ -70,7 +76,7 @@ the other isn't). The inputs, all optional:
 |---|---|---|
 | `base_road_flags`, `base_level_rules` | segment | Overture's `road_flags` and `level_rules` as they are, with their `between` ranges. Where flag rules overlap the stretch has all their flags; where level rules overlap the earlier one wins; a stretch no rule covers has no flag and level 0 |
 | `base_bridge`, `base_tunnel`, `base_layer` | segment | Instead of Overture's rules, for networks without them: tags for the whole segment, read like the road's. Lower fidelity (below) |
-| `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road: `bridge`/`tunnel` any value but `no`, `layer` an integer (OSM's tags, for example) |
+| `bridge`, `tunnel`, `layer` | road | Tags that hold for the whole road, read as Overture reads OSM's: `bridge` any value but `no`; `tunnel` only `yes` or `building_passage` (a `culvert` carries water under the road); `layer` one number, anything else (`-1;0`) level 0 |
 | `physical_domains` | road | Which of `bridge`, `tunnel`, `layer` the road's source records, as a list or a comma-separated string |
 
 **A feature is computed only where the road declares its domain.** `physical_domains` says
@@ -86,6 +92,18 @@ matches there rose from 44 to 85, and 40 of the 43 newly missed pairs had all fo
 exactly 0. Without them, across the cities, the model made 241 wrong matches and missed 303
 (F1 0.8862), against 219 and 315 with them. So leave `physical_domains` empty for any road
 that isn't an OSM way, even where its source records the domain.
+
+**Stacked ways: `physical_conflict`** (engine 0.3.0). Where the road declares a domain and the
+two lines disagree on it over more than half the aligned stretch
+(`contract.PHYSICAL_CONFLICT_SHARE`): one on a bridge, in a tunnel or off level 0 and the
+other not, or the two on opposite sides of level 0, `score_pairs` sets `physical_conflict`.
+A viaduct over a street or a subway passage under a sidewalk is a different way however well
+the lines coincide, and the model alone lets too many through: it learns the four features on
+OSM rows with half the values hidden, and leans on overlap. The flag doesn't change
+`probability` (the engine emits one probability; what to do with it is policy): `pick_links`
+never links a conflicted pair unless you pass `allow_physical_conflict=True`, and says
+`physical_conflict` with `keep_dropped`. If you threshold `probability` yourself, apply the
+flag too. Missing values never conflict, so roads that declare nothing are unaffected.
 
 Things to know:
 
@@ -133,6 +151,9 @@ Links that share a line form a group: `group` is its id (a hash of its ids, stab
 runs) and `component` numbers the groups of the call, which tells them apart even if two
 hashes collide. The rules, in plain words:
 
+0. Stacked ways are never linked: a pair whose `physical_conflict` is true (a viaduct over a
+   street, a passage under a sidewalk) is dropped whatever its probability. Pass
+   `allow_physical_conflict=True` to link them like any other pair.
 1. Each pair counts once, if its probability reaches the floor and it isn't a sliver
    (a road end that only touches another road in a junction).
 2. An overlap that exists only because the two networks draw the same junction a few
@@ -148,6 +169,9 @@ hashes collide. The rules, in plain words:
 
 Things to know:
 
+- **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
+  conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
+  tunnels and levels").
 - **The floor is your policy.** Crosswalk uses 0.5 with its 83-feature model. The
   engine model's probabilities aren't on the same scale, so set the floor from your own
   labels.
@@ -192,7 +216,7 @@ found.
 `pick_links(..., keep_dropped=True)` returns every input row, in input order, with
 `drop_reason`: missing for a link, otherwise one of `links.DROP_REASONS`, in the order the
 rules apply: `unusable` (a line missing or unreadable, a segment that isn't a road, or an id
-not in its network), `no_probability`, `below_floor`, `repeated_pair` (another row of the
+not in its network), `no_probability`, `physical_conflict` (stacked ways, rule 0), `below_floor`, `repeated_pair` (another row of the
 same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3), `conflict`
 (another link won this stretch of the road, rules 4 and 5) and `short_piece` (rule 6). The
 carriageway exception of rule 4 only ever lets a second link stand, so a candidate on the
@@ -260,6 +284,7 @@ Every score row (so every link row picked from it) has:
 | `engine_version` | `crosswalk_engine.__version__`, raised with any change to what the engine returns or takes |
 | `model_version` | `MatchModel.version`: the first 12 hex digits of a SHA-256 of the model file and its manifest (canonical JSON), so the same model always has the same name |
 | `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
+| `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 
 They are filled in on unscored rows too. In Spark they are part of `SCORE_SCHEMA`.
 
@@ -343,6 +368,17 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
+**Stacked ways are a policy, not a probability** (since engine 0.3.0, 2026-12-10). The
+model's `probability` is left as it is; `physical_conflict` flags pairs whose declared
+bridge, tunnel or level disagree over most of the overlap, and `pick_links` drops them by
+default (rule 0, `allow_physical_conflict=True` to opt out). It was added because the label
+corrections of 2026-12-10 made the model let more stacked pairs through (source-linked
+stacked wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind
+fell). It costs some true matches where OSM was retagged after the Overture release (a
+tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout. Only OSM ways
+declare domains, so city tables are unaffected. If you change the threshold, change
+`contract.PHYSICAL_CONFLICT_SHARE` and rebuild the examples.
+
 **What the model was trained on** (since 2026-12-10). 4,984 human-labelled pairs from 34
 datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
 segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
@@ -350,7 +386,7 @@ together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 
 physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
 layer; their physical values are hidden on half of them, so the model also learns to judge
 a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.2`,
+of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.3`,
 features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
 `docs/SPARK_MODEL_CARD.md`.
 

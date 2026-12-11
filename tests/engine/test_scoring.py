@@ -18,6 +18,7 @@ from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
 ROAD = LineString([(0, 0), (0.001, 0)])
 # Filled in on every row, scored or not.
 VERSIONS = ["engine_version", "model_version", "feature_version"]
+OSM_ALL = "bridge,tunnel,layer"
 
 
 @pytest.fixture(scope="module")
@@ -207,6 +208,27 @@ class TestScorePairs:
         physical = seen["m"][:, len(FEATURE_NAMES) :]
         # A bridge at layer 1 over a ground street disagrees everywhere; the ground way agrees.
         assert physical.tolist() == [[1.0, 0.0, 1.0, 0.5], [0.0, 0.0, 0.0, 0.0]]
+
+    def test_stacked_ways_are_flagged_and_keep_their_probability(self, model):
+        """``physical_conflict`` is evidence beside the probability, which doesn't change."""
+        pairs = _pairs(
+            [ROAD, ROAD, ROAD, ROAD],
+            [ROAD, ROAD, ROAD, ROAD],
+            bridge=["yes", None, "yes", "yes"],
+            layer=["1", None, "1", "1"],
+            physical_domains=[["bridge", "tunnel", "layer"], "bridge,tunnel,layer", None, OSM_ALL],
+            base_road_flags=[None] * 4,
+            base_level_rules=[None] * 4,
+        )
+        pairs.loc[3, "geometry"] = b"broken"
+        result = score_pairs(pairs, model)
+        # A bridge over a ground street conflicts; the ground way doesn't; a road that
+        # declares nothing has no evidence (false); a row that can't be scored has none.
+        assert result["physical_conflict"].tolist() == [True, False, False, pd.NA]
+        assert str(result["physical_conflict"].dtype) == "boolean"
+        np.testing.assert_array_equal(
+            result["probability"][:3], model.calibrate(result["raw_score"][:3].to_numpy())
+        )
 
     def test_names_reach_the_right_side(self, model, monkeypatch):
         seen = {}

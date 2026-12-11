@@ -42,13 +42,20 @@ for _case in CASES:
 _RECORDED = tomllib.loads((HERE / "known_failures.toml").read_text(encoding="utf-8"))
 # A pair in its context is its own canary, recorded in the file's [in_context] table.
 KNOWN_IN_CONTEXT = _RECORDED.get("in_context", {})
-KNOWN_FAILURES = {case: reason for case, reason in _RECORDED.items() if case != "in_context"}
+# A stacked pair's score alone is a canary too, in the [stacked_score] table.
+KNOWN_STACKED_SCORE = _RECORDED.get("stacked_score", {})
+KNOWN_FAILURES = {
+    case: reason
+    for case, reason in _RECORDED.items()
+    if case not in ("in_context", "stacked_score")
+}
 
 # How to accept a change of state, shown with every failure.
 ACCEPT = (
     "Canary changed state. If the change is intended, record the case's new state in "
     "tests/critical/known_failures.toml (add, update or remove its line, with a one-line "
-    "reason; test_pair_in_context's go in its [in_context] table) in a reviewed PR. Changing its expected answer needs the repo owner."
+    "reason; test_pair_in_context's go in its [in_context] table, test_stacked_pair_score's in "
+    "[stacked_score]) in a reviewed PR. Changing its expected answer needs the repo owner."
 )
 
 # A pair is a match at pick_links' default floor.
@@ -160,6 +167,7 @@ def _score(rows, model):
     scored = score_pairs(pairs, model)
     columns = ["probability", "start", "end", "base_start", "base_end"]
     pairs[columns] = scored[columns].to_numpy()
+    pairs["physical_conflict"] = scored["physical_conflict"].to_numpy()  # pick_links' rule 0
     return pairs
 
 
@@ -204,19 +212,46 @@ def _pick_in_area(ways, segments, model, always=()):
 
 @pytest.mark.parametrize("case", _cases("pair"))
 def test_pair(case, model):
-    """A pair matches when its probability reaches the floor."""
+    """A pair matches when its probability reaches the floor and it isn't stacked.
+
+    That is what ``pick_links`` would link by default: a ``physical_conflict`` pair (rule 0) is
+    never linked, whatever its probability.
+    """
     (way,), (segment,) = case["osm"], case["overture"]
     pair = _score([_pair_row(way, segment)], model).iloc[0]
     probability = pair["probability"]
     expected = case["expected"]
     if segment["subtype"] == ROAD_SUBTYPE and pd.isna(probability):
         raise RuntimeError("a road pair must be scored")  # broken, not a change of state
+    stacked = bool(pd.notna(pair["physical_conflict"]) and pair["physical_conflict"])
+    scored = f"scored {probability:.3f}{', stacked' if stacked else ''}"
     if expected["verdict"] == "no_match":
-        assert not probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
+        assert stacked or not probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
         return
-    assert probability >= FLOOR, f"scored {probability:.3f}: {case['why']} {ACCEPT}"
+    assert not stacked and probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
     covered = _stretch_covered(case, [(pair["base_start"], pair["base_end"])])
     assert covered >= MIN_STRETCH_COVERED, f"overlap {covered:.2f} of the stretch. {ACCEPT}"
+
+
+@pytest.mark.parametrize("case", _cases("pair", KNOWN_STACKED_SCORE))
+def test_stacked_pair_score(case, model):
+    """A stacked pair's probability alone: the model's own verdict, before ``pick_links``' rule 0.
+
+    ``test_pair`` counts a ``physical_conflict`` pair as no match whatever it scores, so this
+    keeps the model measured on stacked roads: a refit that moves one across the floor changes
+    state here. Whether a pair is flagged depends on its lines and tags, not on the model; for
+    a pair that isn't, ``test_pair`` already checks the score, so this skips it.
+    """
+    (way,), (segment,) = case["osm"], case["overture"]
+    pair = _score([_pair_row(way, segment)], model).iloc[0]
+    if not (pd.notna(pair["physical_conflict"]) and pair["physical_conflict"]):
+        pytest.skip("not stacked: test_pair checks its score")
+    probability = pair["probability"]
+    scored = f"scored {probability:.3f}, stacked"
+    if case["expected"]["verdict"] == "no_match":
+        assert not probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
+    else:
+        assert probability >= FLOOR, f"{scored}: {case['why']} {ACCEPT}"
 
 
 def _stretch_covered(case, spans):

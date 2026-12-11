@@ -5,19 +5,29 @@
 # with a one-line reason, in a reviewed PR; that doesn't need the repo owner. Changing a
 # case's expected answer, or adding or removing cases, does (see README.md).
 
-# Stacked roads that still line up as the same road. Since 2026-12-10 the model compares
-# bridge, tunnel and level over the aligned stretch; these remain wrong with the case's tags.
-bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
-bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
-tunnel-casablanca-almohades-rev = "Stacked: the Tunnel des Almohades below Boulevard des Almohades"
-samename-chicago-upper-lower-wacker = "Stacked: Upper and Lower Wacker Drive share a name and a plan"
-samename-chicago-lower-upper-wacker = "Stacked: Lower and Upper Wacker Drive share a name and a plan"
+# None today. The 5 stacked roads recorded here until engine 0.3.0 (the Autopista Urbana Norte
+# deck and the Anillo Periférico, both directions; the Tunnel des Almohades below its
+# boulevard; Upper and Lower Wacker Drive, both directions) still score 0.54-0.69, but each is
+# flagged physical_conflict, which pick_links never links by default (rule 0), so test_pair
+# counts it as no match (README.md, "Known failures"). Their score alone is recorded in the
+# [stacked_score] table below.
 
-# Pair and scene failures go above this point: a line added below the [in_context] header
-# belongs to that table.
+# Pair and scene failures go above this point: a line added below a [table] header belongs
+# to that table.
 
 # test_pair_in_context: each pair case's verdict when links are picked with its context, a
 # canary of its own (README.md). Same rules: a pair case here is recorded as failing in
 # context, and a change in either direction fails CI. Empty on 2026-12-10: every pair holds in
 # context, including the 5 above, where each way's own segment wins.
 [in_context]
+
+# test_stacked_pair_score: a stacked pair's probability alone, before pick_links' rule 0, a
+# canary of its own (README.md) that keeps the model measured on stacked roads. Same rules.
+# Recorded with the FEATURE_VERSION 2026-12-10.3 refit: these 5 score 0.54-0.69. The other 10
+# stacked pair cases score below the floor.
+[stacked_score]
+bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
+bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
+tunnel-casablanca-almohades-rev = "Stacked: the Tunnel des Almohades below Boulevard des Almohades"
+samename-chicago-upper-lower-wacker = "Stacked: Upper and Lower Wacker Drive share a name and a plan"
+samename-chicago-lower-upper-wacker = "Stacked: Lower and Upper Wacker Drive share a name and a plan"

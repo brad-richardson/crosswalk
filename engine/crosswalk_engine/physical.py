@@ -25,13 +25,14 @@ presence (40 of 43 newly missed matches had all four deltas at 0), so other sour
 import functools
 import json
 import math
+import re
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
 
-from .contract import PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
+from .contract import PHYSICAL_CONFLICT_SHARE, PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
 from .names import as_struct
 
 _FLAG_OF_DOMAIN = {"bridge": "is_bridge", "tunnel": "is_tunnel"}
@@ -69,7 +70,7 @@ def parse_domains(value: Any) -> frozenset[str]:
 
 
 def tag_is_set(value: Any) -> bool:
-    """An OSM ``bridge`` or ``tunnel`` tag: any value but ``no`` (absent means no)."""
+    """An OSM ``bridge`` tag: any value but ``no`` (absent means no)."""
     if _missing(value):
         return False
     if isinstance(value, (bool, np.bool_)):
@@ -77,14 +78,46 @@ def tag_is_set(value: Any) -> bool:
     return str(value).strip().lower() not in _FALSE_TAGS
 
 
+# The ``tunnel`` values that put the road itself in a tunnel, as Overture reads OSM (its
+# transportation conversion sets ``is_tunnel`` for these two only). ``culvert`` is a pipe
+# carrying water under the road, and ``passage`` isn't a tunnel there either.
+_TUNNEL_TAGS = frozenset({"yes", "building_passage"})
+
+
+def tunnel_is_set(value: Any) -> bool:
+    """An OSM ``tunnel`` tag: ``yes`` or ``building_passage`` (or a true boolean).
+
+    Text such as ``true`` or ``1`` isn't a tunnel, as in Overture's OSM conversion; a network
+    that records tunnels as flags should pass booleans.
+    """
+    if _missing(value):
+        return False
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    return str(value).strip().lower() in _TUNNEL_TAGS
+
+
 def layer_value(value: Any) -> int:
-    """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground)."""
+    """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground).
+
+    Read as Overture reads it: one plain number (``-1``, ``2``, ``1.5``), truncated to an
+    integer. Anything else, such as a list (``-1;0``), a value with a unit, ``+1`` or
+    ``1e2``, gets no level from Overture, which means level 0, so it means 0 here too.
+    """
     if _missing(value):
         return 0
-    try:
-        return int(round(float(str(value).split(";")[0].strip())))
-    except ValueError:
-        return 0
+    if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+        return int(value)
+    text = str(value).strip()
+    return int(float(text)) if _PLAIN_NUMBER.fullmatch(text) else 0
+
+
+# Overture's tag reader takes a digit run, optionally signed with "-" and with a fraction:
+# no "+", exponent, "inf" or digit separators.
+_PLAIN_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+_IS_SET = {"bridge": tag_is_set, "tunnel": tunnel_is_set}
 
 
 def segment_flag_ranges(road_flags: Any) -> list[tuple[float, float, frozenset[str]]]:
@@ -139,7 +172,7 @@ def compute_physical_features(
                 if domain not in declared:
                     continue
                 flag = _FLAG_OF_DOMAIN[domain]
-                road_set = tags is not None and tag_is_set(tags[i])
+                road_set = tags is not None and _IS_SET[domain](tags[i])
                 road_rules = _clip([(0.0, 1.0, road_set)], *road_span)
                 ref_fraction = _fraction(ref_flags, lambda flags, f=flag: f in flags)
                 road_fraction = _fraction(road_rules, bool)
@@ -287,10 +320,18 @@ def whole_segment_road_flags(bridge: Any, tunnel: Any) -> list[dict[str, Any]]:
     """Overture ``road_flags`` for a segment whose tags cover all of it.
 
     For networks without Overture's rules (``base_bridge`` and ``base_tunnel`` in
-    ``scoring``). The tags are read like a road's (``tag_is_set``); the rule has no
-    ``between``, so it covers the whole segment.
+    ``scoring``). The tags are read like a road's (``tag_is_set`` for the bridge,
+    ``tunnel_is_set`` for the tunnel); the rule has no ``between``, so it covers the whole
+    segment.
     """
-    values = [f for f, tag in (("is_bridge", bridge), ("is_tunnel", tunnel)) if tag_is_set(tag)]
+    values = [
+        f
+        for f, tag, is_set in (
+            ("is_bridge", bridge, tag_is_set),
+            ("is_tunnel", tunnel, tunnel_is_set),
+        )
+        if is_set(tag)
+    ]
     return [{"values": values}] if values else []
 
 
@@ -301,3 +342,24 @@ def whole_segment_level_rules(layer: Any) -> list[dict[str, Any]]:
     """
     level = layer_value(layer)
     return [{"value": level}] if level else []
+
+
+def physical_conflict(physical: np.ndarray) -> np.ndarray:
+    """Stacked ways: pairs whose declared bridge, tunnel or level says they are two ways.
+
+    True where the road declares the domain (the value is present) and the two lines
+    disagree over more than ``contract.PHYSICAL_CONFLICT_SHARE`` of the aligned stretch: one
+    is on a bridge, in a tunnel or off level 0 and the other isn't, or they are on opposite
+    sides of level 0. A viaduct over a street, or a subway passage under a sidewalk, is a
+    different way however well the lines coincide (MI-1, MI-4). Missing values never
+    conflict. This is evidence for the caller's policy, not a change to the probability:
+    ``links.pick_links`` drops these pairs unless told not to.
+
+    Args:
+        physical: One row per pair, columns in ``PHYSICAL_FEATURE_NAMES`` order.
+    """
+    physical = np.asarray(physical, dtype=np.float64).reshape(-1, len(PHYSICAL_FEATURE_NAMES))
+    with np.errstate(invalid="ignore"):
+        off_ground = np.fmax.reduce(physical[:, :3], axis=1) > PHYSICAL_CONFLICT_SHARE
+        opposite_sides = physical[:, 3] > PHYSICAL_CONFLICT_SHARE
+    return off_ground | opposite_sides
