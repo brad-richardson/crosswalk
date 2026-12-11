@@ -62,7 +62,7 @@ Adopted 2026-12-06. Crosswalk-only. Work on the Overture transportation platform
 **To do, in order**
 1. ✅ **Stacked-road false matches** (bridge, tunnel, level) back to at most #545's level. #546 raised them (stacked wrong 132 → 156 on source-linked pairs); the `physical_conflict` guard and the tag-parsing fixes take them to 0 (decisions log, 2026-12-10).
 2. **Land the alignment speed PR** (#544).
-3. ✅ **Scale rehearsal** on the platform runtime (Python 3.11, Spark 3.5, Sedona 1.7.2), with a runbook: [`docs/RUNBOOK.md`](RUNBOOK.md), numbers in `research/scale_rehearsal_2026-12/`. One area, ten areas and the Netherlands (51 million pairs) ran clean after two Spark fixes; the planet is estimated at 800–2,500 vCPU-hours, and the link stage's shuffle (5–13 TB) is the part to plan for.
+3. ✅ **Scale rehearsal** on the platform runtime (Python 3.11, Spark 3.5, Sedona 1.7.2), with a runbook: [`docs/RUNBOOK.md`](RUNBOOK.md), numbers in `research/scale_rehearsal_2026-12/`. One area, ten areas and the Netherlands (51 million pairs) ran clean after two Spark fixes; the planet is estimated at 800–2,500 vCPU-hours, and the link stage's shuffle (4.5–13 TB) is the part to plan for.
 4. **One read of the untouched final test set** (0.3e) against a bar agreed beforehand, then freeze the model and `FEATURE_VERSION` as v1.0. Tagging is Brad's.
 5. **Hand-off pack:** contract, model card, runbook, how to retrain, and known limits: stacked ways are only caught where the target declares bridge, tunnel and layer (OSM), no relation targets, no per-city calibration promised, and the unpublished datasets.
 6. **Cross-region (loro) accuracy floor in CI.** It needs a workflow change, so Brad.

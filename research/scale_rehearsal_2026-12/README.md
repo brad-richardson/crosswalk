@@ -11,7 +11,7 @@ the area. The Netherlands (2.7 million roads, 51 million pairs) ran on three loc
 this rehearsal and are fixed, each with a test: link picking ran the driver out of memory at
 12 million pairs (Spark's size estimate squared through the grouping loop's checkpoints), and
 a road with a NaN coordinate crashed the pair search. The planet estimate is 2.6–5.3 billion
-pairs, roughly 800–2,500 vCPU-hours (central 1,300), and 5–13 TB of shuffle in the link
+pairs, roughly 800–2,500 vCPU-hours (central 1,300), and 4.5–13 TB of shuffle in the link
 stage, which is the part to plan for.
 
 The runbook built from this is [`docs/RUNBOOK.md`](../../docs/RUNBOOK.md).
@@ -136,7 +136,9 @@ call is worth a project now.
 
 `failure_modes.py` puts bad rows next to good ones, in pandas and through the whole Spark
 pipeline; the results are the table in the runbook's section 7. Same results on 0.2.0 with
-the fixes and on 0.3.0.
+the fixes and on 0.3.0; rerun on 0.3.0 after the review's infinite-coordinate fix, where
+the only changes are that road (now not paired) and a null-geometry segment, newly run
+through Spark (not paired).
 
 ## Findings
 
@@ -149,14 +151,15 @@ Fixed here, each with a test:
    until the BigInteger arithmetic filled the heap. `_keep` now rebuilds each checkpoint as a
    new DataFrame without it. Test: `test_kept_frames_do_not_carry_a_growing_size_estimate`.
 2. **A road with a NaN coordinate failed the job** in `find_nearby_pairs` (Sedona built an
-   unclosed search box). Such roads are now left unpaired. Test:
-   `test_a_road_with_a_nan_coordinate_is_not_paired`.
+   unclosed search box), and one with an infinite coordinate was paired with every segment
+   in its latitude band (found in review). Both are now left unpaired. Test:
+   `test_a_road_with_a_coordinate_that_is_not_finite_is_not_paired`.
 
 Found, not fixed:
 
 3. **The link stage's shuffle** is 1.7–2.4 KB a pair, eight times the scoring stage's: the
    tiles carry both geometries of every pair, 93% of them below the floor, and each grouping
-   round shuffles again. Not broken down further. At planet scale it is 5–13 TB, the largest
+   round shuffles again. Not broken down further. At planet scale it is 4.5–13 TB, the largest
    cost to plan for; dropping the geometries of pairs far below the floor before the tile
    shuffle is the obvious thing to try, if the link rules allow it.
 4. **Grouping rounds** run one after another (15–24 here), each a full shuffle and a

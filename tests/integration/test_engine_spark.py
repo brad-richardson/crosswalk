@@ -272,11 +272,13 @@ def test_a_pair_without_a_line_keeps_its_row_as_in_pandas(sedona, model_files): 
     assert spark_row["probability"] is None and pd.isna(pandas_row["probability"])
 
 
-def test_a_road_with_a_nan_coordinate_is_not_paired(sedona):  # noqa: F811
-    """Sedona failed building such a road's search box, which failed the whole job."""
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_a_road_with_a_coordinate_that_is_not_finite_is_not_paired(sedona, bad):  # noqa: F811
+    """Sedona failed building a NaN road's search box, which failed the whole job; an
+    infinite one's box paired it with every segment in its latitude band."""
     lines = {
         "good": shapely.LineString([(25, 70.00001), (25.003, 70.00001)]),
-        "nan": shapely.LineString([(25, 70.00001), (np.nan, 70.00001), (25.003, 70.00001)]),
+        "bad": shapely.LineString([(25, 70.00001), (bad, 70.00001), (25.003, 70.00001)]),
         "segment": shapely.LineString([(25, 70), (25.003, 70)]),
     }
     rows = [(name, bytearray(shapely.to_wkb(line))) for name, line in lines.items()]

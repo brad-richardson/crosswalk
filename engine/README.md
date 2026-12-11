@@ -51,7 +51,7 @@ Things to know:
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
   keep their row, with every value missing but the ids and versions, in `score_pairs` and
   `score_nearby_pairs` alike. `find_nearby_pairs` never pairs a road or segment without a
-  geometry, or a road with a NaN coordinate, so it gets no row there. Coordinates that
+  geometry, or a road with a NaN or infinite coordinate, so it gets no row there. Coordinates that
   aren't in degrees raise an error in `score_pairs` and `pick_links`; `find_nearby_pairs`
   doesn't check them, so a line in metres among lines in degrees just finds no candidates.
   What each kind of bad row does is listed in `docs/RUNBOOK.md` ("Failure modes").

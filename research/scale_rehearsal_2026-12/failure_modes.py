@@ -15,7 +15,6 @@ import math
 import os
 import sys
 
-import numpy as np
 import pandas as pd
 import shapely
 
@@ -149,9 +148,11 @@ def spark_cases(args):
         segments = table([*good_segments, ("bad", bytes(GOOD_SEGMENT), subtype)], True)
         found[f"segment: {name}"] = run(table([("good", bytes(GOOD_ROAD))]), segments)
     for name, wkb in ROAD_CASES.items():
-        if isinstance(wkb, str) or wkb is None:
+        if isinstance(wkb, str):
             continue
-        segments = table([*good_segments, ("bad", bytes(wkb), "road")], True)
+        segments = table(
+            [*good_segments, ("bad", None if wkb is None else bytes(wkb), "road")], True
+        )
         found[f"segment: {name}"] = run(table([("good", bytes(GOOD_ROAD))]), segments)
     roads = table([("good", bytes(GOOD_ROAD)), ("good", bytes(line((X, Y), (X + D, Y + D))))])
     found["road: repeated id"] = run(roads, table(good_segments, True))
@@ -174,7 +175,6 @@ def main():
     if args.spark:
         found["spark"] = spark_cases(args)
     print(json.dumps(found, indent=1, ensure_ascii=False))
-    np.seterr(all="ignore")
 
 
 if __name__ == "__main__":

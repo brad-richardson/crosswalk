@@ -91,7 +91,8 @@ def find_nearby_pairs(
     its own id. Otherwise they seem to span the globe. Lines on opposite sides of it are
     never paired. Segments whose ``subtype`` is given and isn't ``road`` (rail and water)
     are never paired, and neither is a road or segment without a geometry (null or empty),
-    nor a road whose bounds aren't numbers (a NaN coordinate: it has no box to search):
+    nor a road whose bounds aren't finite (a NaN or infinite coordinate: it has no box to
+    search, or one spanning the globe):
     it has no pairs, so no score row. ``scoring.score_pairs`` keeps a row, with missing
     values, for any pair it is given, and ``score_nearby_pairs`` does the same.
 
@@ -108,10 +109,12 @@ def find_nearby_pairs(
     widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")
     margin = F.lit(degrees) / F.cos(F.radians(F.least(widest_latitude + degrees, F.lit(89.0))))
     # Sedona fails building the box of a road with a NaN bound ("Points of LinearRing do not
-    # form a closed linestring"), which would fail the whole job.
+    # form a closed linestring"), which would fail the whole job, and an infinite bound
+    # gives a box that pairs the road with every segment in its latitude band. Spark orders
+    # NaN above infinity, so this keeps only finite bounds.
     finite = F.expr(
-        "NOT (isnan(ST_XMin(geometry)) OR isnan(ST_XMax(geometry)) "
-        "OR isnan(ST_YMin(geometry)) OR isnan(ST_YMax(geometry)))"
+        "greatest(abs(ST_XMin(geometry)), abs(ST_XMax(geometry)), "
+        "abs(ST_YMin(geometry)), abs(ST_YMax(geometry))) < double('Infinity')"
     )
     boxes = (
         roads.where(finite)
@@ -527,8 +530,10 @@ def _keep(frame: "DataFrame") -> "DataFrame":
     The result has no size estimate of its own. Spark gives a checkpoint the estimate of the
     plan it came from, and an inner join multiplies its sides' estimates, so through
     ``_regroup``'s self-joins the estimate squared every round: on 12 million scored pairs
-    (22 rounds) planning ran out of memory multiplying it. Rebuilt from the checkpoint's
-    rows (in the JVM), the frame starts again from Spark's default estimate.
+    planning ran out of memory multiplying it, after about 20 of the 24 rounds needed.
+    Rebuilt from the checkpoint's rows (in the JVM), the frame starts again from Spark's
+    default estimate. This needs classic PySpark (not Spark Connect), as checkpoints do in
+    Spark 3.5.
     """
     from pyspark.sql import DataFrame
 

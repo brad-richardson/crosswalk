@@ -11,7 +11,8 @@ know" lists once.
 
 The engine at the time of writing is 0.3.0 (feature version `2026-12-10.3`, model
 `fc219b16a704`). The timings were taken on 0.2.0 after #544 (the batched alignment); 0.3.0
-added the `physical_conflict` column and changed no timing measurably (small stage rerun).
+adds the `physical_conflict` column; its small-stage rerun checked the output, not the
+timing, and the change is one more flag a pair.
 
 ## 1. Environment
 
@@ -36,17 +37,18 @@ is shipped, not installed (next section).
 
 The engine is one folder, `engine/crosswalk_engine/`, and carries its model
 (`_model/spark_model.json` and `_model/spark_manifest.json`, read with `importlib.resources`).
-Both ways below were rehearsed:
+The rehearsal shipped the zip; the wheel was built but not installed on executors:
 
 ```bash
 # A zip for addPyFile or --py-files. From a clean checkout of the release you ship:
-cd engine && python - <<'EOF'
+(cd engine && python - <<'EOF'
 import pathlib, zipfile
 with zipfile.ZipFile("../crosswalk_engine.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for p in sorted(pathlib.Path("crosswalk_engine").rglob("*")):
         if p.is_file() and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".nbi", ".nbc"):
             z.write(p, p.as_posix())
 EOF
+)
 
 # Or a wheel, for a read-only install into the executors' environment:
 uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.3.0-py3-none-any.whl
@@ -97,10 +99,12 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
   compresses it), with the same scores and time.
 - **Size executors by task slot.** Per slot: one core for the Python worker plus about 0.4
   of a core of JVM work (Arrow conversion, shuffle, GC); `local[4]` used about 5.5 cores.
-  Memory per slot: about 2.5 GB of JVM heap, and 2 GB for the Python worker (0.6 GB while
+  Memory per slot: 2.5–4.7 GB of JVM heap, and 2.5 GB for the Python worker (0.6 GB while
   scoring; up to 2.3 GB while picking the links of a dense 5 km tile, and the densest
-  tiles decide it). With a 10 GB heap and 4 slots, the scoring stage's repartition spilled
-  (10 GB in memory, 6 GB to disk) and finished.
+  tiles decide it). The ten areas ran with 2.5 GB of heap a slot (10 GB, 4 slots): the
+  scoring stage's repartition spilled (10 GB in memory, 6 GB to disk) and finished. The
+  Netherlands ran with 4.7 GB a slot (14 GB, 3 slots) and its link stage still spilled
+  (9.7 GB in memory, 3.5 GB to disk); 2.5 GB a slot wasn't tried there.
 - **Keep `spark.python.worker.reuse` true** (the default), so each worker compiles once.
 
 ## 4. The three stages
@@ -132,8 +136,8 @@ pairs.write.parquet(PAIRS)
 
 # 2. Scores, one pandas batch at a time on the workers.
 pairs = spark.read.parquet(PAIRS)
-n = pairs.count()
-pairs = pairs.repartition(max(4 * slots, n // 50_000), "id").sortWithinPartitions("id", "base_id")
+n, slots = pairs.count(), spark.sparkContext.defaultParallelism
+pairs = pairs.repartition(max(4 * slots, -(-n // 50_000)), "id").sortWithinPartitions("id", "base_id")
 model = files("crosswalk_engine") / "_model"
 scored = score_nearby_pairs(
     pairs,
@@ -165,7 +169,7 @@ so set your floor from your own labelled sample (engine README, "For whoever inh
 this").
 
 **The radius is the main cost lever.** Cost is per pair, and nearly every pair is far from a
-match (89–93% score under 0.05). On the Swiss area, 25 m instead of 50 m gave 34% fewer
+match (about 92% score under 0.05). On the Swiss area, 25 m instead of 50 m gave 34% fewer
 pairs and exactly the same links and groups. That is one area: check it on yours before
 relying on it.
 
@@ -205,8 +209,8 @@ by road; 330 B without), 180 B of links with `keep_dropped`.
 
 The small and medium stages were rerun on engine 0.2.0 after #544; the Netherlands ran
 0.2.0 too. #544's batched alignment cut scoring by a quarter (task time 257 s against
-345–356 s before it, on the small area). Engine 0.3.0 changed no timing measurably and adds
-the `physical_conflict` drop: on the small area 2,288 pairs (0.6%), 13 of them scoring 0.5
+345–356 s before it, on the small area). Engine 0.3.0 wasn't timed separately; it adds the
+`physical_conflict` drop: on the small area 2,288 pairs (0.6%), 13 of them scoring 0.5
 or more.
 
 ## 6. Checking the output
@@ -231,6 +235,7 @@ PYTHONPATH=crosswalk_engine.zip python research/scale_rehearsal_2026-12/check_pa
 # driver: scored_pairs: OK
 # driver: picked_links: OK
 # worker: scored_pairs: OK
+# 260 pairs
 ```
 
 It needs only the engine and its dependencies, not crosswalk's test suite: run it in CI on
@@ -243,7 +248,8 @@ different engine, model or dependency.
 - unscored rows (`probability` null) are near zero on real data, and each has a cause from
   section 7;
 - nearly every road with a candidate has a link (Overture is built from OSM);
-- `drop_reason` is mostly `below_floor`; `conflict` is 0.1–0.2% of rows;
+- `drop_reason` is mostly `below_floor`; `physical_conflict` was 0.6% of rows on the one
+  area run on 0.3.0, and `conflict` 0.1–0.2%;
 - the same inputs give the same output, row for row (checked on two runs: pairs, scores,
   links, groups and components);
 - on an area small enough for one call, `pick_links_by_tile` equals `links.pick_links`
@@ -254,14 +260,16 @@ different engine, model or dependency.
 ## 7. Failure modes
 
 Bad rows were put next to good ones, in pandas (`score_pairs`, `pick_links`) and through the
-whole Spark pipeline (`failure_modes.py`). None crashes the job or links silently now; two
-failed the job before the rehearsal's fixes.
+whole Spark pipeline (`failure_modes.py`). Each gives an error naming the problem, an unscored row,
+or no pair; none links silently. Two still fail the whole Spark job: truncated WKB (in
+Sedona, before the engine) and a line too wide to project (under "Other limits"). A road
+with a NaN coordinate failed it too, before the rehearsal's fix.
 
 | Bad input | `score_pairs` / `pick_links` | Spark pipeline |
 |---|---|---|
 | Null geometry, empty line | unscored row / `unusable` | not paired (no row) |
 | NaN coordinate, all-NaN line | unscored row / `no_probability` | road: not paired (it failed the job; fixed). Segment with one NaN: unscored row, `no_probability`; all-NaN: not paired |
-| Infinite coordinate, zero-length line | unscored row / `no_probability` | unscored row, `no_probability` |
+| Infinite coordinate, zero-length line | unscored row / `no_probability` | road with an infinite coordinate: not paired (it paired across its latitude band; fixed). Segment: unscored row, `no_probability`. Zero-length: unscored row, `no_probability` |
 | Multi-part line, point, polygon | unscored row / `unusable` | unscored row, `unusable` |
 | Self-crossing line | scored (a valid line) | scored |
 | Truncated WKB | unscored row / `unusable` | `ST_GeomFromWKB` fails the job with a JTS `ParseException`, before the engine sees it: validate WKB where you build the geometry column |
@@ -270,8 +278,8 @@ failed the job before the rehearsal's fixes.
 | An id with two lines | `ValueError: pairs give the id ... two different lines` | `ValueError: roads give the id ... to more than one row`, from `find_nearby_pairs` |
 | Rail, water or other non-road segment | unscored row / `unusable` | not paired |
 
-Unscored rows keep their ids and all three versions. The two job failures fixed in the
-rehearsal:
+Unscored rows keep their ids and all three versions. The rehearsal fixed two job failures, one from
+size and one from bad input, and a cost problem:
 
 - **Link picking ran the driver out of memory** (`java.lang.OutOfMemoryError: Java heap
   space` in Spark's `SizeInBytesOnlyStatsPlanVisitor`, at 12 million pairs). Spark gives a
@@ -281,6 +289,9 @@ rehearsal:
 - **A road with a NaN coordinate failed the whole job** ("Points of LinearRing do not form a
   closed linestring", building its search box). It is now left unpaired, like a road without
   a geometry.
+- **A road with an infinite coordinate** got a search box spanning the globe east to west,
+  and was paired with every segment in its latitude band (each pair unscored). It is now
+  left unpaired too.
 
 Other limits:
 
@@ -310,7 +321,7 @@ estimate is pairs per road times the cost of a pair:
 | Output: pairs + scores + links | 1.1 TB | 1.6 TB | 2.2 TB |
 
 - **Pairs per road** ranged from 8.8 to 24.8 over the ten areas, 18.8 on the Netherlands
-  and 9.8 in rural Pennsylvania. Dense areas hold most of the world's roads, so the central
+  and 9.8 in the rural eastern US (one of the ten). Dense areas hold most of the world's roads, so the central
   value could be closer to 18 than 15; the range covers both.
 - **Per-pair time** is from cores of a fast desktop CPU. Cloud vCPUs are often hyperthreads
   and can be 1.5–2 times slower a pair, so budget **roughly 800–2,500 vCPU-hours** and expect
@@ -322,9 +333,10 @@ estimate is pairs per road times the cost of a pair:
   expect spill: the Netherlands spilled 9.7 GB in memory and 3.5 GB to disk on 3 slots.
 - **Grouping rounds** were 15–24 here; a planet run has longer chains of linked lines (long
   motorways cross many tiles), so expect 20–30.
-- **Memory** does not grow with the area: it is per task. 2.5 GB of heap and 2.5 GB of
-  Python memory a slot covered the densest 5 km tile seen (the Rhine-Ruhr, the
-  Netherlands); a denser city may need more, and fails in the link stage first.
+- **Memory** does not grow with the area: it is per task. Plan 4–5 GB of heap and 2.5 GB
+  of Python memory a slot: that covered the densest 5 km tiles seen (the Rhine-Ruhr, the
+  Netherlands) with some spill. A denser city may need more, and fails in the link stage
+  first.
 - **Not covered:** the cluster's own overhead (scheduling, object storage reads and writes,
   executor loss), reading the inputs from the release, and the planet's extreme areas
   (Tokyo, Jakarta, Lagos). Run one dense metropolitan area before the planet.

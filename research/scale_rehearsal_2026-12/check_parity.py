@@ -1,13 +1,15 @@
 """Check a shipped copy of the engine against its parity fixtures, on the driver and on workers.
 
-engine/examples/scored_pairs.json (261 pairs: probability, raw score, overlap, versions)
+engine/examples/scored_pairs.json (260 pairs: probability, raw score, overlap,
+physical_conflict, versions)
 and engine/examples/picked_links.json (3 areas: the links pick_links picks), checked as
 tests/engine/test_examples.py and test_link_examples.py check them, but without the
 repository's test suite: only the engine (from the zip or wheel you ship) and its
-dependencies. With --spark, the pairs are also scored inside a Spark task, so the
-executors' Python environment is checked too.
+dependencies. With --spark, the pairs are also scored inside a Spark task, with the
+engine shipped by addPyFile. In local mode that task inherits the driver's environment:
+give --master to check a cluster's executors instead.
 
-Usage: check_parity.py <examples dir> [--spark --jars J1,J2 --engine-zip Z]
+Usage: check_parity.py <examples dir> [--spark --engine-zip Z [--master M]]
 Run with the engine importable (PYTHONPATH=<engine zip>). Exits 1 on any difference.
 """
 
@@ -87,7 +89,7 @@ def on_spark(args, examples_json: str) -> pd.DataFrame:
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark.sql import SparkSession
 
-    builder = SparkSession.builder.master("local[1]").config("spark.ui.enabled", "false")
+    builder = SparkSession.builder.master(args.master).config("spark.ui.enabled", "false")
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     spark.sparkContext.addPyFile(args.engine_zip)
@@ -108,6 +110,7 @@ def main():
     p.add_argument("examples", type=Path)
     p.add_argument("--spark", action="store_true")
     p.add_argument("--engine-zip")
+    p.add_argument("--master", default="local[1]")
     args = p.parse_args()
     examples_json = (args.examples / "scored_pairs.json").read_text(encoding="utf-8")
     examples = json.loads(examples_json)
