@@ -1,7 +1,10 @@
 # v1.0 holdout read: pre-registration
 
-**Status: APPROVED by Brad on 2026-12-11** (the bar of section 4; the holdout is read as-is,
-without relabelling). **The read has not run.** It runs once, with
+**Status:** the bar of section 4 and reading the holdout as-is, without relabelling, were
+**APPROVED by Brad on 2026-12-11**. This text was then **amended after review on 2026-12-11**
+(which rows are read and the 918-row check in section 2, the rule for undefined metrics in
+section 4, the enforced time limit and the procedure in section 7) and **needs Brad's
+re-approval before merge**. **The read has not run.** It runs once, with
 [`read_holdout.py`](../research/v1_gate_2026-12/read_holdout.py), after this file is merged and
 when Brad says so. Every number here comes from development labels only (`purpose="development"`
 readers, holdout and reserved datasets left out).
@@ -69,8 +72,9 @@ decide a gate.
 - **Rows read:** the frozen keys that the development loader accepts, through the same path as
   every development number and as training (`load_eval_frame`: match/no-match only, parked labels
   out, pairs with Hausdorff distance over 1 km dropped as corrupt, current feature version).
-  FEATURE_STUDY.md counts 953 labels under the study's own loader, which doesn't apply the
-  training filters, so fewer may be read. **Consistency check:** the loader must accept exactly
+  FEATURE_STUDY.md counts 953 labels under the study's own loader; fewer can pass the training
+  loader. Why is not established: it can't be checked without reading the holdout, and the read
+  reports the counts. **Consistency check:** the loader must accept exactly
   **918** holdout rows (frozen or not), the number the shipped refit trained on: 4,975 human rows
   in its manifest less the twin's 4,057 development rows, through the same loader, with labels
   unchanged since. Any other number means labels or loader changed, and the read refuses before
@@ -236,9 +240,10 @@ pass rates assume the holdout's labels follow the development rubric; the rubric
 
 1. This file is merged as approved. `read_holdout.py` pins its git blob (`REGISTRATION_BLOB`).
 2. Brad says when to read. Then, from the repository root of a clean checkout of `main`:
-   `uv run python research/v1_gate_2026-12/read_holdout.py <commit of the merged registration>`.
+   `uv run --frozen python research/v1_gate_2026-12/read_holdout.py <commit of the merged registration>`.
    Before loading any holdout row it refuses unless:
-   - it runs from the repository root, on or before 2026-12-31, with no tracked changes;
+   - it runs from the repository root, on or before 2026-12-31, with no tracked changes, and HEAD
+     is `origin/main` just fetched;
    - no result exists (beside the script, at HEAD or on `origin/main`) and no start marker exists
      (kept in the clone's shared git directory, so every worktree of the clone sees it);
    - this file at that commit (an ancestor of HEAD and of `origin/main`) and in the working tree
@@ -256,8 +261,8 @@ pass rates assume the holdout's labels follow the development rubric; the rubric
 4. It scores once. It writes the gated result (verdict, macro, bootstrap, per region, row counts,
    HEAD and the blobs of the read's own code) atomically, refusing to overwrite a result, and
    prints the verdict. Then it adds the descriptive items; an error there is recorded in the
-   file, not raised. Once scoring has started the marker stays, so a crash can't lead to a
-   second read. It prints aggregates only, never a pair.
+   file, not raised. Once scoring has started the marker stays for good (after a crash and after
+   a successful read alike), so there is no second read from this clone. It prints aggregates only, never a pair.
 5. **Time limit:** if the read hasn't run by **2026-12-31** (the script refuses after that), or a
    conditional result hasn't been decided within 7 days of the read, Brad decides on the v1.0
    freeze without a further read.

@@ -436,8 +436,9 @@ def simulate_reads(table: pd.DataFrame, kinds: dict[str, str], rng, n_sim=4000, 
     return out
 
 
-#: The bar options of the registration (the middle one approved 2026-12-11; the others considered): point macro precision, its one-sided 90%
-#: lower bound (None: not required), point macro recall and point macro MCC.
+#: The registration's bar options ("approved" on 2026-12-11; the others considered): point
+#: macro precision, its one-sided 90% lower bound (None: not required), point macro recall and
+#: point macro MCC.
 OPTIONS = {
     "strict": {"precision": 0.90, "lower90": 0.85, "recall": 0.87, "mcc": 0.75},
     "approved": {"precision": 0.88, "lower90": 0.80, "recall": 0.85, "mcc": 0.72},

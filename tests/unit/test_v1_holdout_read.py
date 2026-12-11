@@ -41,6 +41,7 @@ def no_load(read, monkeypatch):
     monkeypatch.setattr(read, "descriptive_models", boom)
     monkeypatch.setattr(read, "check_environment", lambda root: None)
     monkeypatch.setattr(read, "check_versions", lambda: None)
+    monkeypatch.setattr(read, "_git_ok", lambda *a, **k: False)  # no result committed anywhere
     monkeypatch.chdir(REPO)
 
 
@@ -91,8 +92,12 @@ def test_refuses_past_the_time_limit(read, monkeypatch):
         read.check_environment(REPO, today=date(2027, 1, 1))
 
 
-def test_refuses_another_registration(read):
-    with pytest.raises(read.ReadRefused, match="registration"):
+def test_refuses_another_registration(read, monkeypatch):
+    monkeypatch.setattr(read, "_git_ok", lambda *a, **k: True)  # as if merged to origin/main
+    with pytest.raises(read.ReadRefused, match="approved 0000"):
+        read.check_registration("HEAD", blob="0" * 40)
+    monkeypatch.setattr(read, "_git_ok", lambda *a, **k: False)
+    with pytest.raises(read.ReadRefused, match="isn't on HEAD"):
         read.check_registration("HEAD", blob="0" * 40)
     with pytest.raises(read.ReadRefused, match="no approved registration"):
         read.check_registration("HEAD", blob="PENDING")

@@ -58,7 +58,7 @@ MARKER_NAME = "crosswalk-v1-holdout-read.started"
 DEFAULT_TWIN = Path("data/v1_gate/twin")
 
 #: Git blob of the approved registration (``git rev-parse <commit>:docs/V1_HOLDOUT_REGISTRATION.md``).
-REGISTRATION_BLOB = "1976b603d70f6149b782a98b48cbbbf2445b6dec"
+REGISTRATION_BLOB = "14042947f19ac1b2ae3ec32729c6b1a7ad862492"
 HOLDOUT_JSON_SHA256 = "3eab36d4a6db85f659c756d9a1a3ea4112a25e0451da89d0f6a3312745431605"
 HOLDOUT_KEYS_BLOB = "06decc8ad6c43e273c7b85aac9b385734d829033"
 FEATURE_VERSION = "2026-12-10.3"
@@ -108,13 +108,17 @@ def marker_path(root: Path = REPO) -> Path:
 
 
 def check_environment(root: Path = REPO, today: date | None = None) -> None:
-    """Repository root, within the time limit, no tracked changes."""
+    """Repository root, within the time limit, no tracked changes, HEAD is a fresh origin/main
+    (so a result committed from another clone is seen)."""
     if Path.cwd().resolve() != root.resolve():
         raise ReadRefused(f"run from the repository root ({root}): label paths are relative")
     if (today or datetime.now(UTC).date()) > LAST_DAY:
         raise ReadRefused(f"past the registered time limit ({LAST_DAY}): Brad decides")
     if _git("status", "--porcelain", "--untracked-files=no", cwd=root):
         raise ReadRefused("the tree has tracked changes: commit or stash first")
+    _git("fetch", "--quiet", "origin", "main", cwd=root)
+    if _git("rev-parse", "HEAD", cwd=root) != _git("rev-parse", "origin/main", cwd=root):
+        raise ReadRefused("HEAD isn't origin/main: check out the current main")
 
 
 def check_not_read(result: Path = RESULT, started: Path | None = None, root: Path = REPO) -> None:
