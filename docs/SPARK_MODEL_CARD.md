@@ -88,6 +88,17 @@ fewer wrong matches on every OSM set (drift recall drops from 0.972 to 0.958), a
 more canaries. The drift and chain numbers come from
 `research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
 values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
+**Why stacked ways are a flag, not a probability** (engine 0.3.0, 2026-12-10): the label
+corrections of 2026-12-10 made the model let more stacked pairs through (source-linked stacked
+wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind fell). So
+`score_pairs` flags them `physical_conflict` and `pick_links` drops them by default, leaving
+`probability` as it is. It costs some true matches where OSM was retagged after the Overture
+release (a tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout.
+**Where the human labels come from:** road, sidewalk, cycleway and trail layers of 34
+datasets on 6 continents, against Overture segments. The OSM rows come from 17 areas
+(`labels/auto/osm_physical`), and no OSM row within 10 km of a canary case or 50 km of a
+holdout city is trained on. Features are computed from the pinned snapshot S1 (Overture
+release 2026-11-18.0).
 
 ## Model Details
 
@@ -420,25 +431,9 @@ magnitude. Only quote throughput measured on an idle machine.
 
 ## How to Reproduce
 
-```bash
-# Train and export to data/models/export/ (model.json + manifest.json)
-uv run crosswalk export-spark-model
-
-# Build the shipped model: refit on all labels, write engine/crosswalk_engine/_model/spark_*.json,
-# regenerate the metrics block above. Refuses a tree with tracked changes. Needs Brad.
-uv run crosswalk export-spark-model --ship
-uv run python scripts/build_engine_examples.py
-```
-
-The label features must be at the current `FEATURE_VERSION`, computed from the pinned
-snapshot (`crosswalk snapshot migrate` and `crosswalk backfill --snapshot`; see
-[DEVELOPMENT.md](DEVELOPMENT.md)). `SPARK_PORTABLE_FEATURES` in `config.py` is
-`crosswalk_engine.contract.FEATURE_NAMES`, the 34 features in model order.
-
-Note: The Optuna hyperparameters above were used for the shipped model. To retune, run
-`uv run python scripts/tune_model.py --feature-set spark`. The default hyperparams in
-`ml.py` (`DEFAULT_XGB_PARAMS`) are for the full 83-feature model; both param sets are
-now tuned with the same leakage-free protocol.
+[RETRAINING.md](RETRAINING.md) has the commands to retrain the model, the development twin,
+the checks that judged v1.0 and which of them run from the repo alone. The shipped model uses
+the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
 
 ## Known Limitations
 

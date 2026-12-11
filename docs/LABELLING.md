@@ -24,6 +24,47 @@ This material moved here from `ARCHITECTURE.md` on 2026-12-10, unchanged apart f
 names. The panel sections describe the panels as they were when written; the code in
 `src/crosswalk/agent_labeling/stitch_runner.py` is the reference for the current ones.
 
+## Which rules a pair label was made under
+
+A pair-label row records `labeler`, `labeled_at` and `session_id`, but not the rules it was
+judged by. The rules changed twice in ways that move verdicts, so read a verdict with the
+rules in force at its `labeled_at`. A row's `labeled_at` is the time of its latest verdict: a
+correction through the ledger replaces it with the time of the review.
+
+**One labeller.** Every human pair label was made by one person, the repo owner (`labeler` is
+the same on every row). There is no second labeller and no measure of agreement between
+people. The LLM panel studies (for example `research/agent_stitching_panel_eval.md`) measure
+how often a model agrees with these labels, which is a different thing.
+
+The table counts the rows in `labels/human` on 2026-12-11, with the reserved dataset left out
+and parked pairs included. Dates are `labeled_at` in UTC; a rule's date is when its PR merged.
+
+| `labeled_at` | Rules in force | Rows (match / no match / unsure) |
+|---|---|---|
+| 2026-01-12 to 2026-02-10 | **No written rule set.** The README defined a match as the part of a segment that *best* represents part of the local segment, so a pair could be `no_match` because another candidate fitted better, not only because it was another road | 2,927 (1,688 / 1,224 / 15) |
+| 2026-02-11 to 2026-02-19 | **First canonical rules** (#167, 2026-02-10): a match needs the same network role (ALONG, ACROSS, TURN, INTERNAL), and a colinear overlap under 10 m near a node, where the lines then diverge, is no match | 1,354 (909 / 443 / 2) |
+| 2026-02-20 to 2026-02-27 | **Recall-leaning** (#202, 2026-02-19): the 10 m rule is removed, and short overlaps at intersections are matches with low confidence, for the stitch step to prune. #204 (2026-02-20) audited the `no_match` labels under this policy | 885 (380 / 492 / 13) |
+| 2026-03 to 2026-11 | Still recall-leaning. #430 (2026-07-14) unified the rubric across the agent workflows, and #453 (2026-07-17) added the MI-4 cycleway rules. No human pair label is dated in this period | 0 |
+| 2026-12-01 to 2026-12-10 | **December rules**, in steps (below). The current version is `2026-12-10+9add384b1a7a` ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
+
+The December steps, and the rows made under each (by `session_id`):
+
+- **#510 (2026-12-08):** an overlap caused only by a shifted junction isn't a match. The 52
+  reviewed short overlaps (`short-overlap-2026-12`, all match → no match) were decided while
+  it was being written, and keep their review times of 2026-12-01 to 2026-12-08.
+- **#520 (2026-12-09):** pair labels are no longer recall-leaning; a doubtful pair is unsure.
+  The 40 blind labels of `in_thrissur_pmgsy_roads` (session `20790511`) were made under it.
+- **#537 (2026-12-10):** MI-1 to MI-4 clarified, with the first audit's corrections
+  (`label-audit-2026-12-10-pass1` and `-pass2`, 87 rows). The wide audit's batch
+  (`label-audit-2026-12-10-wide-batch`, 85 rows, all match → no match) followed.
+- **#546 (2026-12-10):** MI-3's counterpart test for shift overlaps. The wide audit's
+  individual decisions (`label-audit-2026-12-10-wide-individual`, 97 rows) were made with it.
+
+So 5,166 of the 5,527 rows predate the December rules, and 885 were made under the
+recall-leaning rules that December reversed for short overlaps.
+[MATCHING_DECISIONS.md](MATCHING_DECISIONS.md) (decision 3) says what that costs. The v1.0
+test set was labelled in January and February too.
+
 ## Stitching labels
 
 `/stitching-review` curates M:N group edge selections into

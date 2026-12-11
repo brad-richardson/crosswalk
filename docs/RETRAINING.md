@@ -1,0 +1,177 @@
+# Retrain and judge a candidate engine model
+
+How to build a new engine model (`engine/crosswalk_engine/_model/`) and decide whether it is
+better than the one that ships. It covers the commands, the development twin, the checks
+that judged v1.0, and which of them run from this repo alone.
+
+You need a retrain after:
+- a change to any feature value (a `FEATURE_VERSION` bump);
+- new or corrected labels;
+- new automatic OSM rows;
+- new hyperparameters.
+
+A change to link picking (`links.py`) needs no retrain: rebuild the link examples and run the
+stitch gate (section 4). The lab's 83-feature model is separate (`crosswalk train`,
+[ARCHITECTURE.md](ARCHITECTURE.md)).
+
+v1.0 is frozen (2026-12-11). Shipping a new model needs the repo owner's approval
+([`AGENTS.md`](../AGENTS.md)). Judge a candidate on wrong matches first: a wrong match is much
+worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decision 2).
+
+## What is in the repo
+
+| Input | Where | Notes |
+|---|---|---|
+| Human pair labels | `labels/human` | Git LFS. Read through the label loaders, which leave out the holdout and reserved datasets by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
+| Their features | `labels/features` | At the current `FEATURE_VERSION`, computed from snapshot S1 |
+| Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | Training rows of the engine model only ([README](../labels/auto/osm_physical/README.md)) |
+| Canary cases | `tests/critical/` | Stored geometry; never used for training or tuning |
+| Stitching labels | `labels/stitching/` | For the stitch gate |
+| The v1.0 twin's record | `research/v1_gate_2026-12/twin_record.json` | Hashes of the twin read at v1.0 |
+
+## 1. Only after a feature change: recompute the training rows
+
+The committed features are at the current `FEATURE_VERSION`, so a retrain on the same
+features skips this step. After a feature change, `AGENTS.md` ("Invariants", "Features") gives
+the full order. In short:
+
+1. **Bump `FEATURE_VERSION`** in `crosswalk.config` and `crosswalk_engine.contract` together (a
+   test keeps them equal).
+2. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate` and
+   `crosswalk backfill --snapshot` ([DEVELOPMENT.md](DEVELOPMENT.md)). This needs the
+   snapshot's data in `data/snapshots/S1`, which isn't in git. `data fetch` can't rebuild it:
+   it always fetches the latest Overture release, and S1 is 2026-11-18.0.
+   `uv run python scripts/fetch_snapshot.py S1` downloads it from the public bucket, but 3 city
+   files are withheld for licence reasons, and some files aren't uploaded yet. The snapshot
+   isn't usable until they're put back (DEVELOPMENT.md, "Where snapshots are kept"). Without
+   them, move the labels to a new snapshot instead (DEVELOPMENT.md, "Each new Overture
+   release": `snapshot build`, `snapshot migrate`, `backfill --snapshot`).
+3. **Rebuild the OSM rows.** Training refuses stale ones.
+   - `labels/auto/osm_drift`: rebuild the pairs and run `refresh_features.py`
+     ([`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md)).
+   - `labels/auto/osm_physical`: `research/physical_osm_2026-12/build_training_set.py`, which
+     reads the study's pair tables that `run_all.sh` builds.
+
+   Both need planet-scale inputs (section 5).
+4. **Clear numba's cache** after changing a compiled function:
+   `find src engine -name '*.nb[ic]' -delete`.
+
+## 2. Measure on development labels
+
+```bash
+# The headline: leave one region out, the engine's 38 features, scores averaged over seeds
+uv run crosswalk eval --scheme loro --feature-set spark --seeds 3
+uv run crosswalk eval --scheme locity --feature-set spark --seeds 3
+
+# A reporting model on the seed-42 80% split (not the twin, not the shipped model)
+uv run crosswalk export-spark-model          # writes data/models/export/
+```
+
+- `--feature-set spark` fits each fold with the shipped recipe: `SPARK_PORTABLE_XGB_PARAMS`,
+  human labels plus the OSM rows of other regions, raw scores at 0.5. It writes
+  `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
+- Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
+  no-match F1 too.
+- Compare runs only on one label set and split manifest (`labels_sha256` and
+  `manifest_version` in `summary.json`). Use `paired_cluster_bootstrap` for an A/B on the same
+  out-of-fold rows.
+- **Seed noise:** the 2026-12-10 refits compared five single-seed fits of each recipe (mean
+  and range). A difference inside the ranges is noise.
+- To try other hyperparameters, call `crosswalk.evaluation.harness.run_oof(..., params=...)`
+  from Python. To retune, run `uv run python scripts/tune_model.py --feature-set spark`. The
+  default parameters in `ml.py` (`DEFAULT_XGB_PARAMS`) are for the 83-feature model; both sets
+  are tuned with the same leakage-free protocol.
+- `SPARK_PORTABLE_FEATURES` in `config.py` is `crosswalk_engine.contract.FEATURE_NAMES`, the 34
+  pair-local features in model order; the engine model adds the 4 physical ones.
+
+DEVELOPMENT.md ("Train and evaluate") has the harness's other schemes and the holdout rules.
+
+## 3. The development twin
+
+The shipped model is refit on every label but the reserved datasets, holdout included, so no
+held-out label can judge it. The **development twin** is the shipped recipe with the holdout
+left out: the model a test-set read scores.
+
+```bash
+uv run python research/v1_gate_2026-12/dev_reference.py twin OUT        # model.json, manifest.json
+uv run python research/v1_gate_2026-12/dev_reference.py folds OUT       # out-of-fold scores
+uv run python research/v1_gate_2026-12/dev_reference.py harness OUT     # as eval --scheme fits them
+uv run python research/v1_gate_2026-12/dev_reference.py summarize OUT JSON
+```
+
+- `crosswalk export-spark-model` without `--ship` is **not** the twin: it keeps the 80%
+  reporting model. The twin needs `refit_full=True` with `exclude_holdout=True`, which no CLI
+  command offers.
+- It uses seed 42, the seed `--ship` uses. The registration records byte-identical fits
+  with 1, 3 and 4 threads.
+- v1.0's twin is pinned by hash in [`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md),
+  section 1, with its development numbers in the appendix (for example `eval --scheme loro
+  --feature-set spark --seeds 5`: macro precision 0.874, recall 0.869, MCC 0.732).
+
+## 4. The checks that judged v1.0
+
+The last refit before v1.0 (FEATURE_VERSION 2026-12-10.3) was judged on these, each against
+the model before it. The numbers are means of five single-seed fits, out of region; a pair
+flagged `physical_conflict` counts as no match.
+
+| Check | What it counts | How | v1.0 |
+|---|---|---|---|
+| City labels | Wrong and missed matches on human labels, each region scored by a model trained without it | `eval --scheme loro --feature-set spark`, or `ship_readout.py` | 176.8 wrong, 182.4 missed |
+| OSM drift | Wrong and missed matches on OSM ways edited since the Overture release | `research/physical_osm_2026-12/ship_readout.py` | 114.0 wrong, 161.6 missed |
+| Ref chains | Wrong matches on chains of OSM members | `ship_readout.py` | 36.6 wrong |
+| Source-linked pairs | Wrong matches on unchanged OSM ways, and the stacked ones among them | `ship_readout.py` | 315.8 wrong (0 stacked), 14.6 missed |
+| Canary cases | Cases that change state | `pytest tests/critical`, with the candidate in `_model/` | 0 failing |
+| Stitch gate | Sliver-filtered edge-F1 and exact match of the links on Boston streets | `crosswalk eval --stitch us_boston_streets`, with the candidate in `_model/` | 0.9057 and 0.5847 (floors 0.82 and 0.51) |
+
+- `ship_readout.py` trains its own out-of-region models the way `eval --scheme loro
+  --feature-set spark` trains a fold, and scores every set at raw 0.5. It averages seeds 0, 1
+  and 2 (`SEEDS`); for single-seed fits, change `SEEDS`. Usage:
+  `ship_readout.py <data dir of run_all.sh> <out json> [workers]`. It imports a sibling module,
+  so run it with `PYTHONPATH=research/physical_osm_2026-12`.
+- The canary test and the stitch gate read the model in `engine/crosswalk_engine/_model/`. To
+  judge a candidate, copy its `model.json` and `manifest.json` there as `spark_model.json` and
+  `spark_manifest.json` in a scratch branch; don't commit them without approval. The canaries
+  are never a training or tuning signal ([`tests/critical/README.md`](../tests/critical/README.md)).
+- Earlier refits and their numbers: [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md), "Gates at the
+  2026-12-10 reship" and the refit notes under it.
+- **A test-set read** came last: one read of the feature-study holdout with the twin, against
+  a bar agreed beforehand (V1_HOLDOUT_REGISTRATION.md). It came back CONDITIONAL. That holdout
+  is spent and can't judge another candidate without bias. A new test set hasn't been chosen;
+  `RESERVED_HOLDOUT_DATASETS` holds what has been set aside for it.
+
+## 5. What runs from the repo alone
+
+| Step | From the repo and the public snapshot | Needs inputs outside the repo |
+|---|---|---|
+| Retrain on the committed features (new labels, new parameters) | Yes | |
+| Recompute label features after a feature change | Only once the withheld city files and the files not yet uploaded are back in S1, or after moving to a new snapshot | The withheld S1 city files |
+| Rebuild the OSM rows after a feature change | No | Planet-wide OSM highway parquet at 2026-07-06 and 2026-11-30, and Overture 2026-07-22.0 segments (`run_all.sh`) |
+| City labels, cross-region | Yes | |
+| The development twin | Yes | |
+| OSM drift, ref chains, source-linked pairs | No | The data directory `run_all.sh` builds from the same planet-scale inputs |
+| Canary cases | Yes | |
+| Stitch gate | Partly: `crosswalk data fetch all us_boston_streets` fetches the inputs, but always the latest Overture release, so the baseline may move | |
+| Ship | Yes, with the owner's approval | |
+
+## 6. Ship
+
+With the owner's approval, from a clean tree:
+
+```bash
+uv run crosswalk export-spark-model --ship
+uv run python scripts/build_engine_examples.py
+```
+
+- `export-spark-model --ship` refits on all labels (the reserved datasets left out) and the OSM
+  rows, writes `spark_model.json` and `spark_manifest.json` into
+  `engine/crosswalk_engine/_model/`, and regenerates the metrics block of
+  [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md). It refuses a tree with tracked changes.
+- `build_engine_examples.py` rebuilds `engine/examples/scored_pairs.json` for the new model.
+  `scripts/build_engine_link_examples.py` doesn't read the model; rerun it after a change to
+  `links.py`.
+- Raise `crosswalk_engine.__version__` if the engine's output or input changed.
+- Accept canary changes in `tests/critical/known_failures.toml` with a one-line reason.
+- Re-measure the stitch gate and update `stitch_gate.toml` when the model changes materially.
+- Record the refit and its checks in the model card and the decisions log in
+  [ROADMAP.md](ROADMAP.md).
+- If `contract.PHYSICAL_CONFLICT_SHARE` changes, rebuild the examples too.

@@ -225,6 +225,9 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 
 ## Train and evaluate
 
+To retrain the engine model and judge a candidate against v1.0, follow
+[RETRAINING.md](RETRAINING.md). This section is the harness and holdout reference it uses.
+
 ```bash
 uv run crosswalk eval --scheme loro                        # leave one region out: the headline
 uv run crosswalk eval --scheme lodo --feature-set spark    # the engine's 38 features
