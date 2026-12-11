@@ -6,9 +6,9 @@ of the recall shortfall comes from pairs that the December rules, and the engine
 treat as junction slices?
 
 The zone is an aligned overlap under 10 m that covers under half of both lines, the shape MI-3
-and ``crosswalk_engine.links`` rules 1-2 judge. Development labels in the zone were mostly
-relabelled ``no_match`` in December 2026; the holdout's were labelled in January and February
-under the recall-leaning rules, so many are ``match``.
+and ``crosswalk_engine.links`` rules 1-2 mostly drop; it has no junction test of its own. Most
+development matches in the zone were relabelled ``no_match`` in December 2026; the holdout's
+labels date from January and February 2026, and many in the zone are ``match``.
 
     uv run python research/v1_gate_2026-12/zone_split.py [--twin DIR] [--out OUT.json]
 
@@ -47,7 +47,6 @@ def statistics(df: pd.DataFrame) -> dict:
     boot = rh.bootstrap_precision(table)
     keep = ["region", "n", "precision", "recall", "mcc", "wrong", "missed"]
     return {
-        "bar_outcome_for_reference_only": rh.verdict(mac, boot["lower90"])["outcome"],
         "macro": {k: mac[k] for k in ("precision", "recall", "mcc")},
         "lower90": boot["lower90"],
         "per_region": table[keep].to_dict("records"),
@@ -76,6 +75,13 @@ def main(argv: list[str] | None = None) -> dict:
     ap.add_argument("--twin", type=Path, default=rh.REPO / rh.DEFAULT_TWIN)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
+    if args.out is not None:
+        out_path = args.out.resolve()
+        labels_dir = (rh.REPO / "labels").resolve()
+        if out_path == rh.RESULT.resolve() or out_path.is_relative_to(labels_dir):
+            raise SystemExit(
+                f"refusing to write {args.out}: it is the read's result or under labels/"
+            )
 
     from crosswalk_engine.model import MatchModel
 

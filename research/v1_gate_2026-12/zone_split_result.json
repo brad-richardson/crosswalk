@@ -54,7 +54,6 @@
     "matches": 2125
   },
   "all": {
-    "bar_outcome_for_reference_only": "conditional",
     "macro": {
       "precision": 0.9130876360971529,
       "recall": 0.7730761890538734,
@@ -130,7 +129,6 @@
     "matches": 593
   },
   "outside_zone": {
-    "bar_outcome_for_reference_only": "conditional",
     "macro": {
       "precision": 0.9095542926241718,
       "recall": 0.8762271331890421,
