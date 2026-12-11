@@ -445,7 +445,7 @@ now tuned with the same leakage-free protocol.
 - **Use the engine, don't reimplement it.** The engine computes every feature with the same
   functions crosswalk trains on. Earlier Overture platform jobs reimplemented them and drifted
   (class similarity by subtype tier instead of `road_classes.compute_class_similarity`). Any
-  other implementation must match `engine/examples/scored_pairs.json` (171 made-up pairs with
+  other implementation must match `engine/examples/scored_pairs.json` (260 made-up pairs with
   expected features, raw scores and probabilities).
 - **Name normalization** expands `names.STREET_ABBREVIATIONS` before comparing; a
   reimplementation must do the same.
