@@ -30,12 +30,12 @@ holdout back, ``"ship"`` drops only the reserved datasets, and only the whole-se
 ``tests/unit/test_holdout_readers.py`` fails on any other way of reading ``labels/`` and on
 any opt-in that isn't in its reviewed allowlist.
 
-Nothing here keeps a holdout verdict: :func:`holdout_label_rows` only counts CSV records.
+Nothing here opens a holdout or reserved label file: run records (:func:`holdout_record`) name
+datasets only, and count no rows.
 """
 
 from __future__ import annotations
 
-import csv
 from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any, Literal
@@ -192,21 +192,13 @@ def labelled_datasets(labels_dir: Path) -> list[str]:
     return sorted(p.name.split("=", 1)[1] for p in human.glob("dataset=*") if p.is_dir())
 
 
-def holdout_label_rows(labels_dir: Path) -> dict[str, int]:
-    """Human-label rows per holdout dataset present under ``labels_dir``.
+def holdout_datasets_present(labels_dir: Path) -> list[str]:
+    """The holdout datasets with a human-label partition under ``labels_dir`` (names only).
 
-    A CSV record count (any verdict, parked rows included), not the number of match/no_match
-    labels a run would score. No field is kept, so no verdict is read.
+    Nothing of a partition is opened: a run record names the datasets it left out, and never
+    counts their rows.
     """
-    counts = {}
-    for ds in sorted(HOLDOUT_DATASETS & set(labelled_datasets(labels_dir))):
-        path = Path(labels_dir) / "human" / f"dataset={ds}" / "data.csv"
-        if not path.is_file():
-            counts[ds] = 0
-            continue
-        with open(path, newline="", encoding="utf-8", errors="replace") as f:
-            counts[ds] = max(sum(1 for _ in csv.reader(f)) - 1, 0)
-    return counts
+    return sorted(HOLDOUT_DATASETS & set(labelled_datasets(labels_dir)))
 
 
 def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
@@ -249,14 +241,13 @@ def refuse_holdout_city_overlap(datasets: Iterable[str]) -> None:
 
 def holdout_record(labels_dir: Path, include: bool) -> dict[str, Any]:
     """What a run did with the holdout, for its summary and console output."""
-    rows = holdout_label_rows(labels_dir)
+    present = holdout_datasets_present(labels_dir)
     return {
         "holdout_included": bool(include),
         "holdout_datasets": sorted(HOLDOUT_DATASETS),
         "reserved_holdout_datasets": sorted(RESERVED_HOLDOUT_DATASETS),
-        "holdout_datasets_present": sorted(rows),
-        "holdout_datasets_excluded": [] if include else sorted(rows),
-        "holdout_label_rows_excluded": 0 if include else int(sum(rows.values())),
+        "holdout_datasets_present": present,
+        "holdout_datasets_excluded": [] if include else present,
     }
 
 

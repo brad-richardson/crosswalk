@@ -186,9 +186,8 @@ def _print_holdout_record(record: dict) -> None:
         )
     else:
         n_ds = len(record.get("holdout_datasets_excluded", []))
-        n_rows = record.get("holdout_label_rows_excluded", 0)
         console.print(
-            f"Left out the feature-study holdout: {n_ds} dataset(s), {n_rows:,} label rows "
+            f"Left out the feature-study holdout: {n_ds} dataset(s) "
             "(--include-holdout to use them)."
         )
 

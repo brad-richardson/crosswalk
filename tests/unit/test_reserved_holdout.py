@@ -61,6 +61,32 @@ def test_holdout_record_lists_reserved(labels_dir):
     assert holdout_record(labels_dir, True)["reserved_holdout_datasets"] == [RESERVED]
 
 
+@pytest.mark.parametrize("include_holdout", [False, True])
+def test_holdout_record_names_datasets_and_opens_no_label_file(
+    labels_dir, monkeypatch, include_holdout
+):
+    """The run record of eval, train and export-spark-model counts no holdout or reserved rows."""
+    import builtins
+    import io
+
+    real_open, real_io_open = builtins.open, io.open
+    blocked = (f"dataset={HELD}", f"dataset={RESERVED}")
+
+    def guarded(opener):
+        def wrapper(file, *args, **kwargs):
+            assert not any(b in str(file) for b in blocked), f"opened {file}"
+            return opener(file, *args, **kwargs)
+
+        return wrapper
+
+    monkeypatch.setattr(builtins, "open", guarded(real_open))
+    monkeypatch.setattr(io, "open", guarded(real_io_open))
+    record = holdout_record(labels_dir, include_holdout)
+    assert record["holdout_datasets_present"] == [HELD]
+    assert record["holdout_datasets_excluded"] == ([] if include_holdout else [HELD])
+    assert not any("rows" in key for key in record)
+
+
 def test_train_leaves_reserved_out_even_with_include_holdout(labels_dir, tmp_path, fast_xgb):
     args = ["train", "--labels", str(labels_dir), "--no-osm-examples"]
     out = tmp_path / "default.joblib"

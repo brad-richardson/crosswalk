@@ -330,7 +330,7 @@ def analyze_errors(
         HOLDOUT_DATASETS,
         RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
-        holdout_label_rows,
+        holdout_datasets_present,
         holdout_warning,
     )
     from ..labeling.label_store import LabelStore
@@ -376,10 +376,10 @@ def analyze_errors(
     all_labels = LabelStore.load_all(labels_dir, include_holdout=include_holdout)
     console.print(f"  Total labels: {len(all_labels)}")
     if not include_holdout:
-        held = holdout_label_rows(labels_dir)
+        held = holdout_datasets_present(labels_dir)
         console.print(
-            f"  Left out the feature-study holdout: {len(held)} dataset(s), "
-            f"{sum(held.values()):,} label rows (--include-holdout to use them)"
+            f"  Left out the feature-study holdout: {len(held)} dataset(s) "
+            "(--include-holdout to use them)"
         )
 
     # Filter to valid labels only
