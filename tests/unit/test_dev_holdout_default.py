@@ -1,4 +1,4 @@
-"""Development paths beyond `crosswalk eval` leave the feature-study holdout out by default.
+"""Development paths beyond `crosswalk eval` leave the current holdout out by default.
 
 `crosswalk train` (not --ship), `crosswalk analyze errors`, `run_loo_by_type_cv`,
 `scripts/tune_model.py` and `scripts/physical_feature_experiment.py`. (`eval --stitch` is
@@ -22,6 +22,10 @@ from .test_osm_drift_examples import write_osm_examples
 
 REPO = Path(__file__).parents[2]
 FAST_XGB = {"n_estimators": 5, "max_depth": 2}
+
+# There is no current holdout since 2026-12-11: these tests exercise the mechanism with the
+# v1.0 holdout as a stand-in for the next one (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("v1_holdout_current")
 
 
 @pytest.fixture
@@ -62,7 +66,7 @@ def test_train_leaves_the_holdout_out_and_records_it(labels_dir, tmp_path, fast_
     out = tmp_path / "m.joblib"
     result = CliRunner().invoke(app, ["train", "--labels", str(labels_dir), "-o", str(out)])
     assert result.exit_code == 0, result.output
-    assert "Left out the feature-study holdout: 1 dataset(s)" in result.output
+    assert "Left out the current holdout: 1 dataset(s)" in result.output
     assert "WARNING" not in result.output
 
     matcher = _load(out)
@@ -88,7 +92,7 @@ def test_eval_model_rebuilds_a_default_models_split(labels_dir, tmp_path, fast_x
     assert HELD not in set(holdout.test_df["dataset"])
     # Explicitly asked for, with include_holdout, the holdout is scored on all its rows: the
     # model never saw it. Without include_holdout the loaders refuse it.
-    with pytest.raises(ValueError, match="feature-study holdout"):
+    with pytest.raises(ValueError, match="current holdout"):
         model_holdout(_load(out), labels_dir, datasets=[HELD])
     held = model_holdout(_load(out), labels_dir, datasets=[HELD], include_holdout=True)
     assert set(held.test_df["dataset"]) == {HELD} and len(held.test_df) == N
@@ -148,7 +152,7 @@ def test_ship_still_trains_on_every_label(labels_dir, tmp_path, monkeypatch, fas
 
     result = CliRunner().invoke(app, ["train", "--labels", str(labels_dir), "--ship"])
     assert result.exit_code == 0, result.output
-    assert "feature-study holdout" not in result.output
+    assert "current holdout" not in result.output
     meta = _load(target).training_metadata
     assert set(meta["refit"]["counts"]["training_datasets"]) == {*DEV, HELD, "osm_drift"}
     assert meta["counts"]["human_labeled"] == N * (len(DEV) + 1)
@@ -236,7 +240,7 @@ def test_analyze_errors_leaves_the_holdout_out(labels_dir, tmp_path):
 
     result = CliRunner().invoke(app, [*base, "-o", str(tmp_path / "a")])
     assert result.exit_code == 0, result.output
-    assert "Left out the feature-study holdout: 1 dataset(s) (" in result.output
+    assert "Left out the current holdout: 1 dataset(s) (" in result.output
     assert "label rows" not in result.output
     assert f"  {HELD}: F1=" not in result.output
     assert all(f"  {ds}: F1=" in result.output for ds in DEV)

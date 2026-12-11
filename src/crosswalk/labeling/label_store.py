@@ -620,7 +620,7 @@ class LabelStore:
             purpose: Why the labels are read (``crosswalk.evaluation.holdout.LabelPurpose``).
                         The default, ``"development"``, leaves out the feature-study
                         holdout and the reserved datasets; see ``label_exclusions``.
-            include_holdout: With ``"development"``, keep the feature-study holdout
+            include_holdout: With ``"development"``, keep the current holdout
                         (an explicit ``--include-holdout`` run).
 
         Returns:
@@ -752,9 +752,9 @@ class LabelStore:
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the labels are read; the default, ``"development"``, leaves out
-                the feature-study holdout and the reserved datasets (see
+                the current holdout and the reserved datasets (see
                 ``crosswalk.evaluation.holdout.label_exclusions``).
-            include_holdout: With ``"development"``, keep the feature-study holdout.
+            include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
             DataFrame with human labels and 'dataset' column
@@ -834,9 +834,9 @@ class LabelStore:
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the labels are read; the default, ``"development"``, leaves out
-                the feature-study holdout and the reserved datasets (see
+                the current holdout and the reserved datasets (see
                 ``crosswalk.evaluation.holdout.label_exclusions``).
-            include_holdout: With ``"development"``, keep the feature-study holdout.
+            include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
             DataFrame with agent labels and 'dataset' column

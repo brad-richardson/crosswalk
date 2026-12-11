@@ -21,7 +21,7 @@ rows keep their values but take the new number format.
 The script refuses, and changes nothing, if a label id doesn't match its pair, a pair doesn't
 resolve to exactly one row, a stored verdict isn't ``old_label``, a ``labeled_at`` isn't an
 ISO timestamp with a time zone, or a dataset is in the
-feature-study holdout, in a holdout city or reserved for the next one. A row already corrected with the same
+current holdout, in a holdout city or reserved for the next one. A row already corrected with the same
 session id is skipped, so a rerun is a no-op.
 
     uv run python scripts/apply_label_corrections.py labels/corrections/2026-12-10_audit.csv

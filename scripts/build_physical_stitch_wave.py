@@ -732,13 +732,13 @@ def main() -> None:
             forced_refs[str(case["dataset_id"])].add(str(case["ambiguous_ref_id"]))
 
     selections: dict[str, list[RankedGroup]] = {}
-    # Agent batches never use the feature-study holdout or the reserved datasets
+    # Agent batches never use the current holdout or the reserved datasets
     # (crosswalk.evaluation.holdout). The 2026-07 wave predates the holdout and included
     # de_berlin_roads; a rebuild now leaves it out.
     withheld = excluded_datasets()
     for dataset_id, quota in DEFAULT_QUOTAS.items():
         if dataset_id in withheld:
-            print(f"{dataset_id}: skipped (feature-study holdout or reserved)")
+            print(f"{dataset_id}: skipped (current holdout or reserved)")
             continue
         sidecar = args.sidecar_root / f"{dataset_id}_groups.json"
         if not sidecar.exists():

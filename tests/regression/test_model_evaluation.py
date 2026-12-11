@@ -94,15 +94,15 @@ class TestModelEvaluation:
             "osm_examples": bool(
                 (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
             ),
-            # The shipped recipe: every label but the reserved datasets, holdout included
-            # (train() leaves the holdout out by default).
+            # The shipped recipe: every label but the reserved datasets, any current
+            # holdout included (train() leaves it out by default; none since 2026-12-11).
             "exclude_holdout": False,
         }
         reference = None
         ci_options = (matcher.training_metadata or {}).get("training_options") or {}
         if ci_options.get("exclude_holdout"):
-            # `crosswalk train` leaves the feature-study holdout out by default, but the
-            # shipped recipe splits every label, holdout included. Gate CI's artifact on
+            # `crosswalk train` leaves the current holdout out by default (there is none
+            # since 2026-12-11), but the shipped recipe splits every label, holdout included. Gate CI's artifact on
             # its own split, and compare the bundled model with the shipped recipe trained
             # here: a refit (whose metadata describes its 80% reporting model) or, for a
             # bundled model that isn't refit, that 80% model itself.

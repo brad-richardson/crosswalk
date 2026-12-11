@@ -1162,7 +1162,7 @@ def analyze_diagnostic(
         if not isinstance(frozen, dict) or not str(frozen.get("fix_id", "")).strip():
             raise ValueError("fix-frozen marker must be JSON with a nonblank fix_id")
 
-    # The feature-study holdout's and the reserved datasets' stitching labels are never
+    # The current holdout's and the reserved datasets' stitching labels are never
     # read here (crosswalk.evaluation.holdout); their packs have no human label.
     from ..evaluation.holdout import excluded_datasets
 

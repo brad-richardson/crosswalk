@@ -162,7 +162,7 @@ def load_stitch_labels(
 
     Returns None when the dataset has no stitching labels, or when the file lacks
     ``group_id`` / ``selected_edges``. Raises ``ValueError`` for a reserved dataset, and
-    for a feature-study holdout dataset unless ``include_holdout``
+    for a current-holdout dataset unless ``include_holdout``
     (``crosswalk.evaluation.holdout``).
     """
     from .holdout import refuse_excluded

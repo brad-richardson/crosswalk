@@ -1,4 +1,4 @@
-"""City development labels (feature-study holdout excluded) with the 34 engine features and
+"""City development labels (the v1.0 feature-study holdout excluded) with the 34 engine features and
 physical deltas where the city dataset declares the domain.
 
 Physical evidence uses the July experiment's own sourcing
@@ -16,7 +16,7 @@ from common import PHYS_ALL
 from crosswalk_engine.contract import FEATURE_NAMES
 
 from crosswalk.evaluation.harness import load_eval_frame
-from crosswalk.evaluation.holdout import HOLDOUT_DATASETS
+from crosswalk.evaluation.holdout import V1_READ_DATASETS
 from crosswalk.labeling.label_store import LabelStore
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
@@ -28,7 +28,7 @@ def main():
     fr = load_eval_frame("labels", list(FEATURE_NAMES))
     meta = fr.meta.copy()
     meta[list(FEATURE_NAMES)] = fr.X
-    lab = LabelStore.load_all("labels", skip_errors=False, exclude_datasets=HOLDOUT_DATASETS)
+    lab = LabelStore.load_all("labels", skip_errors=False, exclude_datasets=V1_READ_DATASETS)
     lab["gers_id"], lab["target_id"] = lab.gers_id.astype(str), lab.target_id.astype(str)
     cols = ["ref_start_pct", "ref_end_pct", "target_start_pct", "target_end_pct"]
     meta = meta.merge(
@@ -39,7 +39,7 @@ def main():
         how="left",
         validate="1:1",
     )
-    assert not set(meta.dataset) & HOLDOUT_DATASETS
+    assert not set(meta.dataset) & V1_READ_DATASETS
     meta = add_physical_features(meta, snap)
     meta = meta.drop(
         columns=[c for c in meta.columns if c.startswith("physical_") and c not in PHYS_ALL]
