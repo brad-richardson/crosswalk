@@ -59,16 +59,19 @@ LineString, or because the segment's subtype is given and isn't ``road`` (rail a
 ``start``, ``end``                     The overlap, as fractions (0-1) of the road's length
 ``base_start``, ``base_end``           The overlap, as fractions of the segment's length
 ``is_reversed``                        Whether the two lines run in opposite directions
+``raw_score``                          The model's score before calibration
+``engine_version``                     ``crosswalk_engine.__version__``
+``model_version``                      ``MatchModel.version``, a hash of the model's files
+``feature_version``                    ``contract.FEATURE_VERSION``
 ``physical_conflict``                  Stacked ways: the road declares a domain and the two
                                        disagree on bridge, tunnel or level over most of the
                                        overlap (``physical.physical_conflict``). Evidence,
                                        not part of ``probability``: ``links.pick_links``
                                        never links these pairs unless told to. False when
-                                       the road declares nothing
-``raw_score``                          The model's score before calibration
-``engine_version``                     ``crosswalk_engine.__version__``
-``model_version``                      ``MatchModel.version``, a hash of the model's files
-``feature_version``                    ``contract.FEATURE_VERSION``
+                                       the road declares nothing; missing (NA) where the
+                                       pair isn't scored, like ``is_reversed``. Last, so
+                                       score tables from before engine 0.3.0 keep their
+                                       column positions
 =====================================  =====================================================
 
 The versions are filled in on every row, scored or not. Columns named in ``pass_through``
@@ -110,11 +113,11 @@ OUTPUT_COLUMNS = (
     "base_start",
     "base_end",
     "is_reversed",
-    "physical_conflict",
     "raw_score",
     "engine_version",
     "model_version",
     "feature_version",
+    "physical_conflict",
 )
 
 
@@ -160,11 +163,11 @@ def score_pairs(
             "base_start": overlaps[:, 2],
             "base_end": overlaps[:, 3],
             "is_reversed": is_reversed,
-            "physical_conflict": conflict,
             "raw_score": raw_scores,
             "engine_version": pd.Series(__version__, index=pairs.index, dtype=object),
             "model_version": pd.Series(model.version, index=pairs.index, dtype=object),
             "feature_version": pd.Series(FEATURE_VERSION, index=pairs.index, dtype=object),
+            "physical_conflict": conflict,
             **{column: pairs[column] for column in pass_through},
         },
         index=pairs.index,

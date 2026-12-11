@@ -55,7 +55,11 @@ The lab computes the 34 pair-local features with the engine's own functions
   doesn't use them.
 - `scoring.score_pairs(pairs, model)` takes WKB lines in longitude and latitude, projects each
   pair to metres in the segment's UTM zone, aligns it, computes the 38 features, and returns
-  `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`).
+  `probability` and the overlap (`start`, `end`, `base_start`, `base_end`, `is_reversed`),
+  and `physical_conflict`: the pair is stacked (one line on a bridge, in a tunnel or off level
+  0 over most of the overlap where the other isn't). The probability doesn't change with it;
+  `links.pick_links` never links a flagged pair by default, and a caller that thresholds
+  `probability` itself must apply the flag too.
 - **It always calibrates.** `probability` is the raw score through the manifest's isotonic map
   (`model.MatchModel.calibrate`). The manifest's `calibration.applied: false` only says the
   booster's own output is uncalibrated.

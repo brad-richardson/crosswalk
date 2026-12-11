@@ -77,7 +77,7 @@ as no match, against the refit at #546: source-linked wrong 475.4 → 315.8 (sta
 missed 15.0 → 14.6; drift wrong 124.4 → 114.0, missed 150.6 → 161.6 (OSM edited after the
 release, where one side is now at grade); ref chains 40.0 → 36.6; city wrong 176.8 (unchanged),
 missed 180.2 → 182.4. Canary pair cases failing: 0 (the 5 stacked ones still score 0.54 to 0.69
-and are flagged).
+and are flagged; `test_stacked_pair_score` records those 5 scores).
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,

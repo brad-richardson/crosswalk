@@ -439,6 +439,32 @@ class TestStackedWays:
         bare = pick_links(self._pairs([False, False]).drop(columns="physical_conflict"))
         assert pick_links(self._pairs(conflicts))["base_id"].tolist() == bare["base_id"].tolist()
 
+    def test_a_repeated_pair_keeps_its_row_that_isnt_stacked(self):
+        pairs = _pairs(
+            [("viaduct", "street", 0.9, 0, 1, 0, 1), ("viaduct", "street", 0.6, 0, 1, 0, 1)],
+            self.ROADS,
+            self.SEGMENTS,
+        )
+        pairs["physical_conflict"] = [True, False]
+        every = pick_links(pairs, keep_dropped=True)
+        assert every["drop_reason"].tolist() == ["physical_conflict", None]
+        assert pick_links(pairs)["probability"].tolist() == [0.6]
+
+    def test_no_probability_wins_over_it_as_a_reason(self):
+        pairs = self._pairs([True, False])
+        pairs.loc[0, "probability"] = np.nan
+        every = pick_links(pairs, keep_dropped=True)
+        assert every["drop_reason"].tolist() == ["no_probability", None]
+
+    @pytest.mark.parametrize("conflicts", [[1, 0], np.array([1, 0], dtype=np.int8)])
+    def test_zero_and_one_read_as_false_and_true(self, conflicts):
+        assert pick_links(self._pairs(conflicts))["base_id"].tolist() == ["deck"]
+
+    @pytest.mark.parametrize("conflicts", [["False", "False"], ["true", None], [0.0, 1.0], [2, 0]])
+    def test_anything_else_is_refused(self, conflicts):
+        with pytest.raises(ValueError, match="physical_conflict must be boolean"):
+            pick_links(self._pairs(conflicts))
+
     def test_the_tiled_picker_applies_it_too(self):
         from crosswalk_engine.tiles import pick_links_by_tile
 

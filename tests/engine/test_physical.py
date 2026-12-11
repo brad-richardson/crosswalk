@@ -319,7 +319,9 @@ def test_a_culvert_or_passage_is_not_a_tunnel():
     """Overture sets is_tunnel for tunnel=yes and building_passage only. A culvert carries
     water under the road; the road itself isn't in a tunnel."""
     assert [tunnel_is_set(v) for v in ("yes", "building_passage", "Yes", True)] == [True] * 4
-    assert [tunnel_is_set(v) for v in ("culvert", "passage", "no", "", False)] == [False] * 5
+    assert [tunnel_is_set(v) for v in ("culvert", "passage", "no", "", False, "true", "1")] == [
+        False
+    ] * 7
 
 
 @pytest.mark.parametrize("tunnel", ["culvert", "passage"])
@@ -334,6 +336,12 @@ def test_a_multi_valued_layer_is_ground():
     row = _physical(LineString([(0, 1), (100, 1)]), layer="-1;0")
     assert row["vertical_nonzero_fraction_delta"] == 0.0
     assert row["vertical_sign_delta"] == 0.0
+
+
+@pytest.mark.parametrize("value", ["+1", "1e2", "inf", "-Infinity", "1e400", "1_0", ".5", "nan"])
+def test_a_layer_that_isnt_a_plain_number_is_ground(value):
+    """Overture reads only digits, an optional leading minus and a fraction; never an error."""
+    assert layer_value(value) == 0
 
 
 def test_a_fractional_layer_is_truncated_like_overture():

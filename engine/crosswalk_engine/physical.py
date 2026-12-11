@@ -25,6 +25,7 @@ presence (40 of 43 newly missed matches had all four deltas at 0), so other sour
 import functools
 import json
 import math
+import re
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
@@ -84,7 +85,11 @@ _TUNNEL_TAGS = frozenset({"yes", "building_passage"})
 
 
 def tunnel_is_set(value: Any) -> bool:
-    """An OSM ``tunnel`` tag: ``yes`` or ``building_passage`` (or a true boolean)."""
+    """An OSM ``tunnel`` tag: ``yes`` or ``building_passage`` (or a true boolean).
+
+    Text such as ``true`` or ``1`` isn't a tunnel, as in Overture's OSM conversion; a network
+    that records tunnels as flags should pass booleans.
+    """
     if _missing(value):
         return False
     if isinstance(value, (bool, np.bool_)):
@@ -95,16 +100,21 @@ def tunnel_is_set(value: Any) -> bool:
 def layer_value(value: Any) -> int:
     """An OSM ``layer`` tag as a whole number; absent or unreadable means 0 (ground).
 
-    Read as Overture reads it: one plain number, truncated to an integer. Anything else,
-    such as a list (``-1;0``) or a value with a unit, gets no level from Overture, which
-    means level 0, so it means 0 here too.
+    Read as Overture reads it: one plain number (``-1``, ``2``, ``1.5``), truncated to an
+    integer. Anything else, such as a list (``-1;0``), a value with a unit, ``+1`` or
+    ``1e2``, gets no level from Overture, which means level 0, so it means 0 here too.
     """
     if _missing(value):
         return 0
-    try:
-        return int(float(str(value).strip()))
-    except ValueError:
-        return 0
+    if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+        return int(value)
+    text = str(value).strip()
+    return int(float(text)) if _PLAIN_NUMBER.fullmatch(text) else 0
+
+
+# Overture's tag reader takes a digit run, optionally signed with "-" and with a fraction:
+# no "+", exponent, "inf" or digit separators.
+_PLAIN_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 _IS_SET = {"bridge": tag_is_set, "tunnel": tunnel_is_set}
@@ -310,8 +320,9 @@ def whole_segment_road_flags(bridge: Any, tunnel: Any) -> list[dict[str, Any]]:
     """Overture ``road_flags`` for a segment whose tags cover all of it.
 
     For networks without Overture's rules (``base_bridge`` and ``base_tunnel`` in
-    ``scoring``). The tags are read like a road's (``tag_is_set``); the rule has no
-    ``between``, so it covers the whole segment.
+    ``scoring``). The tags are read like a road's (``tag_is_set`` for the bridge,
+    ``tunnel_is_set`` for the tunnel); the rule has no ``between``, so it covers the whole
+    segment.
     """
     values = [
         f

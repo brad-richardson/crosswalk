@@ -15,12 +15,18 @@ model = MatchModel.load_bundled()  # the model in crosswalk_engine/_model/
 score_pairs(pairs, model)  # pairs is a pandas table with one row per pair
 ```
 
-| id | base_id | probability | start | end | base_start | base_end | is_reversed |
-|---|---|---|---|---|---|---|---|
-| road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true |
+| id | base_id | probability | start | end | base_start | base_end | is_reversed | physical_conflict |
+|---|---|---|---|---|---|---|---|---|
+| road-1 | segment-7 | 0.98 | 0.0 | 1.0 | 0.0 | 0.5 | true | false |
 
 Each row also carries `raw_score`, `engine_version`, `model_version` and `feature_version`
 (below), then any columns you name in `pass_through`.
+
+**Don't threshold `probability` alone.** `physical_conflict` marks stacked ways (a bridge
+or tunnel over a road it crosses, from the inputs' bridge, tunnel and layer); such a pair can
+score high, and `pick_links` never links it by default. Keep the column when you pass the
+scores on: without it `pick_links` can't apply that rule, and if you set your own cutoff,
+apply the flag too.
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
@@ -274,11 +280,11 @@ Every score row (so every link row picked from it) has:
 | Column | What |
 |---|---|
 | `probability` | The calibrated probability |
-| `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 | `raw_score` | The model's score before calibration |
 | `engine_version` | `crosswalk_engine.__version__`, raised with any change to what the engine returns or takes |
 | `model_version` | `MatchModel.version`: the first 12 hex digits of a SHA-256 of the model file and its manifest (canonical JSON), so the same model always has the same name |
 | `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
+| `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 
 They are filled in on unscored rows too. In Spark they are part of `SCORE_SCHEMA`.
 
@@ -362,14 +368,14 @@ found that a global isotonic map barely helps when whole datasets are held out
 (`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
 own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
 
-**Stacked ways are a policy, not a probability** (since engine 0.3.0, 2026-12-11). The
+**Stacked ways are a policy, not a probability** (since engine 0.3.0, 2026-12-10). The
 model's `probability` is left as it is; `physical_conflict` flags pairs whose declared
 bridge, tunnel or level disagree over most of the overlap, and `pick_links` drops them by
 default (rule 0, `allow_physical_conflict=True` to opt out). It was added because the label
 corrections of 2026-12-10 made the model let more stacked pairs through (source-linked
 stacked wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind
 fell). It costs some true matches where OSM was retagged after the Overture release (a
-tunnel mapped since, say): about 12 OSM-drift matches a seed in that readout. Only OSM ways
+tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout. Only OSM ways
 declare domains, so city tables are unaffected. If you change the threshold, change
 `contract.PHYSICAL_CONFLICT_SHARE` and rebuild the examples.
 

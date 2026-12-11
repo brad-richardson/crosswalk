@@ -56,9 +56,9 @@ if TYPE_CHECKING:
 
 SCORE_SCHEMA = (
     "id string, base_id string, probability double, start double, end double, "
-    "base_start double, base_end double, is_reversed boolean, physical_conflict boolean, "
-    "raw_score double, "
-    "engine_version string, model_version string, feature_version string"
+    "base_start double, base_end double, is_reversed boolean, raw_score double, "
+    "engine_version string, model_version string, feature_version string, "
+    "physical_conflict boolean"
 )
 _SCORE_TYPES = {
     "id": StringType(),
@@ -69,11 +69,11 @@ _SCORE_TYPES = {
     "base_start": DoubleType(),
     "base_end": DoubleType(),
     "is_reversed": BooleanType(),
-    "physical_conflict": BooleanType(),
     "raw_score": DoubleType(),
     "engine_version": StringType(),
     "model_version": StringType(),
     "feature_version": StringType(),
+    "physical_conflict": BooleanType(),
 }
 _OPTIONAL_COLUMNS = ("names", "class", "subclass", "oneway")
 _OPTIONAL_SEGMENT_COLUMNS = ("road_flags", "level_rules", "bridge", "tunnel", "layer")

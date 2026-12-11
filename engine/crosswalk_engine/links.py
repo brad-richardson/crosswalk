@@ -499,12 +499,24 @@ def pick_links_in_metres(
 def _physical_conflicts(pairs: pd.DataFrame) -> np.ndarray:
     """The ``physical_conflict`` column as booleans, missing (or no column) meaning false.
 
-    Accepts what Spark and pandas give: bool, nullable boolean, or objects with None.
+    Accepts what Spark and pandas give: bool, nullable boolean, or objects with None (and 0 or
+    1). Anything else, text such as ``"False"`` for example, is refused rather than guessed.
     """
     if "physical_conflict" not in pairs:
         return np.zeros(len(pairs), dtype=bool)
     values = pairs["physical_conflict"].astype(object)
-    return values.where(values.notna(), False).astype(bool).to_numpy()
+    values = values.where(values.notna(), False)
+    readable = values.map(lambda v: isinstance(v, (bool, np.bool_)) or (_is_int(v) and v in (0, 1)))
+    if not readable.all():
+        raise ValueError(
+            "physical_conflict must be boolean (or missing): got "
+            f"{values[~readable].iloc[0]!r}. A text column, from CSV for example, isn't read."
+        )
+    return values.astype(bool).to_numpy()
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
 def _read_lines(wkb: pd.Series) -> np.ndarray:

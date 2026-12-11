@@ -52,8 +52,10 @@ subclass, names, one-way direction, bridge and tunnel flags, level rules). Geome
 - **Pair cases** (57): one way and one segment. `expected.verdict` is `match` or `no_match`.
   A pair matches when `pick_links` would link it by default: `score_pairs` gives it a
   probability of at least `pick_links`' default floor (0.5), and doesn't flag it
-  `physical_conflict` (stacked ways, which `pick_links` never links by default). A `match` must also overlap at least 80% of `expected.stretch`, the part of
-  the segment that Overture cut from that way. Each pair case also has a `context` (below)
+  `physical_conflict` (stacked ways, which `pick_links` never links by default). A `match`
+  must also overlap at least 80% of `expected.stretch`, the part of the segment that
+  Overture cut from that way. A flagged pair also has `test_stacked_pair_score`, which
+  checks its probability alone (below). Each pair case also has a `context` (below)
   and a second canary, `test_pair_in_context`.
 - **Scene cases** (14): a small area. Every way is paired with every segment within 30 m,
   the pairs are scored, and `pick_links` picks links with both whole networks. For each focus
@@ -129,7 +131,7 @@ reason. It is recorded state, with no expectation that these get fixed. They run
 does. Every canary failure message says how to accept the change: add, update or remove the case's
 line, with a one-line reason, in a reviewed PR.
 
-There are none today. Until engine 0.3.0 there were 5, all stacked roads: the Autopista
+`test_pair` has none today. Until engine 0.3.0 it had 5, all stacked roads: the Autopista
 Urbana Norte deck above the Anillo Periférico in Mexico City and Upper and Lower Wacker Drive
 in Chicago, each in both directions, and the Tunnel des Almohades below its boulevard in
 Casablanca. The model still scores them as the same road (0.54 to 0.69 with the
@@ -140,7 +142,13 @@ decisions log). Since engine 0.3.0 `score_pairs` also flags such a pair `physica
 (one line off the ground or on the other side of the ground over more than half of the
 aligned stretch, where the other isn't), and `pick_links` never links a flagged pair unless
 asked to (`allow_physical_conflict=True`). `test_pair` judges a pair as `pick_links` would,
-so all 5 pass. The owner's note: bridges and direct overlaps are a weak case, especially for
+so all 5 pass. 15 pair cases are flagged, all `no_match`, so `test_pair` judges those 15
+by the flag and no longer by their probability. To keep the model measured on stacked roads,
+`test_stacked_pair_score` checks each flagged pair's probability alone, as `test_pair` did
+before, and records its state in the `[stacked_score]` table: the 5 above score 0.54 to 0.69
+and are recorded there, and the other 10 score below the floor. A refit that moves one of them
+across the floor changes state there. Whether a pair is flagged depends on its lines and tags,
+not on the model. The owner's note: bridges and direct overlaps are a weak case, especially for
 local data that may have no layering at all; these canaries are the yardstick for that
 work. The probability is left as it is; the guard is policy (roadmap 1.6).
 
