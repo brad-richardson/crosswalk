@@ -90,7 +90,9 @@ def find_nearby_pairs(
     far. Split lines that cross the antimeridian first, in both tables, giving each piece
     its own id. Otherwise they seem to span the globe. Lines on opposite sides of it are
     never paired. Segments whose ``subtype`` is given and isn't ``road`` (rail and water)
-    are never paired, and neither is a road or segment without a geometry (null or empty):
+    are never paired, and neither is a road or segment without a geometry (null or empty),
+    nor a road whose bounds aren't finite (a NaN or infinite coordinate: it has no box to
+    search, or one spanning the globe):
     it has no pairs, so no score row. ``scoring.score_pairs`` keeps a row, with missing
     values, for any pair it is given, and ``score_nearby_pairs`` does the same.
 
@@ -106,13 +108,25 @@ def find_nearby_pairs(
     degrees = radius_m / _METRES_PER_DEGREE
     widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")
     margin = F.lit(degrees) / F.cos(F.radians(F.least(widest_latitude + degrees, F.lit(89.0))))
-    boxes = roads.withColumn("_margin", margin).withColumn(
-        "_box",
-        F.expr(
-            "ST_MakeEnvelope(ST_XMin(geometry) - _margin, "
-            f"ST_YMin(geometry) - {degrees}D, ST_XMax(geometry) + _margin, "
-            f"ST_YMax(geometry) + {degrees}D)"
-        ),
+    # Sedona fails building the box of a road with a NaN bound ("Points of LinearRing do not
+    # form a closed linestring"), which would fail the whole job, and an infinite bound
+    # gives a box that pairs the road with every segment in its latitude band. Spark orders
+    # NaN above infinity, so this keeps only finite bounds.
+    finite = F.expr(
+        "greatest(abs(ST_XMin(geometry)), abs(ST_XMax(geometry)), "
+        "abs(ST_YMin(geometry)), abs(ST_YMax(geometry))) < double('Infinity')"
+    )
+    boxes = (
+        roads.where(finite)
+        .withColumn("_margin", margin)
+        .withColumn(
+            "_box",
+            F.expr(
+                "ST_MakeEnvelope(ST_XMin(geometry) - _margin, "
+                f"ST_YMin(geometry) - {degrees}D, ST_XMax(geometry) + _margin, "
+                f"ST_YMax(geometry) + {degrees}D)"
+            ),
+        )
     )
     # The box finds candidates fast; the distance drops those far from a long diagonal road
     # that only its box reaches. Both are in degrees, with the box's widest margin, so every
@@ -512,10 +526,24 @@ def _keep(frame: "DataFrame") -> "DataFrame":
     """``frame`` computed once and cut from its lineage: reliably with a checkpoint directory.
 
     A local checkpoint is lost with its executor, failing the job.
+
+    The result has no size estimate of its own. Spark gives a checkpoint the estimate of the
+    plan it came from, and an inner join multiplies its sides' estimates, so through
+    ``_regroup``'s self-joins the estimate squared every round: on 12 million scored pairs
+    planning ran out of memory multiplying it, after about 20 of the 24 rounds needed.
+    Rebuilt from the checkpoint's rows (in the JVM), the frame starts again from Spark's
+    default estimate. This needs classic PySpark (not Spark Connect), as checkpoints do in
+    Spark 3.5.
     """
-    if frame.sparkSession.sparkContext.getCheckpointDir():
-        return frame.checkpoint()
-    return frame.localCheckpoint()
+    from pyspark.sql import DataFrame
+
+    session = frame.sparkSession
+    if session.sparkContext.getCheckpointDir():
+        kept = frame.checkpoint()
+    else:
+        kept = frame.localCheckpoint()
+    rebuilt = session._jsparkSession.createDataFrame(kept._jdf.rdd(), kept._jdf.schema())
+    return DataFrame(rebuilt, session)
 
 
 def _regroup(picked: "DataFrame", columns: list[str], keep_dropped: bool) -> "DataFrame":

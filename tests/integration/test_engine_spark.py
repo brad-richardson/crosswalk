@@ -270,3 +270,21 @@ def test_a_pair_without_a_line_keeps_its_row_as_in_pandas(sedona, model_files): 
     pandas_row = score_pairs(given.assign(base_geometry=[bytes(line)]), model).iloc[0]
     assert spark_row["id"] == pandas_row["id"] == "nothing"
     assert spark_row["probability"] is None and pd.isna(pandas_row["probability"])
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_a_road_with_a_coordinate_that_is_not_finite_is_not_paired(sedona, bad):  # noqa: F811
+    """Sedona failed building a NaN road's search box, which failed the whole job; an
+    infinite one's box paired it with every segment in its latitude band."""
+    lines = {
+        "good": shapely.LineString([(25, 70.00001), (25.003, 70.00001)]),
+        "bad": shapely.LineString([(25, 70.00001), (bad, 70.00001), (25.003, 70.00001)]),
+        "segment": shapely.LineString([(25, 70), (25.003, 70)]),
+    }
+    rows = [(name, bytearray(shapely.to_wkb(line))) for name, line in lines.items()]
+    table = sedona.createDataFrame(rows, "id string, wkb binary").selectExpr(
+        "id", "ST_GeomFromWKB(wkb) AS geometry"
+    )
+    roads, segments = table.where("id != 'segment'"), table.where("id = 'segment'")
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
+    assert [(row["id"], row["base_id"]) for row in pairs.collect()] == [("good", "segment")]

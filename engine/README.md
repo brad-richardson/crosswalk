@@ -51,7 +51,10 @@ Things to know:
 - **Pairs that can't be compared** (a missing, broken, empty, zero-length or multi-part line)
   keep their row, with every value missing but the ids and versions, in `score_pairs` and
   `score_nearby_pairs` alike. `find_nearby_pairs` never pairs a road or segment without a
-  geometry, so it gets no row there. Coordinates that aren't in degrees raise an error.
+  geometry, or a road with a NaN or infinite coordinate, so it gets no row there. Coordinates that
+  aren't in degrees raise an error in `score_pairs` and `pick_links`; `find_nearby_pairs`
+  doesn't check them, so a line in metres among lines in degrees just finds no candidates.
+  What each kind of bad row does is listed in `docs/RUNBOOK.md` ("Failure modes").
 - **Each id names one line.** `score_pairs` refuses an id that comes with two different lines.
   Its output keeps the input's index; Spark's has only (`id`, `base_id`) to join on, so
   `find_nearby_pairs` refuses a repeated id in either table when it is called, which runs a
@@ -319,7 +322,7 @@ the features, the feature version and the XGBoost version. `crosswalk.spark`'s
 Copy `crosswalk_engine/` (it holds the model, in `_model/`) and the two files in
 `examples/`.
 
-The examples are 261 made-up pairs with the expected output, features and raw score. They
+The examples are 260 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
 

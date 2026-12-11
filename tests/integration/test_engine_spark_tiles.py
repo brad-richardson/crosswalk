@@ -226,3 +226,35 @@ def test_the_score_schema_is_score_pairs_output():
 
     names = [part.split()[0] for part in spark_functions.SCORE_SCHEMA.split(", ")]
     assert names == list(OUTPUT_COLUMNS) == list(spark_functions._SCORE_TYPES)
+
+
+@pytest.mark.parametrize("reliable", [False, True], ids=["local", "reliable"])
+def test_kept_frames_do_not_carry_a_growing_size_estimate(sedona, tmp_path, reliable):  # noqa: F811
+    """Spark gives a checkpoint its plan's size estimate and a join multiplies its sides',
+    so a self-join kept round after round squared it until planning ran out of memory
+    (``_regroup`` on 12 million scored pairs). Each kept frame must start afresh."""
+    from pyspark.sql import functions as F
+
+    context = sedona.sparkContext
+    previous = context.getCheckpointDir()
+
+    def checkpoint_dir(path):  # PySpark can set the directory but not unset it
+        getattr(context._jsc.sc(), "checkpointDir_$eq")(context._jvm.scala.Option.apply(path))
+
+    checkpoint_dir(str(tmp_path) if reliable else None)
+    try:
+        assert bool(context.getCheckpointDir()) == reliable
+        frame = sedona.range(50).select(
+            F.col("id").alias("vertex"), (F.col("id") % 7).alias("label")
+        )
+        for _ in range(8):
+            frame = spark_functions._keep(
+                frame.alias("x")
+                .join(frame.alias("y"), F.col("x.label") == F.col("y.vertex"))
+                .select(F.col("x.vertex").alias("vertex"), F.col("y.label").alias("label"))
+            )
+        size = int(str(frame._jdf.queryExecution().optimizedPlan().stats().sizeInBytes()))
+        assert size < 2**63
+        assert sorted(frame.collect()) == sorted((v, v % 7) for v in range(50))
+    finally:
+        checkpoint_dir(previous)

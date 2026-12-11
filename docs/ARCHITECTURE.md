@@ -66,7 +66,7 @@ The lab computes the 34 pair-local features with the engine's own functions
 - `spark.find_nearby_pairs` and `spark.score_nearby_pairs` do the same from two Spark tables
   with Sedona.
 - `links.pick_links` picks links among the scored pairs of one area (see "Link picking").
-- `engine/examples/` holds 261 made-up pairs with expected features, raw scores and
+- `engine/examples/` holds 260 made-up pairs with expected features, raw scores and
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
