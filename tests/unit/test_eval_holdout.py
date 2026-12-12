@@ -1,6 +1,7 @@
-"""`crosswalk eval` leaves the feature-study holdout out unless --include-holdout.
+"""`crosswalk eval` leaves the current holdout out unless --include-holdout.
 
-Every label tree here is synthetic and lives in tmp_path; real holdout labels are never read.
+The v1.0 holdout stands in for a current holdout here (``v1_holdout_current``); there is none
+since 2026-12-11 (``test_holdout_rejoined.py`` covers that). Every label tree here is synthetic and lives in tmp_path; real holdout labels are never read.
 Dataset names are real ones so that ``regions.toml`` knows their geography.
 """
 
@@ -16,8 +17,8 @@ from typer.testing import CliRunner
 from crosswalk.cli import app
 from crosswalk.config import FEATURE_COLUMNS, FEATURE_VERSION
 from crosswalk.evaluation import (
-    HOLDOUT_DATASETS,
-    HOLDOUT_REGIONS,
+    V1_READ_DATASETS,
+    V1_READ_REGIONS,
     build_manifest,
     load_eval_frame,
     load_regions,
@@ -28,6 +29,10 @@ STUDY = REPO / "research" / "feature_study_2026-12"
 DEV = ("au_sydney_roads", "ca_toronto_roads", "us_boston_streets")
 HELD = "de_berlin_roads"
 N = 24
+
+# There is no current holdout since 2026-12-11: these tests exercise the mechanism with the
+# v1.0 holdout as a stand-in for the next one (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("v1_holdout_current")
 
 
 def _write_dataset(labels_dir: Path, dataset: str, n: int = N, seed: int = 0) -> None:
@@ -69,12 +74,12 @@ def labels_dir(tmp_path):
 
 
 def test_list_matches_the_feature_study_record():
-    """src's list is the one research/feature_study_2026-12/harness.py reads (holdout.json)."""
+    """src's v1.0 list is the one research/feature_study_2026-12/harness.py reads (holdout.json)."""
     frozen = json.loads((STUDY / "holdout.json").read_text())["regions"]
-    assert {r: sorted(ds) for r, ds in HOLDOUT_REGIONS.items()} == {
+    assert {r: sorted(ds) for r, ds in V1_READ_REGIONS.items()} == {
         r: sorted(ds) for r, ds in frozen.items()
     }
-    assert len(HOLDOUT_REGIONS) == 7 and len(HOLDOUT_DATASETS) == 9
+    assert len(V1_READ_REGIONS) == 7 and len(V1_READ_DATASETS) == 9
 
 
 def test_research_development_datasets_are_disjoint_from_the_holdout():
@@ -85,11 +90,11 @@ def test_research_development_datasets_are_disjoint_from_the_holdout():
         if isinstance(node, ast.Assign)
         and any(getattr(t, "id", None) == "DEV_DATASETS" for t in node.targets)
     )
-    assert dev and not dev & HOLDOUT_DATASETS
+    assert dev and not dev & V1_READ_DATASETS
 
 
 def test_every_holdout_dataset_has_geography():
-    assert set(load_regions()) >= HOLDOUT_DATASETS
+    assert set(load_regions()) >= V1_READ_DATASETS
 
 
 # --- the harness ----------------------------------------------------------------
@@ -190,12 +195,12 @@ def test_cli_scheme_excludes_by_default_and_records_it(
     args = ["eval", "--scheme", "lodo", "--feature-set", feature_set, "--labels", str(labels_dir)]
     result = CliRunner().invoke(app, [*args, "-o", str(out)])
     assert result.exit_code == 0, result.output
-    assert "Left out the feature-study holdout: 1 dataset(s) (" in result.output
+    assert "Left out the current holdout: 1 dataset(s) (" in result.output
     assert "label rows" not in result.output
     assert "WARNING" not in result.output
     s = _summary(out)
     assert s["holdout_included"] is False
-    assert s["holdout_datasets"] == sorted(HOLDOUT_DATASETS)
+    assert s["holdout_datasets"] == sorted(V1_READ_DATASETS)
     assert s["holdout_datasets_excluded"] == [HELD]
     assert "holdout_label_rows_excluded" not in s
     assert s["n_datasets"] == len(DEV)
@@ -216,7 +221,7 @@ def test_cli_include_holdout_warns_and_records_it(labels_dir, tmp_path, monkeypa
     assert "holdout INCLUDED" in result.output
     s = _summary(out)
     assert s["holdout_included"] is True
-    assert s["holdout_datasets"] == sorted(HOLDOUT_DATASETS)
+    assert s["holdout_datasets"] == sorted(V1_READ_DATASETS)
     assert s["holdout_datasets_present"] == [HELD]
     assert s["holdout_datasets_excluded"] == []
     assert s["n_datasets"] == len(DEV) + 1
@@ -272,10 +277,10 @@ def test_eval_model_drops_holdout_rows_by_default(labels_dir, model_path, tmp_pa
     base = ["eval", "--model", str(model_path), "--labels", str(labels_dir)]
     result = CliRunner().invoke(app, [*base, "-o", str(out)])
     assert result.exit_code == 0, result.output
-    assert "Left out the feature-study holdout" in result.output
+    assert "Left out the current holdout" in result.output
     assert HELD not in _model_test_datasets(result.output)
     row = pd.read_csv(out / "ml_eval_results_v2.csv").iloc[0]
-    assert "feature-study holdout excluded" in row["n_train"]
+    assert "current holdout excluded" in row["n_train"]
 
     refused = CliRunner().invoke(app, [*base, "-d", HELD, "--skip-save"])
     assert refused.exit_code == 1 and "--include-holdout" in refused.output

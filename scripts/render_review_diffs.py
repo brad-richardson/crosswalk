@@ -549,7 +549,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     data_root = Path(args.data_root)
     ds = args.dataset
-    # Renders individual review verdicts: never for the feature-study holdout or the
+    # Renders individual review verdicts: never for the current holdout or the
     # reserved datasets (crosswalk.evaluation.holdout).
     refuse_excluded([ds])
 

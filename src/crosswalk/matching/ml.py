@@ -875,6 +875,41 @@ def _holdout_datasets(exclude_holdout: bool) -> frozenset[str]:
     return excluded_datasets(include_holdout=not exclude_holdout)
 
 
+#: ``training_options`` key: the current-holdout datasets a training run left out, by name.
+HOLDOUT_EXCLUDED_KEY = "holdout_datasets_excluded"
+
+
+def _recorded_holdout_exclusions(options: dict[str, Any]) -> frozenset[str]:
+    """The holdout and reserved datasets an artifact's training left out.
+
+    Uses the names recorded in ``training_options`` when present, so a later change to the
+    current holdout doesn't change the frame a model's split is rebuilt on. Older artifacts
+    record only ``exclude_holdout``; for them it is today's current holdout.
+    """
+    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
+
+    recorded = options.get(HOLDOUT_EXCLUDED_KEY)
+    if recorded is not None:
+        return frozenset(recorded) | RESERVED_HOLDOUT_DATASETS
+    return _holdout_datasets(bool(options.get("exclude_holdout")))
+
+
+def unverified_split_hint(matcher: "MLMatcher") -> str:
+    """The likely cause when an artifact's split doesn't verify, or ``""``.
+
+    A default ``crosswalk train`` model from before 2026-12-11 left out the v1.0 holdout,
+    which has since rejoined development; its artifact records no dataset names.
+    """
+    options = (matcher.training_metadata or {}).get("training_options") or {}
+    if options.get("exclude_holdout") and HOLDOUT_EXCLUDED_KEY not in options:
+        return (
+            "This model left the holdout out of training but doesn't record which datasets. "
+            "A default model trained before 2026-12-11 left out the v1.0 holdout, which has "
+            "since rejoined development, so its split can't be rebuilt: retrain it."
+        )
+    return ""
+
+
 def _canonicalize_training_frame(df: pd.DataFrame, *, source: str) -> pd.DataFrame:
     """Validate unique pair keys and impose a canonical training row order."""
     missing = [column for column in _TRAINING_ROW_KEY if column not in df.columns]
@@ -1164,13 +1199,16 @@ class MLMatcher:
                   grouped folds that fit the calibrator, so the calibrator describes
                   the model that ships; ``cv_f1_*`` still scores human rows only.
                   Examples from the countries of ``exclude_datasets`` are left out.
-            exclude_holdout: Leave the feature-study holdout
-                  (:data:`crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) out of the
-                  human and agent labels, so out of training, the test split, the CV
-                  and any refit. Unlike ``exclude_datasets`` it keeps the OSM-drift
-                  examples of those countries (none is within 100 km of a holdout
-                  city). Recorded as ``training_options["exclude_holdout"]`` so
-                  ``model_holdout`` rebuilds the same split. The default (True) is a
+            exclude_holdout: Leave the current holdout
+                  (:data:`crosswalk.evaluation.holdout.HOLDOUT_DATASETS`, empty since
+                  the v1.0 read on 2026-12-11) out of the human and agent labels, so
+                  out of training, the test split, the CV and any refit. Unlike
+                  ``exclude_datasets`` it keeps the OSM-drift examples of those
+                  countries (none was within 100 km of a v1.0 holdout city). Recorded
+                  as ``training_options["exclude_holdout"]`` so ``model_holdout``
+                  rebuilds the split with the current holdout; a default model trained
+                  before 2026-12-11 left out the v1.0 holdout, so its split no longer
+                  verifies. The default (True) is a
                   development run; ``train --ship`` and ``export-spark-model --ship``
                   pass False (as does ``--include-holdout``). The reserved datasets
                   (``RESERVED_HOLDOUT_DATASETS``) are left out either way.
@@ -1248,10 +1286,10 @@ class MLMatcher:
                 raise ValueError("engine_physical doesn't take agent labels")
 
         # Datasets whose human and agent labels stay out: exclude_datasets, plus the
-        # feature-study holdout when asked. OSM-drift countries follow exclude_datasets only.
+        # current holdout when asked. OSM-drift countries follow exclude_datasets only.
         label_exclusions = sorted(set(exclude_datasets or []) | _holdout_datasets(exclude_holdout))
         if exclude_holdout:
-            logger.info("Leaving out the feature-study holdout (exclude_holdout=True)")
+            logger.info("Leaving out the current holdout, if any (exclude_holdout=True)")
 
         # Load all partitions using LabelStore
         # include_holdout=False here is the label loaders' default; a shipping run
@@ -1698,6 +1736,11 @@ class MLMatcher:
                 "allow_stale_features": allow_stale_features,
                 **({"osm_examples": True} if osm_examples else {}),
                 **({"exclude_holdout": True} if exclude_holdout else {}),
+                # By name, so model_holdout rebuilds the same frame after the current
+                # holdout changes (v1.0's rejoined development on 2026-12-11).
+                HOLDOUT_EXCLUDED_KEY: sorted(_holdout_datasets(True) - _holdout_datasets(False))
+                if exclude_holdout
+                else [],
                 **({"engine_physical": True} if engine_physical else {}),
             },
             "model_params": _json_safe(params),
@@ -2796,7 +2839,7 @@ class ModelHoldout(NamedTuple):
     # Requested datasets that train() excluded entirely; all their rows are
     # out-of-sample and are included in test_df.
     excluded_datasets: tuple[str, ...] = ()
-    # Test rows from feature-study holdout datasets left out of test_df (without
+    # Test rows from current-holdout datasets left out of test_df (without
     # include_holdout), and their datasets: counts and names only.
     holdout_rows_dropped: int = 0
     holdout_datasets_dropped: tuple[str, ...] = ()
@@ -2823,7 +2866,7 @@ def model_holdout(
     otherwise. When the artifact records a ``split_sha256`` fingerprint, the
     reconstructed partition is checked against it; see ``ModelHoldout.verified``.
     Requested datasets that training excluded are scored on all their rows; a
-    feature-study holdout dataset only with ``include_holdout``, and a reserved
+    current-holdout dataset only with ``include_holdout``, and a reserved
     dataset never. The split itself is rebuilt with the holdout if the model trained
     on it (a shipped model); its test rows are dropped from ``test_df`` unless
     ``include_holdout`` (counted in ``holdout_rows_dropped``).
@@ -2834,8 +2877,7 @@ def model_holdout(
     options = metadata.get("training_options") or {}
     max_hausdorff_m = float(options.get("max_hausdorff_m", 1000.0))
     excluded = sorted(
-        set(options.get("exclude_datasets") or [])
-        | _holdout_datasets(bool(options.get("exclude_holdout")))
+        set(options.get("exclude_datasets") or []) | _recorded_holdout_exclusions(options)
     )
 
     if metadata.get("refit") and not (datasets and set(datasets) <= set(excluded)):

@@ -290,8 +290,9 @@ def analyze_errors(
     include_holdout: bool = typer.Option(
         False,
         "--include-holdout",
-        help="Also analyze the feature-study holdout (7 regions, 9 datasets; "
-        "docs/FEATURE_STUDY.md), which is left out by default. Spends it: the run warns.",
+        help="Also analyze the current holdout (crosswalk.evaluation.holdout), which is "
+        "left out by default. Spends it: the run warns. There is none since 2026-12-11, so "
+        "the flag is refused.",
     ),
 ):
     """Analyze prediction errors to diagnose model performance issues.
@@ -306,7 +307,7 @@ def analyze_errors(
     Use this to diagnose why certain datasets underperform and whether issues
     are model failures or potential label quality problems.
 
-    The feature-study holdout (crosswalk.evaluation.holdout) is left out unless
+    The current holdout (crosswalk.evaluation.holdout) is left out unless
     --include-holdout is passed.
 
     Examples:
@@ -331,10 +332,10 @@ def analyze_errors(
         RESERVED_HOLDOUT_DATASETS,
         check_no_holdout_city_overlap,
         holdout_datasets_present,
-        holdout_warning,
     )
     from ..labeling.label_store import LabelStore
     from ..matching.ml import MLMatcher
+    from .utils import holdout_warning_or_exit
 
     if not model.exists():
         console.print(f"[red]Model not found: {model}[/red]")
@@ -357,12 +358,12 @@ def analyze_errors(
         )
         raise typer.Exit(1)
     if include_holdout:
-        console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
+        console.print(f"[bold red]WARNING: {holdout_warning_or_exit()}[/bold red]")
     else:
         requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
         if requested_holdout:
             console.print(
-                f"[red]{requested_holdout} belong to the feature-study holdout; pass "
+                f"[red]{requested_holdout} belong to the current holdout; pass "
                 "--include-holdout to analyze them.[/red]"
             )
             raise typer.Exit(1)
@@ -375,10 +376,10 @@ def analyze_errors(
     console.print("[blue]Loading labels...[/blue]")
     all_labels = LabelStore.load_all(labels_dir, include_holdout=include_holdout)
     console.print(f"  Total labels: {len(all_labels)}")
-    if not include_holdout:
+    if not include_holdout and HOLDOUT_DATASETS:
         held = holdout_datasets_present(labels_dir)
         console.print(
-            f"  Left out the feature-study holdout: {len(held)} dataset(s) "
+            f"  Left out the current holdout: {len(held)} dataset(s) "
             "(--include-holdout to use them)"
         )
 
@@ -677,7 +678,7 @@ def analyze_labels(
 
     console.print("[blue]Loading labels...[/blue]")
     console.print(
-        "[dim]Leaves out the feature-study holdout and the reserved datasets "
+        "[dim]Leaves out the current holdout and the reserved datasets "
         "(crosswalk.evaluation.holdout).[/dim]\n"
     )
 
@@ -837,13 +838,13 @@ def analyze_integrate(
     Examples:
         # Single dataset
         crosswalk analyze integrate data/raw/us_boston_overture_segments.parquet \\
-            -t us_boston_streets:data/output/bridge.parquet:data/output/unmatched.parquet:1 \\
+            -t us_boston_streets:data/output/us_boston_streets_bridge.parquet:data/output/us_boston_streets_unmatched.parquet:1 \\
             -o data/integrated
 
         # Multiple datasets with priority
         crosswalk analyze integrate data/raw/us_boston_overture_segments.parquet \\
-            -t us_boston_streets:data/us_boston_streets/bridge.parquet:data/us_boston_streets/unmatched.parquet:1 \\
-            -t us_boston_bike_network:data/us_boston_bike_network/bridge.parquet:data/us_boston_bike_network/unmatched.parquet:2 \\
+            -t us_boston_streets:data/us_boston_streets/bridge.parquet:data/us_boston_streets/bridge_unmatched.parquet:1 \\
+            -t us_boston_bike_network:data/us_boston_bike_network/bridge.parquet:data/us_boston_bike_network/bridge_unmatched.parquet:2 \\
             -o data/integrated
 
         # From config file

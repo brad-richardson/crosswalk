@@ -50,7 +50,7 @@ _AUDIT_CACHE_MAX = 8
 def _load_audit_data(dataset: str) -> dict:
     """Load and join labels + features + data for a dataset. Cached.
 
-    A feature-study holdout or reserved dataset shows nothing: their labels aren't
+    A current-holdout or reserved dataset shows nothing: their labels aren't
     looked at during development (``crosswalk.evaluation.holdout``).
     """
     if dataset in excluded_datasets():
@@ -148,7 +148,7 @@ def _load_audit_data(dataset: str) -> dict:
 
 
 def _list_audit_datasets() -> list[str]:
-    """List datasets that have labels, except the feature-study holdout and the reserved."""
+    """List datasets that have labels, except the current holdout and the reserved."""
     return [
         partition_dataset(partition_dir)
         for partition_dir in label_partitions(LABELS_DIR / "human")

@@ -457,6 +457,11 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   0.876 and precision 0.910 (a diagnostic, not a gate:
   [`zone_split.py`](../research/v1_gate_2026-12/zone_split.py)). Choices and trade-offs:
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md).
+- **No independent test set until Sapporo is read.** The read spent the feature-study holdout,
+  so its 9 datasets rejoined development on 2026-12-11. The next test set is the reserved
+  `jp_sapporo_roads`, which needs more blind labels first; until then every number on this
+  card's labels is a development number. The new development baseline is in the
+  [roadmap](ROADMAP.md#decisions-log) (2026-12-11).
 - **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there as read, and 0.65
   outside the short-overlap zone.
 - **Short overlaps score low by training, not only by policy.** The December labels make most

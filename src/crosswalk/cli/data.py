@@ -2342,7 +2342,7 @@ def _generate_stitch_batch_for_dataset(
     # Attach prior-label delta metadata to PARTIALLY-covered queued groups so
     # the review UI can show the coverage banner, prefill kept ∩ current, and
     # highlight new-since-label members. Pure annotation — never changes which
-    # groups were selected. Not for the feature-study holdout or the reserved datasets:
+    # groups were selected. Not for the current holdout or the reserved datasets:
     # the delta prefills an earlier verdict (crosswalk.evaluation.holdout).
     n_delta = 0
     for g in selected if ds_name not in excluded_datasets() else ():
@@ -2729,7 +2729,7 @@ def stitch_pairwise_revisit(
     queue: list[dict] = []
     summary: list[tuple[str, int, int]] = []
 
-    # A re-review queue shows prior decisions, so the feature-study holdout and the
+    # A re-review queue shows prior decisions, so the current holdout and the
     # reserved datasets are left out (crosswalk.evaluation.holdout).
     labels_root = PROJECT_ROOT / "labels" / "stitching"
     for partition in label_partitions(labels_root):
@@ -2854,7 +2854,7 @@ def stitch_pair_bridge(
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    # Derived pair labels are for matcher experiments, so the feature-study holdout and
+    # Derived pair labels are for matcher experiments, so the current holdout and
     # the reserved datasets are left out (the loaders' default; crosswalk.evaluation.holdout).
     human = LabelStore.load_human_labels(PROJECT_ROOT / "labels" / "human")
     audit: dict[str, dict] = {}

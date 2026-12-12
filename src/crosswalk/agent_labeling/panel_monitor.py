@@ -469,7 +469,7 @@ def load_vote_provenance(
     empty frames.
     """
     root = Path(data_root) / "labels" / "votes"
-    # The feature-study holdout and the reserved datasets are left out
+    # The current holdout and the reserved datasets are left out
     # (crosswalk.evaluation.holdout); naming one is an error. include_holdout keeps the
     # holdout's ballots (voter monitoring on frozen history); the reserved never.
     if dataset is not None:

@@ -203,7 +203,7 @@ def record_label(
 
 
 def reviewable_datasets() -> list[str]:
-    """Datasets the label review page offers: none of the feature-study holdout or the
+    """Datasets the label review page offers: none of the current holdout or the
     reserved datasets (``crosswalk.evaluation.holdout``)."""
     excluded = excluded_datasets()
     return [ds for ds in list_datasets() if ds not in excluded]
@@ -227,7 +227,7 @@ def get_labels_for_review(
         Tuple of (list of label dicts, total count after filtering).
 
     Raises:
-        ValueError: for a feature-study holdout or reserved dataset, whose verdicts the
+        ValueError: for a current-holdout or reserved dataset, whose verdicts the
             review page never shows.
     """
     refuse_excluded([dataset_id])
@@ -1244,7 +1244,7 @@ def get_unreviewed_stitch_groups(dataset_id: str, groups: list[dict]) -> list[di
         for gid, cov in compute_prior_coverage(ds_groups, labels_df).items():
             coverage[(ds, gid)] = cov
 
-    # No prior-label delta for the feature-study holdout or the reserved datasets: it
+    # No prior-label delta for the current holdout or the reserved datasets: it
     # prefills an earlier verdict (crosswalk.evaluation.holdout).
     withheld = excluded_datasets()
     out: list[dict] = []
@@ -1293,7 +1293,7 @@ def get_pairwise_revisit_groups(dataset_id: str, groups: list[dict]) -> list[dic
         StitchingLabelStore,
     )
 
-    # A revisit shows the prior decision, so the feature-study holdout and the reserved
+    # A revisit shows the prior decision, so the current holdout and the reserved
     # datasets are left out (crosswalk.evaluation.holdout).
     withheld = excluded_datasets()
     groups_by_ds: dict[str, list[dict]] = {}
