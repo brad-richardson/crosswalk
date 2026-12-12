@@ -410,6 +410,18 @@ class DataStore:
 
         gdf = self.gdf
 
+        # The test split's point for this target line (crosswalk.evaluation.tile_split): the
+        # line's first stored point, kept when a relabel rewrites the row with a geometry a
+        # source refresh has moved, so a verdict edit never moves a pair between development
+        # and test. A new line gets its own midpoint.
+        from ..evaluation.tile_split import ANCHOR_COLUMNS, line_midpoints, line_split_point
+
+        point = line_split_point(gdf[gdf["target_id"] == str(target_id)])
+        if point is None:
+            lon, lat = line_midpoints([target_geometry])
+            point = (float(lon[0]), float(lat[0]))
+        new_row[ANCHOR_COLUMNS[0]], new_row[ANCHOR_COLUMNS[1]] = point
+
         # Remove existing entry for this pair (dedup on composite key)
         mask = (gdf["gers_id"] == str(gers_id)) & (gdf["target_id"] == str(target_id))
         if mask.any():

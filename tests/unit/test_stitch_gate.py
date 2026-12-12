@@ -579,10 +579,11 @@ def test_stitch_refuses_a_holdout_dataset(v1_holdout_current):
     assert "current holdout" in result.output
 
 
-def test_stitch_refuses_include_holdout_without_a_current_holdout():
+def test_stitch_refuses_include_holdout_without_a_held_out_dataset():
+    """Stitching labels have no test tiles, so only a held-out dataset would change the run."""
     result = _eval("--stitch", "de_berlin_roads", "--include-holdout")
     assert result.exit_code == 1
-    assert "there is no current holdout" in result.output
+    assert "the stitch gate has no test tiles" in " ".join(result.output.split())
 
 
 def test_stitch_options_need_stitch():
