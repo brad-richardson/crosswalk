@@ -166,7 +166,12 @@ jobs:
             pins: >-
               "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0"
               "pyspark[sql]==3.5.4"
+            # Matchers locks xgboost-cpu 3.2.0 for Python 3.11; xgboost 3.2.0 is the
+            # same code with GPU support built in.
+            xgboost: "3.2.0"
             sedona-packages: "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+            # Where spark.jars.packages keeps its jars (Spark 3.5's Ivy 2.5.1).
+            ivy-dir: "~/.ivy2"
           # AWS Glue 6.0's Spark 4.1 on Python 3.13, with numpy 2 and Sedona
           # 1.9.1's Scala 2.13 build (it bundles GraphFrames 0.11 for Spark 4).
           - spark: "4.1"
@@ -174,7 +179,11 @@ jobs:
             pins: >-
               "numpy==2.3.5" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0"
               "pyspark[sql]==4.1.1"
+            # Matchers locks xgboost 3.4.1 for Python 3.12 and later.
+            xgboost: "3.4.1"
             sedona-packages: "org.apache.sedona:sedona-spark-shaded-4.1_2.13:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+            # Spark 4.1's Ivy 2.5.2 keeps them in ~/.ivy2.5.2.
+            ivy-dir: "~/.ivy2.5.2"
     env:
       UV_PYTHON: ${{ matrix.python }}
       # tests/engine/helpers.py reads this.
@@ -198,17 +207,15 @@ jobs:
           cp -r tests/engine "$RUNNER_TEMP/engine-copy/tests/engine"
       - name: Install the engine on the pinned stack
         working-directory: ${{ runner.temp }}/engine-copy
-        # Matchers installs xgboost-cpu 3.2.0. The engine depends on `xgboost`,
-        # and xgboost 3.2.0 is the same code with GPU support built in.
         run: |
           uv venv --python ${{ matrix.python }} .venv
           uv pip install --python .venv/bin/python "./engine[spark]" ${{ matrix.pins }} \
-            "apache-sedona==1.9.1" "graphframes-py==0.11.0" "xgboost==3.2.0" pytest pytest-cov
+            "apache-sedona==1.9.1" "graphframes-py==0.11.0" "xgboost==${{ matrix.xgboost }}" pytest pytest-cov
       - name: Restore Sedona/Ivy jar cache
         id: ivy-cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.ivy2
+          path: ${{ matrix.ivy-dir }}
           key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
       - name: Run the engine tests
         working-directory: ${{ runner.temp }}/engine-copy
@@ -253,7 +260,7 @@ jobs:
         if: success() && steps.ivy-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ~/.ivy2
+          path: ${{ matrix.ivy-dir }}
           key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
 
   publish:
