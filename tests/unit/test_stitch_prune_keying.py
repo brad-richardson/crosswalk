@@ -22,6 +22,7 @@ runner = CliRunner()
 class _FakeResult:
     n_matched = 0
     n_target = 0
+    unmatched_file = None
 
 
 def _capture_run_pipeline(monkeypatch):

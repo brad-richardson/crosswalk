@@ -14,7 +14,8 @@ Before it loads any holdout row it refuses (and loads nothing) unless:
 - the registration at ``<registration commit>`` (an ancestor of HEAD and of ``origin/main``) and
   in the working tree is the approved one (:data:`REGISTRATION_BLOB`);
 - ``holdout.json`` and ``holdout_keys.csv`` are the frozen files, ``holdout.json`` names the
-  key list's sha256 and the regions of ``crosswalk.evaluation.holdout.HOLDOUT_REGIONS``;
+  key list's sha256 and the regions of ``crosswalk.evaluation.holdout.V1_READ_REGIONS``
+  (``HOLDOUT_REGIONS`` until the read; the current holdout is empty since);
 - ``FEATURE_VERSION`` is the registered one;
 - the development twin (``model.json`` and ``manifest.json`` in ``twin dir``, default
   ``data/v1_gate/twin``; built there from development labels if missing) has the pinned
@@ -157,7 +158,7 @@ def check_holdout_record(
     keys_blob: str = HOLDOUT_KEYS_BLOB,
 ) -> None:
     """The frozen holdout files, checked by hash only (no key or verdict is read here)."""
-    from crosswalk.evaluation.holdout import HOLDOUT_REGIONS
+    from crosswalk.evaluation.holdout import V1_READ_REGIONS
 
     record_path, keys_path = root / HOLDOUT_JSON, root / HOLDOUT_KEYS
     if _sha256(record_path) != json_sha256:
@@ -168,8 +169,8 @@ def check_holdout_record(
     if record["label_keys"]["sha256"] != _sha256(keys_path):
         raise ReadRefused(f"{HOLDOUT_KEYS} doesn't match the sha256 in {HOLDOUT_JSON}")
     regions = {r: sorted(d) for r, d in record["regions"].items()}
-    if regions != {r: sorted(d) for r, d in HOLDOUT_REGIONS.items()}:
-        raise ReadRefused("HOLDOUT_REGIONS differs from holdout.json")
+    if regions != {r: sorted(d) for r, d in V1_READ_REGIONS.items()}:
+        raise ReadRefused("V1_READ_REGIONS differs from holdout.json")
 
 
 def check_versions() -> None:
@@ -227,15 +228,18 @@ def descriptive_models() -> dict:
 def load_holdout(root: Path = REPO):
     """The frozen key list's holdout rows: features as training reads them, frozen verdicts.
 
-    Returns (X, rows, counts): ``rows`` has region (``HOLDOUT_REGIONS``), type and y. Refuses,
+    Returns (X, rows, counts): ``rows`` has region (``V1_READ_REGIONS``), type and y. Refuses,
     before any scoring, if the loader doesn't accept :data:`EXPECTED_LOADED_ROWS` holdout rows
     or a frozen verdict changed.
     """
     from crosswalk.evaluation import harness
-    from crosswalk.evaluation.holdout import HOLDOUT_DATASETS, HOLDOUT_REGIONS
+    from crosswalk.evaluation.holdout import V1_READ_DATASETS, V1_READ_REGIONS, v1_read_holdout
 
-    frame = harness.load_eval_frame(root / dev.LABELS, dev.feature_names(), include_holdout=True)
-    held = frame.meta["dataset"].isin(HOLDOUT_DATASETS).to_numpy()
+    with v1_read_holdout():  # the loader's path at the read: the v1.0 holdout opted in
+        frame = harness.load_eval_frame(
+            root / dev.LABELS, dev.feature_names(), include_holdout=True
+        )
+    held = frame.meta["dataset"].isin(V1_READ_DATASETS).to_numpy()
     meta = frame.meta.loc[held, ["dataset", "gers_id", "target_id", "label"]].reset_index()
     keys = pd.read_csv(root / HOLDOUT_KEYS, dtype=str)[["dataset", "gers_id", "target_id", "label"]]
     joined = meta.merge(
@@ -263,7 +267,7 @@ def load_holdout(root: Path = REPO):
     if changed:
         raise ReadRefused(f"{changed} frozen holdout verdicts changed since the freeze")
     rows = joined.loc[frozen].reset_index(drop=True)
-    region_of = {d: r for r, ds in HOLDOUT_REGIONS.items() for d in ds}
+    region_of = {d: r for r, ds in V1_READ_REGIONS.items() for d in ds}
     rows["region"] = rows["dataset"].map(region_of)
     rows["type"] = [dev.dataset_type(d) for d in rows["dataset"]]
     rows["y"] = (rows["label"] == "match").astype(int)

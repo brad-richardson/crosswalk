@@ -397,9 +397,9 @@ class StitchingLabelStore:
         Args:
             labels_dir: Base stitching labels directory
             purpose: Why the labels are read; the default, ``"development"``, leaves out
-                the feature-study holdout and the reserved datasets (see
+                the current holdout and the reserved datasets (see
                 ``crosswalk.evaluation.holdout.label_exclusions``).
-            include_holdout: With ``"development"``, keep the feature-study holdout.
+            include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
             DataFrame with all stitching labels and 'dataset' column

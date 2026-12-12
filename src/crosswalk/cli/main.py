@@ -62,6 +62,7 @@ def _harness_eval(
     output_dir: Path,
     skip_save: bool,
     include_holdout: bool = False,
+    first_seed: int = 0,
 ) -> None:
     """``crosswalk eval --scheme``: grouped out-of-fold evaluation (roadmap 0.3)."""
     from rich.table import Table
@@ -94,6 +95,7 @@ def _harness_eval(
             scheme,
             feature_set=feature_set,
             n_seeds=seeds,
+            first_seed=first_seed,
             k=k,
             include_holdout=include_holdout,
         )
@@ -121,6 +123,7 @@ def _harness_eval(
             console.print(f"[yellow]{note}: consider re-freezing[/yellow]" if low else note)
     title = (
         f"{scheme} / {feature_set} ({result.params_name}): {result.n_folds} folds, {seeds} seed(s)"
+        + (f" from {first_seed}" if first_seed else "")
         + (f", manifest v{result.manifest_version}" if result.manifest_version else "")
         + f" | labels {result.labels_sha256[:12]}"
     )
@@ -169,26 +172,35 @@ def _harness_eval(
 
 
 def _print_holdout_policy(include_holdout: bool) -> None:
-    """Warn before a run that uses the feature-study holdout."""
+    """Warn before a run that uses the current holdout; with none, refuse the flag."""
     if include_holdout:
         from ..evaluation.holdout import holdout_warning
 
-        console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
+        try:
+            warning = holdout_warning()
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
+        console.print(f"[bold red]WARNING: {warning}[/bold red]")
 
 
 def _print_holdout_record(record: dict) -> None:
-    """One line on what the run did with the feature-study holdout."""
+    """One line on what the run did with the current holdout."""
     if record.get("holdout_included"):
         console.print(
-            "[bold red]Feature-study holdout INCLUDED: "
+            "[bold red]Current holdout INCLUDED: "
             f"{len(record['holdout_datasets_present'])} holdout dataset(s) in this run "
             "(holdout_included: true).[/bold red]"
+        )
+    elif not record.get("holdout_datasets"):
+        console.print(
+            "No current holdout (the v1.0 holdout rejoined development on 2026-12-11); "
+            "the datasets reserved for the next holdout are left out."
         )
     else:
         n_ds = len(record.get("holdout_datasets_excluded", []))
         console.print(
-            f"Left out the feature-study holdout: {n_ds} dataset(s) "
-            "(--include-holdout to use them)."
+            f"Left out the current holdout: {n_ds} dataset(s) (--include-holdout to use them)."
         )
 
 
@@ -228,9 +240,11 @@ def _stitch_eval(
     if dataset in RESERVED_HOLDOUT_DATASETS:
         console.print(f"[red]{dataset} is reserved for the next holdout and is never scored.[/red]")
         raise typer.Exit(1)
+    if include_holdout and not HOLDOUT_DATASETS:
+        _print_holdout_policy(include_holdout)  # refuses: there is no current holdout
     if dataset in HOLDOUT_DATASETS and not include_holdout:
         console.print(
-            f"[red]{dataset} belongs to the feature-study holdout; pass --include-holdout "
+            f"[red]{dataset} belongs to the current holdout; pass --include-holdout "
             "to score it.[/red]"
         )
         raise typer.Exit(1)
@@ -411,9 +425,10 @@ def _eval_existing_model(
     """Evaluate an existing trained model on its own training-time holdout.
 
     The model's split is rebuilt on the labels train() used (the split fingerprint needs
-    that frame): with the feature-study holdout for a shipped or ``--include-holdout``
+    that frame): with the current holdout for a shipped or ``--include-holdout``
     model, without it for a default ``crosswalk train`` model. Then any holdout rows are
-    dropped unless ``include_holdout``, so none of them is scored.
+    dropped unless ``include_holdout``, so none of them is scored. There is no current
+    holdout since 2026-12-11 (``crosswalk.evaluation.holdout``).
     """
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
@@ -426,6 +441,7 @@ def _eval_existing_model(
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
+        unverified_split_hint,
     )
 
     if not model.exists():
@@ -448,7 +464,7 @@ def _eval_existing_model(
     requested_holdout = sorted(set(dataset) & HOLDOUT_DATASETS)
     if requested_holdout and not include_holdout:
         console.print(
-            f"[red]{requested_holdout} belong to the feature-study holdout; pass "
+            f"[red]{requested_holdout} belong to the current holdout; pass "
             "--include-holdout to score them.[/red]"
         )
         raise typer.Exit(1)
@@ -499,15 +515,18 @@ def _eval_existing_model(
         _print_holdout_record(
             {"holdout_included": True, "holdout_datasets_present": study_holdout_datasets}
         )
-        study_holdout_note = "feature-study holdout included"
+        study_holdout_note = "current holdout included"
+    elif not HOLDOUT_DATASETS:
+        _print_holdout_record({"holdout_datasets": []})
+        study_holdout_note = "no current holdout"
     else:
         # model_holdout already dropped them; name how many datasets, never how many rows.
         console.print(
-            f"Left out the feature-study holdout: the model's test rows from "
+            f"Left out the current holdout: the model's test rows from "
             f"{len(holdout.holdout_datasets_dropped)} dataset(s) "
             "(--include-holdout to score them)."
         )
-        study_holdout_note = "feature-study holdout excluded"
+        study_holdout_note = "current holdout excluded"
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
         console.print(
             f"  [yellow]--seed {seed} ignored: using the artifact's recorded split seed "
@@ -531,6 +550,9 @@ def _eval_existing_model(
             f"training{hint}, so some test rows may be training rows and metrics may be "
             "optimistic.[/yellow]"
         )
+        cause = unverified_split_hint(matcher)
+        if cause:
+            console.print(f"  [yellow]{cause}[/yellow]")
     else:
         console.print(
             "  [yellow]Holdout unverifiable: the model records no split fingerprint.[/yellow]"
@@ -817,13 +839,9 @@ def register_commands(app: typer.Typer) -> None:
             None,
             "--output",
             "-o",
-            help="Output bridge file path (default: data/output/{dataset}_bridge.parquet)",
-        ),
-        method: str = typer.Option(
-            "xgboost",
-            "--method",
-            "-m",
-            help="Matching method: xgboost",
+            help="Output bridge file path. Default with -r/-t and no dataset name: "
+            "<target stem>_bridge.parquet in the current directory; otherwise "
+            "data/output/{dataset}_bridge.parquet in the project.",
         ),
         buffer_distance_m: float = typer.Option(
             50.0,
@@ -863,6 +881,11 @@ def register_commands(app: typer.Typer) -> None:
             help="Load a model whose feature_version differs from the current "
             "FEATURE_VERSION (normally a hard error). Scores may be degraded.",
         ),
+        verbose: bool = typer.Option(
+            False,
+            "--verbose",
+            help="Show DEBUG log messages (the default is INFO and above).",
+        ),
     ):
         """Run the stitch pipeline (pair matching + M:N optimization).
 
@@ -874,11 +897,17 @@ def register_commands(app: typer.Typer) -> None:
             crosswalk stitch us_boston_streets -r ref.parquet -t target.parquet
             crosswalk stitch us_boston_streets --model-path data/models/my_model.joblib
         """
+        from rich.markup import escape
+
         from ..config import STITCH_PROFILES, settings
         from ..datasets.loader import DatasetLoader
         from ..filenames import PROJECT_ROOT, bridge_filename
         from ..pipeline import run_pipeline
-        from ..pipeline.runner import _resolve_model_path
+        from ..pipeline.runner import PipelineError, _resolve_model_path
+        from .log_setup import configure_logging
+
+        if verbose:
+            configure_logging(verbose=True)
 
         if stitch_profile is not None:
             if stitch_profile not in STITCH_PROFILES:
@@ -928,12 +957,20 @@ def register_commands(app: typer.Typer) -> None:
                 else:
                     console.print(f"  [yellow]Skipping {ds}: missing files[/yellow]")
         elif reference is not None and target is not None:
-            # Explicit file paths provided. The reference stem is only a DISPLAY
+            # Explicit file paths provided. The target stem is only a DISPLAY
             # name fallback — it is a filename, not a dataset identity, so it
             # must not key the prune allowlist (only an explicit dataset
             # argument carries identity here).
-            ds_name = dataset or reference.stem
-            out = output or (output_dir / bridge_filename(ds_name))
+            if dataset:
+                # Project mode with explicit files: keep the project output dir.
+                ds_name = dataset
+                default_out = output_dir / bridge_filename(dataset)
+            else:
+                # Path-only mode: the user's own files, maybe from an installed
+                # package, so write next to where they run the command.
+                ds_name = target.stem
+                default_out = Path.cwd() / bridge_filename(target.stem)
+            out = output or default_out
             jobs.append((ds_name, reference, target, out, dataset))
         elif dataset:
             ref = loader.find_reference_path(dataset)
@@ -956,7 +993,6 @@ def register_commands(app: typer.Typer) -> None:
             console.print(f"\n[bold blue]Stitching {ds_name}...[/bold blue]")
             console.print(f"  Reference: {ref_path}")
             console.print(f"  Target: {tgt_path}")
-            console.print(f"  Method: {method}")
             console.print(f"  Model: {active_model_path}")
             console.print(f"  Buffer: {buffer_distance_m}m")
             br_conf = settings.bridge_min_confidence
@@ -985,20 +1021,25 @@ def register_commands(app: typer.Typer) -> None:
             # Pipeline logs already stream progress.
             console.print("Stitching...")
 
-            result = run_pipeline(
-                reference_path=ref_path,
-                target_path=tgt_path,
-                output_path=out_path,
-                method=method,
-                buffer_distance_m=buffer_distance_m,
-                n_jobs=workers,
-                model_path=active_model_path,
-                allow_version_mismatch=allow_version_mismatch,
-                prune_dataset_key=ds_identity,
-            )
+            try:
+                result = run_pipeline(
+                    reference_path=ref_path,
+                    target_path=tgt_path,
+                    output_path=out_path,
+                    buffer_distance_m=buffer_distance_m,
+                    n_jobs=workers,
+                    model_path=active_model_path,
+                    allow_version_mismatch=allow_version_mismatch,
+                    prune_dataset_key=ds_identity,
+                )
+            except PipelineError as exc:
+                console.print(f"[red]Error: {escape(str(exc))}[/red]", soft_wrap=True)
+                raise typer.Exit(1) from exc
 
             console.print(f"[green]Matched {result.n_matched} / {result.n_target} features[/green]")
             console.print(f"[green]Bridge file: {out_path}[/green]")
+            if result.unmatched_file is not None:
+                console.print(f"[green]Unmatched report: {result.unmatched_file}[/green]")
 
     @app.command("fetch-overture")
     def fetch_overture(
@@ -1010,8 +1051,9 @@ def register_commands(app: typer.Typer) -> None:
         clip_target: Path | None = typer.Option(
             None,
             "--clip-target",
-            help="Derive the bbox automatically from this target parquet's extent "
-            "(alternative to --bbox; the zero-thought path)",
+            help="Derive the bbox automatically from the extent of your road file "
+            "(GeoParquet, or a shapefile/GeoPackage/GeoJSON; alternative to --bbox). "
+            "The file is checked for the columns stitch needs.",
         ),
         output: Path = typer.Option(
             Path("overture_segments.parquet"),
@@ -1039,6 +1081,11 @@ def register_commands(app: typer.Typer) -> None:
             "Not needed for 'crosswalk stitch' (topology comes from the segments' "
             "connectors column).",
         ),
+        verbose: bool = typer.Option(
+            False,
+            "--verbose",
+            help="Show DEBUG log messages (the default is INFO and above).",
+        ),
     ):
         """Fetch Overture road segments for a bbox — no dataset YAML needed.
 
@@ -1059,6 +1106,10 @@ def register_commands(app: typer.Typer) -> None:
             fetch_overture_segments,
             get_buffered_bbox,
         )
+        from .log_setup import configure_logging
+
+        if verbose:
+            configure_logging(verbose=True)
 
         if (bbox is None) == (clip_target is None):
             console.print("[red]Provide exactly one of --bbox or --clip-target[/red]")
@@ -1076,21 +1127,31 @@ def register_commands(app: typer.Typer) -> None:
                 raise typer.Exit(1)
             xmin, ymin, xmax, ymax = parts
         else:
-            import geopandas as gpd
+            from rich.markup import escape
+
+            from ..pipeline.inputs import InputFileError, check_target_columns, read_vector_file
 
             if not clip_target.exists():
-                console.print(f"[red]Target parquet not found: {clip_target}[/red]")
+                console.print(f"[red]Target file not found: {clip_target}[/red]")
                 raise typer.Exit(1)
             console.print(f"[blue]Deriving bbox from {clip_target}...[/blue]")
-            target_gdf = gpd.read_parquet(clip_target)
+            try:
+                target_gdf = read_vector_file(clip_target)
+                # The same checks stitch runs, so a file stitch will reject
+                # fails here, before the download.
+                check_target_columns(target_gdf, clip_target)
+            except InputFileError as exc:
+                console.print(f"[red]Error: {escape(str(exc))}[/red]", soft_wrap=True)
+                raise typer.Exit(1) from exc
             if len(target_gdf) == 0:
-                console.print(f"[red]Target parquet is empty: {clip_target}[/red]")
+                console.print(f"[red]Target file is empty: {clip_target}[/red]")
                 raise typer.Exit(1)
             if target_gdf.crs is None:
                 console.print(
-                    "[yellow]Target parquet has no CRS; assuming EPSG:4326 (WGS84). "
+                    "[yellow]Target file has no CRS; assuming EPSG:4326 (WGS84). "
                     "If the data is in a projected CRS the derived bbox will be "
-                    "wrong — set a CRS on the parquet.[/yellow]"
+                    "wrong — set a CRS on the file. 'crosswalk stitch' needs "
+                    "one.[/yellow]"
                 )
             elif target_gdf.crs.to_epsg() != 4326:
                 target_gdf = target_gdf.to_crs("EPSG:4326")
@@ -1145,9 +1206,9 @@ def register_commands(app: typer.Typer) -> None:
             )
             console.print(f"[green]Saved Overture connectors to {conn_path}[/green]")
 
+        local = clip_target if clip_target is not None else "<your_roads.parquet>"
         console.print(
-            "\nNext: [bold]crosswalk stitch -r "
-            f"{output} -t <your_local.parquet> -o bridge.parquet[/bold]"
+            f"\nNext: [bold]crosswalk stitch -r {output} -t {local} -o bridge.parquet[/bold]"
         )
 
     @app.command()
@@ -1219,11 +1280,12 @@ def register_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Also use the feature-study holdout (7 regions, 9 datasets; "
-            "docs/FEATURE_STUDY.md), which is left out of training, the test split and "
-            "the CV by default. Spends it: the run warns and the artifact records "
-            "holdout_included: true. --ship always trains on every label but the reserved "
-            "datasets and refuses it.",
+            help="Also use the current holdout (crosswalk.evaluation.holdout), which is "
+            "left out of training, the test split and the CV by default. Spends it: the run "
+            "warns and the artifact records holdout_included: true. There is no current "
+            "holdout since the v1.0 read (2026-12-11), so the flag is refused; it never "
+            "brings back the datasets reserved for the next holdout. --ship always trains "
+            "on every label but the reserved datasets and refuses it.",
         ),
     ):
         """Train an ML model on labeled data.
@@ -1232,10 +1294,10 @@ def register_commands(app: typer.Typer) -> None:
         - labels/human/dataset=*/data.csv (metadata)
         - labels/features/dataset=*/data.parquet (computed features)
 
-        Leaves out the feature-study holdout (crosswalk.evaluation.holdout) unless
-        --include-holdout is passed. --ship builds the bundled model, which trains
-        on every label but the reserved datasets (holdout included) after measuring
-        its split; this default doesn't touch it.
+        Leaves out the current holdout (crosswalk.evaluation.holdout; none since
+        2026-12-11) and the reserved datasets. --ship builds the bundled model, which
+        trains on every label but the reserved datasets (any current holdout included)
+        after measuring its split; this default doesn't touch it.
 
         Examples:
             crosswalk train
@@ -1405,9 +1467,10 @@ def register_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Without --ship: also train and measure on the feature-study holdout "
-            "(crosswalk.evaluation.holdout). Off by default, as for `train`; --ship always "
-            "uses it, after measuring. The reserved datasets are never used.",
+            help="Without --ship: also train and measure on the current holdout "
+            "(crosswalk.evaluation.holdout; none since 2026-12-11, so the flag is refused). "
+            "Off by default, as for `train`; --ship always uses it, after measuring. The "
+            "reserved datasets are never used.",
         ),
     ):
         """Train and export the engine's (Spark-portable) XGBoost model.
@@ -1461,7 +1524,7 @@ def register_commands(app: typer.Typer) -> None:
 
         from ..evaluation.holdout import check_no_holdout_city_overlap, holdout_record
 
-        # As for `train`: a development export leaves the feature-study holdout out of
+        # As for `train`: a development export leaves the current holdout out of
         # training and of the measured split; --ship refits on it after measuring.
         exclude_holdout = not (ship or include_holdout)
         if not ship:
@@ -1604,7 +1667,10 @@ def register_commands(app: typer.Typer) -> None:
             42,
             "--seed",
             "-s",
-            help="With --model: holdout split seed, used only if the artifact records no split",
+            help="With --model: holdout split seed, used only if the artifact records no "
+            "split (default 42). With --scheme: the first seed, from which --seeds count up; "
+            "--scheme without --seed starts at 0, not 42.",
+            show_default=False,
         ),
         skip_save: bool = typer.Option(
             False,
@@ -1670,9 +1736,11 @@ def register_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Also use the feature-study holdout (7 regions, 9 datasets; "
-            "docs/FEATURE_STUDY.md), which is left out by default. Spends it: the run warns "
-            "and records holdout_included: true.",
+            help="Also use the current holdout (crosswalk.evaluation.holdout), which is "
+            "left out by default. Spends it: the run warns and records holdout_included: "
+            "true. There is no current holdout since the v1.0 read (2026-12-11), so the "
+            "flag is refused; it never brings back the datasets reserved for the next "
+            "holdout.",
         ),
     ):
         """Evaluate ML model performance with the grouped harness or on a model's holdout.
@@ -1682,8 +1750,9 @@ def register_commands(app: typer.Typer) -> None:
         trained model on its own training-time holdout. --stitch runs the stitch
         gate on one dataset. One of the three is required.
 
-        Both leave out the feature-study holdout (crosswalk.evaluation.holdout)
-        unless --include-holdout is passed.
+        All three leave out the datasets reserved for the next holdout, and the
+        current holdout (crosswalk.evaluation.holdout; none since 2026-12-11) unless
+        --include-holdout is passed.
 
         Examples:
             # Grouped evaluation harness (roadmap 0.3)
@@ -1740,11 +1809,9 @@ def register_commands(app: typer.Typer) -> None:
             if model is not None or dataset:
                 console.print("[red]--scheme can't be combined with --model or --dataset[/red]")
                 raise typer.Exit(1)
-            ignored = _explicit_options(ctx, ["seed", "by_dataset"])
+            ignored = _explicit_options(ctx, ["by_dataset"])
             if ignored:
-                console.print(
-                    f"[red]--scheme doesn't use {ignored} (use --seeds for seed averaging)[/red]"
-                )
+                console.print(f"[red]--scheme doesn't use {ignored}[/red]")
                 raise typer.Exit(1)
             if scheme not in ("seg", "spatial") and _explicit_options(ctx, ["folds"]):
                 console.print("[red]--folds only applies to --scheme seg or spatial[/red]")
@@ -1754,6 +1821,9 @@ def register_commands(app: typer.Typer) -> None:
                 scheme=scheme,
                 feature_set=feature_set,
                 seeds=seeds,
+                # The harness's first seed is 0 unless --seed is given explicitly (its
+                # default, 42, is the --model split seed).
+                first_seed=seed if _explicit_options(ctx, ["seed"]) else 0,
                 k=folds,
                 freeze=freeze_manifest,
                 output_dir=output_dir,

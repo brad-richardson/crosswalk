@@ -26,6 +26,21 @@ from loguru import logger
 from pyproj import CRS
 
 
+def crs_label(crs: CRS | None) -> str:
+    """A short name for ``crs`` in log lines, e.g. ``EPSG:32619``.
+
+    ``str(crs)`` on a CRS read from GeoParquet is its whole PROJJSON document,
+    which is too long for a log line.
+    """
+    if crs is None:
+        return "no CRS"
+    crs = CRS.from_user_input(crs)
+    authority = crs.to_authority()
+    if authority is not None:
+        return f"{authority[0]}:{authority[1]}"
+    return crs.name
+
+
 def require_crs(gdf: gpd.GeoDataFrame, name: str = "GeoDataFrame") -> None:
     """Require that a GeoDataFrame has a CRS set.
 
@@ -160,12 +175,14 @@ def ensure_projected_crs(
 
     # Ensure target matches reference CRS
     if target.crs != reference.crs:
-        logger.debug(f"Aligning target CRS from {target.crs} to {reference.crs}")
+        logger.debug(
+            f"Aligning target CRS from {crs_label(target.crs)} to {crs_label(reference.crs)}"
+        )
         target = target.to_crs(reference.crs)
 
     # Check if already projected
     if not reference.crs.is_geographic:
-        logger.debug(f"Data already in projected CRS: {reference.crs}")
+        logger.debug(f"Data already in projected CRS: {crs_label(reference.crs)}")
         return ProjectionResult(
             reference=reference,
             target=target,
@@ -176,7 +193,7 @@ def ensure_projected_crs(
 
     # Need to project to UTM
     utm_crs = reference.estimate_utm_crs()
-    logger.info(f"Projecting to {utm_crs} for meter-based computations")
+    logger.info(f"Projecting to {crs_label(utm_crs)} for meter-based computations")
 
     reference_proj = reference.to_crs(utm_crs)
     target_proj = target.to_crs(utm_crs)
@@ -223,5 +240,5 @@ def ensure_single_projected_crs(
 
     original_crs = gdf.crs
     utm_crs = gdf.estimate_utm_crs()
-    logger.debug(f"Projecting {name} to {utm_crs}")
+    logger.debug(f"Projecting {name} to {crs_label(utm_crs)}")
     return gdf.to_crs(utm_crs), original_crs

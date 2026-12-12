@@ -1,4 +1,4 @@
-"""Data fetching module for Overture, OSM, local, and ArcGIS sources."""
+"""Data fetching module for Overture, OSM, and target (ArcGIS, WFS, download) sources."""
 
 # Re-export version constants and filename utilities for convenience
 from ..config import DATA_VERSION, SCHEMA_VERSION, TRANSFORM_VERSION
@@ -14,7 +14,6 @@ from ..filenames import (
     target_filename,
 )
 from .arcgis import fetch_arcgis_layer
-from .local import load_local_roads
 from .metadata import FetchMetadata, load_metadata, save_metadata
 from .osm import DEFAULT_OSM_BUFFER_M, fetch_osm_data, fetch_osm_segments, load_osm_roads
 from .osm_download import download_and_extract
@@ -51,7 +50,6 @@ __all__ = [
     "load_osm_roads",
     "download_and_extract",
     "parse_pbf",
-    "load_local_roads",
     "fetch_arcgis_layer",
     "FetchMetadata",
     "load_metadata",

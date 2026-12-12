@@ -130,7 +130,9 @@ fallback is to partition it — e.g. by GERS-id prefix — but we are far below 
 **Bridge schema** (as produced by the factory, published verbatim): `local_id,
 gers_id, confidence, match_type, match_method, match_decision, matched_at,
 pipeline_version, gers_start_frac, gers_end_frac, local_start_frac, local_end_frac`.
-`all_bridges.parquet` prepends `dataset`. The **quality columns are the
+`all_bridges.parquet` prepends `dataset`. `match_method` is always `xgboost`, and
+`pipeline_version` is crosswalk's version plus the model hash (for example
+`0.2.0+model.97050299034d`; bridges written before that say `0.1.0`). The **quality columns are the
 differentiator**: `confidence` is a calibrated P(match) (#266), `match_type`
 (1:1 / 1:N / N:1 / M:N), `match_decision` (`match` vs `review`), and the fractional
 overlap columns let consumers reconstruct partial-segment matches.

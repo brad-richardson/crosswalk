@@ -27,9 +27,9 @@ values between tuning and training (defaults: 0.2 and 42). If either changes,
 the holdout set changes and previously tuned params are no longer guaranteed
 to be independent of it — re-run tuning with the same values.
 
-FEATURE-STUDY HOLDOUT
-=====================
-The feature-study holdout (``crosswalk.evaluation.holdout``) is left out before
+HOLDOUT
+=======
+The current holdout (``crosswalk.evaluation.holdout``) is left out before
 the split, as ``crosswalk train`` does by default, so tuning never sees it and
 the split above is the one a default ``crosswalk train`` makes. ``--include-holdout``
 opts in (it spends the holdout; the results JSON records ``holdout_included``).
@@ -269,8 +269,7 @@ def run_tuning(
     )
     if not include_holdout:
         logger.info(
-            f"Left out the feature-study holdout: {len(holdout['holdout_datasets_excluded'])} "
-            "dataset(s)"
+            f"Left out the current holdout: {len(holdout['holdout_datasets_excluded'])} dataset(s)"
         )
 
     # --- Mirror MLMatcher.train() preprocessing exactly ---
@@ -449,7 +448,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--include-holdout",
         action="store_true",
-        help="Also tune on the feature-study holdout (left out by default). Spends it.",
+        help="Also tune on the current holdout (left out by default). Spends it.",
     )
 
     args = parser.parse_args()

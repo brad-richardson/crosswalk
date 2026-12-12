@@ -22,7 +22,7 @@ timing, and the change is one more flag a pair.
 | Java | OpenJDK 17 | |
 | Spark | pyspark 3.5.10 | Local mode in the rehearsal |
 | Sedona | jars `org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2` and `org.datasyslab:geotools-wrapper:1.7.2-28.5`; Python package `apache-sedona==1.7.2` | Only `find_nearby_pairs` needs Sedona |
-| XGBoost | 3.2.0 | Not newer than the version that saved the model (3.2): loading refuses a newer major |
+| XGBoost | 3.2.0 | At least the version that saved the model (3.2), same major: loading refuses an older XGBoost or another major |
 | numba, llvmlite | 0.68.1, 0.50.0 | Disk cache off (the default) |
 | numpy, pandas, pyarrow | 2.4.6, 3.1.2, 26.0.1 | |
 | shapely, pyproj, scipy | 2.2.0, 3.7.2, 1.17.1 | |
@@ -64,6 +64,36 @@ from crosswalk_engine.spark import find_nearby_pairs, score_nearby_pairs, pick_l
   while `spark.python.worker.reuse` stays true (the default). Nothing is written to disk, so a
   zip, a read-only install and a read-only home all work.
 - **Check the copy** with the parity fixtures before the first run (section 6).
+
+### numba on the workers
+
+Every compiled function uses one decorator, `crosswalk_engine._jit.njit`, with numba's disk
+cache off by default. Running from a read-only install, with a read-only home, and from a zip
+shipped with `addPyFile` or `--py-files` was tested.
+
+Without the cache, each Python process compiles the functions the first time it scores.
+Measured on one core (x86_64, Python 3.14, numba 0.68):
+
+| | Cache off | Disk cache, warm |
+|---|---|---|
+| Importing `crosswalk_engine.scoring` | 0.7 s | 0.7 s |
+| First `score_pairs` call, 1 pair | 2.8 s | 0.09 s |
+| Further compiling on the first larger batch | 0.3 s | 0.1 s |
+| Steady state | 0.48 ms per pair | 0.48 ms per pair |
+
+So the cost is about 3 s per Python worker process, not per task or batch: Spark reuses its
+Python workers by default (`spark.python.worker.reuse`), so each executor's workers compile
+once and keep the code for later tasks and jobs. With reuse turned off, every task pays it. No
+single function dominates: the longest are `compute_heading_consistency_numba` (1.1 s with
+`dedupe_coords_numba`, which it calls) and `_get_score_numba` (0.7 s).
+
+- **Opting in:** set `CROSSWALK_ENGINE_NUMBA_CACHE=1` to cache compiled code on disk, for local
+  development and CI (crosswalk's test suite does). numba writes to `NUMBA_CACHE_DIR`, else
+  next to the code, else to the user's cache folder (`~/.cache/numba`); for a zip it ignores
+  `NUMBA_CACHE_DIR`. Where it can write none of them, the engine warns and compiles in memory.
+  The variable is read when the engine is imported, so on Spark set it on the executors
+  (`spark.executorEnv.CROSSWALK_ENGINE_NUMBA_CACHE`), not only on the driver.
+- **Caching changes no result:** features and scores are bit-identical with and without it.
 
 ## 3. Spark settings that worked
 
@@ -165,8 +195,7 @@ score high. `pick_links` never links it by default (rule 0, `drop_reason =
 to the scores, apply the flag too, and keep the column when you pass the scores on.
 
 **The floor is policy.** The rehearsal used 0.5. The probability is one global calibration,
-so set your floor from your own labelled sample (engine README, "For whoever inherits
-this").
+so set your floor from your own labelled sample (engine README, "The model").
 
 **The radius is the main cost lever.** Cost is per pair, and nearly every pair is far from a
 match (about 92% score under 0.05). On the Swiss area, 25 m instead of 50 m gave 34% fewer

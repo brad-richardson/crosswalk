@@ -13,8 +13,10 @@ Schemes:
 - ``locountry``: leave one country out.
 - ``loro``: leave one region out. The headline generalisation number.
 
-The feature-study holdout (:mod:`crosswalk.evaluation.holdout`: 7 regions, 9 datasets)
-is left out of every run unless ``include_holdout`` / ``--include-holdout`` is passed.
+The datasets reserved for the next holdout are left out of every run, and so is the current
+holdout (:mod:`crosswalk.evaluation.holdout`) unless ``include_holdout`` /
+``--include-holdout`` is passed. There is no current holdout since 2026-12-11: the v1.0
+holdout (7 regions, 9 datasets) was read once and rejoined development.
 
 Geography comes from ``regions.toml`` in this package. ``seg`` and ``spatial``
 fold assignments are deterministic hashes of each component and can be frozen in
@@ -23,14 +25,15 @@ a versioned manifest (see :mod:`crosswalk.evaluation.folds`).
 
 from .folds import SCHEMES, Fold, ManifestConflictError, build_manifest, make_folds
 from .harness import EvalFrame, load_eval_frame, run_oof
-from .holdout import HOLDOUT_DATASETS, HOLDOUT_REGIONS
+from .holdout import RESERVED_HOLDOUT_DATASETS, V1_READ_DATASETS, V1_READ_REGIONS
 from .metrics import pair_metrics, paired_cluster_bootstrap, summarize
 from .regions import dataset_geography, load_regions
 
 __all__ = [
-    "HOLDOUT_DATASETS",
-    "HOLDOUT_REGIONS",
+    "RESERVED_HOLDOUT_DATASETS",
     "SCHEMES",
+    "V1_READ_DATASETS",
+    "V1_READ_REGIONS",
     "EvalFrame",
     "Fold",
     "ManifestConflictError",

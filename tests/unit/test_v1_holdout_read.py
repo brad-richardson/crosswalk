@@ -57,14 +57,14 @@ def _sha(path: Path) -> str:
 
 def _record(read, root: Path, *, keys_sha: str | None = None, regions=None) -> None:
     """A synthetic holdout.json and key list under ``root``."""
-    from crosswalk.evaluation.holdout import HOLDOUT_REGIONS
+    from crosswalk.evaluation.holdout import V1_READ_REGIONS
 
     keys = root / read.HOLDOUT_KEYS
     keys.parent.mkdir(parents=True, exist_ok=True)
     keys.write_text("dataset,gers_id,target_id,label\nx,1,2,match\n", encoding="utf-8")
     record = {
         "label_keys": {"file": keys.name, "sha256": keys_sha or _sha(keys)},
-        "regions": {r: list(d) for r, d in (regions or HOLDOUT_REGIONS).items()},
+        "regions": {r: list(d) for r, d in (regions or V1_READ_REGIONS).items()},
     }
     (root / read.HOLDOUT_JSON).write_text(json.dumps(record), encoding="utf-8")
 
@@ -119,7 +119,7 @@ def test_holdout_record_checks(read, tmp_path):
         )
 
     _record(read, tmp_path, regions={"atlantis": ("xx_atlantis_roads",)})
-    with pytest.raises(read.ReadRefused, match="HOLDOUT_REGIONS"):
+    with pytest.raises(read.ReadRefused, match="V1_READ_REGIONS"):
         read.check_holdout_record(
             tmp_path, json_sha256=_sha(tmp_path / read.HOLDOUT_JSON), keys_blob=keys_blob
         )
@@ -159,12 +159,12 @@ def _synthetic(read, tmp_path, monkeypatch, *, change_verdict: bool = False):
     """A fake eval frame (development and holdout rows) and a fake frozen key list."""
     from crosswalk.evaluation import harness
     from crosswalk.evaluation.harness import EvalFrame
-    from crosswalk.evaluation.holdout import HOLDOUT_REGIONS
+    from crosswalk.evaluation.holdout import V1_READ_REGIONS
 
     names = read.dev.feature_names()
     rows = [
         (ds, f"{region}-{ds}-g{i}", f"t{i}", "match" if i % 2 else "no_match")
-        for region, datasets in HOLDOUT_REGIONS.items()
+        for region, datasets in V1_READ_REGIONS.items()
         for ds in datasets
         for i in range(6)
     ]

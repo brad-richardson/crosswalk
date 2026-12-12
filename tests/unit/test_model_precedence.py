@@ -168,3 +168,20 @@ def test_run_pipeline_threads_dataset_identity_for_physical_backfill(tmp_path, m
     )
 
     assert captured["dataset_id"] == "some_dataset"
+
+
+def test_run_pipeline_rejects_any_method_but_xgboost(tmp_path, monkeypatch):
+    frame = gpd.GeoDataFrame(
+        {"id": ["x"]},
+        geometry=[LineString([(0, 0), (1, 0)])],
+        crs="EPSG:3857",
+    )
+    monkeypatch.setattr(runner, "load_and_filter_inputs", lambda *_, **__: (frame, frame))
+
+    with pytest.raises(ValueError, match="the only matcher is 'xgboost'"):
+        runner.run_pipeline(
+            tmp_path / "reference.parquet",
+            tmp_path / "target.parquet",
+            tmp_path / "bridge.parquet",
+            method="rule",
+        )
