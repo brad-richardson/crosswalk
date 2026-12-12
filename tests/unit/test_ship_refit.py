@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from crosswalk_engine.model import model_digest
 from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
@@ -252,6 +253,8 @@ def test_export_spark_ship_writes_bundle_and_card(labels_dir, tmp_path, monkeypa
     assert data["training_metadata"]["refit"]["counts"]["osm_drift"] > 40_000
     assert data["metrics"]["n_test"] > 0
     assert model.exists()
+    # The manifest is bound to the model file written beside it (MatchModel.load checks it).
+    assert data["model_sha256"] == model_digest(model.read_bytes())
     text = card.read_text()
     assert "- old" not in text and "abc123" in text and text.endswith("Tail\n")
 

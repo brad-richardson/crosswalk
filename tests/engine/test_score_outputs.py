@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 import shapely
 from crosswalk_engine.contract import FEATURE_VERSION, PHYSICAL_FEATURE_NAMES
-from crosswalk_engine.model import MatchModel, bundled_model_files, model_version
+from crosswalk_engine.model import MatchModel, bundled_model_files, model_digest, model_version
 from crosswalk_engine.scoring import OUTPUT_COLUMNS, pair_features, score_pairs
 from shapely import LineString
 
@@ -65,6 +65,14 @@ class TestProvenance:
         assert model_version(model_json, reordered) == version
         manifest["calibration"]["y_thresholds"][-1] = 0.5
         assert model_version(model_json, manifest) != version
+
+    def test_the_digest_doesnt_rename_the_model(self):
+        """``model_sha256`` repeats the model file, which is hashed already: a manifest
+        written before it had one names the same model."""
+        model_json, manifest = bundled_model_files()
+        assert manifest["model_sha256"] == model_digest(model_json)
+        without = {k: v for k, v in manifest.items() if k != "model_sha256"}
+        assert model_version(model_json, without) == model_version(model_json, manifest)
 
     def test_the_engine_version_is_the_packages(self):
         import tomllib

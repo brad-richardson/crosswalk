@@ -49,10 +49,13 @@ class MatchModel:
             manifest: The parsed ``spark_manifest.json``.
 
         Raises:
-            ValueError: If the model wants other features than this package computes, was
-                trained on another feature version, or was saved by a newer XGBoost. Each
-                would give wrong scores without an error.
+            ValueError: If the model file isn't the one the manifest names
+                (``model_sha256``), the model wants other features than this package
+                computes, was trained on another feature version, or was saved by a newer
+                XGBoost, or the calibration isn't a monotone map into [0, 1]. Each would give
+                wrong scores without an error.
         """
+        _check_digest(model_json, manifest)
         if tuple(manifest["features"]) != MODEL_FEATURE_NAMES:
             raise ValueError("the model's features don't match crosswalk_engine.contract")
         if manifest.get("feature_version") != FEATURE_VERSION:
@@ -68,13 +71,7 @@ class MatchModel:
         booster.load_model(bytearray(model_json))
         if booster.num_features() != len(MODEL_FEATURE_NAMES):
             raise ValueError("the model and its manifest have different feature counts")
-        calibration = manifest["calibration"]
-        return cls(
-            booster,
-            np.asarray(calibration["x_thresholds"], dtype=np.float64),
-            np.asarray(calibration["y_thresholds"], dtype=np.float64),
-            model_version(model_json, manifest),
-        )
+        return cls(booster, *_calibration(manifest), model_version(model_json, manifest))
 
     def predict_raw_scores(self, matrix: np.ndarray) -> np.ndarray:
         """Return the uncalibrated score per row, or NaN for rows without any feature."""
@@ -87,6 +84,61 @@ class MatchModel:
     def calibrate(self, raw_scores: np.ndarray) -> np.ndarray:
         """Turn raw scores into the probability that the two roads are the same."""
         return np.interp(raw_scores, self.calibration_scores, self.calibration_probabilities)
+
+
+# The manifest's key for the SHA-256 of the model file it goes with (``model_digest``).
+MODEL_DIGEST_KEY = "model_sha256"
+
+
+def model_digest(model_json: bytes) -> str:
+    """The SHA-256 of a model file's bytes, in hex, as a manifest's ``model_sha256``."""
+    return hashlib.sha256(bytes(model_json)).hexdigest()
+
+
+def _check_digest(model_json: bytes, manifest: Mapping[str, Any]) -> None:
+    """Refuse a model file other than the one the manifest was written for.
+
+    Any booster with as many features would load and score, with the other's calibration.
+    """
+    digest = manifest.get(MODEL_DIGEST_KEY)
+    if not isinstance(digest, str):
+        raise ValueError(
+            f"the manifest has no {MODEL_DIGEST_KEY}, so it can't be checked against the "
+            "model file: add the model file's model_digest to it"
+        )
+    if digest != model_digest(model_json):
+        raise ValueError(
+            f"the model file isn't the one its manifest was written for ({MODEL_DIGEST_KEY} "
+            "differs)"
+        )
+
+
+def _calibration(manifest: Mapping[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """The calibration knots, checked: a monotone map of raw scores into [0, 1].
+
+    ``np.interp`` checks none of this, and returns nonsense for knots out of order.
+    """
+    calibration = manifest.get("calibration")
+    try:
+        scores = np.asarray(calibration["x_thresholds"], dtype=np.float64)
+        probabilities = np.asarray(calibration["y_thresholds"], dtype=np.float64)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            "the manifest's calibration must have x_thresholds and y_thresholds, lists of numbers"
+        ) from error
+    if scores.ndim != 1 or scores.shape != probabilities.shape or len(scores) == 0:
+        raise ValueError(
+            "the calibration's x_thresholds and y_thresholds must be lists of one length"
+        )
+    if not (np.isfinite(scores).all() and np.isfinite(probabilities).all()):
+        raise ValueError("the calibration's thresholds must be finite numbers")
+    if (np.diff(scores) <= 0).any():
+        raise ValueError("the calibration's x_thresholds must increase")
+    if (np.diff(probabilities) < 0).any():
+        raise ValueError("the calibration's y_thresholds must not decrease")
+    if probabilities.min() < 0 or probabilities.max() > 1:
+        raise ValueError("the calibration's y_thresholds must be probabilities, from 0 to 1")
+    return scores, probabilities
 
 
 # The model that ships with the package, read as package data so that it travels with the
@@ -109,8 +161,11 @@ def model_version(model_json: bytes, manifest: Mapping[str, Any]) -> str:
 
     The manifest counts because it holds the calibration. It is hashed in a canonical form
     (sorted keys), so the same model gets the same name however its manifest was written.
+    Its ``model_sha256`` is left out: it only repeats the model file, which is hashed
+    already, so adding it to a manifest doesn't rename the model.
     """
     digest = hashlib.sha256(bytes(model_json))
     digest.update(b"\0")
-    digest.update(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+    named = {key: value for key, value in manifest.items() if key != MODEL_DIGEST_KEY}
+    digest.update(json.dumps(named, sort_keys=True, separators=(",", ":")).encode())
     return digest.hexdigest()[:12]

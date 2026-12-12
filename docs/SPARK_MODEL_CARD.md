@@ -507,6 +507,8 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   isotonic map barely helps when whole datasets are held out (leave-one-dataset-out), and that
   the best per-city thresholds range from 0.05 to 0.92 ([roadmap](ROADMAP.md), evidence). Its probabilities aren't on the 83-feature model's scale,
   so thresholds tuned for one don't carry over.
-- **Version checks.** `MatchModel.load` refuses a model whose feature names differ from the
+- **Version checks.** `MatchModel.load` refuses a model file other than the one its manifest
+  names (`model_sha256`, the SHA-256 of the file), a model whose feature names differ from the
   engine's, whose manifest `feature_version` differs from `contract.FEATURE_VERSION`, or that
-  was saved by a newer XGBoost or another major version (`engine/crosswalk_engine/model.py`).
+  was saved by a newer XGBoost or another major version, and calibration knots that aren't a
+  monotone map into [0, 1] (`engine/crosswalk_engine/model.py`).

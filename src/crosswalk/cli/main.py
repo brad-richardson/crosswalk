@@ -1673,6 +1673,10 @@ def register_commands(app: typer.Typer) -> None:
 
         matcher.model.get_booster().save_model(str(model_out))
         model_size_kb = os.path.getsize(model_out) / 1024
+        # Binds the manifest to this model file: MatchModel.load refuses any other.
+        from crosswalk_engine.model import MODEL_DIGEST_KEY, model_digest
+
+        manifest[MODEL_DIGEST_KEY] = model_digest(model_out.read_bytes())
         with open(manifest_out, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
             f.write("\n")
