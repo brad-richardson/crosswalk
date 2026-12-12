@@ -153,6 +153,57 @@ crosswalk stitch -r ref.parquet -t my_roads.parquet -o bridge.parquet
 `--release` pin; the Overture release used is recorded in a `.meta.yaml` sidecar
 next to the output.
 
+### Your input file
+
+`stitch` reads your road file through fixed column names. Both `stitch` and
+`fetch-overture --clip-target` check the file before doing any work.
+
+- **Format.** GeoParquet is best. A shapefile, GeoPackage or GeoJSON also works:
+  anything that isn't Parquet is read with `geopandas.read_file`.
+- **CRS.** The file must have a CRS. Any CRS works; the data is reprojected to a
+  local UTM zone in metres. `stitch` stops with an error if the CRS is missing.
+- **`id` (required).** One unique ID per road. It becomes `local_id` in the bridge
+  and `id` in the unmatched report. If it's missing, `stitch` stops and lists the
+  columns it found.
+- **`names` (optional).** The street name: a plain string, or an Overture-style
+  struct with a `primary` field. Without it fewer roads match, so `stitch`
+  warns.
+- **`class` (optional).** The road class in Overture's vocabulary: `motorway`,
+  `trunk`, `primary`, `secondary`, `tertiary`, `residential`, `living_street`,
+  `service`, `unclassified`, `track`, `footway`, `sidewalk`, `cycleway`, `path`,
+  `pedestrian`, `bridleway`, `steps`, and the `_link` forms. Values outside that
+  list can't be compared with Overture's, and `stitch` warns about them. If your
+  data has no road class, leave the column out. `stitch` warns, because fewer
+  roads match without it.
+- **Geometry.** Lines. A MultiLineString is flattened to one line: parts that
+  touch are merged, otherwise only the longest part is kept. Points, polygons
+  and empty geometries are dropped.
+
+To convert a shapefile with its own column names:
+
+```python
+import geopandas as gpd
+
+roads = gpd.read_file("centrelines.shp")  # keeps the shapefile's CRS
+roads = roads.rename(columns={"SEGMENT_ID": "id", "ST_NAME": "names"})
+roads["id"] = roads["id"].astype(str)  # the bridge stores ids as strings
+roads[["id", "names", "geometry"]].to_parquet("my_roads.parquet")
+```
+
+Next to the bridge (`bridge.parquet` above), `stitch` writes:
+
+- `bridge_unmatched.parquet`: the roads without a confident match, with their
+  `id`, `names` and `class`, the geometry (in the run's local UTM CRS) and an
+  `unmatched_reason` (`no_match_found` or `low_confidence_review`);
+- `bridge_groups.json` and `bridge_candidates.parquet`: the M:N groups and the
+  scored candidates, for the review tools.
+
+Each is named after the bridge file, so runs with different `-o` paths don't
+overwrite each other. Without `-o`, the bridge goes to the current directory as
+`<your file's name>_bridge.parquet`, and the other files are named to match.
+
+Logs show INFO and above. Add `--verbose` for DEBUG.
+
 ### Full workflow (configured datasets, retraining)
 
 For a *configured* dataset (YAML in `datasets/`) with labeling and retraining:
@@ -306,7 +357,7 @@ Merge unmatched segments into the reference network:
 
 ```bash
 crosswalk analyze integrate data/raw/overture_segments.parquet \
-    -t boston_streets:data/output/bridge.parquet:data/output/unmatched.parquet:1 \
+    -t boston_streets:data/output/boston_streets_bridge.parquet:data/output/boston_streets_unmatched.parquet:1 \
     -o data/integrated
 ```
 

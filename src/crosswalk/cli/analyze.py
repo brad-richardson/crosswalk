@@ -837,13 +837,13 @@ def analyze_integrate(
     Examples:
         # Single dataset
         crosswalk analyze integrate data/raw/us_boston_overture_segments.parquet \\
-            -t us_boston_streets:data/output/bridge.parquet:data/output/unmatched.parquet:1 \\
+            -t us_boston_streets:data/output/us_boston_streets_bridge.parquet:data/output/us_boston_streets_unmatched.parquet:1 \\
             -o data/integrated
 
         # Multiple datasets with priority
         crosswalk analyze integrate data/raw/us_boston_overture_segments.parquet \\
-            -t us_boston_streets:data/us_boston_streets/bridge.parquet:data/us_boston_streets/unmatched.parquet:1 \\
-            -t us_boston_bike_network:data/us_boston_bike_network/bridge.parquet:data/us_boston_bike_network/unmatched.parquet:2 \\
+            -t us_boston_streets:data/us_boston_streets/bridge.parquet:data/us_boston_streets/bridge_unmatched.parquet:1 \\
+            -t us_boston_bike_network:data/us_boston_bike_network/bridge.parquet:data/us_boston_bike_network/bridge_unmatched.parquet:2 \\
             -o data/integrated
 
         # From config file

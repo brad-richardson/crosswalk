@@ -817,7 +817,9 @@ def register_commands(app: typer.Typer) -> None:
             None,
             "--output",
             "-o",
-            help="Output bridge file path (default: data/output/{dataset}_bridge.parquet)",
+            help="Output bridge file path. Default with -r/-t and no dataset name: "
+            "<target stem>_bridge.parquet in the current directory; otherwise "
+            "data/output/{dataset}_bridge.parquet in the project.",
         ),
         method: str = typer.Option(
             "xgboost",
@@ -863,6 +865,11 @@ def register_commands(app: typer.Typer) -> None:
             help="Load a model whose feature_version differs from the current "
             "FEATURE_VERSION (normally a hard error). Scores may be degraded.",
         ),
+        verbose: bool = typer.Option(
+            False,
+            "--verbose",
+            help="Show DEBUG log messages (the default is INFO and above).",
+        ),
     ):
         """Run the stitch pipeline (pair matching + M:N optimization).
 
@@ -874,11 +881,17 @@ def register_commands(app: typer.Typer) -> None:
             crosswalk stitch us_boston_streets -r ref.parquet -t target.parquet
             crosswalk stitch us_boston_streets --model-path data/models/my_model.joblib
         """
+        from rich.markup import escape
+
         from ..config import STITCH_PROFILES, settings
         from ..datasets.loader import DatasetLoader
         from ..filenames import PROJECT_ROOT, bridge_filename
         from ..pipeline import run_pipeline
-        from ..pipeline.runner import _resolve_model_path
+        from ..pipeline.runner import PipelineError, _resolve_model_path
+        from .log_setup import configure_logging
+
+        if verbose:
+            configure_logging(verbose=True)
 
         if stitch_profile is not None:
             if stitch_profile not in STITCH_PROFILES:
@@ -928,12 +941,20 @@ def register_commands(app: typer.Typer) -> None:
                 else:
                     console.print(f"  [yellow]Skipping {ds}: missing files[/yellow]")
         elif reference is not None and target is not None:
-            # Explicit file paths provided. The reference stem is only a DISPLAY
+            # Explicit file paths provided. The target stem is only a DISPLAY
             # name fallback — it is a filename, not a dataset identity, so it
             # must not key the prune allowlist (only an explicit dataset
             # argument carries identity here).
-            ds_name = dataset or reference.stem
-            out = output or (output_dir / bridge_filename(ds_name))
+            if dataset:
+                # Project mode with explicit files: keep the project output dir.
+                ds_name = dataset
+                default_out = output_dir / bridge_filename(dataset)
+            else:
+                # Path-only mode: the user's own files, maybe from an installed
+                # package, so write next to where they run the command.
+                ds_name = target.stem
+                default_out = Path.cwd() / bridge_filename(target.stem)
+            out = output or default_out
             jobs.append((ds_name, reference, target, out, dataset))
         elif dataset:
             ref = loader.find_reference_path(dataset)
@@ -985,20 +1006,26 @@ def register_commands(app: typer.Typer) -> None:
             # Pipeline logs already stream progress.
             console.print("Stitching...")
 
-            result = run_pipeline(
-                reference_path=ref_path,
-                target_path=tgt_path,
-                output_path=out_path,
-                method=method,
-                buffer_distance_m=buffer_distance_m,
-                n_jobs=workers,
-                model_path=active_model_path,
-                allow_version_mismatch=allow_version_mismatch,
-                prune_dataset_key=ds_identity,
-            )
+            try:
+                result = run_pipeline(
+                    reference_path=ref_path,
+                    target_path=tgt_path,
+                    output_path=out_path,
+                    method=method,
+                    buffer_distance_m=buffer_distance_m,
+                    n_jobs=workers,
+                    model_path=active_model_path,
+                    allow_version_mismatch=allow_version_mismatch,
+                    prune_dataset_key=ds_identity,
+                )
+            except PipelineError as exc:
+                console.print(f"[red]Error: {escape(str(exc))}[/red]", soft_wrap=True)
+                raise typer.Exit(1) from exc
 
             console.print(f"[green]Matched {result.n_matched} / {result.n_target} features[/green]")
             console.print(f"[green]Bridge file: {out_path}[/green]")
+            if result.unmatched_file is not None:
+                console.print(f"[green]Unmatched report: {result.unmatched_file}[/green]")
 
     @app.command("fetch-overture")
     def fetch_overture(
@@ -1010,8 +1037,9 @@ def register_commands(app: typer.Typer) -> None:
         clip_target: Path | None = typer.Option(
             None,
             "--clip-target",
-            help="Derive the bbox automatically from this target parquet's extent "
-            "(alternative to --bbox; the zero-thought path)",
+            help="Derive the bbox automatically from the extent of your road file "
+            "(GeoParquet, or a shapefile/GeoPackage/GeoJSON; alternative to --bbox). "
+            "The file is checked for the columns stitch needs.",
         ),
         output: Path = typer.Option(
             Path("overture_segments.parquet"),
@@ -1039,6 +1067,11 @@ def register_commands(app: typer.Typer) -> None:
             "Not needed for 'crosswalk stitch' (topology comes from the segments' "
             "connectors column).",
         ),
+        verbose: bool = typer.Option(
+            False,
+            "--verbose",
+            help="Show DEBUG log messages (the default is INFO and above).",
+        ),
     ):
         """Fetch Overture road segments for a bbox — no dataset YAML needed.
 
@@ -1059,6 +1092,10 @@ def register_commands(app: typer.Typer) -> None:
             fetch_overture_segments,
             get_buffered_bbox,
         )
+        from .log_setup import configure_logging
+
+        if verbose:
+            configure_logging(verbose=True)
 
         if (bbox is None) == (clip_target is None):
             console.print("[red]Provide exactly one of --bbox or --clip-target[/red]")
@@ -1076,21 +1113,31 @@ def register_commands(app: typer.Typer) -> None:
                 raise typer.Exit(1)
             xmin, ymin, xmax, ymax = parts
         else:
-            import geopandas as gpd
+            from rich.markup import escape
+
+            from ..pipeline.inputs import InputFileError, check_target_columns, read_vector_file
 
             if not clip_target.exists():
-                console.print(f"[red]Target parquet not found: {clip_target}[/red]")
+                console.print(f"[red]Target file not found: {clip_target}[/red]")
                 raise typer.Exit(1)
             console.print(f"[blue]Deriving bbox from {clip_target}...[/blue]")
-            target_gdf = gpd.read_parquet(clip_target)
+            try:
+                target_gdf = read_vector_file(clip_target)
+                # The same checks stitch runs, so a file stitch will reject
+                # fails here, before the download.
+                check_target_columns(target_gdf, clip_target)
+            except InputFileError as exc:
+                console.print(f"[red]Error: {escape(str(exc))}[/red]", soft_wrap=True)
+                raise typer.Exit(1) from exc
             if len(target_gdf) == 0:
-                console.print(f"[red]Target parquet is empty: {clip_target}[/red]")
+                console.print(f"[red]Target file is empty: {clip_target}[/red]")
                 raise typer.Exit(1)
             if target_gdf.crs is None:
                 console.print(
-                    "[yellow]Target parquet has no CRS; assuming EPSG:4326 (WGS84). "
+                    "[yellow]Target file has no CRS; assuming EPSG:4326 (WGS84). "
                     "If the data is in a projected CRS the derived bbox will be "
-                    "wrong — set a CRS on the parquet.[/yellow]"
+                    "wrong — set a CRS on the file. 'crosswalk stitch' needs "
+                    "one.[/yellow]"
                 )
             elif target_gdf.crs.to_epsg() != 4326:
                 target_gdf = target_gdf.to_crs("EPSG:4326")
@@ -1145,9 +1192,9 @@ def register_commands(app: typer.Typer) -> None:
             )
             console.print(f"[green]Saved Overture connectors to {conn_path}[/green]")
 
+        local = clip_target if clip_target is not None else "<your_roads.parquet>"
         console.print(
-            "\nNext: [bold]crosswalk stitch -r "
-            f"{output} -t <your_local.parquet> -o bridge.parquet[/bold]"
+            f"\nNext: [bold]crosswalk stitch -r {output} -t {local} -o bridge.parquet[/bold]"
         )
 
     @app.command()
