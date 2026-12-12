@@ -277,7 +277,7 @@ YAML block is what keeps the next sweep from shipping the defect.
 `us_gwinnett_roads`) and 2 `excluded`. Sydney (`au_sydney_roads`) was approved under CC BY 4.0
 on 2026-12-12. Tokyo (`jp_tokyo_emergency_roads`: non-commercial only, no redistribution of
 copies) and Mumbai (`in_mumbai_streets`: no licence) are `excluded`: their labels, features
-and configs were removed from the repo on 2026-12-12 (they remain in git history). The
+and configs were removed from the repo on 2026-12-12. History was not rewritten: the files remain in git history and in GitHub's LFS storage. The
 registry is the source of truth; the list below is the first review pass, kept as history.
 
 Conservative first pass — only unambiguous **public-domain government** sources are

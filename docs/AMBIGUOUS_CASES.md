@@ -25,7 +25,7 @@ The plan is to tag unclear links with a reason, such as "next block" or "short p
 
 ![One example of each case](screenshots/hard_cases.png)
 
-*Map data: OpenStreetMap contributors, Overture Maps Foundation, and open data from the cities shown.*
+*Map data: © OpenStreetMap contributors (ODbL) via the Overture Maps Foundation. City lines: Sydney (panels 1, 3, 8), Road Segment data © State of New South Wales (Spatial Services) / Transport for NSW, CC BY 4.0; Missoula (2), Montana State Library, public domain; Singapore (4, 6), LTA DataMall, Singapore Open Data Licence 1.0; Boston (5), City of Boston, PDDL 1.0; Hong Kong (7), Transport Department of the HKSAR Government via DATA.GOV.HK; São Paulo (9, 10), GeoSampa © Prefeitura do Município de São Paulo, CC BY-SA 4.0. Panel 9 was redrawn on 2026-12-12 from São Paulo.*
 
 "Grouping" is the default way to pick links. "Interval" is the newer one, off by default (`MATCHER_LINK_ASSIGNMENT=interval`).
 

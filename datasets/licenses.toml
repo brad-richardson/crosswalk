@@ -73,7 +73,7 @@ source_url = "https://portal.spatial.nsw.gov.au/server/rest/services/NSW_Transpo
 panel_recommendation = "needs_human"
 panel_confidence = 0.62
 panel_reviewed_at = "2026-07-06"
-note = "Panel needs_human (see research/license_burndown_2026_07.md): The core license fact holds: NSW Road Segment Data is Creative Commons Attribution, confirmed at dataset level on two independently fetchable mirrors (TfNSW Open Data Hub, researchdata.edu.au) plus the Data.NSW CKAN record, published by Transport for NSW / NSW Spatial Services, and its description routes to the exact portal Transport Theme / Road Name Extent layer matching the registry's …"
+note = "Approved by Brad 2026-12-12: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), bridges and geometry, with the attribution proposed in the 2026-12-10 licence review. The 2026-07-06 panel had left it needs_human (see research/license_burndown_2026_07.md)."
 
 [datasets.br_sao_paulo_roads]
 display_name = "São Paulo Road Classification"
@@ -266,7 +266,7 @@ decision = "Owner decision 2026-12-10: geometry approved for publishing; Brad ac
 display_name = "Mumbai BMC Streets"
 status = "excluded"
 removed_on = "2026-12-12"
-removal_reason = "No licence: the source states no terms of use, so there is no permission to redistribute it or anything copied from it. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. Not rewritten out of git history."
+removal_reason = "No licence: the source states no terms of use, so there is no permission to redistribute it or anything copied from it. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. History was not rewritten: the files remain in git history and in GitHub's LFS storage."
 likely_license = "unknown"
 source_url = "https://services8.arcgis.com/r6MmJtuWAzMawmJ8/ArcGIS/rest/services/Streets/FeatureServer/0"
 panel_recommendation = "needs_human"
@@ -307,7 +307,7 @@ review_note = "Approved by Brad 2026-12-10 for bridges and geometry, with CC BY 
 display_name = "Japan MLIT Tokyo Emergency Transport Roads"
 status = "excluded"
 removed_on = "2026-12-12"
-removal_reason = "MLIT KSJ terms for this tier: non-commercial use only, and redistribution of copies is excluded. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. Not rewritten out of git history."
+removal_reason = "MLIT KSJ terms for this tier: non-commercial use only, and redistribution of copies is excluded. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. History was not rewritten: the files remain in git history and in GitHub's LFS storage."
 likely_license = "Custom MLIT KSJ terms of use (国土情報利用約款 / 国土数値情報ダウンロードサービス利用約款); N10 tier = 非商用 (non-commercial, redistribution of copies excluded)"
 license_url = "https://nlftp.mlit.go.jp/ksj/other/agreement_02.html"
 source_url = "https://nlftp.mlit.go.jp/ksj/gml/data/N10/N10-24/N10-24_13_GML.zip"
