@@ -1,0 +1,146 @@
+# Taking over the engine: where to start
+
+For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
+This page is an index: each section says where the full answer is. Read it in order.
+
+The engine is 0.5.0, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
+frozen 2026-12-11).
+
+## 1. What the engine does and doesn't do
+
+It does:
+
+- **Score pairs.** For a road and an Overture road segment, it gives the calibrated
+  probability that they are the same road, where they overlap, and whether they are stacked
+  ways (`physical_conflict`). Each score depends only on the two lines in the pair.
+- **Pick links.** `pick_links` decides which scored pairs become links, for one area in
+  pandas, or tile by tile on Spark (`spark.pick_links_by_tile`).
+- **Find candidate pairs on Spark** with Sedona (`spark.find_nearby_pairs`).
+
+It doesn't:
+
+- merge geometry or carry attributes across;
+- read files, a road network or a spatial index (you pass the tables);
+- calibrate per city, or match relations, multi-part lines or non-road segments;
+- build crosswalk's published bridge tables, which come from the lab's `crosswalk stitch`.
+
+Full reference: [`engine/README.md`](../engine/README.md). Read its "Things to know" lists
+once.
+
+## 2. Install
+
+The engine is one folder, `engine/crosswalk_engine/`, with its model in `_model/`. It isn't
+published on its own: the `crosswalk-py` wheel on PyPI includes it, with all of crosswalk.
+Install it with `pip install "./engine[spark]"` from a checkout, build a wheel, or ship the
+folder as a zip ([`RUNBOOK.md`](RUNBOOK.md), section 2). To copy it into another repository,
+take the folder, `engine/examples/`, the engine's tests `tests/engine/`, the parity script
+(section 5 below) and the repository's MIT [`LICENSE`](../LICENSE)
+([engine README, "Copying it elsewhere"](../engine/README.md#copying-it-elsewhere)).
+
+**Pin your Spark stack.** Unpinned, `pip install "./engine[spark]"` takes the newest pyspark
+(4.1) and Sedona (1.9.1) the extra allows. That works for Spark 4.1. For the platform's
+Spark 3.5, pin the cluster's pyspark, its Sedona (`apache-sedona==1.7.2` today) and
+`pyarrow<26`. pyspark 3.5's `sql` extra, which the engine's `spark` extra uses, keeps numpy
+below 2, but pip still picks pyarrow 26, which needs numpy 2; the Spark functions then fail
+with "PyArrow >= 4.0.0 must be installed".
+
+| Stack | Versions | Where |
+|---|---|---|
+| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2, pyarrow below 26. The scale rehearsal ran on it. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `tests/engine/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
+| `OvertureMaps/matchers`' locked versions, plus the engine's other dependencies | Python 3.11, numpy 1.26, pandas 2.3, pyarrow 25, Spark 3.5, Sedona 1.9.1, XGBoost 3.2.0. CI's `engine-compat (spark 3.5)`. Not yet a working matchers install: see section 9, "Not yet packaged for matchers" | [engine README, "Install and versions"](../engine/README.md#install-and-versions) |
+| Spark 4.1 (AWS Glue 6.0's versions) | Python 3.13, numpy 2.3, Spark 4.1.1, Sedona 1.9.1's `4.1_2.13` jars, XGBoost 3.4.1. CI's `engine-compat (spark 4.1)` | same |
+
+Spark 4.2 and later aren't tested: Sedona has no jars for them yet. The model loads with
+XGBoost 3.2 or a newer 3.x, never an older one.
+
+## 3. Run it on Spark
+
+[`RUNBOOK.md`](RUNBOOK.md): Spark settings, the three stages (pairs, scores, links), the
+numbers to expect from one area up to the Netherlands, what bad input does, and an estimate
+for the planet.
+
+## 4. What consumers get
+
+[`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md): the links are `pick_links` output, not
+thresholded scores; what one link promises and doesn't; accuracy per region; why to join on
+(`id`, `base_id`) and never on `group`. The columns are in the engine README, "What each row
+records".
+
+## 5. Check a copy against the fixtures
+
+`engine/examples/scored_pairs.json` (260 made-up pairs) and `picked_links.json` (three areas)
+hold the expected output. Two ways to check:
+
+- the engine's tests, `pytest tests/engine/test_examples.py tests/engine/test_link_examples.py`
+  (the tests need only the engine; engine README, "Copying it elsewhere");
+- on the artifact you deploy, on the driver and in a Spark task:
+  `research/scale_rehearsal_2026-12/check_parity.py` ([`RUNBOOK.md`](RUNBOOK.md), section 6).
+  The script is outside `engine/`, so copy it with the engine. It imports only the engine and
+  its dependencies (pyspark for `--spark`).
+
+## 6. The model
+
+[`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md): training data, metrics, the v1.0 test-set read
+and its known limitations. The engine README's "The model" says what `probability` is.
+[`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md) records the choices behind v1.0 and what
+would reopen each.
+
+## 7. Retraining
+
+[`RETRAINING.md`](RETRAINING.md): when a retrain is needed, the commands, the development
+baseline, the test tiles, the checks that judged v1.0, and which steps run from the repo
+alone. Shipping a new model needs the repo owner's approval.
+
+## 8. CI gates
+
+No check is required to merge into `main` (its ruleset only blocks deletion and force
+pushes), so these gates are advisory unless a branch rule requires them. A copied engine
+takes three of them along: `engine-compat`, the coverage floor and the parity check.
+
+| Gate | What fails it | Where |
+|---|---|---|
+| `lint` | `ruff format --check` or `ruff check` on the whole repository | `.github/workflows/ci.yml` |
+| `test` | Any failing test in `tests/` on Python 3.14, the canary cases (`tests/critical/`) included. Runs on x86_64, which counts, and arm64, which shows divergence | same |
+| `spark` | The Spark and Sedona tests on Python 3.11 and Spark 3.5, on the same two machines | same |
+| `engine-compat (spark 3.5)`, `engine-compat (spark 4.1)` | The engine's tests, run from a copy of `engine/` and `tests/engine/` with only the engine installed, on the stacks in section 2 | same |
+| Coverage | Branch coverage of the engine under 90%, Spark workers included (in `engine-compat`) | same; engine README, "Install and versions" |
+| `accuracy-floor` | Cross-region (LORO) wrong matches above 197, or F1 below the baseline's 0.88008 − 0.006 (about 0.8741), or a stale baseline | `.github/workflows/accuracy-floor.yml`; [`RETRAINING.md`](RETRAINING.md), section 2 |
+
+## 9. Known limits
+
+- **Stacked ways are caught only where the road declares bridge, tunnel and layer**, which
+  today means OSM ways. A city road can still link to a segment on a bridge above it.
+  [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What a link doesn't promise";
+  [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md), decision 7.
+- **No relation targets.** Pass ways. Same section of the contract; engine README,
+  "Bridges, tunnels and levels".
+- **No per-city calibration.** `probability` goes through one global map, and the best cutoff
+  differs by city. Engine README, "The model"; [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md),
+  "Known Limitations". A per-city threshold is planned ([`ROADMAP.md`](ROADMAP.md), item 2.7).
+- **Unpublished datasets.** v1.0 trained on Tokyo's and Mumbai's labels, which were removed
+  from the repo for licence reasons, so v1.0 can't be retrained exactly from the public repo,
+  and the public snapshot S1 isn't usable on its own for a feature recompute.
+  [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
+  [`RETRAINING.md`](RETRAINING.md), section 5.
+- **Tiled versus whole-area link picking is under investigation.** A made-up case has been
+  found where `pick_links_by_tile` keeps a link that one `pick_links` call over the whole area
+  drops. [`ROADMAP.md`](ROADMAP.md), "Transfer-ready gate", item 5; engine README, "Large
+  areas, by tile".
+- **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
+  engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
+  CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
+  has run the engine. Engine README, "Install and versions" ("Running on Databricks").
+- **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
+  GraphFrames on Sedona 1.9; the scale rehearsal ran the older loop.
+  [`RUNBOOK.md`](RUNBOOK.md), section 3.
+- **Not yet packaged for matchers.** Copying the engine into `OvertureMaps/matchers` as it is
+  doesn't work yet. The restructure that fixes it is the next step, in a separate PR:
+  - matchers finds packages only under `packages/`, each with its own `pyproject.toml`,
+    `tests/` and lock, and the engine's tests live outside `engine/`;
+  - the engine requires `xgboost`, while matchers locks `xgboost-cpu`, a separate
+    distribution of the same module;
+  - numba, jellyfish, pyproj and graphframes-py aren't in matchers' lock;
+  - the engine and its tests break some of matchers' ruff rules.
+
+  Crosswalk adds no per-file copyright lines; ported files take matchers' standard header.
+  [`ROADMAP.md`](ROADMAP.md), "Transfer-ready gate", item 5.
