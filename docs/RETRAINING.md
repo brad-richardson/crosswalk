@@ -41,11 +41,14 @@ the full order. In short:
    `crosswalk backfill --snapshot` ([DEVELOPMENT.md](DEVELOPMENT.md)). This needs the
    snapshot's data in `data/snapshots/S1`, which isn't in git. `data fetch` can't rebuild it:
    it always fetches the latest Overture release, and S1 is 2026-11-18.0.
-   `uv run python scripts/fetch_snapshot.py S1` downloads it from the public bucket, but 3 city
-   files are withheld for licence reasons, and some files aren't uploaded yet. The snapshot
-   isn't usable until they're put back (DEVELOPMENT.md, "Where snapshots are kept"). Without
-   them, move the labels to a new snapshot instead (DEVELOPMENT.md, "Each new Overture
-   release": `snapshot build`, `snapshot migrate`, `backfill --snapshot`).
+   `uv run python scripts/fetch_snapshot.py S1` downloads it from the public bucket. Every
+   file is there but Tokyo's and Mumbai's city files, withheld for good: their licences don't
+   allow redistribution, and both datasets were removed from the repo on 2026-12-12 (#568).
+   Sydney's file was approved the same day and is in the bucket. S1's manifest still names
+   the two withheld files, and the snapshot commands check every file, so S1 from the bucket
+   isn't usable on its own (DEVELOPMENT.md, "Where snapshots are kept"). Move the labels to a
+   new snapshot instead (DEVELOPMENT.md, "Each new Overture release": `snapshot build`,
+   `snapshot migrate`, `backfill --snapshot`).
 3. **Rebuild the OSM rows.** Training refuses stale ones.
    - `labels/auto/osm_drift`: rebuild the pairs and run `refresh_features.py`
      ([`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md)).

@@ -1,7 +1,8 @@
-"""Datasets reserved for the next holdout are never developed on, evaluated or shipped.
+"""A dataset reserved for the next holdout is never developed on, evaluated or shipped.
 
-Most label trees here are synthetic and live in tmp_path. The last test reads the repo's own
-labels: Sapporo's blind labels (2026-12-10) are in labels/human and must never load by default.
+No dataset is reserved since 2026-12-12, when Sapporo joined development. These tests check
+the mechanism under the v1.0 read's state (the ``v1_holdout_current`` fixture), which reserves
+Sapporo again as it was then. Every label tree here is synthetic and lives in tmp_path.
 """
 
 import pytest
