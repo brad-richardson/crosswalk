@@ -35,6 +35,9 @@ twice as far, but a long diagonal road isn't paired with everything in its bound
 picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
 area on Spark's workers. What one link promises a consumer, and how accurate links are per
 region: [`docs/CONSUMER_CONTRACT.md`](../docs/CONSUMER_CONTRACT.md).
+Taking the engine over to run it elsewhere: start at
+[`docs/HANDOFF.md`](../docs/HANDOFF.md), which points to the runbook, the model card, the
+retraining guide and the known limits.
 
 Things to know:
 
@@ -291,7 +294,9 @@ Every score row (so every link row picked from it) has:
 | `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
 | `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 
-They are filled in on unscored rows too. In Spark they are part of `SCORE_SCHEMA`.
+On an unscored row only the three versions are filled in, with the ids and any
+`pass_through` columns; `probability`, `raw_score`, `physical_conflict`, the overlap
+fractions and `is_reversed` are missing. In Spark these columns are part of `SCORE_SCHEMA`.
 
 ## The model inside the package
 
@@ -322,8 +327,11 @@ calibration (below, "What loading checks"). `crosswalk.spark`'s
 
 ## Copying it elsewhere
 
-Copy `crosswalk_engine/` (it holds the model, in `_model/`) and the two files in
-`examples/`.
+Copy `crosswalk_engine/` (it holds the model, in `_model/`), the two files in `examples/`,
+the engine's tests (`tests/engine/`, below), the parity script
+`research/scale_rehearsal_2026-12/check_parity.py` (`docs/RUNBOOK.md`, section 6) and the
+repository's MIT `LICENSE`. The script checks a deployed copy against the examples, on the
+driver and in a Spark task, and needs only the engine and its dependencies.
 
 The examples are 260 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
@@ -418,8 +426,9 @@ directory found is made the context's, where GraphFrames and `DataFrame.checkpoi
 Without any, they are local to the executors and a lost executor fails the job; the engine logs
 a warning saying so.
 
-**Running on Databricks.** Nothing here has been tested on Databricks or with Spark Connect;
-this is what the code needs.
+**Running on Databricks.** Nothing here has been tested on Databricks. Spark Connect was
+checked by hand once during review (2026-12-12), on a local Spark 4.1.1 Connect server with
+and without the GraphFrames plugin; it isn't run in CI. This is what the code needs.
 
 - Install the `spark` extra's packages and the Sedona 1.9 jars as cluster libraries, as
   Sedona's Databricks guide describes. The GraphFrames classes come with Sedona's shaded jar.
