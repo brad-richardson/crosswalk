@@ -33,7 +33,8 @@ and `spark.score_nearby_pairs` do the same from a table of roads and one of segm
 `find_nearby_pairs` pairs every segment within the radius of a road, and some up to about
 twice as far, but a long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
 picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
-area on Spark's workers.
+area on Spark's workers. What one link promises a consumer, and how accurate links are per
+region: [`docs/CONSUMER_CONTRACT.md`](../docs/CONSUMER_CONTRACT.md).
 
 Things to know:
 
@@ -175,9 +176,10 @@ Things to know:
 - **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
   conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
   tunnels and levels").
-- **The floor is your policy.** Crosswalk uses 0.5 with its 83-feature model. The
-  engine model's probabilities aren't on the same scale, so set the floor from your own
-  labels.
+- **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
+  v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
+  numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
+  scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,

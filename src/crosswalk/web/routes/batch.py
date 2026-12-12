@@ -8,7 +8,11 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from shapely.geometry import mapping
 
-from ...evaluation.holdout import refuse_excluded
+from ...evaluation.holdout import (
+    REPO_LABELS_DIR,
+    labelled_pairs_excluded_from_audit,
+    refuse_excluded,
+)
 from ..jinja import templates
 from ..services import (
     delete_batch_manifest,
@@ -31,6 +35,9 @@ from ..utils import round_geom
 logger = logging.getLogger(__name__)
 
 VALID_LABELS = {"match", "no_match", "unsure"}
+
+#: Where audit batches find the stored target lines (the repo's, wherever the server runs).
+AUDIT_LABELS_DIR = REPO_LABELS_DIR
 
 router = APIRouter()
 
@@ -523,6 +530,22 @@ async def generate_audit_batch(request: Request):
     pair_ids = [(str(r), str(t)) for r, t in pairs_raw]
     if not pair_ids:
         return HTMLResponse(status_code=400, content="No pairs provided")
+    # The audit rule (crosswalk.evaluation.holdout): an audit list is picked outside this
+    # page, usually by model disagreement or by rule, so it never shows a test-tile pair,
+    # nor one whose tile isn't known. A test-tile label can still be corrected by hand on
+    # the review page.
+    try:
+        in_test = labelled_pairs_excluded_from_audit(dataset, pair_ids, AUDIT_LABELS_DIR)
+    except FileNotFoundError as exc:
+        return HTMLResponse(status_code=500, content=str(exc))
+    skipped = int(in_test.sum())
+    pair_ids = [p for p, skip in zip(pair_ids, in_test, strict=True) if not skip]
+    if not pair_ids:
+        return HTMLResponse(
+            status_code=400,
+            content=f"All {skipped} pairs are in test tiles or have no known tile, which "
+            "audit batches never show",
+        )
 
     try:
         views = generate_batch_from_pairs(dataset, pair_ids)
@@ -534,7 +557,8 @@ async def generate_audit_batch(request: Request):
     _audit_datasets.add(dataset)
 
     return HTMLResponse(
-        content=f"Generated audit batch with {len(views)} pairs for {dataset}. "
-        f"Navigate to /labeling/batch?dataset={dataset} to review.",
+        content=f"Generated audit batch with {len(views)} pairs for {dataset}"
+        + (f" ({skipped} test-tile or untiled pairs left out)" if skipped else "")
+        + f". Navigate to /labeling/batch?dataset={dataset} to review.",
         status_code=200,
     )

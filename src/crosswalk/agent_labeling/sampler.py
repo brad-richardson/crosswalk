@@ -201,6 +201,20 @@ def sample_candidates(
         scored = [r for r in scored if (str(r.ref_id), str(r.target_id)) not in exclude_labeled]
         logger.info(f"After excluding labeled: {len(scored)} candidates")
 
+    # The audit rule (crosswalk.evaluation.holdout): the buckets are model scores, so no
+    # candidate whose target line is in a test tile is ever sampled.
+    from ..evaluation.holdout import candidate_lines_in_test_tiles
+
+    lines = target.drop_duplicates(target_id_column).set_index(target_id_column).geometry
+    in_test = candidate_lines_in_test_tiles(
+        dataset_name, lines.reset_index(drop=True), target_ids=lines.index
+    )
+    test_targets = {str(t) for t, skip in zip(lines.index, in_test, strict=True) if skip}
+    if test_targets:
+        before = len(scored)
+        scored = [r for r in scored if str(r.target_id) not in test_targets]
+        logger.info(f"Left out {before - len(scored)} candidates in test tiles")
+
     # Stratified sampling by confidence bucket
     rng = np.random.default_rng(config.seed)
     sampled = _stratified_sample(scored, config, rng)

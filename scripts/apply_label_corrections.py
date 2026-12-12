@@ -37,11 +37,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from crosswalk.evaluation.holdout import (
-    HOLDOUT_DATASETS,
-    RESERVED_HOLDOUT_DATASETS,
-    holdout_city_overlap,
-)
+from crosswalk.evaluation import holdout
+from crosswalk.evaluation.holdout import holdout_city_overlap
 from crosswalk.labeling.label_store import LabelStore
 
 CHANGED_COLUMNS = ("label", "labeler", "labeled_at", "session_id")
@@ -85,7 +82,9 @@ def _plan(ledger: pd.DataFrame, labels_dir: Path) -> dict[str, list[tuple[int, p
         problems.append("ledger lists a pair twice")
     in_holdout_city = holdout_city_overlap(ledger["dataset"].unique())
     for dataset, rows in ledger.groupby("dataset", sort=True):
-        if dataset in HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS or dataset in in_holdout_city:
+        # Looked up when run, so v1_read_holdout() and a later promotion apply.
+        withheld = holdout.HOLDOUT_DATASETS | holdout.RESERVED_HOLDOUT_DATASETS
+        if dataset in withheld or dataset in in_holdout_city:
             problems.append(f"{dataset}: holdout or reserved dataset, or in a holdout city")
             continue
         path = labels_dir / "human" / f"dataset={dataset}" / "data.csv"

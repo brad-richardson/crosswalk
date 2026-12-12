@@ -21,9 +21,15 @@ def osm_drift_path(labels_dir: Path | str) -> Path:
 
 
 def load_osm_drift_examples(
-    labels_dir: Path | str, *, exclude_countries: Iterable[str] = ()
+    labels_dir: Path | str,
+    *,
+    exclude_countries: Iterable[str] = (),
+    exclude_test_tiles: bool = True,
 ) -> pd.DataFrame:
     """Load the examples, leaving out ``exclude_countries`` (two-letter codes).
+
+    With ``exclude_test_tiles`` (development; a shipping refit passes False), the examples
+    in a test tile are left out too (``crosswalk.evaluation.holdout.drop_test_tile_auto_rows``).
 
     Raises:
         FileNotFoundError: the examples are not in ``labels_dir``.
@@ -48,4 +54,7 @@ def load_osm_drift_examples(
         raise ValueError(f"{path} has labels other than match and no_match")
     if df[FEATURE_COLUMNS].isna().all(axis=1).any():
         raise ValueError(f"{path} has rows without any features")
+    from ..evaluation.holdout import drop_test_tile_auto_rows
+
+    df = drop_test_tile_auto_rows(df, labels_dir, exclude=exclude_test_tiles)
     return df[~df["country"].isin(set(exclude_countries))].assign(dataset=OSM_DRIFT_DATASET)

@@ -12,7 +12,6 @@ from typer.testing import CliRunner
 
 from crosswalk.cli import app
 from crosswalk.evaluation.holdout import (
-    RESERVED_HOLDOUT_DATASETS,
     label_exclusions,
     label_partitions,
     partition_dataset,
@@ -47,8 +46,10 @@ def _datasets(frame: pd.DataFrame) -> set[str]:
 # --- the loaders -----------------------------------------------------------------------
 
 
-def test_reserved_is_still_the_set_the_audit_named():
-    assert RESERVED in RESERVED_HOLDOUT_DATASETS
+def test_reserved_is_the_set_the_audit_named_while_the_v1_read_is_current():
+    from crosswalk.evaluation import holdout
+
+    assert RESERVED in holdout.RESERVED_HOLDOUT_DATASETS  # the module runs under v1_holdout_current
 
 
 def test_loaders_leave_the_holdout_and_reserved_out_by_default(labels_dir):

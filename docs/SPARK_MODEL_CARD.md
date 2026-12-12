@@ -17,8 +17,8 @@ they are missing and the model uses the other 34.
 
 **Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,975 human labels
 from 34 datasets (the feature-study holdout's 9 datasets included, after the reporting model
-was measured; the reserved `jp_sapporo_roads` excluded, as `RESERVED_HOLDOUT_DATASETS`
-always is), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
+was measured; `jp_sapporo_roads` excluded, as it was reserved then. It joined development on
+2026-12-12, and this model trained on what are now the test tiles: see "Limitations"), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on
@@ -457,11 +457,21 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   0.876 and precision 0.910 (a diagnostic, not a gate:
   [`zone_split.py`](../research/v1_gate_2026-12/zone_split.py)). Choices and trade-offs:
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md).
-- **No independent test set until Sapporo is read.** The read spent the feature-study holdout,
-  so its 9 datasets rejoined development on 2026-12-11. The next test set is the reserved
-  `jp_sapporo_roads`, which needs more blind labels first; until then every number on this
-  card's labels is a development number. The new development baseline is in the
-  [roadmap](ROADMAP.md#decisions-log) (2026-12-11).
+- **No independent number for this model.** The read spent the feature-study holdout, so its
+  9 datasets rejoined development on 2026-12-11. Since 2026-12-12 the release test set is the
+  test tiles: about a fifth of the map tiles of every dataset (zoom 14, about 1–2.5 km),
+  drawn by a fixed hash and left out of development ([DEVELOPMENT.md](DEVELOPMENT.md), "Train
+  and evaluate"). This model trained on every label but Sapporo, test tiles included, so its
+  numbers on them are in-sample: the test tiles judge models trained from 2026-12-12 on. The
+  reference for them, a development twin trained without the test tiles and read once on
+  them, pooled: wrong / missed / F1 37 / 18 / 0.945 on 923 pairs (raw score at 0.5,
+  in-region, without the 50 scored pairs the December audits reviewed, and optimistic: this
+  model's features, parameters and calibration were chosen with those pairs in
+  development). Test results are read pooled and by region, never by dataset. The
+  development baseline, out of region with the test tiles left out: 210 / 262 / 0.893 on
+  4,037 labels ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
+  [roadmap](ROADMAP.md#decisions-log), 2026-12-12). Label audits that pick pairs by model
+  score or disagreement never touch the test tiles.
 - **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there as read, and 0.65
   outside the short-overlap zone.
 - **Short overlaps score low by training, not only by policy.** The December labels make most
