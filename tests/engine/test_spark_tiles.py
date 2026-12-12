@@ -203,6 +203,74 @@ def test_a_tile_whose_only_table_id_is_missing(sedona):
     _same_links(picked.collect(), expected, keep_dropped=True)
 
 
+def test_network_ids_are_made_like_the_pairs_ids(sedona):
+    """From the external review: find_nearby_pairs makes ids strings, but a network table
+    kept its own type, so "42" never found 42 and every pair was ``unusable``."""
+    pairs = make_grid_pairs()
+    codes = {i: n for n, i in enumerate(sorted(set(pairs["id"])), start=100)}
+    pairs["id"] = pairs["id"].map(lambda i: str(codes[i]))
+    roads = pairs[["id", "geometry"]].drop_duplicates("id")
+    expected = pick_links(pairs, 0.5, roads=roads, keep_dropped=True)
+    assert expected["drop_reason"].isna().any()
+
+    def table(schema, cast=lambda i: i):
+        rows = [{"id": cast(i), "geometry": bytearray(g)} for i, g in roads.to_numpy()]
+        return sedona.createDataFrame(rows, schema)
+
+    scored = _to_spark(sedona, pairs)
+    for schema in ("id long", "id int"):
+        picked = spark_functions.pick_links_by_tile(
+            scored, 0.5, roads=table(f"{schema}, geometry binary", int), keep_dropped=True
+        )
+        _same_links(picked.collect(), expected, keep_dropped=True)
+    # Ids that aren't strings must have one type, or be integers.
+    numeric = scored.withColumn("id", scored["id"].cast("long"))
+    with pytest.raises(ValueError, match="roads' id is string but scored's id is bigint"):
+        spark_functions.pick_links_by_tile(numeric, 0.5, roads=table("id string, geometry binary"))
+    with pytest.raises(ValueError, match="roads' id is double but scored's id is bigint"):
+        spark_functions.pick_links_by_tile(
+            numeric, 0.5, roads=table("id double, geometry binary", float)
+        )
+    picked = spark_functions.pick_links_by_tile(
+        numeric, 0.5, roads=table("id int, geometry binary", int), keep_dropped=True
+    )
+    assert [r["drop_reason"] for r in picked.collect()].count(None) == expected[
+        "drop_reason"
+    ].isna().sum()
+
+
+def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):
+    """Spark's group key is ``links.group_key``: ids with its own characters, the old key's
+    separator and letters outside ASCII give the same ``group`` as pick_links."""
+    pairs = make_grid_pairs()
+    pairs["id"] = pairs["id"].map(lambda i: f"{i}|é/1:")
+    pairs["base_id"] = pairs["base_id"].map(lambda i: f"ß{i}||")
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, tile_m=500.0)
+    _same_links(picked.collect(), pick_links(pairs, 0.5))
+
+
+def test_repeated_pairs_tie_as_in_pandas(sedona):
+    """Rows of one pair with one probability are chosen by their spans, not their order,
+    which Spark doesn't keep."""
+    pairs = make_grid_pairs()
+    linked = pick_links(pairs, 0.5)
+    first = pairs.loc[[linked.index[0]]]
+    sliver = first.assign(end=first["start"] + 0.001, base_end=first["base_start"] + 0.001)
+    sliver = sliver.assign(start=first["start"], base_start=first["base_start"])
+    for extra in (pd.concat([first, sliver]), pd.concat([sliver, first])):
+        both = pd.concat([pairs, extra.iloc[[1]]], ignore_index=True)
+        expected = pick_links(both, 0.5, keep_dropped=True)
+        picked = spark_functions.pick_links_by_tile(
+            _to_spark(sedona, both), 0.5, tile_m=500.0, keep_dropped=True
+        )
+        actual = pd.DataFrame([r.asDict() for r in picked.collect()])
+        key = ["id", "base_id", "start", "end"]
+        assert (
+            actual.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
+            == expected.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
+        )
+
+
 def test_tiles_need_wkb_and_free_columns(sedona):
     pairs = example_pairs(AREAS[0])
     table = _to_spark(sedona, pairs)

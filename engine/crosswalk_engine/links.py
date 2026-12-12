@@ -8,10 +8,12 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
 0. Dropped: a pair whose ``physical_conflict`` is true (stacked ways: a viaduct over a
    street, a passage under a sidewalk), whatever its probability, unless the caller passes
    ``allow_physical_conflict=True``.
-1. A pair is used once, in its row with the highest probability (the first on ties), and
-   only if that probability is at least ``min_probability`` and the pair isn't a junction
-   sliver: under half of both lines (a tenth when both are foot or cycle ways) and under
-   5 m of either.
+1. A pair is used once, in its row with the highest probability, and only if that
+   probability is at least ``min_probability`` and the pair isn't a junction sliver: under
+   half of both lines (a tenth when both are foot or cycle ways) and under 5 m of either.
+   Rows of one pair with the same probability are ordered by ``start``, ``end``,
+   ``base_start``, ``base_end`` (smallest first, missing last), then direction of travel,
+   so the row used doesn't depend on the input's order.
 2. Dropped: an overlap that exists only because both networks show the same junction a few
    metres apart (under 10 m and under half of both lines, reaching one end of each, where
    three or more streets meet in both networks).
@@ -57,12 +59,13 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
 The output has the chosen rows, with every input column (named or not, of any type) copied
 as it is and the input's index, plus two columns. Links that share a road or a segment,
 directly or through other links, form a group. ``group`` identifies the group: the first 16
-hex digits of a SHA-256 hash of its segment and road ids (``GROUP_ID_HEX_DIGITS``). The same
-roads and segments give the same ``group`` in every run, and it changes whenever a road or
-segment joins or leaves; a link between roads and segments already in the group changes
-nothing. It isn't a key for a link: join links on (``id``, ``base_id``). ``component`` numbers
-the groups of this call 0, 1, ... and always tells them apart, even if two hashes collide.
-Rows come one group after another, in ``component`` order.
+hex digits (``GROUP_ID_HEX_DIGITS``) of a SHA-256 hash of its segment and road ids, written
+without ambiguity by ``group_key``. The same roads and segments give the same ``group`` in
+every run, and it changes whenever a road or segment joins or leaves; a link between roads
+and segments already in the group changes nothing. It isn't a key for a link: join links on
+(``id``, ``base_id``). ``component`` numbers the groups of this call 0, 1, ... and always
+tells them apart, even if two hashes collide. Rows come one group after another, in
+``component`` order.
 
 With ``keep_dropped``, the output has every input row instead, in input order, and a third
 column, ``drop_reason``: missing for a link, otherwise why the row isn't one (``DROP_REASONS``).
@@ -77,7 +80,7 @@ another floor, set it from your own labels.
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -451,7 +454,10 @@ def pick_links_in_metres(
         reasons[stacked] = "physical_conflict"
         probability = np.where(stacked, np.nan, probability)
 
-    candidates = _best_rows(segment_ids, road_ids, probability, min_probability)
+    road_travel = _directions_of_travel(pairs, "oneway")
+    segment_travel = _directions_of_travel(pairs, "base_oneway")
+    tie_break = np.column_stack([road_span, segment_span, road_travel, segment_travel])
+    candidates = _best_rows(segment_ids, road_ids, probability, min_probability, tie_break)
     above = np.flatnonzero(pd.isna(reasons))
     reasons[np.setdiff1d(above, candidates)] = "repeated_pair"
     road_lines, segment_lines = _Lines.build(roads), _Lines.build(segments)
@@ -476,13 +482,13 @@ def pick_links_in_metres(
         segment_lines,
         segment_lines.find(segment_ids[candidates]),
         segment_span[candidates],
-        _directions_of_travel(pairs, "base_oneway", candidates),
+        segment_travel[candidates],
     )
     road = _make_side(
         road_lines,
         road_lines.find(road_ids[candidates]),
         road_span[candidates],
-        _directions_of_travel(pairs, "oneway", candidates),
+        road_travel[candidates],
     )
     shifted = _find_shifted_junctions(
         segment,
@@ -607,12 +613,25 @@ class _Lines:
 
 
 def _best_rows(
-    segment_ids: np.ndarray, road_ids: np.ndarray, probability: np.ndarray, floor: float
+    segment_ids: np.ndarray,
+    road_ids: np.ndarray,
+    probability: np.ndarray,
+    floor: float,
+    tie_break: np.ndarray,
 ) -> np.ndarray:
-    """Positions of each pair's most likely row, if it reaches the floor."""
-    rows = pd.DataFrame({"s": segment_ids, "r": road_ids, "p": probability})
+    """Positions of each pair's most likely row, if it reaches the floor.
+
+    Rows of one pair with the same probability are told apart by ``tie_break``, the values
+    link picking reads from a row (its spans and directions of travel), smallest first and
+    NaN last, so that the choice doesn't depend on the rows' order. Rows equal in all of
+    them give the same links; the first of those is kept.
+    """
+    keys = [f"k{i}" for i in range(tie_break.shape[1])]
+    rows = pd.DataFrame(tie_break, columns=keys).assign(s=segment_ids, r=road_ids, p=probability)
     rows = rows[rows["p"] >= floor].reset_index(names="at")
-    rows = rows.sort_values("p", ascending=False, kind="stable")
+    rows = rows.sort_values(
+        ["p", *keys], ascending=[False] + [True] * len(keys), kind="stable", na_position="last"
+    )
     return np.sort(rows.drop_duplicates(["s", "r"])["at"].to_numpy(dtype=int))
 
 
@@ -646,11 +665,14 @@ def _is_sliver(
     return (np.maximum(segment_fraction, road_fraction) < limit) & (overlap_m < SLIVER_MAX_M)
 
 
-def _directions_of_travel(pairs: pd.DataFrame, column: str, rows: np.ndarray) -> np.ndarray:
-    """1 if one-way along the line, -1 against it, 0 both ways."""
+def _directions_of_travel(pairs: pd.DataFrame, column: str) -> np.ndarray:
+    """Each row's 1 if one-way along the line, -1 against it, 0 both ways.
+
+    Missing values (None, NaN or pandas' NA) read as both ways.
+    """
     if column not in pairs:
-        return np.zeros(len(rows), dtype=int)
-    values = pairs[column].to_numpy(dtype=object)[rows]
+        return np.zeros(len(pairs), dtype=int)
+    values = pairs[column].to_numpy(dtype=object, na_value=None)
     return np.select([values == "forward", values == "backward"], [1, -1], 0)
 
 
@@ -923,9 +945,23 @@ def _components(segment_ids: np.ndarray, road_ids: np.ndarray) -> np.ndarray:
     return np.array([number[i] for i in label.tolist()], dtype=int)
 
 
+def group_key(segment_ids: Iterable[Any], road_ids: Iterable[Any]) -> str:
+    """The text a group's id hashes: its segment ids, then its road ids, without ambiguity.
+
+    Each id is written as text (``str``), the ids of each side once each and sorted (by
+    code point), and each one prefixed by its length in characters and a colon. A ``/``
+    ends the segments. So ``{"a|b"}`` and ``{"a", "b"}`` give ``3:a|b`` and ``1:a1:b``, and
+    no id, whatever its characters, can read as two or as a road.
+    """
+
+    def side(ids: Iterable[Any]) -> str:
+        return "".join(f"{len(i)}:{i}" for i in sorted({str(i) for i in ids}))
+
+    return f"{side(segment_ids)}/{side(road_ids)}"
+
+
 def _group_hash(segment_ids: set, road_ids: set) -> str:
-    key = "|".join(sorted(str(s) for s in segment_ids))
-    key += "||" + "|".join(sorted(str(r) for r in road_ids))
+    key = group_key(segment_ids, road_ids)
     return hashlib.sha256(key.encode()).hexdigest()[:GROUP_ID_HEX_DIGITS]
 
 

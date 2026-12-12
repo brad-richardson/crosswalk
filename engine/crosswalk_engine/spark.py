@@ -35,6 +35,7 @@ from pyspark.sql.types import (
     BooleanType,
     DoubleType,
     FloatType,
+    IntegralType,
     LongType,
     StringType,
     StructField,
@@ -204,6 +205,28 @@ def _id_as_string(table: "DataFrame", alias: str):
     return column.cast("string")
 
 
+def _ids_like_pairs(table: "DataFrame", name: str, scored: "DataFrame", column: str):
+    """``table`` with its ``id`` of the type of ``scored[column]``, or a ValueError.
+
+    The tiles find a network's lines by equal ids, so ``"42"`` never finds ``42``. Where the
+    pairs' ids are strings, as ``find_nearby_pairs`` makes them, a network's ids of another
+    type are turned into strings the same way. Integer ids of another width are widened.
+    Anything else is refused.
+    """
+    want, have = scored.schema[column].dataType, table.schema["id"].dataType
+    if have == want:
+        return table
+    if isinstance(want, StringType):
+        table = table.alias("_network")
+        return table.withColumn("id", _id_as_string(table, "_network"))
+    if isinstance(want, IntegralType) and isinstance(have, IntegralType):
+        return table.withColumn("id", F.col("id").cast(want))
+    raise ValueError(
+        f"{name}' id is {have.simpleString()} but scored's {column} is {want.simpleString()}: "
+        "give them the same type (find_nearby_pairs gives strings)"
+    )
+
+
 def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]) -> list:
     return [
         _id_as_string(table, alias).alias(f"{prefix}id"),
@@ -257,7 +280,10 @@ def pick_links_by_tile(
         min_probability: As for ``pick_links``.
         roads, segments: Optional network tables, as for ``pick_links`` (geometry as WKB or
             Sedona geometry). A row goes to every tile whose reach it touches and every
-            tile whose pairs name it.
+            tile whose pairs name it. Their ids must have the type of ``scored``'s ``id`` and
+            ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
+            ids are made strings as it makes them; integers are widened; any other
+            difference is a ``ValueError``.
         road_junctions, segment_junctions: Optional junction points, as for
             ``pick_links``, instead of finding them among the lines.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
@@ -316,6 +342,7 @@ def pick_links_by_tile(
         named = None
         if name in ("roads", "segments"):
             pair_id = "id" if name == "roads" else "base_id"
+            table = _ids_like_pairs(table, name, scored, pair_id)
             named = pairs.select(F.col(pair_id).alias("id"), _TILE).distinct()
         parts.append(_place_table(name, table, named, tile_m, reach_cells))
     packed = parts[0]
@@ -713,6 +740,21 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     )
 
 
+def _key_side(column: str):
+    """One side of ``links.group_key``: the distinct ids, sorted, each prefixed by its length.
+
+    Spark sorts strings by their UTF-8 bytes, which is the order of their code points, as
+    Python's; ``length`` counts characters, as ``len`` does.
+    """
+    return F.concat_ws(
+        "",
+        F.transform(
+            F.array_sort(F.collect_set(column)),
+            lambda i: F.concat(F.length(i).cast("string"), F.lit(":"), i),
+        ),
+    )
+
+
 def _regroup(
     picked: "DataFrame", columns: list[str], keep_dropped: bool, checkpoint_dir: str | None
 ) -> "DataFrame":
@@ -750,14 +792,7 @@ def _regroup(
     ).join(label, on="vertex")
     groups = member.groupBy("label").agg(
         F.substring(
-            F.sha2(
-                F.concat(
-                    F.concat_ws("|", F.array_sort(F.collect_set("_segment"))),
-                    F.lit("||"),
-                    F.concat_ws("|", F.array_sort(F.collect_set("_road"))),
-                ),
-                256,
-            ),
+            F.sha2(F.concat(_key_side("_segment"), F.lit("/"), _key_side("_road")), 256),
             1,
             GROUP_ID_HEX_DIGITS,
         ).alias("group")

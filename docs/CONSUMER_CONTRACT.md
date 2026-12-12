@@ -145,21 +145,26 @@ trained on these regions. Worst precision first:
 ## Key on (`id`, `base_id`), never on `group`
 
 `group` identifies a group of links within one run: 16 hex digits (64 bits) of a SHA-256 hash
-of the ids of every road and segment in the group. It isn't a key:
+of the ids of every road and segment in the group. The hashed text is
+`crosswalk_engine.links.group_key`: each id prefixed by its length, so an id may hold any
+character and two different groups never hash the same text (engine README, "Picking
+links"). It isn't a key:
 
 - **It changes with membership.** Whenever a road or segment joins or leaves the group, every
   link in it gets a new `group`. A link added or dropped between roads and segments already in
   the group leaves it unchanged.
-- **It isn't stable across engine versions.** Engine 0.4.0 widened it from 8 to 16 digits, so
-  every `group` changed then, and a later engine may change it again.
+- **It isn't stable across engine versions.** Engine 0.4.0 widened it from 8 to 16 digits,
+  and 0.6.0 changed the hashed text from ids joined by `|` (where `{"a|b"}` and `{"a", "b"}`
+  gave one group id) to length-prefixed ids. Every `group` changed both times, and a later
+  engine may change it again.
 - **Collisions are rare, not impossible.** At 64 bits, a billion groups expect fewer than 0.03
   pairs sharing an id; at country scale (2.2 million groups in the Netherlands rehearsal,
   [RUNBOOK.md](RUNBOOK.md)) the chance is about one in eight million. `component` tells the
   groups of one call apart even then.
 
-The lab's grouping optimizer (`crosswalk stitch`) keeps 8-digit group ids, because its stored
-stitching labels are keyed by them; `engine_stitch` uses the first 8 digits of the engine's
-`group` to match those labels.
+The lab's grouping optimizer (`crosswalk stitch`) keeps its 8-digit group ids, hashed the old
+way, because its stored stitching labels are keyed by them. `engine_stitch` computes the same
+8-digit id for each engine group, from the group's segments and roads, to match those labels.
 
 Store and join links on (`id`, `base_id`).
 

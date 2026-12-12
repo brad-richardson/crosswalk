@@ -60,10 +60,10 @@ def test_groups_hold_the_links_in_the_gate_format(run):
     validated = validated_groups_sidecar(json.loads(json.dumps({"groups": groups})))
     assert len(validated) == 1
     group = validated[0]
-    # The lab's labels key groups by compute_group_id's 8 digits: the engine's 16-digit
-    # group id starts with them, so a label's verbatim group id still matches.
+    # The lab's labels key groups by compute_group_id's 8 digits, so a label's verbatim
+    # group id still matches, though the engine's own group id hashes another key.
     assert group["group_id"] == compute_group_id({"seg-1"}, {"road-a", "road-b"})
-    assert group["group_id"] == run.links["group"].iloc[0][:8]
+    assert len(run.links["group"].iloc[0]) == 16
     assert all(edge["selected"] for edge in group["edges"])
     assert set(group["ref_geometries"]) == {"seg-1"}
     assert group["target_classes"] == {"road-a": "residential", "road-b": "residential"}
