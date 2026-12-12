@@ -15,9 +15,10 @@ chain from road to segment to road, past any halo, so they run over every tile's
 together (``links.decide_links``), as in one call. Groups, which lie within those chains,
 come out as in one call too, a group that crosses a tile edge included.
 
-Each tile's call is projected to its own UTM zone (``links.pick_links``), so over a wide
-area lengths can differ from one call's by up to a few tenths of a percent; a metre
-threshold can tip on a centimetre.
+A pair is measured in its road's UTM zone (``links.pick_links``) whichever call measures it,
+and network classes are resolved over every pair before the tiles get them
+(``with_classes``). Lines are placed by their boxes in degrees, widened by ``chord_pad_m``
+to hold their edges as projected.
 
 Tiles are ``tile_m`` or more on each side: rows of ``tile_m`` metres of latitude, each cut
 into equal columns at least ``tile_m`` wide (fewer columns towards the poles). Ids are
@@ -41,14 +42,17 @@ from .ids import check_one_line_per_id
 from .links import (
     DROPPED_COLUMN,
     MEASURED_COLUMNS,
+    MILP_TIME_LIMIT_S,
     OUTPUT_COLUMNS,
     RULE_2_REACH_M,
     _check_columns,
     _check_ids_found,
     _check_output_columns,
+    _classes_of,
     _components,
     _first_lines,
     _group_ids,
+    _is_other_subtype,
     _read_lines,
     _read_wkb,
     decide_links,
@@ -149,6 +153,9 @@ def _assign(
     if unwrap:
         geometries[usable] = _unwrap(geometries[usable])
     bounds[usable] = shapely.bounds(geometries[usable])
+    # Rule 2 works on straight lines between projected vertices, not on these boxes'
+    # straight lines between degrees: widen each line's box to hold them (``chord_pad_m``).
+    bounds[usable] = _halo_box(bounds[usable], chord_pad_m(geometries[usable]))
     places = geometries[usable]
     is_line = shapely.get_type_id(places) == shapely.GeometryType.LINESTRING
     middle = places.copy()
@@ -194,8 +201,70 @@ def _assign(
     return owner, unique[:, 0], unique[:, 1], bounds
 
 
-def _halo_box(bounds: np.ndarray, halo_m: float) -> np.ndarray:
-    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` on every side, generously."""
+# For chord_pad_m: the smallest radius of curvature of the WGS84 ellipsoid (the meridian's,
+# at the equator, 6,335 km) and the largest (6,400 km at the poles), rounded outwards; the
+# most a UTM zone (k0 = 0.9996) stretches metres within 2,000 km of its central meridian
+# (5%, here 20%); and the highest latitude used, where tan(latitude) is finite.
+_RADIUS_MIN_M = 6_300_000.0
+_RADIUS_MAX_M = 6_400_000.0
+_SCALE_MAX = 1.2
+_LATITUDE_MAX = 89.9
+
+
+def chord_pad_m(lines: np.ndarray) -> np.ndarray:
+    """How far, in metres, a line projected to UTM can stray from its box in degrees: 0 for
+    a point or polygon, and for a line a bound over its edges.
+
+    Rule 2 finds junctions on straight lines between a line's vertices projected to a UTM
+    zone (``links.pick_links``). A tile places a line by its vertices' box in degrees, which
+    holds the edge drawn straight in degrees, S, but not the projected chord: a 2.4 degree
+    edge at 60 degrees north bows 607 m north of its box in UTM zone 31. The chord stays
+    within the sagitta of S's image, which bounds the pad:
+
+    - S, linear in longitude and latitude with heading a, turns away from a geodesic by its
+      geodesic curvature (sin a)(1 + cos^2 a) tan(lat) / R, at most 1.09 tan(lat) / R, with
+      R the radius of curvature, at least ``_RADIUS_MIN_M``.
+    - A conformal projection with scale k bends an image by the gradient of ln k across it:
+      for transverse Mercator, about |x| / R^2, under 1 / R within 2,000 km of the central
+      meridian (x is the distance from it). So S's image curves by at most
+      kappa = (1.1 tan(lat) + 1) / (0.9996 R), lat the edge's highest latitude (capped at
+      ``_LATITUDE_MAX``).
+    - A curve of curvature at most kappa between two points ``c`` apart lies within
+      kappa c^2 / 4 of their chord (a circle's sagitta, R - sqrt(R^2 - c^2/4), under
+      c^2 / (4R) for c up to 2R): twice the usual kappa c^2 / 8, to spare.
+    - c is at most the image's length, at most ``_SCALE_MAX`` times S's length, which is
+      at most ``_RADIUS_MAX_M`` times sqrt(dlat^2 + cos^2(lat0) dlon^2) in radians, lat0
+      the edge's lowest latitude (0 if it crosses the equator).
+
+    The pad is the largest kappa c^2 / 4 over a line's edges, in projected metres, more than
+    the ground metres it stands for. Assumptions: the edge lies within 2,000 km of the zone's
+    central meridian, and c is at most 2 / kappa (thousands of km at 60 degrees). The
+    tests check it on random edges up to 200 km long, up to 85 degrees from the equator.
+    """
+    lines = np.asarray(lines, dtype=object)
+    pad = np.zeros(len(lines))
+    is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
+    xy, at = shapely.get_coordinates(lines[is_line], return_index=True)
+    edge = np.flatnonzero(at[1:] == at[:-1])
+    if not len(edge):
+        return pad
+    lon0, lat0 = xy[edge].T
+    lon1, lat1 = xy[edge + 1].T
+    high = np.minimum(np.maximum(np.abs(lat0), np.abs(lat1)), _LATITUDE_MAX)
+    low = np.where(lat0 * lat1 <= 0, 0.0, np.minimum(np.abs(lat0), np.abs(lat1)))
+    dlat, dlon = np.radians(lat1 - lat0), np.radians(lon1 - lon0)
+    length = _RADIUS_MAX_M * np.hypot(dlat, np.cos(np.radians(low)) * dlon)
+    kappa = (1.1 * np.tan(np.radians(high)) + 1) / (0.9996 * _RADIUS_MIN_M)
+    sagitta = kappa * (_SCALE_MAX * length) ** 2 / 4
+    found = np.zeros(int(is_line.sum()))
+    np.maximum.at(found, at[edge], sagitta)
+    pad[is_line] = found
+    return pad
+
+
+def _halo_box(bounds: np.ndarray, halo_m: float | np.ndarray) -> np.ndarray:
+    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` (one, or one per box) on
+    every side, generously."""
     bounds = np.array(bounds, dtype=float).reshape(-1, 4)
     dy = halo_m / _HALO_M_PER_DEGREE
     edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
@@ -374,6 +443,7 @@ def pick_links_by_tile(
     allow_physical_conflict: bool = False,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """``pick_links``, one tile at a time (module docstring), in one process.
 
@@ -401,6 +471,8 @@ def pick_links_by_tile(
         return regroup(empty, keep_dropped=keep_dropped)
     if segments is None:
         segments = inferred_segments(work)
+    roads = with_classes(roads, work["id"], work.get("class"))
+    segments = with_classes(segments, work["base_id"], work.get("base_class"))
 
     owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
@@ -437,25 +509,58 @@ def pick_links_by_tile(
             )
         )
     every = pd.concat(parts) if parts else _empty_output(work)
-    every = decide_links(every.sort_index(), min_probability, keep_dropped=True)
+    every = decide_links(
+        every.sort_index(),
+        min_probability,
+        keep_dropped=True,
+        milp_time_limit_s=milp_time_limit_s,
+    )
     every.index = pairs.index[every.index.to_numpy()]
     return regroup(every, keep_dropped=keep_dropped)
 
 
 def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
     """The segment network that ``pick_links`` finds in ``pairs`` without ``segments``: each
-    segment's id and line (WKB), and its ``class`` and ``subtype`` where the pairs have
-    them (``base_class``, ``base_subtype``). Ids whose line is unreadable are left out.
+    segment's id and line (WKB) and, where the pairs have ``base_class``, its ``class``.
 
     A tile gets the pairs of every road near it, not of every segment, so a segment whose
     only pairs are with roads of other tiles would be missing from its call, and with it the
     junctions it makes (rule 2). The tiled pickers give this table to the tiles instead.
+    It has one row for each id and line of the pairs, leaving out lines whose
+    ``base_subtype`` is given and isn't a road (``pick_links`` leaves those out); a class is
+    the id's own over every row (``with_classes``), a row without a line included.
     """
-    names = {"base_id": "id", "base_geometry": "geometry", "base_class": "class"}
-    names |= {"base_subtype": "subtype"}
-    table = pairs[[c for c in names if c in pairs.columns]].rename(columns=names)
-    table = table[~shapely.is_missing(_read_lines(table["geometry"]))]
-    return table.drop_duplicates([c for c in ("id", "class", "subtype") if c in table.columns])
+    names = {"base_id": "id", "base_geometry": "geometry"}
+    table = pairs[list(names)].rename(columns=names)
+    keep = table["id"].notna() & table["geometry"].notna()
+    if "base_subtype" in pairs:
+        keep &= ~_is_other_subtype(pairs["base_subtype"])
+    table = table[keep.to_numpy()]
+    table = table.drop_duplicates().reset_index(drop=True)
+    if "base_class" not in pairs:
+        return table
+    return with_classes(table, pairs["base_id"], pairs["base_class"])
+
+
+def with_classes(
+    table: pd.DataFrame | None, pair_ids: pd.Series, pair_classes: pd.Series | None
+) -> pd.DataFrame | None:
+    """A network table with each row's class resolved over the whole table, or over all the
+    pairs if it has no ``class`` column, as one ``pick_links`` call resolves it: the id's
+    one class, from any row that gives it. Two classes for one id are a ValueError.
+
+    A tile sees only some of the rows that give an id's class, so the tiled pickers resolve
+    them here, before the rows go to the tiles. Without a ``class`` column or pairs' classes
+    the table is returned as it is.
+    """
+    if table is None:
+        return None
+    if "class" in table:
+        pair_ids, pair_classes = table["id"], table["class"]
+    elif pair_classes is None:
+        return table
+    classes = _classes_of(table["id"], pair_ids, pair_classes).to_numpy(dtype=object)
+    return table.assign(**{"class": classes})
 
 
 def _check_halo(halo_m: float) -> None:
@@ -657,9 +762,11 @@ __all__: Sequence[Any] = (
     "NO_TILE",
     "assign_pair_tiles",
     "assign_tiles",
+    "chord_pad_m",
     "inferred_segments",
     "pick_links_by_tile",
     "regroup",
     "screen_in_tile",
     "tile_bounds",
+    "with_classes",
 )

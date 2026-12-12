@@ -16,7 +16,7 @@ from crosswalk_engine.links import (
     pick_links_in_metres,
 )
 from crosswalk_engine.model import MatchModel, bundled_model_files
-from crosswalk_engine.projection import project_area_to_metres
+from crosswalk_engine.projection import line_utm_zones, project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
 from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
@@ -24,6 +24,7 @@ from shapely import LineString
 
 from .helpers import (
     AREAS,
+    example_pairs,
     five_metre_overlap_pairs,
     footway_class_in_one_row_pairs,
     make_pairs,
@@ -353,6 +354,48 @@ def test_an_area_may_reach_1000_km_from_the_central_meridian(east_km, fits):
     else:
         with pytest.raises(ValueError, match="split it into smaller areas"):
             project_area_to_metres(lines)
+
+
+def test_zones_hold_their_western_edge():
+    """Each pair is measured in its road's zone, the zone of the road's first point: a point
+    on a zone's edge is in the zone east of it, both 180 and -180 are in zone 1, and the
+    equator is in the north."""
+    starts = [(6.0, 1.0), (5.999999, 1.0), (180.0, 1.0), (-180.0, 1.0), (179.9, 1.0), (3.0, 0.0)]
+    starts += [(3.0, -0.0), (3.0, -1.0)]
+    lines = np.array([LineString([p, (p[0] + 0.001 * (p[0] < 180), p[1])]) for p in starts])
+    assert line_utm_zones(np.r_[lines, [None]]).tolist() == [32, 31, 1, 1, 60, 31, 31, -31, 0]
+
+
+def test_one_call_may_span_many_zones():
+    """Each pair is measured in its own road's zone, so one call may span the globe; the
+    links are those of calls over each place apart."""
+    apart = []
+    for n, area in enumerate(AREAS):
+        pairs = example_pairs(area)
+        for column in ("id", "base_id"):
+            pairs[column] = f"{n}:" + pairs[column].astype(str)
+        apart.append(pairs)
+    together = pd.concat(apart, ignore_index=True)
+    picked = pick_links(together, 0.5, keep_dropped=True)
+    expected = pd.concat([pick_links(p, 0.5, keep_dropped=True) for p in apart], ignore_index=True)
+    pd.testing.assert_frame_equal(
+        picked.drop(columns="component"), expected.drop(columns="component")
+    )
+
+
+def test_a_line_too_far_from_its_zone_is_named():
+    """A pair is measured in its road's zone, where a line reaching more than 1,000 km east
+    or west of the central meridian would be stretched by more than 1.2%: refused, named."""
+    near, _ = _two_lines(0)
+    _, far = _two_lines(1_050)
+    reaching = LineString([*near.coords[:1], *far.coords[-1:]])
+    pairs = make_pairs([("t", "s", 0.9, 0, 1, 0, 1)], {"t": near}, {"s": reaching})
+    with pytest.raises(
+        ValueError,
+        match=r"segment 's' reaches 1,05\d km east or west of the "
+        r"central meridian of UTM zone 33N",
+    ):
+        pick_links(pairs)
 
 
 def test_a_tile_across_the_antimeridian_fits():

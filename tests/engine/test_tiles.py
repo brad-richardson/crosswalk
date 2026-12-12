@@ -4,13 +4,16 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
+import shapely.affinity
 from crosswalk_engine.links import MEASURED_COLUMNS, decide_links, pick_links, screen_links
+from crosswalk_engine.projection import line_utm_zones
 from crosswalk_engine.tiles import (
     DEFAULT_HALO_M,
     DEFAULT_TILE_M,
     NO_TILE,
     assign_pair_tiles,
     assign_tiles,
+    chord_pad_m,
     inferred_segments,
     pick_links_by_tile,
     regroup,
@@ -21,7 +24,11 @@ from shapely import LineString
 from .helpers import (
     AREAS,
     antimeridian_pairs,
+    bowed_chord_pairs,
+    carriageways_2_m_apart_pairs,
     chained_short_piece_pairs,
+    class_beyond_the_pairs,
+    class_in_a_row_without_a_line_pairs,
     derived_junctions,
     example_pairs,
     five_metre_overlap_pairs,
@@ -329,6 +336,127 @@ def test_lines_are_measured_alike_in_every_tile(case):
     pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
     if case is segment_in_two_zones_pairs:
         assert expected["drop_reason"].tolist() == ["short_piece", None, "below_floor"]
+
+
+def test_classes_are_resolved_over_every_tile():
+    """From the review of d08e9f36: a tile got T's line from the segments table but not its
+    class, which only BT's row in the next tile gave, so it took a footway for a street and
+    dropped AS. And a class given only in a row without a line was lost with that row."""
+    pairs, segments = class_beyond_the_pairs()
+    expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
+    assert expected["drop_reason"].tolist() == [None, "below_floor", "below_floor", None]
+    picked = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
+    pd.testing.assert_frame_equal(picked, expected)
+    pairs = class_in_a_row_without_a_line_pairs()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    assert expected["drop_reason"].tolist() == [None, "unusable"]
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+
+
+def test_two_classes_are_refused_by_tile_too():
+    """Two classes for one id are refused in one call, and by tile, where every network
+    row's class is resolved over all the pairs before the tiles get them."""
+    pairs, segments = class_beyond_the_pairs()
+    far = pairs.iloc[[3]].assign(base_class="primary", probability=0.2)
+    pairs = pd.concat([pairs, far], ignore_index=True)
+    for picker in (pick_links, pick_links_by_tile):
+        with pytest.raises(ValueError, match="id 'T' has the classes footway, primary"):
+            picker(pairs, 0.5, segments=segments)
+
+
+def test_rule_5_fails_past_its_time_limit():
+    """Rule 5's integer program stops at ``milp_time_limit_s`` and the call fails, naming
+    the conflicting candidates, rather than return a choice that may not be the best."""
+    pairs, floor = example_pairs(AREAS[0]), AREAS[0]["min_probability"]
+    match = r"rule 5 took longer than milp_time_limit_s \(1e-09 s\) to choose among \d+ "
+    with pytest.raises(RuntimeError, match=match + r"conflicting candidates, \d+ conflicts"):
+        pick_links(pairs, floor, milp_time_limit_s=1e-9)
+    with pytest.raises(RuntimeError, match=match):
+        pick_links_by_tile(pairs, floor, milp_time_limit_s=1e-9)
+    with pytest.raises(RuntimeError, match=match):
+        decide_links(screen_links(pairs, floor), floor, milp_time_limit_s=1e-9)
+    picked = pick_links(pairs, floor, milp_time_limit_s=None)
+    pd.testing.assert_frame_equal(picked, pick_links(pairs, floor))
+
+
+def test_a_chord_that_bows_out_of_its_box_reaches_the_tile():
+    """From the review of d08e9f36: T, 2.4 degrees long at 60 degrees north, bows 607 m out
+    of its box in degrees once projected, onto S's end. Tiles placed it by that box and kept
+    AS, which one call drops. Each line's box is widened by ``chord_pad_m`` now."""
+    pairs, segments = bowed_chord_pairs()
+    expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
+    assert expected["drop_reason"].tolist() == ["shifted_junction", "below_floor", "below_floor"]
+    picked = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
+    pd.testing.assert_frame_equal(picked, expected)
+
+
+def test_chord_pads_hold_the_projected_chords():
+    """``chord_pad_m`` bounds how far an edge's chord, projected to any UTM zone within
+    1,000 km, strays from the edge's box in degrees: checked on random edges up to 200 km
+    long, up to 85 degrees from the equator."""
+    from pyproj import Transformer
+
+    rng = np.random.default_rng(573)
+    worst = 0.0
+    for _ in range(400):
+        latitude = rng.uniform(-85, 85)
+        length = rng.uniform(1, 200_000)
+        heading = rng.uniform(0, 2 * np.pi)
+        dlat = length * np.cos(heading) / 111_000
+        dlon = length * np.sin(heading) / (111_000 * np.cos(np.radians(latitude)))
+        lat0 = np.clip(latitude, -85, 85)
+        lat1 = np.clip(lat0 + dlat, -85.5, 85.5)
+        lon0 = rng.uniform(-3, 3)
+        edge = shapely.LineString([(lon0, lat0), (lon0 + dlon, lat1)])
+        pad = chord_pad_m(np.array([edge], dtype=object))[0]
+        x0, y0, x1, y1 = edge.bounds
+        for offset in (-6, 0, 6):  # zones whose central meridian is 6 degrees away, or 0
+            if abs(offset) * 111_000 * np.cos(np.radians(max(abs(lat0), abs(lat1)))) > 1e6:
+                continue
+            epsg = (32600 if lat0 >= 0 else 32700) + 31 + offset // 6
+            there = Transformer.from_crs(4326, epsg, always_xy=True)
+            back = Transformer.from_crs(epsg, 4326, always_xy=True)
+            ends = np.array(there.transform([lon0, lon0 + dlon], [lat0, lat1])).T
+            chord = ends[0] + np.linspace(0, 1, 201)[:, None] * (ends[1] - ends[0])
+            lon, lat = back.transform(*chord.T)
+            out_lat = np.maximum(np.maximum(y0 - lat, lat - y1), 0) * 111_000
+            cos = np.cos(np.radians(np.minimum(np.abs(lat), 89.9)))
+            out_lon = np.maximum(np.maximum(x0 - lon, lon - x1), 0) * 111_000 * cos
+            out = np.hypot(out_lat, out_lon).max()
+            assert out <= pad, (edge, epsg, out, pad)
+            worst = max(worst, out / max(pad, 1e-9))
+    assert 0.05 < worst < 1
+
+
+def test_a_pair_is_measured_in_its_roads_zone():
+    """From the review of d08e9f36: a pair at 11 degrees east moved one call's zone from 31
+    to 32, where carriageway C measured 1.9989 m from R, not 2.001 m, and rule 4 kept one
+    carriageway where R's tile kept both. A pair is measured in its road's zone now."""
+    pairs = carriageways_2_m_apart_pairs()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    assert expected["drop_reason"].tolist() == [None, None, "below_floor"]
+    pd.testing.assert_frame_equal(
+        pick_links(pairs.iloc[:2], 0.5, keep_dropped=True), expected.iloc[:2]
+    )
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+
+
+def test_a_road_on_a_zone_edge_is_measured_in_the_eastern_zone():
+    """A road whose first point is exactly 6 degrees east is in zone 32 (which holds its
+    western edge), whichever call or tile measures it, and both calls agree."""
+    pairs = carriageways_2_m_apart_pairs()
+    shift = 3.0
+    for column in ("geometry", "base_geometry"):
+        pairs[column] = [
+            shapely.to_wkb(shapely.affinity.translate(shapely.from_wkb(g), shift if i < 2 else -11))
+            for i, g in enumerate(pairs[column])
+        ]
+    start = shapely.get_point(shapely.from_wkb(pairs["geometry"].iloc[0]), 0)
+    assert start.x == 6.0
+    # Zone 32 south: R starts 500 m south of the equator.
+    assert line_utm_zones(np.array([shapely.from_wkb(pairs["geometry"].iloc[0])]))[0] == -32
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
 
 
 def test_the_halo_must_reach_rule_2():

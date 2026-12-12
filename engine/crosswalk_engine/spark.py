@@ -44,7 +44,7 @@ from pyspark.sql.types import (
 )
 
 from .contract import ROAD_SUBTYPE
-from .links import MEASURED_COLUMNS, decide_links
+from .links import MEASURED_COLUMNS, MILP_TIME_LIMIT_S, decide_links
 from .model import MatchModel
 from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
 from .tiles import (
@@ -283,6 +283,7 @@ def pick_links_by_tile(
     checkpoint_dir: str | None = None,
     max_component_candidates: int | None = MAX_COMPONENT_CANDIDATES,
     max_line_candidates: int | None = MAX_LINE_CANDIDATES,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> "DataFrame":
     """``links.pick_links`` over any area, one tile per task (``tiles``).
 
@@ -324,10 +325,14 @@ def pick_links_by_tile(
             (``MAX_COMPONENT_CANDIDATES``, 200,000, by default). One task decides each
             component, so a larger one is refused with a ValueError before any task holds
             it. None skips the check.
-        max_line_candidates: The most candidates one road or segment may hold
-            (``MAX_LINE_CANDIDATES``, 1,000, by default), likewise: rule 4 solves an integer
-            program over the candidates of a road that share a stretch, whose time grows
-            faster than their square (12 s for 1,000 on one stretch).
+        max_line_candidates: The most pairs at or above ``min_probability`` one road or
+            segment may have (``MAX_LINE_CANDIDATES``, 1,000, by default), checked before
+            the tiles screen them: rules 3 and 4 compare a line's candidates pair by pair,
+            and rule 4 solves an integer program over a road's candidates that share a
+            stretch, whose time grows faster than their square (12 s for 1,000 on one
+            stretch). A ValueError names the line; None skips the check.
+        milp_time_limit_s: As for ``pick_links``: past it, a component's task fails with
+            a RuntimeError naming it, and with it the job.
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
@@ -357,6 +362,7 @@ def pick_links_by_tile(
         if not isinstance(scored.schema[column].dataType, BinaryType):
             raise ValueError(f"scored's {column} must be WKB (binary), as find_nearby_pairs gives")
 
+    _check_line_workload(scored, min_probability, max_line_candidates)
     roads_placed, reach_cells = _plan(scored, tile_m, halo_m)
     pairs = (
         scored.join(roads_placed, on="id", how="left")
@@ -373,22 +379,36 @@ def pick_links_by_tile(
     }
     if segments is None:
         # As tiles.inferred_segments: every segment near a tile, not only its roads' ones.
-        names = {"base_id": "id", "base_geometry": "geometry", "base_class": "class"}
-        names |= {"base_subtype": "subtype"}
-        given["segments"] = scored.select(
-            *(F.col(c).alias(n) for c, n in names.items() if c in scored.columns)
+        inferred = scored.where(F.col("base_id").isNotNull() & F.col("base_geometry").isNotNull())
+        if "base_subtype" in scored.columns:
+            subtype = F.col("base_subtype")
+            inferred = inferred.where(subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE)))
+        given["segments"] = inferred.select(
+            F.col("base_id").alias("id"), F.col("base_geometry").alias("geometry")
         ).distinct()
     given = {name: table for name, table in given.items() if table is not None}
-    for name, table in given.items():
+    for name, table in list(given.items()):
         named = None
         if name in ("roads", "segments"):
             pair_id = "id" if name == "roads" else "base_id"
             table = _ids_like_pairs(table, name, scored, pair_id)
+            table = _with_classes(
+                table, scored, pair_id, "class" if name == "roads" else "base_class"
+            )
             named = pairs.select(F.col(pair_id).alias("id"), _TILE).distinct()
+        given[name] = table  # the tasks read the columns it has now
         parts.append(_place_table(name, table, named, tile_m, reach_cells))
     packed = parts[0]
     for part in parts[1:]:
         packed = packed.unionByName(part, allowMissingColumns=True)
+    # The union puts nulls in every table's columns, and pandas reads a 64-bit integer
+    # column with nulls as floats, which can't hold integers past 2**53: 9007199254740993
+    # would come back as 9007199254740992. They travel as text, and become ints again.
+    exact = [f.name for f in packed.schema.fields if isinstance(f.dataType, LongType)]
+    exact = [name for name in exact if name not in (_TILE, _OWNER)]
+    packed = packed.select(
+        *(F.col(c).cast("string").alias(c) if c in exact else F.col(c) for c in packed.columns)
+    )
 
     schema = StructType(
         [*scored.schema.fields]
@@ -405,6 +425,8 @@ def pick_links_by_tile(
     def pick(frame: "pd.DataFrame") -> "pd.DataFrame":
         import pandas as pd
 
+        for name in exact:
+            frame[name] = _exact_integers(frame[name])
         tile = int(frame[_TILE].iloc[0])
         is_pair = (frame[_KIND] == "pairs").to_numpy()
         pairs = frame[is_pair]
@@ -434,8 +456,55 @@ def pick_links_by_tile(
         keep_dropped,
         checkpoint_dir,
         max_component_candidates,
-        max_line_candidates,
+        milp_time_limit_s,
     )
+
+
+def _with_classes(
+    table: "DataFrame", scored: "DataFrame", pair_id: str, pair_class: str
+) -> "DataFrame":
+    """``tiles.with_classes`` over the whole table: each row's class is its id's one class,
+    from the table's ``class`` column or else from every pair's, before the rows go to the
+    tiles, which see only some of the rows that give it. Two classes for one id are a
+    ValueError, raised here on the driver."""
+    if "class" in table.columns:
+        given = table.select("id", "class")
+    elif pair_class in scored.columns:
+        given = scored.select(F.col(pair_id).alias("id"), F.col(pair_class).alias("class"))
+    else:
+        return table
+    schema = StructType([given.schema["id"], StructField("class", StringType())])
+
+    def normal(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        from .links import _normal_classes
+
+        for batch in batches:
+            classes = _normal_classes(batch["class"].to_numpy(dtype=object), len(batch))
+            yield _plain(batch.assign(**{"class": classes}))
+
+    found = (
+        given.where(F.col("id").isNotNull())
+        .mapInPandas(normal, schema)
+        .where(F.col("class") != "")
+        .groupBy("id")
+        .agg(F.sort_array(F.collect_set("class")).alias("classes"))
+    )
+    clash = found.where(F.size("classes") > 1).limit(1).collect()
+    if clash:
+        raise ValueError(
+            f"id {clash[0]['id']!r} has the classes {', '.join(clash[0]['classes'])}: "
+            "give each id one class"
+        )
+    found = found.select("id", F.col("classes")[0].alias("class"))
+    return table.drop("class").join(found, on="id", how="left")
+
+
+def _exact_integers(values: "pd.Series") -> "pd.Series":
+    """Integers sent as text back as Python ints (None where missing), exactly."""
+    import pandas as pd
+
+    ints = [None if v is None or v is pd.NA else int(v) for v in values.to_numpy(dtype=object)]
+    return pd.Series(ints, index=values.index, dtype=object)
 
 
 def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
@@ -789,32 +858,43 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     )
 
 
-def _check_component_sizes(
-    labelled: "DataFrame", component_limit: int | None, line_limit: int | None
-) -> None:
-    """Refuse a component of more than ``component_limit`` candidates, or a road or segment
-    with more than ``line_limit``, before any task holds them."""
-    checks = []
-    if component_limit is not None:
-        checks.append((_LABEL, component_limit, "max_component_candidates"))
-    if line_limit is not None:
-        checks += [(column, line_limit, "max_line_candidates") for column in ("id", "base_id")]
-    for column, limit, argument in checks:
-        biggest = labelled.groupBy(column).count().orderBy(F.desc("count")).limit(1).collect()
-        if not biggest or biggest[0]["count"] <= limit:
-            continue
-        count, key = biggest[0]["count"], biggest[0][column]
-        where = {
-            _LABEL: f"one connected component of candidates (road {str(key)[1:]!r} is in it)",
-            "id": f"road {key!r}",
-            "base_id": f"segment {key!r}",
-        }[column]
-        raise ValueError(
-            f"{where} holds {count:,} candidates, more than {argument} ({limit:,}). One task "
-            "decides each connected component, in one Python worker, and the candidates of "
-            "one line are compared pair by pair: give the workers more memory and time and "
-            "raise the limit, or pass None to skip this check"
-        )
+def _check_line_workload(scored: "DataFrame", min_probability: float, limit: int | None) -> None:
+    """Refuse a road or segment with more than ``limit`` pairs at or above the floor before
+    any tile screens them: rules 3 and 4 compare a line's candidates pair by pair, and
+    10,000 on one line would make some 50 million comparisons before the check on the
+    candidates (``_check_component_sizes``) ran. Screening only drops pairs, so this count
+    is at least the candidates'."""
+    if limit is None:
+        return
+    above = scored.where(F.col("probability") >= F.lit(float(min_probability)))
+    above = above.where(F.col("id").isNotNull() & F.col("base_id").isNotNull())
+    above = above.select("id", "base_id").distinct()
+    for column, kind in (("id", "road"), ("base_id", "segment")):
+        biggest = above.groupBy(column).count().orderBy(F.desc("count")).limit(1).collect()
+        if biggest and biggest[0]["count"] > limit:
+            raise ValueError(
+                f"{kind} {biggest[0][column]!r} has {biggest[0]['count']:,} pairs at or above "
+                f"min_probability, more than max_line_candidates ({limit:,}). The candidates "
+                "of one line are compared pair by pair: give the workers more time and raise "
+                "the limit, or pass None to skip this check"
+            )
+
+
+def _check_component_size(labelled: "DataFrame", limit: int | None) -> None:
+    """Refuse a component of more than ``limit`` candidates before any task holds it. (Each
+    line's pairs were checked before screening, ``_check_line_workload``.)"""
+    if limit is None:
+        return
+    biggest = labelled.groupBy(_LABEL).count().orderBy(F.desc("count")).limit(1).collect()
+    if not biggest or biggest[0]["count"] <= limit:
+        return
+    count, key = biggest[0]["count"], biggest[0][_LABEL]
+    raise ValueError(
+        f"one connected component of candidates (road {str(key)[1:]!r} is in it) holds "
+        f"{count:,} candidates, more than max_component_candidates ({limit:,}). One task "
+        "decides each connected component, in one Python worker: give the workers more "
+        "memory and time and raise the limit, or pass None to skip this check"
+    )
 
 
 def _decide(
@@ -824,7 +904,7 @@ def _decide(
     keep_dropped: bool,
     checkpoint_dir: str | None,
     max_component_candidates: int | None,
-    max_line_candidates: int | None,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> "DataFrame":
     """Rules 4 to 6 over the tiles' candidates, then the groups and their numbers.
 
@@ -863,7 +943,7 @@ def _decide(
         label = labels(edges)
     label = label.select(F.col("vertex").alias(_VERTEX), F.col("label").alias(_LABEL))
     labelled = candidates.withColumn(_VERTEX, F.concat(F.lit("r"), road)).join(label, on=_VERTEX)
-    _check_component_sizes(labelled, max_component_candidates, max_line_candidates)
+    _check_component_size(labelled, max_component_candidates)
 
     # A component's task gets what rules 4 to 6 read, not the candidates' other columns
     # (geometries among them); its answers are joined back by pair, which is one candidate.
@@ -883,6 +963,7 @@ def _decide(
             frame[[*read, *MEASURED_COLUMNS]].reset_index(drop=True),
             min_probability,
             keep_dropped=True,
+            milp_time_limit_s=milp_time_limit_s,
         )
         # Each group's label: its smallest road id, as text, as numbering wants it.
         linked = every["drop_reason"].isna()

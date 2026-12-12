@@ -432,6 +432,96 @@ def footway_class_in_one_row_pairs():
     return pairs
 
 
+def class_beyond_the_pairs():
+    """The review of d08e9f36's class case: ``junction_beyond_the_pairs_pairs`` with S a
+    primary road and T a footway, and a segments table without classes.
+
+    A footway makes no junction, so one call keeps AS. T's class is given only in BT's row,
+    in the next tile: A's tile got T's line from the table but not its class, took it for a
+    street and dropped AS as a ``shifted_junction``. Returns the pairs and the table.
+    """
+    pairs = junction_beyond_the_pairs_pairs()
+    pairs["base_class"] = pairs["base_id"].map({"S": "primary", "T": "footway"})
+    segments = pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
+    return pairs, segments.set_axis(["id", "geometry"], axis=1).reset_index(drop=True)
+
+
+def class_in_a_row_without_a_line_pairs():
+    """The review of d08e9f36's second class case: ``footway_class_in_one_row_pairs`` with
+    both rows on segment S, the second row without S's line and the first without its class.
+    S is a footway (the second row says so), so one call keeps RS; tiles dropped the row
+    that gave the class, with its unreadable line, and called RS a ``sliver``."""
+    pairs = footway_class_in_one_row_pairs()
+    pairs["base_id"] = ["S", "S"]
+    pairs["base_geometry"] = [pairs["base_geometry"].iloc[0], None]
+    pairs["base_class"] = [None, "footway"]
+    return pairs
+
+
+def bowed_chord_pairs():
+    """The review of d08e9f36's placement case: an unpaired segment T from (1.8, 60) to
+    (4.2, 60), two vertices, in the segments table. In UTM zone 31 its straight chord passes
+    607 m north of latitude 60 at 3 degrees east; ``junction_beyond_the_pairs_pairs``' roads
+    A, L and D and segment S are drawn there, S ending 0.4 m from T's chord. One call drops
+    AS as a ``shifted_junction``; tiles placed T by its box in degrees, all at latitude 60,
+    and never gave it to A's tile. Returns the pairs and the segments table.
+    """
+    to_metres = Transformer.from_crs(4326, 32631, always_xy=True)
+    to_degrees = Transformer.from_crs(32631, 4326, always_xy=True)
+    ends = np.array(to_metres.transform([1.8, 4.2], [60.0, 60.0])).T
+    origin = ends.mean(axis=0) - (0.0, 5.2)
+
+    def line(*xy):
+        return LineString(np.column_stack(to_degrees.transform(*(np.array(xy) + origin).T)))
+
+    roads = {
+        "A": line((0, 0), (100, 0)),
+        "L": line((-100, 0), (0, 0)),
+        "D": line((0, -100), (0, 0)),
+    }
+    segments = {"S": line((-94, 4.8), (6, 4.8)), "T": LineString([(1.8, 60.0), (4.2, 60.0)])}
+    rows = [
+        ("A", "S", 0.9, 0.0, 0.06, 0.94, 1.0),
+        ("L", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+        ("D", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+    ]
+    pairs = make_pairs(rows, roads, {"S": segments["S"]})
+    table = pd.DataFrame(
+        {"id": list(segments), "geometry": [shapely.to_wkb(g) for g in segments.values()]}
+    )
+    return pairs, table
+
+
+def carriageways_2_m_apart_pairs():
+    """The review of d08e9f36's rule-4 case: a two-way road R running 1 km north along 3
+    degrees east, centred on the equator, and its carriageways C (north-bound, 2.001 m east
+    at its middle vertex) and D (south-bound, 3 m west). At 2 m or more apart, rule 4 keeps
+    both. An unrelated pair below the floor at 11 degrees east moved one call's zone to 32,
+    where C's offset measured 1.9989 m and only one carriageway was kept; R's tile, in zone
+    31, kept both. Each pair is measured in its road's zone now.
+    """
+    metre = 1 / 111_319.49  # a degree of longitude or latitude at the equator, about
+
+    def line(*xy, east=3.0):
+        return LineString([(east + x * metre, y * metre) for x, y in xy])
+
+    roads = {"R": line((0, -500), (0, 500)), "X": line((0, 0), (100, 0), east=11.0)}
+    segments = {
+        "C": line((0, -500), (2.001, 0), (0, 500)),
+        "D": line((0, 500), (-3, 0), (0, -500)),
+        "Y": line((0, 1), (100, 1), east=11.0),
+    }
+    rows = [
+        ("R", "C", 0.9, 0.0, 1.0, 0.0, 1.0),
+        ("R", "D", 0.8, 0.0, 1.0, 0.0, 1.0),
+        ("X", "Y", 0.1, 0.0, 1.0, 0.0, 1.0),
+    ]
+    pairs = make_pairs(rows, roads, segments)
+    pairs["oneway"] = None
+    pairs["base_oneway"] = ["forward", "forward", None]
+    return pairs
+
+
 # --- Spark -------------------------------------------------------------------------------
 # The Spark tests need the engine's spark extra (pyspark and apache-sedona) and a JDK.
 # Without them they skip; select them with ``-m spark``.

@@ -198,15 +198,27 @@ Things to know:
   scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
-- **One projection per call.** The lines are projected to the UTM zone of the area's middle,
-  because the junction rules compare ends of different lines. UTM stretches lengths away from
-  its central meridian (0.27% at 500 km, 1.2% at 1,000 km), so an area reaching more than
-  1,000 km east or west of it is refused: split it into tiles. Positions along a line
-  (`start`, `end` and the others) are fractions of its length on the WGS84 ellipsoid, not of
-  its projected length, so they come out the same in every projection; since engine 0.6.0.
+- **Each pair is measured in its road's UTM zone.** Rules 2 and 4 work on the lines' shapes,
+  in metres, so each pair is measured with every line projected to the zone of its road's
+  first point, the rule `score_pairs` uses for its own line (`projection.line_utm_zones`).
+  A zone holds its western edge: a road starting at exactly 6 degrees east is in zone 32,
+  and 180 and -180 are both zone 1. Norway's and Svalbard's exceptions aren't made. The
+  projection depends on the pair alone, so any call that has the lines around a pair, one
+  over a whole area or a tile's, measures it alike, and one call may span many zones.
+  UTM stretches lengths away from its central meridian (0.27% at 500 km, 1.2% at
+  1,000 km), so a pair whose road or segment reaches more than 1,000 km east or west of its
+  zone's central meridian is refused, with the line's id and distance. Positions along a
+  line (`start`, `end` and the others) are fractions of its length on the WGS84 ellipsoid,
+  the same in every projection. Both since engine 0.6.0; before, a call projected every
+  line to the zone of the area's middle and refused an area over 1,000 km from it.
 - **One class per id.** A road or segment whose class is given in some rows and missing in
-  others takes the given one, whatever the rows' order; two different classes for one id
-  (after trimming and lower-casing) are a `ValueError`, like two different lines.
+  others takes the given one, whatever the rows' order, a row without a line included; two
+  different classes for one id (after trimming and lower-casing) are a `ValueError`, like
+  two different lines.
+- **Rule 5 has a time limit.** Its integer program stops after `milp_time_limit_s` (600 s
+  by default) on one set of conflicting candidates, and the call raises a `RuntimeError`
+  naming the set's size and one of its roads, rather than return a choice that may not be
+  the best. Pass None for no limit. 1,000 candidates on one stretch of a road took 12 s.
 - **Pass whole networks if you can.** Junctions are found among the lines in the table, so
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more
@@ -272,13 +284,20 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   roads' neighbours, their candidates and junctions, even at the far end of a road that
   runs well into the next tile. Without a `segments` table, the pairs' segments are that
   table (`tiles.inferred_segments`), so a tile also gets a segment whose only pairs are
-  with roads elsewhere. It keeps the rows of the roads it owns, so each input row comes out
-  once.
+  with roads elsewhere. Each network row's class is resolved over every pair (or the whole
+  table) before the rows go to the tiles (`tiles.with_classes`), so a tile knows a
+  segment's class even when only a pair in another tile gives it, and two classes for one
+  id are refused even when the rows giving them never meet. A tile keeps the rows of the
+  roads it owns, so each input row comes out once.
 - **Rule 2 looks no farther than the halo.** It counts two drawings of a junction only up
   to `JUNCTION_GAP_MAX_M` (100 m) apart, so every junction it reads lies within
   `links.RULE_2_REACH_M` (103 m) of a candidate's lines, and a junction there depends only
   on lines within 0.6 m of it. A halo of at least that gives a tile every such line;
-  `halo_m` below it is a `ValueError`.
+  `halo_m` below it is a `ValueError`. Rule 2 reads a line as straight edges between its
+  projected vertices, which can bow out of the line's box in degrees: a 2.4 degree edge at
+  60 degrees north passes 607 m north of it in UTM zone 31. So a line is placed by its box
+  widened by `tiles.chord_pad_m`, a bound on that bow (its docstring derives it; for an edge
+  under 500 m it is a few centimetres).
 - **Rules 4 to 6 run per connected component of candidates.** Candidates join roads to
   segments. A road's choice (rules 4 and 5) can hang on a segment's (rule 6), which hangs on
   another road's, and so on, past any halo: the external review found a link that a tile
@@ -289,11 +308,17 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
   70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
   segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a
-  component of more than 200,000 candidates (`max_component_candidates`) or a road or
-  segment with more than 1,000 (`max_line_candidates`), before any task holds it; pass
-  larger limits, or None, for workers that can hold more. Made-up worst cases: a corridor
-  of 500,000 candidates took 8 s and 600 MB; 1,000 candidates on one stretch of one road
-  took 12 s, and 3,000 took 7 minutes and 3.6 GB (rule 4's integer program).
+  road or segment with more than 1,000 pairs at or above the floor
+  (`max_line_candidates`) before any tile screens them, since rules 3 and 4 compare a
+  line's candidates pair by pair, and a component of more than 200,000 candidates
+  (`max_component_candidates`) before any task holds it; pass larger limits, or None, for
+  workers that can hold more. Made-up worst cases: a corridor of 500,000 candidates took
+  8 s and 600 MB; 1,000 candidates on one stretch of one road took 12 s, and 3,000 took 7
+  minutes and 3.6 GB (rule 4's integer program). Nothing bounds rule 2's junction search
+  over lines stacked on one another without candidates.
+- **Integer ids stay exact.** Spark sends 64-bit integer columns to the tiles' tasks as
+  text, so ids past 2^53 (9007199254740993, say) come back as they went in; pandas would
+  read a column with nulls as floats.
 - **Groups lie within a component**, so they come out as in one call, a group that crosses
   a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
@@ -302,23 +327,28 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   given too: a row goes to every tile whose reach it touches, and a network row also to
   every tile whose pairs name it.
 
-How close it comes: the same links, reasons and groups as one call's, except where a
-rule measures in the call's projection. Each tile projects its lines to its own UTM zone,
-and one call to the zone of the area's middle. Positions along a line are fractions of its
-length on the ellipsoid, the same everywhere, so rules 0, 1, 3, 5 and 6 read the same
-numbers in a tile as in one call. Rule 4's 2 m test of how far a segment is to the side of
-the road works on the projected lines, scaled back by the road's projected over its
-ellipsoid length; what remains is the change in scale along the road, which moves a
-segment near the 2 m limit by under a tenth of a millimetre on a 1 km road. Rule 2 measures between line ends and junctions in the
-projection, with junction points rounded to 0.1 m there: a junction within about 0.1 m of
-one of its limits (0.7 m from a line's end, or as far as the other drawing of the junction)
-can count differently in a tile. On six cities (Helena, Boston's streets and sidewalks,
-Berlin, Toronto and São Paulo: 6.3 million candidate pairs, 415,264 links) every row's
-reason and group was the same as one call's, with tiles of 5 km and of 1 km, before and
-after these fixes; the review's cases are made up, and rare. Keep `halo_m` at least twice
-the distance within which pairs were found (`radius_m` of `find_nearby_pairs`) too:
-another road on one of a tile's segments can lie beside it, outside the boxes of the tile's
-own roads and segments, and rules 0 to 3 need it. The tests check equality on the examples
+How close it comes: the same links, reasons and groups as one call's. Each pair is measured
+in its road's zone from the same lines, junctions and classes as in one call, and rules 4
+to 6 read only those measurements and positions on the ellipsoid, over the same candidates.
+That rests on these conditions, which the tests check but which aren't proofs:
+
+- every line within 103 m of a candidate's lines is in its tile: the halo covers rule 2's
+  reach, and `tiles.chord_pad_m` covers a projected edge's bow under its assumptions (an
+  edge within 2,000 km of its zone's central meridian, latitudes capped at 89.9 degrees);
+- a junction depends only on lines within 0.6 m of it, and the nearest junction to a line's
+  end only on junctions within rule 2's reach;
+- projecting a line to a zone gives the same coordinates in every call, as pyproj does for
+  each point;
+- `halo_m` is at least twice the distance within which pairs were found (`radius_m` of
+  `find_nearby_pairs`; not checked): another road on one of a tile's segments can lie
+  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3 need
+  it.
+
+Rows of one pair tied on probability and on everything rule 1 reads give the same links,
+but which row is kept follows the input order, in a tile as in one call. On six cities
+(Helena, Boston's streets and sidewalks, Berlin, Toronto and São Paulo: 6.3 million
+candidate pairs, 415,264 links) every row's reason and group was the same as one call's,
+with tiles of 5 km and of 1 km; the reviews' cases are made up, and rare. The tests check equality on the examples
 (with tiles of 200 m), on a grid of streets across tile edges, on a long road whose far end
 is in the next tile and on each of the reviews' cases, row for row. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of

@@ -16,7 +16,11 @@ from .helpers import (
     AREAS,
     SPARK,
     antimeridian_pairs,
+    bowed_chord_pairs,
+    carriageways_2_m_apart_pairs,
     chained_short_piece_pairs,
+    class_beyond_the_pairs,
+    class_in_a_row_without_a_line_pairs,
     create_roads,
     derived_junctions,
     example_pairs,
@@ -24,6 +28,8 @@ from .helpers import (
     junction_beyond_the_pairs_pairs,
     long_road_pairs,
     make_grid_pairs,
+    make_pairs,
+    metric_line,
     missing_road_in_another_tile,
     segment_in_two_zones_pairs,
 )
@@ -128,6 +134,50 @@ def test_the_review_of_573s_cases_by_tile(sedona, case):
     _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
 
 
+def test_classes_are_resolved_over_every_tile_by_tile(sedona):
+    """From the review of d08e9f36: A's tile got T's line from the segments table but not
+    its class, and a class given only in a row without a line was lost by the pandas tiles
+    but not by Spark's. Both resolve each network row's class over every pair first."""
+    pairs, segments = class_beyond_the_pairs()
+    table = sedona.createDataFrame(
+        [{"id": i, "geometry": bytearray(g)} for i, g in segments.to_numpy()],
+        "id string, geometry binary",
+    )
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, segments=table, keep_dropped=True
+    )
+    expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
+    _same_links(picked.collect(), expected, True)
+    pairs = class_in_a_row_without_a_line_pairs()
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
+    pairs, _ = class_beyond_the_pairs()
+    clash = pd.concat([pairs, pairs.iloc[[3]].assign(base_class="primary", probability=0.2)])
+    with pytest.raises(ValueError, match="id 'T' has the classes footway, primary"):
+        spark_functions.pick_links_by_tile(_to_spark(sedona, clash), 0.5, segments=table)
+
+
+def test_the_review_of_d08e9f36s_geometry_cases_by_tile(sedona):
+    """A chord that bows 607 m out of its box in degrees, and carriageways measured in a
+    zone their road isn't in: one call's answers by tile too."""
+    pairs, segments = bowed_chord_pairs()
+    table = sedona.createDataFrame(
+        [{"id": i, "geometry": bytearray(g)} for i, g in segments.to_numpy()],
+        "id string, geometry binary",
+    )
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, segments=table, keep_dropped=True
+    )
+    expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
+    assert expected["drop_reason"].iloc[0] == "shifted_junction"
+    _same_links(picked.collect(), expected, True)
+    pairs = carriageways_2_m_apart_pairs()
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    assert expected["drop_reason"].tolist() == [None, None, "below_floor"]
+    _same_links(picked.collect(), expected, True)
+
+
 def test_an_oversized_component_is_refused(sedona, grid_pairs):
     """One task decides each connected component of candidates: a larger one than
     max_component_candidates is refused before any task holds it."""
@@ -136,7 +186,7 @@ def test_an_oversized_component_is_refused(sedona, grid_pairs):
         ValueError, match="one connected component of candidates .* holds 17 candidates"
     ):
         spark_functions.pick_links_by_tile(table, 0.5, max_component_candidates=3)
-    with pytest.raises(ValueError, match="candidates, more than max_line_candidates"):
+    with pytest.raises(ValueError, match="above min_probability, more than max_line_candidates"):
         spark_functions.pick_links_by_tile(table, 0.5, max_line_candidates=1)
     picked = spark_functions.pick_links_by_tile(
         table, 0.5, max_component_candidates=None, max_line_candidates=None
@@ -144,6 +194,27 @@ def test_an_oversized_component_is_refused(sedona, grid_pairs):
     _same_links(picked.collect(), pick_links(grid_pairs, 0.5), False)
     with pytest.raises(ValueError, match="halo_m must be at least"):
         spark_functions.pick_links_by_tile(table, 0.5, halo_m=100.0)
+
+
+def test_a_pile_up_on_one_line_is_refused_before_screening(sedona, monkeypatch):
+    """From the review of d08e9f36: the line check ran on the screened candidates, after
+    rule 3 had compared 10,000 coincident candidates pair by pair. It runs on the pairs
+    above the floor now, before any tile screens them."""
+    road = metric_line((0, 0), (100, 0))
+    segments = {f"S{n:04d}": metric_line((0, 0.5), (100, 0.5)) for n in range(1_001)}
+    rows = [("R", name, 0.9, 0.0, 1.0, 0.0, 1.0) for name in segments]
+    pairs = make_pairs(rows, {"R": road}, segments)
+    table = _to_spark(sedona, pairs)
+    monkeypatch.setattr(spark_functions, "screen_in_tile", lambda *a, **k: pytest.fail("screened"))
+    with pytest.raises(ValueError, match="road 'R' has 1,001 pairs at or above min_probability"):
+        spark_functions.pick_links_by_tile(table, 0.5)
+
+
+def test_rule_5_fails_past_its_time_limit_by_tile(sedona):
+    table = _to_spark(sedona, example_pairs(AREAS[0]))
+    floor = AREAS[0]["min_probability"]
+    with pytest.raises(Exception, match="rule 5 took longer than milp_time_limit_s"):
+        spark_functions.pick_links_by_tile(table, floor, milp_time_limit_s=1e-9).collect()
 
 
 def test_working_columns_are_refused(sedona):
@@ -301,6 +372,32 @@ def test_network_ids_are_made_like_the_pairs_ids(sedona):
         spark_functions.pick_links_by_tile(
             narrow, 0.5, roads=table("id long, geometry binary", int)
         )
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["graphframes", "fallback"])
+def test_integer_ids_past_2_to_the_53_stay_exact(sedona, monkeypatch, fallback):
+    """From the review of #573: the inferred segments, unioned with the pairs, put nulls in
+    the pairs' integer columns, so pandas read them as floats and 9007199254740993 came back
+    as 9007199254740992. Ids, and any other integer column, must come back exactly."""
+    pairs = make_grid_pairs()
+    big = 2**53 + 1
+    roads = {i: big + 2 * n for n, i in enumerate(sorted(set(pairs["id"])))}
+    segments = {i: big + 2 + 2 * n for n, i in enumerate(sorted(set(pairs["base_id"])))}
+    pairs["id"] = pairs["id"].map(roads)
+    pairs["base_id"] = pairs["base_id"].map(segments)
+    pairs["version"] = pairs["id"] + pairs["base_id"]
+    assert 9007199254740993 in set(pairs["id"]) and 9007199254740995 in set(pairs["base_id"])
+    schema = PAIR_SCHEMA.replace("id string, base_id string", "id long, base_id long")
+    table = _to_spark(sedona, pairs, f"{schema}, version long")
+    if fallback:
+        monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
+    rows = spark_functions.pick_links_by_tile(table, 0.5, tile_m=500.0, keep_dropped=True)
+    rows = rows.collect()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    _same_links(rows, expected, keep_dropped=True)
+    assert sorted((r["id"], r["base_id"], r["version"]) for r in rows) == sorted(
+        zip(pairs["id"], pairs["base_id"], pairs["version"], strict=True)
+    )
 
 
 def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):

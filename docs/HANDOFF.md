@@ -122,14 +122,16 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   and the public snapshot S1 isn't usable on its own for a feature recompute.
   [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
   [`RETRAINING.md`](RETRAINING.md), section 5.
-- **Tiled link picking can differ from one call at rule 2's limits.** Since 0.6.0,
-  `pick_links_by_tile` decides the rules that compare candidates over every tile together,
-  gives each tile every road and segment within its halo, and measures positions along
-  lines on the ellipsoid; two reviews' made-up cases now come out as in one call. Rule 2
-  still measures in each tile's own UTM zone, so a junction within about 0.1 m of one of
-  its limits can count differently. On Spark, a connected component of more than 200,000
-  candidates, or a line with more than 1,000, is refused (limits you can raise). Engine
-  README, "Large areas, by tile".
+- **Tiled link picking matches one call under stated conditions, not by proof.** Since
+  0.6.0, `pick_links_by_tile` decides the rules that compare candidates over every tile
+  together, gives each tile every road and segment within its halo (with boxes widened for
+  projected edges, and classes resolved over all pairs), and measures each pair in its
+  road's UTM zone; three reviews' made-up cases now come out as in one call. The
+  conditions (halo at least twice the pairs' radius, edges within 2,000 km of their zone's
+  meridian, and the locality of junctions) are in the engine README, "Large areas, by
+  tile". On Spark, a component of more than 200,000 candidates, or a line with more than
+  1,000 pairs above the floor, is refused (limits you can raise), and rule 5 stops after
+  600 s on one set of conflicts, failing the job.
 - **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster

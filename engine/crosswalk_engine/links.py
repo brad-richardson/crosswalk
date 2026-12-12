@@ -95,7 +95,13 @@ from shapely import LineString
 
 from .contract import ROAD_SUBTYPE
 from .ids import check_one_line_per_id
-from .projection import geodesic_lengths, project_area_to_metres
+from .projection import (
+    MAX_AREA_EASTING_M,
+    _check_lines,
+    geodesic_lengths,
+    line_utm_zones,
+    project_to_zone,
+)
 
 # ``group`` is this many hex digits of a SHA-256 hash of the group's ids. At 64 bits, a
 # billion groups expect fewer than 0.03 pairs sharing an id; at 32 bits it was over 100
@@ -133,6 +139,10 @@ JUNCTION_SNAP_M = 0.6  # line ends this close meet
 # ``RULE_2_REACH_M`` of its candidates' lines finds the junctions one call would: a junction
 # there depends only on the lines within JUNCTION_SNAP_M of it.
 JUNCTION_GAP_MAX_M = 100.0
+# Rule 5 solves an integer program per set of conflicting candidates; past this many
+# seconds (by default) it stops and the call fails, rather than return a choice that may
+# not be the best one.
+MILP_TIME_LIMIT_S = 600.0
 END_TOLERANCE_M = 1.5  # an overlap this close to a line's end reaches it
 
 # Rule 3 when the road's class doesn't say whether it is a street: how much less likely the
@@ -188,6 +198,15 @@ class Network:
     lengths: Sequence[float] | None = None
 
 
+@dataclass(frozen=True)
+class _Frames:
+    """The projections each pair is measured in (``pick_links``): the UTM zone of each
+    pair's road, and the networks projected to each zone."""
+
+    zone: np.ndarray  # one per pair
+    networks: dict[int, tuple[Network, Network]]  # zone -> (roads, segments)
+
+
 def pick_links(
     pairs: pd.DataFrame,
     min_probability: float = 0.5,
@@ -198,15 +217,17 @@ def pick_links(
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
 
-    The lines are projected to one UTM zone for the whole call (see
-    ``projection.project_area_to_metres``), because the rules compare ends of different
-    lines. That limits a call to an area reaching up to 1,000 km either side of the zone's
-    central meridian; split larger ones into tiles. Positions along a line are its fractions
-    of its length on the WGS84 ellipsoid (``projection.geodesic_lengths``), the same in every
-    projection, so that tiles agree on them.
+    Rules 2 and 4 work on the lines' shapes in metres: each pair is measured with the lines
+    projected to the UTM zone of its road's first point (``projection.line_utm_zones``),
+    which depends on the pair alone, so a call over a whole area and one over a tile of it
+    measure a pair alike, and a call may span many zones. A pair whose road or segment
+    reaches more than 1,000 km east or west of that zone's central meridian is refused.
+    Positions along a line are its fractions of its length on the WGS84 ellipsoid
+    (``projection.geodesic_lengths``), the same in every projection.
 
     Junctions (rule 2) are found among the networks' lines. By default those are the lines
     in ``pairs``, so pass every candidate pair of the area, not only the likely ones. A
@@ -235,6 +256,10 @@ def pick_links(
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: Let stacked ways (``physical_conflict``) be linked like
             any other pair, instead of dropping them (rule 0).
+        milp_time_limit_s: The most seconds rule 5 may spend on one set of conflicting
+            candidates (``MILP_TIME_LIMIT_S``, 600, by default); None for no limit. Past it
+            the call raises a RuntimeError naming the set, rather than return a choice that
+            may not be the best.
 
     Returns:
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
@@ -242,20 +267,23 @@ def pick_links(
 
     Raises:
         ValueError: If a column is missing or already taken by the output, a geometry isn't
-            WKB, a coordinate isn't a longitude and latitude in degrees, the area is too
-            wide for one projection, one id has two different lines (in ``pairs``, in a
-            network, or between the two) or two different classes, or ``pairs`` isn't empty
-            but none of its ids is in ``roads`` or ``segments``.
+            WKB, a coordinate isn't a longitude and latitude in degrees, a pair's line
+            reaches over 1,000 km from its zone's central meridian, one id has two
+            different lines (in ``pairs``, in a network, or between the two) or two
+            different classes, or ``pairs`` isn't empty but none of its ids is in ``roads``
+            or ``segments``.
     """
 
-    def pick(usable: pd.DataFrame, road_network: Network, segment_network: Network):
-        return pick_links_in_metres(
+    def pick(usable: pd.DataFrame, road_network: Network, segment_network: Network, frames):
+        return _pick_in_metres(
             usable,
             road_network,
             segment_network,
             min_probability,
-            keep_dropped=keep_dropped,
-            allow_physical_conflict=allow_physical_conflict,
+            keep_dropped,
+            allow_physical_conflict,
+            milp_time_limit_s,
+            frames,
         )
 
     return _in_degrees(
@@ -288,10 +316,10 @@ def screen_links(
     the roads it owns, and the candidates of all tiles are decided together.
     """
 
-    def screen(usable: pd.DataFrame, road_network: Network, segment_network: Network):
+    def screen(usable: pd.DataFrame, road_network: Network, segment_network: Network, frames):
         _check_columns(usable, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
         reasons, candidates, measured = _screen(
-            usable, road_network, segment_network, min_probability, allow_physical_conflict
+            usable, road_network, segment_network, min_probability, allow_physical_conflict, frames
         )
         every = _output(usable, np.empty(0, dtype=int), np.empty(0, dtype=int), [], reasons)
         for name, field in zip(MEASURED_COLUMNS, fields(_Measured), strict=True):
@@ -309,7 +337,11 @@ def screen_links(
 
 
 def decide_links(
-    screened: pd.DataFrame, min_probability: float = 0.5, *, keep_dropped: bool = False
+    screened: pd.DataFrame,
+    min_probability: float = 0.5,
+    *,
+    keep_dropped: bool = False,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """The second half of ``pick_links``: rules 4 to 6 over ``screen_links``' candidates.
 
@@ -320,6 +352,7 @@ def decide_links(
             ``pick_links`` call over all of them would give.
         min_probability: As given to ``screen_links``.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
+        milp_time_limit_s: As for ``pick_links``.
 
     Returns:
         What ``pick_links`` returns for these rows, in their order: the links, or with
@@ -350,6 +383,7 @@ def decide_links(
         measured,
         min_probability,
         "oneway" in screened,
+        milp_time_limit_s,
     )
     linked = candidates[pd.isna(reasons[candidates])]
     order = _in_key_order(linked, segment_ids, road_ids)
@@ -413,27 +447,19 @@ def _in_degrees(
             lines = table_lines
         sides.append(_first_lines(ids, lines, classes))
     given = [(i, t) for i, t in enumerate((road_junctions, segment_junctions)) if t is not None]
-    road_lines, segment_lines, *points = project_area_to_metres(
-        sides[0][1], sides[1][1], points=tuple(_read_points(t["geometry"]) for _, t in given)
+    points = [(side, _check_lines(_read_points(t["geometry"]))) for side, t in given]
+    # Lengths on the ellipsoid, not in a projection: every call (tile) must agree on them.
+    road_network, segment_network = (
+        Network(ids, checked, classes, None, geodesic_lengths(checked))
+        for ids, checked, classes in ((i, _check_lines(lines), c) for i, lines, c in sides)
     )
-    junctions: list[np.ndarray | None] = [None, None]
-    near = _near_area(road_lines, segment_lines)
-    for (side, _), found in zip(given, points, strict=True):
-        xy = shapely.get_coordinates(found[~shapely.is_missing(found)])
-        junctions[side] = xy[near(xy)]
-    # Lengths on the ellipsoid, not in this call's projection: tiles must agree on them.
-    lengths = [
-        np.where(shapely.is_missing(projected), np.nan, geodesic_lengths(side[1]))
-        for side, projected in zip(sides, (road_lines, segment_lines), strict=True)
-    ]
-    road_network = Network(sides[0][0], road_lines, sides[0][2], junctions[0], lengths[0])
-    segment_network = Network(sides[1][0], segment_lines, sides[1][2], junctions[1], lengths[1])
     usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
     # A missing id (None or NaN) names no line. Drop it here: pandas 2's isin matches None
     # to None, and NaN never equals itself in the networks' lookup.
     for column, network in (("id", road_network), ("base_id", segment_network)):
         usable &= pairs[column].notna().to_numpy() & pairs[column].isin(network.ids).to_numpy()
-    picked = in_metres(pairs[usable], road_network, segment_network)
+    frames = _measuring_frames(pairs[usable], road_network, segment_network, points)
+    picked = in_metres(pairs[usable], road_network, segment_network, frames)
     if not keep_dropped:
         return picked
     unusable = pairs[~usable].assign(group=None, component=pd.NA, drop_reason="unusable")
@@ -446,13 +472,72 @@ def _in_degrees(
     return pd.concat([picked, unusable]).iloc[order]
 
 
+def _measuring_frames(
+    pairs: pd.DataFrame,
+    roads: Network,
+    segments: Network,
+    points: list[tuple[int, np.ndarray]],
+) -> _Frames:
+    """Each usable pair's zone, its road's (``projection.line_utm_zones``, as scoring
+    chooses one), and the networks and junction points (``points``: (0 for roads, 1 for
+    segments, longitude/latitude points)) projected to each zone.
+
+    A pair is measured in a projection that depends on its road alone, so every call that
+    has the lines around it, one over a whole area or one of its tiles, measures it alike.
+    Every pair of one road shares the zone, as rules 3 and 4 compare them.
+
+    Raises:
+        ValueError: If a pair's road or segment reaches farther than 1,000 km
+            (``projection.MAX_AREA_EASTING_M``) east or west of its zone's central
+            meridian, where UTM stretches lengths by 1.2%.
+    """
+    road_rows = pd.Series(np.arange(len(roads.ids)), index=pd.Index(roads.ids, dtype=object))
+    segment_rows = pd.Series(
+        np.arange(len(segments.ids)), index=pd.Index(segments.ids, dtype=object)
+    )
+    road_of = road_rows.reindex(pairs["id"].to_numpy(dtype=object)).to_numpy(dtype=int)
+    segment_of = segment_rows.reindex(pairs["base_id"].to_numpy(dtype=object)).to_numpy(dtype=int)
+    zone = line_utm_zones(np.asarray(roads.lines, dtype=object))[road_of]
+    networks = {}
+    for z in np.unique(zone).tolist():
+        projected, reaches = [], []
+        for network in (roads, segments):
+            lines, reach = project_to_zone(np.asarray(network.lines, dtype=object), z)
+            projected.append(lines)
+            reaches.append(reach)
+        here = zone == z
+        for kind, ids, rows, reach in (
+            ("road", roads.ids, road_of[here], reaches[0]),
+            ("segment", segments.ids, segment_of[here], reaches[1]),
+        ):
+            worst = rows[np.argmax(reach[rows])] if len(rows) else None
+            if worst is not None and not reach[worst] <= MAX_AREA_EASTING_M:
+                raise ValueError(
+                    f"{kind} {ids[worst]!r} reaches {reach[worst] / 1000:,.0f} km east or west "
+                    f"of the central meridian of UTM zone {abs(z)}{'S' if z < 0 else 'N'}, "
+                    "where its pairs are measured (their road's first point is in it): more "
+                    "than 1,000 km. Split it into shorter lines"
+                )
+        junctions: list[np.ndarray | None] = [None, None]
+        near = _near_area(*projected)
+        for side, found in points:
+            found, _ = project_to_zone(found, z)
+            xy = shapely.get_coordinates(found[~shapely.is_missing(found)])
+            junctions[side] = xy[near(xy)]
+        networks[z] = tuple(
+            Network(network.ids, lines, network.classes, found, network.lengths)
+            for network, lines, found in zip((roads, segments), projected, junctions, strict=True)
+        )
+    return _Frames(zone, networks)
+
+
 # Junctions farther than this from every line's box can't be the nearest to a line's end.
 JUNCTION_REACH_M = 1_000.0
 
 # How far from a candidate's lines rule 2 can look: junctions up to JUNCTION_GAP_MAX_M from
 # a line end, made by lines within JUNCTION_SNAP_M of them, coordinates rounded to 0.1 m;
-# with 2% to spare, since one call's projection can stretch metres by up to 1.2%
-# (``projection.project_area_to_metres``). A tile's halo must reach this far.
+# with 2% to spare, since a pair's zone stretches metres by up to 1.2% within the 1,000 km
+# its lines may reach (``_measuring_frames``). A tile's halo must reach this far.
 RULE_2_REACH_M = (JUNCTION_GAP_MAX_M + JUNCTION_SNAP_M + 0.1) * 1.02
 
 
@@ -576,6 +661,7 @@ def pick_links_in_metres(
     *,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick links, with the lines already in one metric projection.
 
@@ -588,6 +674,7 @@ def pick_links_in_metres(
         min_probability: The lowest probability a link may have.
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: As for ``pick_links``.
+        milp_time_limit_s: As for ``pick_links``.
 
     Returns:
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
@@ -602,12 +689,38 @@ def pick_links_in_metres(
     """
     _check_columns(pairs, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
     _check_output_columns(pairs, keep_dropped)
+    return _pick_in_metres(
+        pairs,
+        roads,
+        segments,
+        min_probability,
+        keep_dropped,
+        allow_physical_conflict,
+        milp_time_limit_s,
+        None,
+    )
+
+
+def _pick_in_metres(
+    pairs: pd.DataFrame,
+    roads: Network,
+    segments: Network,
+    min_probability: float,
+    keep_dropped: bool,
+    allow_physical_conflict: bool,
+    milp_time_limit_s: float | None,
+    frames: _Frames | None,
+) -> pd.DataFrame:
+    """``pick_links_in_metres``; with ``frames``, ``roads`` and ``segments`` give the ids,
+    classes and lengths, and each pair is measured in its own zone's networks."""
     reasons, candidates, measured = _screen(
-        pairs, roads, segments, min_probability, allow_physical_conflict
+        pairs, roads, segments, min_probability, allow_physical_conflict, frames
     )
     road_ids = pairs["id"].to_numpy(dtype=object)[candidates]
     segment_ids = pairs["base_id"].to_numpy(dtype=object)[candidates]
-    decided = _decide(segment_ids, road_ids, measured, min_probability, "oneway" in pairs)
+    decided = _decide(
+        segment_ids, road_ids, measured, min_probability, "oneway" in pairs, milp_time_limit_s
+    )
     reasons[candidates] = decided
     linked = pd.isna(decided)
     components = _components(segment_ids[linked], road_ids[linked])
@@ -652,12 +765,16 @@ def _screen(
     segments: Network,
     min_probability: float,
     allow_physical_conflict: bool,
+    frames: _Frames | None = None,
 ) -> tuple[np.ndarray, np.ndarray, _Measured]:
     """Rules 0 to 3: why each row isn't a candidate (None if it is), the candidates'
     positions, sorted by segment id then road id as text, and what rules 4 to 6 read of them.
 
     Each of these rules reads one pair, or the pairs of one road, and the lines and junctions
     around it; rules 4 to 6 compare candidates that share a road or a segment (``_decide``).
+    Only ``_compare_lines`` and rule 2 work on the lines' shapes: with ``frames`` each pair
+    does in its own zone's networks; the rest reads lengths, positions and classes, which
+    ``roads`` and ``segments`` give.
     """
     probability = _numbers(pairs, "probability")
     road_ids = pairs["id"].to_numpy(dtype=object)
@@ -697,26 +814,39 @@ def _screen(
     if len(candidates) == 0:
         none = np.empty(0)
         return reasons, candidates, _Measured(*[none] * len(fields(_Measured)))
-    segment = _make_side(
-        segment_lines,
-        segment_lines.find(segment_ids[candidates]),
-        segment_span[candidates],
-        segment_travel[candidates],
-    )
-    road = _make_side(
-        road_lines,
-        road_lines.find(road_ids[candidates]),
-        road_span[candidates],
-        road_travel[candidates],
-    )
-    same_way, left = _compare_lines(segment, road)
-    shifted = _find_shifted_junctions(
-        segment,
-        road,
-        same_way,
-        segment_junctions=segments.junctions,
-        road_junctions=roads.junctions,
-    )
+
+    def sides(segment_lines: _Lines, road_lines: _Lines, at: np.ndarray) -> tuple[_Side, _Side]:
+        rows = candidates[at]
+        return (
+            _make_side(
+                segment_lines,
+                segment_lines.find(segment_ids[rows]),
+                segment_span[rows],
+                segment_travel[rows],
+            ),
+            _make_side(
+                road_lines, road_lines.find(road_ids[rows]), road_span[rows], road_travel[rows]
+            ),
+        )
+
+    segment, road = sides(segment_lines, road_lines, np.arange(len(candidates)))
+    if frames is None:
+        groups = [(np.arange(len(candidates)), roads, segments)]
+    else:
+        zone = frames.zone[candidates]
+        groups = [(np.flatnonzero(zone == z), *frames.networks[z]) for z in np.unique(zone)]
+    same_way = np.zeros(len(candidates), dtype=bool)
+    left = np.full(len(candidates), np.nan)
+    shifted = np.zeros(len(candidates), dtype=bool)
+    for at, zone_roads, zone_segments in groups:
+        here = sides(_Lines.build(zone_segments), _Lines.build(zone_roads), at)
+        same_way[at], left[at] = _compare_lines(*here)
+        shifted[at] = _find_shifted_junctions(
+            *here,
+            same_way[at],
+            segment_junctions=zone_segments.junctions,
+            road_junctions=zone_roads.junctions,
+        )
     reasons[candidates[shifted]] = "shifted_junction"
     confidence = probability[candidates]
     unshifted = np.flatnonzero(~shifted)
@@ -752,6 +882,7 @@ def _decide(
     measured: _Measured,
     min_probability: float,
     road_oneway_known: bool,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> np.ndarray:
     """Rules 4 to 6 over candidates in key order (``_in_key_order``): None for each link,
     else ``conflict`` or ``short_piece``.
@@ -775,7 +906,9 @@ def _decide(
     metres = np.minimum(segment.overlap, road.overlap).clip(0.5)
     weight = metres * (measured.confidence - min_probability + 1e-6)
     conflicts = _find_conflicts(segment, road, measured.same_way, measured.left, road_oneway_known)
-    chosen, short = _choose_without_short_pieces(weight, conflicts, _find_short_pieces(segment))
+    chosen, short = _choose_without_short_pieces(
+        weight, conflicts, _find_short_pieces(segment), road_ids, milp_time_limit_s
+    )
     reasons[~chosen] = "conflict"
     reasons[short] = "short_piece"
     return reasons
@@ -1200,8 +1333,19 @@ def _find_short_pieces(segment: _Side) -> np.ndarray:
     return pairs[np.argsort(-segment.overlap[pairs[:, 1]], kind="stable")]
 
 
-def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
-    """Rule 5: return the conflict-free set with the largest total weight."""
+def _choose(
+    weight: np.ndarray,
+    conflicts: np.ndarray,
+    road_ids: np.ndarray,
+    time_limit_s: float | None = MILP_TIME_LIMIT_S,
+) -> np.ndarray:
+    """Rule 5: return the conflict-free set with the largest total weight.
+
+    Raises:
+        RuntimeError: If one set of conflicting candidates takes longer than
+            ``time_limit_s`` (None for no limit), naming the set by its smallest road id.
+    """
+    options = {} if time_limit_s is None else {"time_limit": time_limit_s}
     chosen = np.ones(len(weight), dtype=bool)
     if len(conflicts) == 0:
         return chosen
@@ -1218,7 +1362,15 @@ def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
             constraints=LinearConstraint(at_most_one, -np.inf, 1),
             integrality=np.ones(len(nodes)),
             bounds=Bounds(0, 1),
+            options=options,
         )
+        if solution.status == 1:  # the time limit
+            road = min(map(str, road_ids[nodes]))
+            raise RuntimeError(
+                f"rule 5 took longer than milp_time_limit_s ({time_limit_s:g} s) to choose "
+                f"among {len(nodes):,} conflicting candidates, {len(pairs):,} conflicts (road "
+                f"{road!r} is one of them): raise the limit, or pass None for none"
+            )
         if solution.x is None:
             raise RuntimeError(f"Link picking failed for {len(nodes)} links: {solution.message}")
         chosen[nodes] = solution.x > 0.5
@@ -1226,7 +1378,11 @@ def _choose(weight: np.ndarray, conflicts: np.ndarray) -> np.ndarray:
 
 
 def _choose_without_short_pieces(
-    weight: np.ndarray, conflicts: np.ndarray, short_pieces: np.ndarray
+    weight: np.ndarray,
+    conflicts: np.ndarray,
+    short_pieces: np.ndarray,
+    road_ids: np.ndarray,
+    time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Choose links, drop short pieces that a chosen longer link covers, and repeat.
 
@@ -1234,7 +1390,8 @@ def _choose_without_short_pieces(
     """
     dropped = np.zeros(len(weight), dtype=bool)
     while True:
-        chosen = _choose(weight, conflicts[~dropped[conflicts].any(axis=1)]) & ~dropped
+        remaining = conflicts[~dropped[conflicts].any(axis=1)]
+        chosen = _choose(weight, remaining, road_ids, time_limit_s) & ~dropped
         before = dropped.sum()
         for short, longer in short_pieces[chosen[short_pieces].all(axis=1)]:
             if not dropped[longer]:

@@ -49,18 +49,53 @@ def project_pairs_to_metres(
         ValueError: If any coordinate isn't a longitude and latitude in degrees.
     """
     ref_lines, target_lines = _check_lines(ref_lines), _check_lines(target_lines)
-    start = shapely.get_point(ref_lines, 0)
-    longitude, latitude = shapely.get_x(start), shapely.get_y(start)
     ref_projected, target_projected = np.full((2, len(ref_lines)), None, dtype=object)
-
-    usable = np.isfinite(longitude) & np.isfinite(latitude)
-    zones = np.zeros(len(ref_lines), dtype=int)
-    zones[usable] = _utm_zones(longitude[usable], latitude[usable])
-    for zone in np.unique(zones[usable]):
+    zones = line_utm_zones(ref_lines)
+    for zone in np.unique(zones[zones != 0]):
         rows = np.flatnonzero(zones == zone)
         ref_projected[rows] = _project(ref_lines[rows], int(zone))
         target_projected[rows] = _project(target_lines[rows], int(zone))
     return ref_projected, target_projected
+
+
+def line_utm_zones(lines: np.ndarray) -> np.ndarray:
+    """The UTM zone of each longitude/latitude line's first point: negative in the southern
+    hemisphere (EPSG 32600 + zone, or 32700 - zone), 0 for a missing or broken line.
+
+    ``project_pairs_to_metres`` projects each pair to its reference line's zone, and link
+    picking measures each pair in its road's (``links.pick_links``). Zones are 6 degrees of
+    longitude from -180, each holding its western edge: a point at 6 degrees east is in zone
+    32, and both -180 and 180 are in zone 1. The equator is in the north. Norway's and
+    Svalbard's exceptions aren't made.
+    """
+    lines = np.asarray(lines, dtype=object)
+    start = shapely.get_point(lines, 0)
+    longitude, latitude = shapely.get_x(start), shapely.get_y(start)
+    usable = np.isfinite(longitude) & np.isfinite(latitude)
+    zones = np.zeros(len(lines), dtype=int)
+    zones[usable] = _utm_zones(longitude[usable], latitude[usable])
+    return zones
+
+
+def project_to_zone(lines: np.ndarray, zone: int) -> tuple[np.ndarray, np.ndarray]:
+    """Longitude/latitude geometries in one UTM zone (``line_utm_zones``' numbering), and
+    each one's farthest distance east or west of the zone's central meridian, in metres.
+
+    Geometries that come out with an infinite or NaN coordinate (far round the globe) come
+    out as None, with an infinite distance; missing ones as None, with NaN.
+    """
+    lines = _check_lines(np.asarray(lines, dtype=object))
+    projected = _project(lines, zone)
+    xy, at = shapely.get_coordinates(projected, return_index=True)
+    reach = np.full(len(lines), np.nan)
+    if len(at):
+        finite = np.isfinite(xy).all(axis=1)
+        easting = np.where(finite, np.abs(xy[:, 0] - UTM_FALSE_EASTING_M), np.inf)
+        reach[np.unique(at)] = 0.0
+        np.fmax.at(reach, at, easting)
+    projected = projected.copy()
+    projected[~np.isfinite(reach)] = None
+    return projected, reach
 
 
 def project_area_to_metres(

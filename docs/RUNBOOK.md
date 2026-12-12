@@ -15,9 +15,11 @@ column; its small-stage rerun checked the output, not the timing, and the change
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
 hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
-tile, then rules 4 to 6 per connected component of candidates, one task each. It refuses a
-component of more than 200,000 candidates, or a road or segment with more than 1,000
-(`max_component_candidates`, `max_line_candidates`), and a `halo_m` under 103 m. None of
+tile, then rules 4 to 6 per connected component of candidates, one task each, and measures
+each pair in its road's UTM zone. It refuses a road or segment with more than 1,000 pairs
+above the floor, before screening, and a component of more than 200,000 candidates
+(`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
+stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the job. None of
 these was rehearsed at scale.
 The model and feature version are the same as at the rehearsal.
 
@@ -313,7 +315,7 @@ a cluster's executors.
 Bad rows were put next to good ones, in pandas (`score_pairs`, `pick_links`) and through the
 whole Spark pipeline (`failure_modes.py`). Each gives an error naming the problem, an unscored row,
 or no pair; none links silently. Two still fail the whole Spark job: truncated WKB (in
-Sedona, before the engine) and a line too wide to project (under "Other limits"). A road
+Sedona, before the engine) and a line too long to project (under "Other limits"). A road
 with a NaN coordinate failed it too, before the rehearsal's fix.
 
 | Bad input | `score_pairs` / `pick_links` | Spark pipeline |
@@ -347,8 +349,9 @@ size and one from bad input, and a cost problem:
 
 Other limits:
 
-- **A line reaching more than about 1,000 km east or west of its tile's UTM zone** can't be
-  projected for link picking: its tile raises "the area is too wide for one projection",
+- **A line reaching more than 1,000 km east or west of its pair's UTM zone** (the zone of
+  the pair's road's first point) can't be measured for link picking: the task raises "road
+  (or segment) ... reaches ... km east or west of the central meridian of UTM zone ...",
   which fails the job. The widest Overture road segments of 2026-07-22.0 (540–600 km across,
   in Antarctica and Australia) passed. OSM ways can be longer than segments: split any way
   over 1,000 km before the run.
