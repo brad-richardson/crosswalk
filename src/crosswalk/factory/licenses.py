@@ -11,6 +11,9 @@ Policy (the publisher never guesses a license):
 * ``status = "approved"`` — publishable; requires ``license`` + ``attribution``.
 * ``status = "pending_review"`` — EXCLUDED (excluded-pending-review) until a human
   verifies the source terms and flips it to ``approved``.
+* ``status = "excluded"`` — EXCLUDED for good: the licence doesn't allow
+  redistribution, and the dataset was removed from the repo (``removed_on``,
+  ``removal_reason``).
 * no registry entry — treated as ``pending_review`` (excluded).
 
 Geometry-bearing artifacts (currently target snapshots) are a materially
@@ -87,6 +90,14 @@ class LicenseRegistry:
         """The global Overture attribution block (applies to every published table)."""
         return dict(self._overture)
 
+    def excluded_datasets(self) -> frozenset[str]:
+        """Datasets with ``status = "excluded"``: removed from the repo for licence reasons."""
+        return frozenset(
+            name
+            for name, entry in self._datasets.items()
+            if str((entry or {}).get("status", "")).lower() == "excluded"
+        )
+
     def display_name(self, dataset: str) -> str | None:
         """Best-effort human display name for ``dataset`` from its registry entry.
 
@@ -122,12 +133,16 @@ class LicenseRegistry:
         note = entry.get("note")
         geometry_note = entry.get("geometry_note")
         if status != "approved":
+            if status == "excluded":
+                reason = "license status 'excluded' (licence doesn't allow redistribution)"
+            else:
+                reason = f"license status '{status}' (excluded-pending-review)"
             return LicenseDecision(
                 dataset=dataset,
                 approved=False,
                 source_url=source_url,
-                note=note,
-                reason=f"license status '{status}' (excluded-pending-review)",
+                note=entry.get("removal_reason") or note,
+                reason=reason,
                 geometry_note=geometry_note,
                 geometry_reason="bridge license is not approved (excluded-geometry)",
             )

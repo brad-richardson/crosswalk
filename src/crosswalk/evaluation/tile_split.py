@@ -54,8 +54,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-#: Bump with any change to how a pair gets its tile or a tile its side.
-TEST_SPLIT_VERSION = "tiles-z14-v1"
+#: Bump with any change to how a pair gets its tile or a tile its side, or to the labelled
+#: datasets the pin covers. ``tiles-z14-v2`` (2026-12-12) is ``tiles-z14-v1`` without Tokyo
+#: and Mumbai, removed from the repo for licence reasons: every other tile keeps its side.
+TEST_SPLIT_VERSION = "tiles-z14-v2"
 #: Slippy-map zoom of a tile.
 TILE_ZOOM = 14
 #: Share of tiles (by hash) in the test set: a tile is a test tile when its hash fraction is
@@ -64,12 +66,13 @@ TEST_FRACTION = 0.18
 #: Salt of the tile hash. Fixed with the version; never tuned.
 TILE_SALT = "crosswalk-test-split-2026-12-12"
 
-#: What ``tiles-z14-v1`` drew on 2026-12-12, by digest (``tests/unit/tile_split_pin.json`` has
-#: the inputs): the city of every labelled dataset, and the test tiles among every tile then
-#: holding a stored target line. A change to ``regions.toml`` or to the draw that changes
-#: either is a new split: bump :data:`TEST_SPLIT_VERSION` and pin it afresh.
-PINNED_CITY_MAP_SHA256 = "7bbce409883a9ffea98a7cee6cc575fed97b2e7809746f6d1f11d5bd6e0c3237"
-PINNED_TEST_TILES_SHA256 = "540466cebf27856561db56300069dbb7285a61531a85f0b6cdbd2c3d537ead43"
+#: What the split drew on 2026-12-12, by digest (``tests/unit/tile_split_pin.json`` has the
+#: inputs): the city of every labelled dataset, and the test tiles among every tile then
+#: holding a stored target line, less the two datasets removed that day. A change to
+#: ``regions.toml`` or to the draw that changes either is a new split: bump
+#: :data:`TEST_SPLIT_VERSION` and pin it afresh.
+PINNED_CITY_MAP_SHA256 = "003691a13327b9da7d10cf21430868e4b5d6621df8b6226fd2493f84204b9e09"
+PINNED_TEST_TILES_SHA256 = "10288968bf3b6c369683459d82732b256e33c4505bf1e1289cedb255b969eaec"
 
 _MAX_LAT = 85.05112878
 

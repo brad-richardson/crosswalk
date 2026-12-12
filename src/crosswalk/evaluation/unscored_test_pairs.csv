@@ -15,9 +15,6 @@ db835691c12c,hk_hongkong_roads,275c1a5c-4b64-4e54-90ed-0f82f223e1f1,hk_hongkong_
 1438e2dac8cc,hk_hongkong_roads,f0e47681-9281-4116-b934-378a7b278b26,hk_hongkong_261703_88411cb345,labels/corrections/2026-12-10_wide_batch.csv,changed,selected for correction by model or rule
 09aebf807b2c,hk_hongkong_roads,27966d26-62f6-42c4-8158-55f59cc22730,hk_hongkong_94862_88411ca211,labels/corrections/2026-12-10_wide_individual.csv,changed,selected for correction by model or rule
 976c187405c2,hk_hongkong_roads,e532de9c-2b29-42db-b8a8-b3985b0e7260,hk_hongkong_96892_88411cb895,labels/corrections/2026-12-10_audit.csv,changed,selected for correction by model or rule
-cd9a09b69737,in_mumbai_streets,41d414fb-ae63-4ab3-9c42-aebc745bc822,mum_street_11567_88608b46a9,labels/corrections/2026-12-10_wide_individual.csv,changed,selected for correction by model or rule
-4012f8f031c8,in_mumbai_streets,98f50a10-04cb-448c-b1de-6517c488d70c,mum_street_20410_88608b4611,labels/corrections/2026-12-10_wide_batch.csv,changed,selected for correction by model or rule
-313567bcac6f,in_mumbai_streets,ed2d6112-10ec-483f-828c-2b2ce1a69063,mum_street_21173_88608b0921,labels/corrections/2026-12-10_wide_individual.csv,changed,selected for correction by model or rule
 561143050d1f,nl_amsterdam_roads,016f0a81-7448-4153-a861-52bae245e7cf,ams_road_229369075.0_8819695325,labels/corrections/2026-12-10_wide_individual.csv,changed,selected for correction by model or rule
 a20b38dad2eb,nl_amsterdam_roads,0fe7fed5-d9bb-47d1-b727-8df624f678ac,ams_road_245379022.0_881969c98b,labels/corrections/2026-12-07_short_overlap.csv,changed,selected for correction by model or rule
 adede9c8b6a1,nl_amsterdam_roads,f1142a8c-fab3-4ff6-a7de-75daedd7fe73,ams_road_600478383.0_881969c9ab,labels/corrections/2026-12-10_wide_individual_confirmed.csv,confirmed,selected for correction by model or rule

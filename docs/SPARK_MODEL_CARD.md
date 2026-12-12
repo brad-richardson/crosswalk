@@ -20,7 +20,10 @@ from 34 datasets (the feature-study holdout's 9 datasets included, after the rep
 was measured; `jp_sapporo_roads` excluded, as it was reserved then. It joined development on
 2026-12-12, and this model trained on what are now the test tiles: see "Limitations"), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
-physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
+physical-feature study (`labels/auto/osm_physical`). The human labels include 161 from Tokyo
+(`jp_tokyo_emergency_roads`) and 159 from Mumbai (`in_mumbai_streets`), whose labels and
+features were removed from the repo on 2026-12-12 for licence reasons (see "Limitations").
+Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on
 half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human (city)
 rows have no physical values, even for datasets whose YAML maps bridge, tunnel or level
@@ -447,6 +450,13 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
 
 ## Known Limitations
 
+- **v1.0 can't be retrained exactly from the public repo.** It trained on Tokyo's and
+  Mumbai's labels, which were removed from the repo on 2026-12-12 because their licences
+  don't allow redistribution (Tokyo: non-commercial only, no redistribution of copies;
+  Mumbai: no licence). Only the current tree changed: the old files remain in git history
+  and in GitHub's LFS storage. The model itself holds no source content and still ships. v1.1 retrains without them, and its development
+  baseline is measured without them (RETRAINING.md, section 2).
+
 - **v1.0 (frozen 2026-12-11) and its test-set read.** The one-time read of the feature-study
   holdout was CONDITIONAL: macro precision 0.913 (90% lower bound 0.882), recall 0.773, MCC 0.584
   ([registration](V1_HOLDOUT_REGISTRATION.md),
@@ -468,8 +478,9 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   in-region, without the 50 scored pairs the December audits reviewed, and optimistic: this
   model's features, parameters and calibration were chosen with those pairs in
   development). Test results are read pooled and by region, never by dataset. The
-  development baseline, out of region with the test tiles left out: 210 / 262 / 0.893 on
-  4,037 labels ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
+  development baseline, out of region with the test tiles left out: 187 / 288 / 0.880 on
+  3,761 labels since Tokyo and Mumbai were removed (210 / 262 / 0.893 on 4,037 with them;
+  [research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
   [roadmap](ROADMAP.md#decisions-log), 2026-12-12). Label audits that pick pairs by model
   score or disagreement never touch the test tiles.
 - **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there as read, and 0.65
