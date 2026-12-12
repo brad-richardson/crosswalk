@@ -22,7 +22,7 @@ worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decisio
 
 | Input | Where | Notes |
 |---|---|---|
-| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the holdout and reserved datasets by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
+| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the reserved datasets, and any current holdout (none since 2026-12-11), by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
 | Their features | `labels/features` | Parquet in Git LFS, like `labels/data` and the OSM rows. At the current `FEATURE_VERSION`, computed from snapshot S1 |
 | Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | Training rows of the engine model only ([README](../labels/auto/osm_physical/README.md)) |
 | Canary cases | `tests/critical/` | Stored geometry; never used for training or tuning |
@@ -59,7 +59,10 @@ the full order. In short:
 ## 2. Measure on development labels
 
 ```bash
-# The headline: leave one region out, the engine's 38 features, scores averaged over seeds
+# The development baseline: leave one region out, the engine's 38 features, seed 42
+uv run crosswalk eval --scheme loro --feature-set spark --seed 42
+
+# Scores averaged over seeds (--seed is the first one, 0 when not given)
 uv run crosswalk eval --scheme loro --feature-set spark --seeds 3
 uv run crosswalk eval --scheme locity --feature-set spark --seeds 3
 
@@ -70,6 +73,10 @@ uv run crosswalk export-spark-model          # writes data/models/export/
 - `--feature-set spark` fits each fold with the shipped recipe: `SPARK_PORTABLE_XGB_PARAMS`,
   human labels plus the OSM rows of other regions, raw scores at 0.5. It writes
   `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
+- **The baseline to beat** is v1.0's recipe on today's development labels, recorded in the
+  [roadmap](ROADMAP.md)'s decisions log (2026-12-11): the first command above gives 247 wrong,
+  287 missed, F1 0.9010 on 4,975 human labels. Development numbers from before 2026-12-11 left
+  out the 9 datasets of the v1.0 holdout, so they don't compare with it.
 - Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
   no-match F1 too.
 - Compare runs only on one label set and split manifest (`labels_sha256` and
@@ -89,9 +96,15 @@ DEVELOPMENT.md ("Train and evaluate") has the harness's other schemes and the ho
 
 ## 3. The development twin
 
-The shipped model is refit on every label but the reserved datasets, holdout included, so no
-held-out label can judge it. The **development twin** is the shipped recipe with the holdout
-left out: the model a test-set read scores.
+The shipped model is refit on every label but the reserved datasets, any current holdout
+included, so no held-out label can judge it. The **development twin** is the shipped recipe
+with the test set left out: the model a test-set read scores. With no current holdout (since
+2026-12-11), the twin and the shipped recipe train on the same labels. For the next read,
+its test set is promoted into `HOLDOUT_REGIONS` first ([DEVELOPMENT.md](DEVELOPMENT.md), "Train
+and evaluate").
+
+`dev_reference.py` rebuilds v1.0's twin: it loads labels inside `holdout.v1_read_holdout()`,
+which makes the v1.0 holdout current again, so the pinned hashes still reproduce.
 
 ```bash
 uv run python research/v1_gate_2026-12/dev_reference.py twin OUT        # model.json, manifest.json
@@ -101,13 +114,14 @@ uv run python research/v1_gate_2026-12/dev_reference.py summarize OUT JSON
 ```
 
 - `crosswalk export-spark-model` without `--ship` is **not** the twin: it keeps the 80%
-  reporting model. The twin needs `refit_full=True` with `exclude_holdout=True`, which no CLI
-  command offers.
+  reporting model. The twin needs `refit_full=True` with `exclude_holdout=True` while the test
+  set is the current holdout, which no CLI command offers.
 - It uses seed 42, the seed `--ship` uses. The registration records byte-identical fits
   with 1, 3 and 4 threads.
 - v1.0's twin is pinned by hash in [`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md),
   section 1, with its development numbers in the appendix (for example `eval --scheme loro
-  --feature-set spark --seeds 5`: macro precision 0.874, recall 0.869, MCC 0.732).
+  --feature-set spark --seeds 5`: macro precision 0.874, recall 0.869, MCC 0.732). Those
+  numbers leave out the v1.0 holdout's 9 datasets.
 
 ## 4. The checks that judged v1.0
 
@@ -117,7 +131,7 @@ flagged `physical_conflict` counts as no match.
 
 | Check | What it counts | How | v1.0 |
 |---|---|---|---|
-| City labels | Wrong and missed matches on human labels, each region scored by a model trained without it | `eval --scheme loro --feature-set spark`, or `ship_readout.py` | 176.8 wrong, 182.4 missed |
+| City labels | Wrong and missed matches on human labels, each region scored by a model trained without it, the v1.0 holdout left out | `ship_readout.py`; today `eval --scheme loro --feature-set spark` (section 2) | 176.8 wrong, 182.4 missed |
 | OSM drift | Wrong and missed matches on OSM ways edited since the Overture release | `research/physical_osm_2026-12/ship_readout.py` | 114.0 wrong, 161.6 missed |
 | Ref chains | Wrong matches on chains of OSM members | `ship_readout.py` | 36.6 wrong |
 | Source-linked pairs | Wrong matches on unchanged OSM ways, and the stacked ones among them | `ship_readout.py` | 315.8 wrong (0 stacked), 14.6 missed |
@@ -128,7 +142,9 @@ flagged `physical_conflict` counts as no match.
   --feature-set spark` trains a fold, and scores every set at raw 0.5. It averages seeds 0, 1
   and 2 (`SEEDS`); for single-seed fits, change `SEEDS`. Usage:
   `ship_readout.py <data dir of run_all.sh> <out json> [workers]`. It imports a sibling module,
-  so run it with `PYTHONPATH=research/physical_osm_2026-12`.
+  so run it with `PYTHONPATH=research/physical_osm_2026-12`. It loads labels inside
+  `v1_read_holdout()`, so it still leaves the v1.0 holdout's datasets out, as its committed
+  results did.
 - The canary test and the stitch gate read the model in `engine/crosswalk_engine/_model/`. To
   judge a candidate, copy its `model.json` and `manifest.json` there as `spark_model.json` and
   `spark_manifest.json` in a scratch branch; don't commit them without approval. The canaries
@@ -136,9 +152,11 @@ flagged `physical_conflict` counts as no match.
 - Earlier refits and their numbers: [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md), "Gates at the
   2026-12-10 reship" and the refit notes under it.
 - **A test-set read** came last: one read of the feature-study holdout with the twin, against
-  a bar agreed beforehand (V1_HOLDOUT_REGISTRATION.md). It came back CONDITIONAL. That holdout
-  is spent and can't judge another candidate without bias. A new test set hasn't been chosen;
-  `RESERVED_HOLDOUT_DATASETS` holds what has been set aside for it.
+  a bar agreed beforehand (V1_HOLDOUT_REGISTRATION.md). It came back CONDITIONAL. That read
+  spent the holdout, and its 9 datasets rejoined development on 2026-12-11. The next test set
+  is the reserved dataset in `RESERVED_HOLDOUT_DATASETS`, which stays out of every path and
+  needs more blind labels before its read. Its minimum size isn't decided
+  ([DEVELOPMENT.md](DEVELOPMENT.md), "The next holdout is reserved").
 
 ## 5. What runs from the repo alone
 
