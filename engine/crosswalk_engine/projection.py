@@ -191,3 +191,163 @@ def _get_transformer(zone: int) -> Transformer:
     """Return the transformer for a UTM zone, negative in the southern hemisphere."""
     epsg = 32600 + zone if zone > 0 else 32700 - zone
     return Transformer.from_crs(4326, epsg, always_xy=True)
+
+
+# Metres in a degree of latitude, rounded down (110,574 m at the equator), so that a widening
+# in degrees made with it is generous.
+_HALO_M_PER_DEGREE = 110_500.0
+# For chord_pad_m: the smallest radius of curvature of the WGS84 ellipsoid (the meridian's,
+# at the equator, 6,335 km) and the largest (6,400 km at the poles), rounded outwards; and
+# the most a UTM zone (k0 = 0.9996) stretches metres within 2,000 km of its central meridian
+# (5%, here 20%).
+_RADIUS_MIN_M = 6_300_000.0
+_RADIUS_MAX_M = 6_400_000.0
+_SCALE_MAX = 1.2
+
+
+def chord_pad_m(lines: np.ndarray) -> np.ndarray:
+    """How far, in metres, a line projected to UTM can stray from its box in degrees: 0 for
+    a point or polygon, and for a line a bound over its edges.
+
+    Rule 2 finds junctions on straight lines between a line's vertices projected to a UTM
+    zone (``links.pick_links``). A line's box in degrees holds its edges drawn straight in
+    degrees, but not their projected chords: a 2.4 degree edge at 60 degrees north bows
+    607 m north of its box in UTM zone 31. Take one edge, S, straight in longitude and
+    latitude, and its image in the zone, a curve of length L from one end of the chord to
+    the other. Every point of the chord lies within the pad of a point of the image, so of
+    a point of S, which is in the box:
+
+    - L is at most ``_SCALE_MAX`` times S's length, which is at most ``_RADIUS_MAX_M`` times
+      sqrt(dlat^2 + cos^2(lat0) dlon^2) in radians, lat0 the edge's lowest latitude (0 if
+      it crosses the equator).
+    - The image curves by at most kappa = (1.1 tan(lat) + 1) / (0.9996 R), lat the edge's
+      highest latitude and R at least ``_RADIUS_MIN_M``. S, with heading a, turns away from
+      a geodesic by its geodesic curvature (sin a)(1 + cos^2 a) tan(lat) / R, at most 1.09
+      tan(lat) / R; a conformal projection with scale k (at least 0.9996) bends an image by
+      the gradient of ln k across it, for transverse Mercator about |x| / R^2, under 1 / R
+      within 2,000 km of the central meridian (x is the distance from it).
+    - A curve of length L that curves by at most kappa stays within kappa L^2 / 8 of its
+      chord, and passes each point of the chord that close. Measure the curve's offset from
+      the chord, f(s), at arc length s: f is 0 at both ends and |f''| is at most kappa, so
+      |f(s)| is at most kappa s (L - s) / 2, at most kappa L^2 / 8. The curve's position
+      along the chord runs from one end to the other, so it passes every point of the chord.
+    - Whatever the curvature, every point of the chord is within L / 2 of one of its ends,
+      which are on the image.
+
+    The pad is the smaller of kappa L^2 / 4 (twice the bound, to spare) and L / 2, the
+    largest over the line's edges, in projected metres, more than the ground metres they
+    stand for. Near the poles, where tan(lat) grows without bound, it is L / 2. Assumption:
+    the edge lies within 2,000 km of the zone's central meridian (``links.pick_links``
+    projects to a zone only the lines near the pairs it measures there, which lie within
+    1,000 km). The tests check it on random edges up to 200 km long up to 85 degrees from
+    the equator, and up to 5 km long from 89.9 to 89.999 degrees.
+    """
+    lines = np.asarray(lines, dtype=object)
+    pad = np.zeros(len(lines))
+    is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
+    xy, at = shapely.get_coordinates(lines[is_line], return_index=True)
+    edge = np.flatnonzero(at[1:] == at[:-1])
+    if not len(edge):
+        return pad
+    lon0, lat0 = xy[edge].T
+    lon1, lat1 = xy[edge + 1].T
+    high = np.minimum(np.maximum(np.abs(lat0), np.abs(lat1)), 90.0)
+    low = np.where(lat0 * lat1 <= 0, 0.0, np.minimum(np.abs(lat0), np.abs(lat1)))
+    dlat, dlon = np.radians(lat1 - lat0), np.radians(lon1 - lon0)
+    image = _SCALE_MAX * _RADIUS_MAX_M * np.hypot(dlat, np.cos(np.radians(low)) * dlon)
+    kappa = (1.1 * np.tan(np.radians(high)) + 1) / (0.9996 * _RADIUS_MIN_M)
+    bound = np.minimum(kappa * image**2 / 4, image / 2)
+    found = np.zeros(int(is_line.sum()))
+    np.maximum.at(found, at[edge], bound)
+    pad[is_line] = found
+    return pad
+
+
+def _halo_box(bounds: np.ndarray, halo_m: float | np.ndarray) -> np.ndarray:
+    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` (one, or one per box) on
+    every side, generously."""
+    bounds = np.array(bounds, dtype=float).reshape(-1, 4)
+    dy = halo_m / _HALO_M_PER_DEGREE
+    edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
+    cos = np.cos(np.radians(edge))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dx = np.where(cos > 1e-9, halo_m / (_HALO_M_PER_DEGREE * cos), 360.0)
+    out = np.column_stack(
+        [
+            bounds[:, 0] - dx,
+            np.maximum(bounds[:, 1] - dy, -90.0),
+            bounds[:, 2] + dx,
+            np.minimum(bounds[:, 3] + dy, 90.0),
+        ]
+    )
+    whole = out[:, 2] - out[:, 0] >= 360.0
+    out[whole, 0], out[whole, 2] = -180.0, 180.0
+    return out
+
+
+def _unwrap(geometries: np.ndarray) -> np.ndarray:
+    """Lines across the antimeridian, with their western part moved east by 360 degrees.
+
+    The engine takes such lines whole. Drawn as they are, they would cross the globe and
+    reach every tile of their rows.
+    """
+    xy, which = shapely.get_coordinates(geometries, return_index=True)
+    jump = (np.abs(np.diff(xy[:, 0])) > 180.0) & (which[1:] == which[:-1])
+    crossing = np.zeros(len(geometries), dtype=bool)
+    crossing[which[1:][jump]] = True
+    if not crossing.any():
+        return geometries
+    geometries = geometries.copy()
+    geometries[crossing] = shapely.transform(
+        geometries[crossing],
+        lambda xy: np.column_stack([np.where(xy[:, 0] < 0, xy[:, 0] + 360.0, xy[:, 0]), xy[:, 1]]),
+    )
+    return geometries
+
+
+def is_finite(geometries: np.ndarray) -> np.ndarray:
+    """Which geometries are there, not empty, and have only finite coordinates. (A box
+    leaves out a NaN coordinate: it isn't enough to check.)"""
+    geometries = np.asarray(geometries, dtype=object)
+    usable = ~shapely.is_missing(geometries) & ~shapely.is_empty(geometries)
+    xy, which = shapely.get_coordinates(geometries[usable], return_index=True)
+    bad = np.zeros(int(usable.sum()), dtype=bool)
+    bad[which[~np.isfinite(xy).all(axis=1)]] = True
+    usable[usable] = ~bad
+    return usable
+
+
+def padded_boxes(geometries: np.ndarray) -> np.ndarray:
+    """Each geometry's box in degrees (x0, y0, x1, y1), across the antimeridian unwrapped
+    (``_unwrap``) and widened by ``chord_pad_m`` to hold its edges as any UTM zone draws
+    them; NaN for a missing geometry or one with a NaN or infinite coordinate."""
+    geometries = np.asarray(geometries, dtype=object)
+    bounds = np.full((len(geometries), 4), np.nan)
+    usable = is_finite(geometries)
+    if usable.any():
+        unwrapped = _unwrap(geometries[usable])
+        bounds[usable] = _halo_box(shapely.bounds(unwrapped), chord_pad_m(unwrapped))
+    return bounds
+
+
+def boxes_near(boxes: np.ndarray, reach: np.ndarray) -> np.ndarray:
+    """Which ``boxes`` overlap at least one of the ``reach`` boxes, also once moved round
+    the globe by 360 degrees (both x0, y0, x1, y1 in degrees, NaN for none).
+
+    Each box asks for one overlapping reach box, not all of them, so stacked lines cost no
+    more than any others.
+    """
+    boxes = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    reach = np.asarray(reach, dtype=float).reshape(-1, 4)
+    reach = np.unique(reach[np.isfinite(reach).all(axis=1)], axis=0)
+    found = np.zeros(len(boxes), dtype=bool)
+    usable = np.flatnonzero(np.isfinite(boxes).all(axis=1))
+    if not len(reach) or not len(usable):
+        return found
+    tree = shapely.STRtree(shapely.box(*reach.T))
+    x0, y0, x1, y1 = boxes[usable].T
+    for shift in (-360.0, 0.0, 360.0):
+        query = shapely.box(x0 + shift, y0, x1 + shift, y1)
+        at, _ = tree.query_nearest(query, max_distance=1e-9, all_matches=False)
+        found[usable[at]] = True
+    return found

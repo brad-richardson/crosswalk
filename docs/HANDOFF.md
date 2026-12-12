@@ -126,7 +126,8 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   0.6.0, `pick_links_by_tile` decides the rules that compare candidates over every tile
   together, gives each tile every road and segment within its halo (with boxes widened for
   projected edges, and classes resolved over all pairs), and measures each pair in its
-  road's UTM zone; three reviews' made-up cases now come out as in one call. The
+  road's UTM zone; four reviews' made-up cases now come out as in one call, and so do
+  random areas across zones, the antimeridian and the poles (`test_differential`). The
   conditions (halo at least twice the pairs' radius, edges within 2,000 km of their zone's
   meridian, and the locality of junctions) are in the engine README, "Large areas, by
   tile". On Spark, a component of more than 200,000 candidates, or a line with more than

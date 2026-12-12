@@ -32,12 +32,15 @@ from typing import TYPE_CHECKING
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
+    ArrayType,
     BinaryType,
     BooleanType,
+    DataType,
     DoubleType,
     FloatType,
     IntegralType,
     LongType,
+    MapType,
     StringType,
     StructField,
     StructType,
@@ -190,7 +193,7 @@ def score_nearby_pairs(
         for batch in batches:
             yield score_pairs(batch, model, pass_through)
 
-    return pairs.mapInPandas(score_batches, schema)
+    return _map_in_pandas(pairs, score_batches, schema)
 
 
 @lru_cache(maxsize=1)
@@ -401,17 +404,9 @@ def pick_links_by_tile(
     packed = parts[0]
     for part in parts[1:]:
         packed = packed.unionByName(part, allowMissingColumns=True)
-    # The union puts nulls in every table's columns, and pandas reads a 64-bit integer
-    # column with nulls as floats, which can't hold integers past 2**53: 9007199254740993
-    # would come back as 9007199254740992. They travel as text, and become ints again.
-    exact = [f.name for f in packed.schema.fields if isinstance(f.dataType, LongType)]
-    exact = [name for name in exact if name not in (_TILE, _OWNER)]
-    packed = packed.select(
-        *(F.col(c).cast("string").alias(c) if c in exact else F.col(c) for c in packed.columns)
-    )
-
+    # Nullable, whatever scored says: pandas gives Arrow a NaN as null.
     schema = StructType(
-        [*scored.schema.fields]
+        [StructField(f.name, f.dataType, True, f.metadata) for f in scored.schema.fields]
         + [
             StructField("group", StringType()),
             StructField("component", LongType()),
@@ -425,8 +420,6 @@ def pick_links_by_tile(
     def pick(frame: "pd.DataFrame") -> "pd.DataFrame":
         import pandas as pd
 
-        for name in exact:
-            frame[name] = _exact_integers(frame[name])
         tile = int(frame[_TILE].iloc[0])
         is_pair = (frame[_KIND] == "pairs").to_numpy()
         pairs = frame[is_pair]
@@ -448,7 +441,8 @@ def pick_links_by_tile(
         )
         return _plain(every.reindex(columns=schema.fieldNames()))
 
-    screened = packed.groupBy(_TILE).applyInPandas(pick, schema)
+    # The union puts nulls in every table's columns: the tasks get them exactly (above).
+    screened = _apply_in_pandas(packed, _TILE, pick, schema, small=(_TILE, _OWNER))
     return _decide(
         screened,
         scored.schema,
@@ -483,8 +477,7 @@ def _with_classes(
             yield _plain(batch.assign(**{"class": classes}))
 
     found = (
-        given.where(F.col("id").isNotNull())
-        .mapInPandas(normal, schema)
+        _map_in_pandas(given.where(F.col("id").isNotNull()), normal, schema)
         .where(F.col("class") != "")
         .groupBy("id")
         .agg(F.sort_array(F.collect_set("class")).alias("classes"))
@@ -499,13 +492,151 @@ def _with_classes(
     return table.drop("class").join(found, on="id", how="left")
 
 
-def _exact_integers(values: "pd.Series") -> "pd.Series":
-    """Integers sent as text back as Python ints (None where missing), exactly. pandas
-    reads a missing text as None, NaN or NA, depending on its version."""
+# Every crossing from Spark to pandas and back goes through _map_in_pandas or
+# _apply_in_pandas, which keep 64-bit integers exact. Arrow gives pandas a 64-bit integer
+# column with a missing value as floats, which can't hold integers past 2**53:
+# 9007199254740993 would come back as 9007199254740992, a different id, and within an array
+# or a struct even without a missing value at the top. So every column whose type holds a
+# LongType anywhere travels as text (StringType in its place), the function sees exact
+# Python ints, and Spark casts the text back. The crossings: scoring (score_nearby_pairs),
+# the tiles' boxes (_measure, _plan's near_tile and widen, _with_cells, _place_table), the
+# classes (_with_classes), screening (pick_links_by_tile's pick) and deciding (_decide).
+
+
+def _has_long(kind: DataType) -> bool:
+    if isinstance(kind, LongType):
+        return True
+    if isinstance(kind, ArrayType):
+        return _has_long(kind.elementType)
+    if isinstance(kind, MapType):
+        return _has_long(kind.keyType) or _has_long(kind.valueType)
+    if isinstance(kind, StructType):
+        return any(_has_long(f.dataType) for f in kind.fields)
+    return False
+
+
+def _as_text(kind: DataType) -> DataType:
+    """``kind`` with StringType in place of every LongType."""
+    if isinstance(kind, LongType):
+        return StringType()
+    if isinstance(kind, ArrayType):
+        return ArrayType(_as_text(kind.elementType), kind.containsNull)
+    if isinstance(kind, MapType):
+        return MapType(_as_text(kind.keyType), _as_text(kind.valueType), kind.valueContainsNull)
+    if isinstance(kind, StructType):
+        return StructType(
+            [StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata) for f in kind]
+        )
+    return kind
+
+
+def _int_of(value):
     import pandas as pd
 
-    ints = [None if pd.isna(v) else int(v) for v in values.to_numpy(dtype=object)]
-    return pd.Series(ints, index=values.index, dtype=object)
+    return None if value is None or pd.isna(value) else int(value)
+
+
+def _text_of(value):
+    import pandas as pd
+
+    return None if value is None or pd.isna(value) else str(int(value))
+
+
+def _convert(value, kind: DataType, leaf):
+    """``value``, as pandas holds a value of type ``kind``, with ``leaf`` applied to each
+    64-bit integer in it. pyspark gives an array as a list or NumPy array, a map as a dict
+    or (key, value) pairs and a struct as a dict or Row; the result has lists, the same
+    kind of map and dicts."""
+    if not _has_long(kind):
+        return value
+    if isinstance(kind, LongType):
+        return leaf(value)
+    if value is None:
+        return None
+    if isinstance(kind, ArrayType):
+        return [_convert(v, kind.elementType, leaf) for v in value]
+    if isinstance(kind, MapType):
+        items = [
+            (_convert(k, kind.keyType, leaf), _convert(v, kind.valueType, leaf))
+            for k, v in (value.items() if isinstance(value, dict) else value)
+        ]
+        return dict(items) if isinstance(value, dict) else items
+    return {f.name: _convert(value[f.name], f.dataType, leaf) for f in kind.fields}
+
+
+def _exactly(frame: "pd.DataFrame", columns: dict[str, DataType], leaf) -> "pd.DataFrame":
+    """``frame`` with ``leaf`` applied to every 64-bit integer of ``columns``."""
+    import pandas as pd
+
+    found = {
+        name: pd.Series(
+            [_convert(v, kind, leaf) for v in frame[name].to_numpy(dtype=object)],
+            index=frame.index,
+            dtype=object,
+        )
+        for name, kind in columns.items()
+        if name in frame.columns
+    }
+    return frame.assign(**found) if found else frame
+
+
+def _exact_plan(given: StructType, schema: StructType, small: Sequence[str]):
+    """The columns of ``given`` and ``schema`` (but ``small``) that travel as text, and the
+    schema with them as text."""
+    inputs = {f.name: f.dataType for f in given if _has_long(f.dataType) and f.name not in small}
+    outputs = {f.name: f.dataType for f in schema if _has_long(f.dataType) and f.name not in small}
+    text_schema = StructType(
+        [
+            StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata)
+            if f.name in outputs
+            else f
+            for f in schema
+        ]
+    )
+    return inputs, outputs, text_schema
+
+
+def _cast(frame: "DataFrame", columns: dict[str, DataType], text: bool) -> "DataFrame":
+    if not columns:
+        return frame
+    return frame.select(
+        *(
+            F.col(c).cast(_as_text(columns[c]) if text else columns[c]).alias(c)
+            if c in columns
+            else F.col(c)
+            for c in frame.columns
+        )
+    )
+
+
+def _map_in_pandas(
+    frame: "DataFrame", function, schema: StructType, small: Sequence[str] = ()
+) -> "DataFrame":
+    """``frame.mapInPandas(function, schema)``, keeping 64-bit integers exact (above).
+    ``small`` names integer columns whose values are known to stay under 2**53, such as
+    tile numbers, which may cross as they are."""
+    inputs, outputs, text_schema = _exact_plan(frame.schema, schema, small)
+
+    def run(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        restored = (_exactly(batch, inputs, _int_of) for batch in batches)
+        for out in function(restored):
+            yield _exactly(out, outputs, _text_of)
+
+    return _cast(_cast(frame, inputs, True).mapInPandas(run, text_schema), outputs, False)
+
+
+def _apply_in_pandas(
+    frame: "DataFrame", by: str, function, schema: StructType, small: Sequence[str] = ()
+) -> "DataFrame":
+    """``frame.groupBy(by).applyInPandas(function, schema)``, keeping 64-bit integers exact
+    (above), as ``_map_in_pandas``."""
+    inputs, outputs, text_schema = _exact_plan(frame.schema, schema, small)
+
+    def run(group: "pd.DataFrame") -> "pd.DataFrame":
+        return _exactly(function(_exactly(group, inputs, _int_of)), outputs, _text_of)
+
+    grouped = _cast(frame, inputs, True).groupBy(by)
+    return _cast(grouped.applyInPandas(run, text_schema), outputs, False)
 
 
 def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
@@ -562,7 +693,9 @@ def _measure(table: "DataFrame", id_column: str, geometry: str, tile_m: float) -
     lines = table.select(id_column, geometry).where(
         F.col(id_column).isNotNull() & F.col(geometry).isNotNull()
     )
-    measured = lines.dropDuplicates([id_column, geometry]).mapInPandas(measure, schema)
+    measured = _map_in_pandas(
+        lines.dropDuplicates([id_column, geometry]), measure, schema, small=(_OWNER,)
+    )
     # One line per id (pick_links checks that), so any readable row places it.
     return measured.groupBy("id").agg(
         F.min(_OWNER).alias(_OWNER),
@@ -582,7 +715,7 @@ def _with_cells(table: "DataFrame", tile_m: float) -> "DataFrame":
             at, cell = _cells(batch[list(_BOX)].to_numpy(dtype=float), tile_m)
             yield _plain(batch.iloc[at].assign(cell=cell))
 
-    return table.mapInPandas(explode, schema)
+    return _map_in_pandas(table, explode, schema, small=(_TILE, _OWNER, "cell"))
 
 
 def _overlaps(a: str, b: str):
@@ -632,8 +765,7 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
             yield batch.assign(**{c: box[:, i] for i, c in enumerate(_BOX)})
 
     boxes = (
-        road_boxes.unionByName(segment_boxes)
-        .mapInPandas(near_tile, schema)
+        _map_in_pandas(road_boxes.unionByName(segment_boxes), near_tile, schema, small=(_TILE,))
         .groupBy(_TILE)
         .agg(
             F.min("x0").alias("x0"),
@@ -652,7 +784,7 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
             frame.insert(0, _TILE, batch[_TILE].to_numpy())
             yield frame
 
-    reach_cells = _with_cells(boxes.mapInPandas(widen, schema), tile_m)
+    reach_cells = _with_cells(_map_in_pandas(boxes, widen, schema, small=(_TILE,)), tile_m)
     reached = _reached(_with_cells(roads, tile_m), reach_cells, ["id"])
     own = roads.select("id", F.col(_OWNER).alias(_TILE))
     tiles = reached.unionByName(own).distinct()
@@ -684,7 +816,7 @@ def _place_table(
             box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
             yield _plain(pd.concat([batch, box], axis=1))
 
-    measured = _with_cells(table.mapInPandas(measure, schema), tile_m)
+    measured = _with_cells(_map_in_pandas(table, measure, schema), tile_m)
     placed = _reached(measured, reach_cells, table.columns)
     if named is not None:
         placed = placed.unionByName(table.join(named, on="id")).dropDuplicates(
@@ -867,7 +999,9 @@ def _check_line_workload(scored: "DataFrame", min_probability: float, limit: int
     is at least the candidates'."""
     if limit is None:
         return
-    above = scored.where(F.col("probability") >= F.lit(float(min_probability)))
+    # Spark orders NaN above every number; an unscored pair is never above the floor.
+    probability = F.col("probability")
+    above = scored.where(~F.isnan(probability) & (probability >= F.lit(float(min_probability))))
     above = above.where(F.col("id").isNotNull() & F.col("base_id").isNotNull())
     above = above.select("id", "base_id").distinct()
     for column, kind in (("id", "road"), ("base_id", "segment")):
@@ -973,9 +1107,9 @@ def _decide(
         return _plain(every.reindex(columns=decided_schema.fieldNames()))
 
     decided = _materialize(
-        labelled.select(*read, *MEASURED_COLUMNS, _LABEL)
-        .groupBy(_LABEL)
-        .applyInPandas(decide, decided_schema),
+        _apply_in_pandas(
+            labelled.select(*read, *MEASURED_COLUMNS, _LABEL), _LABEL, decide, decided_schema
+        ),
         reliable,
     )
     groups = decided.where(F.col("group").isNotNull()).select(_GROUP_LABEL, "group").distinct()

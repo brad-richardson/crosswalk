@@ -98,8 +98,11 @@ from .ids import check_one_line_per_id
 from .projection import (
     MAX_AREA_EASTING_M,
     _check_lines,
+    _halo_box,
+    boxes_near,
     geodesic_lengths,
     line_utm_zones,
+    padded_boxes,
     project_to_zone,
 )
 
@@ -143,6 +146,9 @@ JUNCTION_GAP_MAX_M = 100.0
 # seconds (by default) it stops and the call fails, rather than return a choice that may
 # not be the best one.
 MILP_TIME_LIMIT_S = 600.0
+# The junction search asks which lines lie within JUNCTION_SNAP_M of each line end in batches
+# of ends that give at most this many answers (one end gives at most one per line).
+JUNCTION_HITS_PER_BATCH = 1_000_000
 END_TOLERANCE_M = 1.5  # an overlap this close to a line's end reaches it
 
 # Rule 3 when the road's class doesn't say whether it is a street: how much less likely the
@@ -156,8 +162,9 @@ NOT_A_STREET = FOOT_BIKE_CLASSES | {"service", "track"}  # these don't make a ju
 
 # Why a row isn't a link (``keep_dropped``), in the order the rules are applied.
 DROP_REASONS = {
-    "unusable": "a line is missing or unreadable, the segment isn't a road, or an id is "
-    "missing or isn't in its network",
+    "unusable": "a line is missing or unreadable (a NaN or infinite coordinate, where the "
+    "pair has a probability), the segment isn't a road, or an id is missing or isn't in its "
+    "network",
     "no_probability": "the pair has no probability (it couldn't be scored)",
     "physical_conflict": "the two are stacked ways: bridge, tunnel or level disagree over "
     "most of the overlap (rule 0)",
@@ -224,8 +231,11 @@ def pick_links(
     Rules 2 and 4 work on the lines' shapes in metres: each pair is measured with the lines
     projected to the UTM zone of its road's first point (``projection.line_utm_zones``),
     which depends on the pair alone, so a call over a whole area and one over a tile of it
-    measure a pair alike, and a call may span many zones. A pair whose road or segment
-    reaches more than 1,000 km east or west of that zone's central meridian is refused.
+    measure a pair alike, and a call may span many zones. A pair that may be a link (at or
+    above the floor) whose road or segment reaches more than 1,000 km east or west of that
+    zone's central meridian is refused. A zone gets only the lines near the pairs measured
+    in it. A line with a NaN or infinite coordinate is never linked, and a line without an
+    id makes no junction.
     Positions along a line are its fractions of its length on the WGS84 ellipsoid
     (``projection.geodesic_lengths``), the same in every projection.
 
@@ -287,7 +297,14 @@ def pick_links(
         )
 
     return _in_degrees(
-        pairs, roads, segments, road_junctions, segment_junctions, keep_dropped, pick
+        pairs,
+        roads,
+        segments,
+        road_junctions,
+        segment_junctions,
+        keep_dropped,
+        min_probability,
+        pick,
     )
 
 
@@ -331,7 +348,9 @@ def screen_links(
     taken = [name for name in MEASURED_COLUMNS if name in pairs.columns]
     if taken:
         raise ValueError(f"pairs already has the columns {', '.join(taken)}")
-    every = _in_degrees(pairs, roads, segments, road_junctions, segment_junctions, True, screen)
+    every = _in_degrees(
+        pairs, roads, segments, road_junctions, segment_junctions, True, min_probability, screen
+    )
     # Without one usable row, the rows come back without them.
     return every.assign(**{c: np.nan for c in MEASURED_COLUMNS if c not in every.columns})
 
@@ -402,10 +421,11 @@ def _in_degrees(
     road_junctions: pd.DataFrame | None,
     segment_junctions: pd.DataFrame | None,
     keep_dropped: bool,
+    min_probability: float,
     in_metres,
 ) -> pd.DataFrame:
-    """Read and project the lines, then ``in_metres(usable_pairs, roads, segments)``; with
-    ``keep_dropped``, add the unusable rows back in input order."""
+    """Read and project the lines, then ``in_metres(usable_pairs, roads, segments, frames)``;
+    with ``keep_dropped``, add the unusable rows back in input order."""
     _check_columns(pairs, PAIR_COLUMNS, "pairs")
     _check_output_columns(pairs, keep_dropped)
     for name, table in (("roads", roads), ("segments", segments)):
@@ -458,7 +478,20 @@ def _in_degrees(
     # to None, and NaN never equals itself in the networks' lookup.
     for column, network in (("id", road_network), ("base_id", segment_network)):
         usable &= pairs[column].notna().to_numpy() & pairs[column].isin(network.ids).to_numpy()
-    frames = _measuring_frames(pairs[usable], road_network, segment_network, points)
+    # A line with a NaN or infinite coordinate (``_check_lines`` dropped it) can't be
+    # measured. Its pairs are never links: without a probability, as score_pairs gives them,
+    # they read no_probability (below); with one, unusable.
+    road_rows = _rows_of(road_network.ids, pairs["id"])
+    segment_rows = _rows_of(segment_network.ids, pairs["base_id"])
+    finite = _has_line(road_network, road_rows) & _has_line(segment_network, segment_rows)
+    probability = _numbers(pairs, "probability")
+    usable &= finite | np.isnan(probability)
+    # Only a pair that rules 0 to 3 may keep is measured in a zone (``_measuring_frames``).
+    with np.errstate(invalid="ignore"):
+        measured = (usable & finite & (probability >= min_probability))[usable]
+    frames = _measuring_frames(
+        road_rows[usable], segment_rows[usable], measured, road_network, segment_network, points
+    )
     picked = in_metres(pairs[usable], road_network, segment_network, frames)
     if not keep_dropped:
         return picked
@@ -472,63 +505,100 @@ def _in_degrees(
     return pd.concat([picked, unusable]).iloc[order]
 
 
+def _rows_of(ids: Sequence[Any], wanted: pd.Series) -> np.ndarray:
+    """Each wanted id's position in ``ids`` (unique), or -1."""
+    rows = pd.Series(np.arange(len(ids)), index=pd.Index(ids, dtype=object))
+    found = rows.reindex(wanted.to_numpy(dtype=object))
+    return found.fillna(-1).to_numpy(dtype=np.int64)
+
+
+def _has_line(network: Network, rows: np.ndarray) -> np.ndarray:
+    """Whether each row (-1 for none) has a line in the network."""
+    lines = np.asarray(network.lines, dtype=object)
+    found = np.zeros(len(rows), dtype=bool)
+    known = rows >= 0
+    found[known] = ~shapely.is_missing(lines[rows[known]])
+    return found
+
+
 def _measuring_frames(
-    pairs: pd.DataFrame,
+    road_of: np.ndarray,
+    segment_of: np.ndarray,
+    measured: np.ndarray,
     roads: Network,
     segments: Network,
     points: list[tuple[int, np.ndarray]],
 ) -> _Frames:
-    """Each usable pair's zone, its road's (``projection.line_utm_zones``, as scoring
-    chooses one), and the networks and junction points (``points``: (0 for roads, 1 for
-    segments, longitude/latitude points)) projected to each zone.
+    """Each measured pair's zone, its road's (``projection.line_utm_zones``, as scoring
+    chooses one; 0 for the others), and the networks and junction points (``points``: (0
+    for roads, 1 for segments, longitude/latitude points)) projected to each zone.
+    ``road_of`` and ``segment_of`` give each pair's lines' positions in the networks.
 
     A pair is measured in a projection that depends on its road alone, so every call that
     has the lines around it, one over a whole area or one of its tiles, measures it alike.
     Every pair of one road shares the zone, as rules 3 and 4 compare them.
 
+    A zone gets only the lines and points near the lines measured in it: those whose boxes
+    (``projection.padded_boxes``) come within ``RULE_2_REACH_M`` of their boxes, as a tile
+    gets those within its halo. The rest can't change a link, and a zone may draw a line
+    far from it in the wrong place: one 180 degrees from its central meridian that crosses
+    the equator runs 40,000 km across it.
+
     Raises:
-        ValueError: If a pair's road or segment reaches farther than 1,000 km
+        ValueError: If a measured pair's road or segment reaches farther than 1,000 km
             (``projection.MAX_AREA_EASTING_M``) east or west of its zone's central
             meridian, where UTM stretches lengths by 1.2%.
     """
-    road_rows = pd.Series(np.arange(len(roads.ids)), index=pd.Index(roads.ids, dtype=object))
-    segment_rows = pd.Series(
-        np.arange(len(segments.ids)), index=pd.Index(segments.ids, dtype=object)
-    )
-    road_of = road_rows.reindex(pairs["id"].to_numpy(dtype=object)).to_numpy(dtype=int)
-    segment_of = segment_rows.reindex(pairs["base_id"].to_numpy(dtype=object)).to_numpy(dtype=int)
-    zone = line_utm_zones(np.asarray(roads.lines, dtype=object))[road_of]
+    road_lines = np.asarray(roads.lines, dtype=object)
+    segment_lines = np.asarray(segments.lines, dtype=object)
+    zone = np.zeros(len(measured), dtype=int)
+    zone[measured] = line_utm_zones(road_lines[road_of[measured]])
+    boxes = [padded_boxes(road_lines), padded_boxes(segment_lines)]
     networks = {}
-    for z in np.unique(zone).tolist():
-        projected, reaches = [], []
-        for network in (roads, segments):
-            lines, reach = project_to_zone(np.asarray(network.lines, dtype=object), z)
-            projected.append(lines)
-            reaches.append(reach)
-        here = zone == z
-        for kind, ids, rows, reach in (
-            ("road", roads.ids, road_of[here], reaches[0]),
-            ("segment", segments.ids, segment_of[here], reaches[1]),
+    for z in np.unique(zone[measured]).tolist():
+        here = measured & (zone == z)
+        reach = _halo_box(
+            np.r_[boxes[0][road_of[here]], boxes[1][segment_of[here]]], RULE_2_REACH_M
+        )
+        projected = []
+        for kind, network, lines, box, rows in (
+            ("road", roads, road_lines, boxes[0], road_of[here]),
+            ("segment", segments, segment_lines, boxes[1], segment_of[here]),
         ):
-            worst = rows[np.argmax(reach[rows])] if len(rows) else None
-            if worst is not None and not reach[worst] <= MAX_AREA_EASTING_M:
+            near = np.flatnonzero(boxes_near(box, reach))
+            found = np.full(len(lines), None, dtype=object)
+            reach_m = np.full(len(lines), np.nan)
+            found[near], reach_m[near] = project_to_zone(lines[near], z)
+            worst = rows[np.argmax(reach_m[rows])]
+            if not reach_m[worst] <= MAX_AREA_EASTING_M:
                 raise ValueError(
-                    f"{kind} {ids[worst]!r} reaches {reach[worst] / 1000:,.0f} km east or west "
-                    f"of the central meridian of UTM zone {abs(z)}{'S' if z < 0 else 'N'}, "
+                    f"{kind} {network.ids[worst]!r} reaches {reach_m[worst] / 1000:,.0f} km east "
+                    f"or west of the central meridian of UTM zone {abs(z)}{'S' if z < 0 else 'N'}, "
                     "where its pairs are measured (their road's first point is in it): more "
                     "than 1,000 km. Split it into shorter lines"
                 )
+            projected.append(found)
         junctions: list[np.ndarray | None] = [None, None]
-        near = _near_area(*projected)
+        near_area = _near_area(*projected)
         for side, found in points:
+            found = found[boxes_near(_point_boxes(found), reach)]
             found, _ = project_to_zone(found, z)
             xy = shapely.get_coordinates(found[~shapely.is_missing(found)])
-            junctions[side] = xy[near(xy)]
+            junctions[side] = xy[near_area(xy)]
         networks[z] = tuple(
             Network(network.ids, lines, network.classes, found, network.lengths)
             for network, lines, found in zip((roads, segments), projected, junctions, strict=True)
         )
     return _Frames(zone, networks)
+
+
+def _point_boxes(points: np.ndarray) -> np.ndarray:
+    """Each point's box (x, y, x, y), NaN for a missing one."""
+    boxes = np.full((len(points), 4), np.nan)
+    known = ~shapely.is_missing(points)
+    xy = shapely.get_coordinates(points[known])
+    boxes[known] = np.c_[xy, xy]
+    return boxes
 
 
 # Junctions farther than this from every line's box can't be the nearest to a line's end.
@@ -643,9 +713,10 @@ def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
-    """Each id's first readable line, and its class (``_class_of_each_id``)."""
+    """Each id's first readable line, and its class (``_class_of_each_id``). A line without
+    an id (None or NaN) is left out, so it makes no junction, in any call or tile."""
     ids = pd.Series(ids.to_numpy(dtype=object))
-    readable = ~shapely.is_missing(lines)
+    readable = ~shapely.is_missing(lines) & ids.notna().to_numpy()
     keep = readable & ~ids.where(readable).duplicated().to_numpy()
     kept_classes = None
     if classes is not None:
@@ -1143,12 +1214,21 @@ def _find_junctions(lines: np.ndarray, classes: np.ndarray) -> np.ndarray:
         return np.empty((0, 2))
     first, last = _line_ends(streets)
     ends = np.r_[first, last]
-    at, line = shapely.STRtree(streets).query(ends, predicate="dwithin", distance=JUNCTION_SNAP_M)
-    to_end = np.minimum(
-        shapely.distance(ends[at], first[line]), shapely.distance(ends[at], last[line])
-    )
-    one_arm = (to_end <= JUNCTION_SNAP_M * 1.5) & ~shapely.is_closed(streets)[line]
-    arms = np.bincount(at, weights=np.where(one_arm, 1, 2), minlength=len(ends))
+    tree, closed = shapely.STRtree(streets), shapely.is_closed(streets)
+    arms = np.zeros(len(ends))
+    # N stacked lines give 2N^2 (end, line) answers; ask in batches of ends that give at most
+    # JUNCTION_HITS_PER_BATCH of them (one end gives at most N).
+    step = max(1, JUNCTION_HITS_PER_BATCH // len(streets))
+    for start in range(0, len(ends), step):
+        batch = ends[start : start + step]
+        at, line = tree.query(batch, predicate="dwithin", distance=JUNCTION_SNAP_M)
+        to_end = np.minimum(
+            shapely.distance(batch[at], first[line]), shapely.distance(batch[at], last[line])
+        )
+        one_arm = (to_end <= JUNCTION_SNAP_M * 1.5) & ~closed[line]
+        arms[start : start + len(batch)] = np.bincount(
+            at, weights=np.where(one_arm, 1, 2), minlength=len(batch)
+        )
     return _rounded_points(shapely.get_coordinates(ends[arms >= JUNCTION_MIN_ARMS]))
 
 

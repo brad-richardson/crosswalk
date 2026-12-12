@@ -34,7 +34,9 @@ from .helpers import (
     five_metre_overlap_pairs,
     junction_beyond_the_pairs_pairs,
     long_road_pairs,
+    opposite_meridian_pairs,
     segment_in_two_zones_pairs,
+    with_a_broken_line,
     wkb_series,
 )
 
@@ -390,12 +392,26 @@ def test_a_chord_that_bows_out_of_its_box_reaches_the_tile():
     pd.testing.assert_frame_equal(picked, expected)
 
 
+def _bow_out_of_box(edge, epsg):
+    """How far, in metres, ``edge``'s chord in ``epsg`` strays out of its box in degrees."""
+    from pyproj import Transformer
+
+    there = Transformer.from_crs(4326, epsg, always_xy=True)
+    back = Transformer.from_crs(epsg, 4326, always_xy=True)
+    x0, y0, x1, y1 = edge.bounds
+    ends = np.array(there.transform(*np.array(edge.coords).T)).T
+    chord = ends[0] + np.linspace(0, 1, 2001)[:, None] * (ends[1] - ends[0])
+    lon, lat = back.transform(*chord.T)
+    out_lat = np.maximum(np.maximum(y0 - lat, lat - y1), 0) * 111_000
+    cos = np.cos(np.radians(np.abs(lat)))
+    out_lon = np.maximum(np.maximum(x0 - lon, lon - x1), 0) * 111_000 * cos
+    return np.hypot(out_lat, out_lon).max()
+
+
 def test_chord_pads_hold_the_projected_chords():
     """``chord_pad_m`` bounds how far an edge's chord, projected to any UTM zone within
     1,000 km, strays from the edge's box in degrees: checked on random edges up to 200 km
     long, up to 85 degrees from the equator."""
-    from pyproj import Transformer
-
     rng = np.random.default_rng(573)
     worst = 0.0
     for _ in range(400):
@@ -409,23 +425,48 @@ def test_chord_pads_hold_the_projected_chords():
         lon0 = rng.uniform(-3, 3)
         edge = shapely.LineString([(lon0, lat0), (lon0 + dlon, lat1)])
         pad = chord_pad_m(np.array([edge], dtype=object))[0]
-        x0, y0, x1, y1 = edge.bounds
         for offset in (-6, 0, 6):  # zones whose central meridian is 6 degrees away, or 0
             if abs(offset) * 111_000 * np.cos(np.radians(max(abs(lat0), abs(lat1)))) > 1e6:
                 continue
             epsg = (32600 if lat0 >= 0 else 32700) + 31 + offset // 6
-            there = Transformer.from_crs(4326, epsg, always_xy=True)
-            back = Transformer.from_crs(epsg, 4326, always_xy=True)
-            ends = np.array(there.transform([lon0, lon0 + dlon], [lat0, lat1])).T
-            chord = ends[0] + np.linspace(0, 1, 201)[:, None] * (ends[1] - ends[0])
-            lon, lat = back.transform(*chord.T)
-            out_lat = np.maximum(np.maximum(y0 - lat, lat - y1), 0) * 111_000
-            cos = np.cos(np.radians(np.minimum(np.abs(lat), 89.9)))
-            out_lon = np.maximum(np.maximum(x0 - lon, lon - x1), 0) * 111_000 * cos
-            out = np.hypot(out_lat, out_lon).max()
+            out = _bow_out_of_box(edge, epsg)
             assert out <= pad, (edge, epsg, out, pad)
             worst = max(worst, out / max(pad, 1e-9))
     assert 0.05 < worst < 1
+
+
+def test_chord_pads_hold_past_the_latitude_limit():
+    """From the review of f28bc926: above 89.9 degrees the pad took the curvature at 89.9
+    degrees, and an edge at 89.99 degrees bowed 558 m out of its box against a 198 m pad.
+    There the pad is half the most the edge's image can measure, which holds whatever its
+    curvature. Checked as the tiles use it, on random edges up to 5 km long, 89.9 to 89.999
+    degrees north or south, in their own zone and its neighbours: the chord stays in the
+    edge's box widened by the pad."""
+    from crosswalk_engine.projection import _halo_box
+    from pyproj import Transformer
+
+    rng = np.random.default_rng(574)
+    for _ in range(300):
+        latitude = rng.uniform(89.9, 89.999) * rng.choice([-1, 1])
+        length = rng.uniform(1, 5_000)
+        heading = rng.uniform(0, 2 * np.pi)
+        lon0 = rng.uniform(-180, 180)
+        lat1 = np.clip(latitude + length * np.cos(heading) / 111_000, -89.9999, 89.9999)
+        dlon = length * np.sin(heading) / (111_000 * np.cos(np.radians(latitude)))
+        edge = shapely.LineString([(lon0, latitude), (np.clip(lon0 + dlon, -180, 180), lat1)])
+        pad = chord_pad_m(np.array([edge], dtype=object))[0]
+        x0, y0, x1, y1 = _halo_box(np.array(edge.bounds), pad)[0]
+        zone = int(line_utm_zones(np.array([edge], dtype=object))[0])
+        for offset in (-1, 0, 1):
+            epsg = (32600 if zone > 0 else 32700) + (abs(zone) - 1 + offset) % 60 + 1
+            there = Transformer.from_crs(4326, epsg, always_xy=True)
+            back = Transformer.from_crs(epsg, 4326, always_xy=True)
+            ends = np.array(there.transform(*np.array(edge.coords).T)).T
+            chord = ends[0] + np.linspace(0, 1, 2001)[:, None] * (ends[1] - ends[0])
+            lon, lat = back.transform(*chord.T)
+            inside = (lat >= y0) & (lat <= y1)
+            inside &= np.any([(lon + t >= x0) & (lon + t <= x1) for t in (-360, 0, 360)], axis=0)
+            assert inside.all(), (edge, epsg, pad)
 
 
 def test_a_pair_is_measured_in_its_roads_zone():
@@ -457,6 +498,54 @@ def test_a_road_on_a_zone_edge_is_measured_in_the_eastern_zone():
     assert line_utm_zones(np.array([shapely.from_wkb(pairs["geometry"].iloc[0])]))[0] == -32
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+
+
+@pytest.mark.parametrize(
+    "column, line_id", [("geometry", "A"), ("base_geometry", "S")], ids=["road", "segment"]
+)
+def test_a_line_with_a_nan_coordinate_is_never_a_link(column, line_id):
+    """From the review of f28bc926: a road with a NaN coordinate stopped the call with a
+    ProjError, a segment with "reaches nan km", before any rule read the probability. Such
+    a line's pairs read ``no_probability`` without one, as ``score_pairs`` gives them, as
+    before; with one they are ``unusable``. Every other pair is picked as before."""
+    pairs = junction_beyond_the_pairs_pairs()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    for probability, reason in ((np.nan, "no_probability"), (0.9, "unusable")):
+        broken = with_a_broken_line(pairs, column, line_id, probability)
+        rows = (broken["id" if column == "geometry" else "base_id"] == line_id).to_numpy()
+        whole = pick_links(broken, 0.5, keep_dropped=True)
+        assert set(whole["drop_reason"][rows]) == {reason}
+        assert whole["drop_reason"][~rows].tolist() == expected["drop_reason"][~rows].tolist()
+        pd.testing.assert_frame_equal(pick_links_by_tile(broken, 0.5, keep_dropped=True), whole)
+        tiles = pick_links_by_tile(broken, 0.5, keep_dropped=True, tile_m=200.0)
+        pd.testing.assert_frame_equal(tiles, whole)
+
+
+def test_a_line_without_an_id_makes_no_junction():
+    """From the review of f28bc926: with BT's segment id missing, one call still found T's
+    line among the segments, and with it the junction that drops AS (rule 2); the tiles
+    left it out. No call finds junctions on a line without an id now, from the pairs or
+    from a network table."""
+    pairs = junction_beyond_the_pairs_pairs()
+    pairs.loc[3, "base_id"] = None
+    whole = pick_links(pairs, 0.5, keep_dropped=True)
+    assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", "unusable"]
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole)
+    segments = pd.DataFrame({"id": [None, "S"], "geometry": pairs["base_geometry"].iloc[[3, 0]]})
+    whole = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
+    assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", "unusable"]
+    tiles = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
+    pd.testing.assert_frame_equal(tiles, whole)
+
+
+def test_a_line_opposite_a_zones_meridian_is_left_out_of_it():
+    """From the review of f28bc926: projected to UTM zone 31, a line at 177 degrees west
+    ran 40,000 km through S's end and made a junction there, and one call dropped AS (rule
+    2); A's tile kept it. A zone now gets only the lines near the pairs measured in it."""
+    pairs = opposite_meridian_pairs()
+    whole = pick_links(pairs, 0.5, keep_dropped=True)
+    assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", None]
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole)
 
 
 def test_the_halo_must_reach_rule_2():

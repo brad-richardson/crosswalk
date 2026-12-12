@@ -58,6 +58,7 @@ from .links import (
     decide_links,
     screen_links,
 )
+from .projection import _HALO_M_PER_DEGREE, _halo_box, _unwrap, chord_pad_m, is_finite
 
 DEFAULT_TILE_M = 5_000.0
 DEFAULT_HALO_M = 250.0
@@ -69,7 +70,6 @@ _COLUMN_BITS = 32
 # halo uses a slightly lower one still, so it is never narrower (as spark.find_nearby_pairs).
 _LATITUDE_M = 110_574.0  # a degree of latitude, at the equator (its shortest)
 _LONGITUDE_M = 111_319.0  # a degree of longitude at the equator, on the sphere
-_HALO_M_PER_DEGREE = 110_500.0
 
 
 def assign_tiles(
@@ -142,9 +142,8 @@ def _assign(
     _check_sizes(tile_m, halo_m)
     geometries = np.asarray(geometries, dtype=object)
     n = len(geometries)
-    usable = ~shapely.is_missing(geometries) & ~shapely.is_empty(geometries)
+    usable = is_finite(geometries)
     bounds = shapely.bounds(geometries)
-    usable &= np.isfinite(bounds).all(axis=1)
     limit = (180 + 1e-6, 90 + 1e-6, 180 + 1e-6, 90 + 1e-6)
     if check and (np.abs(bounds[usable]) > limit).any():
         raise ValueError("coordinates must be longitude and latitude in degrees")
@@ -199,89 +198,6 @@ def _assign(
     unique = np.unique(np.column_stack([at, tile]), axis=0)
     bounds[~usable] = np.nan
     return owner, unique[:, 0], unique[:, 1], bounds
-
-
-# For chord_pad_m: the smallest radius of curvature of the WGS84 ellipsoid (the meridian's,
-# at the equator, 6,335 km) and the largest (6,400 km at the poles), rounded outwards; the
-# most a UTM zone (k0 = 0.9996) stretches metres within 2,000 km of its central meridian
-# (5%, here 20%); and the highest latitude used, where tan(latitude) is finite.
-_RADIUS_MIN_M = 6_300_000.0
-_RADIUS_MAX_M = 6_400_000.0
-_SCALE_MAX = 1.2
-_LATITUDE_MAX = 89.9
-
-
-def chord_pad_m(lines: np.ndarray) -> np.ndarray:
-    """How far, in metres, a line projected to UTM can stray from its box in degrees: 0 for
-    a point or polygon, and for a line a bound over its edges.
-
-    Rule 2 finds junctions on straight lines between a line's vertices projected to a UTM
-    zone (``links.pick_links``). A tile places a line by its vertices' box in degrees, which
-    holds the edge drawn straight in degrees, S, but not the projected chord: a 2.4 degree
-    edge at 60 degrees north bows 607 m north of its box in UTM zone 31. The chord stays
-    within the sagitta of S's image, which bounds the pad:
-
-    - S, linear in longitude and latitude with heading a, turns away from a geodesic by its
-      geodesic curvature (sin a)(1 + cos^2 a) tan(lat) / R, at most 1.09 tan(lat) / R, with
-      R the radius of curvature, at least ``_RADIUS_MIN_M``.
-    - A conformal projection with scale k bends an image by the gradient of ln k across it:
-      for transverse Mercator, about |x| / R^2, under 1 / R within 2,000 km of the central
-      meridian (x is the distance from it). So S's image curves by at most
-      kappa = (1.1 tan(lat) + 1) / (0.9996 R), lat the edge's highest latitude (capped at
-      ``_LATITUDE_MAX``).
-    - A curve of curvature at most kappa between two points ``c`` apart lies within
-      kappa c^2 / 4 of their chord (a circle's sagitta, R - sqrt(R^2 - c^2/4), under
-      c^2 / (4R) for c up to 2R): twice the usual kappa c^2 / 8, to spare.
-    - c is at most the image's length, at most ``_SCALE_MAX`` times S's length, which is
-      at most ``_RADIUS_MAX_M`` times sqrt(dlat^2 + cos^2(lat0) dlon^2) in radians, lat0
-      the edge's lowest latitude (0 if it crosses the equator).
-
-    The pad is the largest kappa c^2 / 4 over a line's edges, in projected metres, more than
-    the ground metres it stands for. Assumptions: the edge lies within 2,000 km of the zone's
-    central meridian, and c is at most 2 / kappa (thousands of km at 60 degrees). The
-    tests check it on random edges up to 200 km long, up to 85 degrees from the equator.
-    """
-    lines = np.asarray(lines, dtype=object)
-    pad = np.zeros(len(lines))
-    is_line = shapely.get_type_id(lines) == shapely.GeometryType.LINESTRING
-    xy, at = shapely.get_coordinates(lines[is_line], return_index=True)
-    edge = np.flatnonzero(at[1:] == at[:-1])
-    if not len(edge):
-        return pad
-    lon0, lat0 = xy[edge].T
-    lon1, lat1 = xy[edge + 1].T
-    high = np.minimum(np.maximum(np.abs(lat0), np.abs(lat1)), _LATITUDE_MAX)
-    low = np.where(lat0 * lat1 <= 0, 0.0, np.minimum(np.abs(lat0), np.abs(lat1)))
-    dlat, dlon = np.radians(lat1 - lat0), np.radians(lon1 - lon0)
-    length = _RADIUS_MAX_M * np.hypot(dlat, np.cos(np.radians(low)) * dlon)
-    kappa = (1.1 * np.tan(np.radians(high)) + 1) / (0.9996 * _RADIUS_MIN_M)
-    sagitta = kappa * (_SCALE_MAX * length) ** 2 / 4
-    found = np.zeros(int(is_line.sum()))
-    np.maximum.at(found, at[edge], sagitta)
-    pad[is_line] = found
-    return pad
-
-
-def _halo_box(bounds: np.ndarray, halo_m: float | np.ndarray) -> np.ndarray:
-    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` (one, or one per box) on
-    every side, generously."""
-    bounds = np.array(bounds, dtype=float).reshape(-1, 4)
-    dy = halo_m / _HALO_M_PER_DEGREE
-    edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
-    cos = np.cos(np.radians(edge))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        dx = np.where(cos > 1e-9, halo_m / (_HALO_M_PER_DEGREE * cos), 360.0)
-    out = np.column_stack(
-        [
-            bounds[:, 0] - dx,
-            np.maximum(bounds[:, 1] - dy, -90.0),
-            bounds[:, 2] + dx,
-            np.minimum(bounds[:, 3] + dy, 90.0),
-        ]
-    )
-    whole = out[:, 2] - out[:, 0] >= 360.0
-    out[whole, 0], out[whole, 2] = -180.0, 180.0
-    return out
 
 
 def _near_tile(tile: np.ndarray, bounds: np.ndarray, tile_m: float) -> np.ndarray:
@@ -362,26 +278,6 @@ def _reached(
     at, box = joined["at"].to_numpy(np.int64), joined["box"].to_numpy(np.int64)
     keep = _overlap(np.asarray(bounds, dtype=float)[at], reach_box[box])
     return at[keep], reach["tile"].to_numpy(np.int64)[box[keep]]
-
-
-def _unwrap(geometries: np.ndarray) -> np.ndarray:
-    """Lines across the antimeridian, with their western part moved east by 360 degrees.
-
-    The engine takes such lines whole (``projection``). Drawn as they are, they would cross
-    the globe and reach every tile of their rows.
-    """
-    xy, which = shapely.get_coordinates(geometries, return_index=True)
-    jump = (np.abs(np.diff(xy[:, 0])) > 180.0) & (which[1:] == which[:-1])
-    crossing = np.zeros(len(geometries), dtype=bool)
-    crossing[which[1:][jump]] = True
-    if not crossing.any():
-        return geometries
-    geometries = geometries.copy()
-    geometries[crossing] = shapely.transform(
-        geometries[crossing],
-        lambda xy: np.column_stack([np.where(xy[:, 0] < 0, xy[:, 0] + 360.0, xy[:, 0]), xy[:, 1]]),
-    )
-    return geometries
 
 
 def _ranges(first: np.ndarray, last: np.ndarray) -> np.ndarray:

@@ -17,7 +17,7 @@ on conditions, not a proof; where one fails, rows can differ:
 
 - `halo_m` must be at least twice the radius pairs were found within (not checked);
 - a line's edges must lie within 2,000 km of the central meridian of the zones measuring
-  it, below 89.9 degrees of latitude, for its placement box to hold them as projected;
+  it, for its placement box to hold them as projected;
 - a junction must depend only on lines within 0.6 m of it, as the engine finds them.
 
 Rows of one pair tied on probability and on everything rule 1 reads give the same links in

@@ -31,7 +31,10 @@ from .helpers import (
     make_pairs,
     metric_line,
     missing_road_in_another_tile,
+    opposite_meridian_pairs,
+    random_area,
     segment_in_two_zones_pairs,
+    with_a_broken_line,
 )
 
 pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
@@ -176,6 +179,90 @@ def test_the_review_of_d08e9f36s_geometry_cases_by_tile(sedona):
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     assert expected["drop_reason"].tolist() == [None, None, "below_floor"]
     _same_links(picked.collect(), expected, True)
+
+
+@pytest.mark.parametrize("column, line_id", [("geometry", "A"), ("base_geometry", "S")])
+def test_a_line_with_a_nan_coordinate_is_never_a_link_by_tile(sedona, column, line_id):
+    """From the review of f28bc926: a NaN coordinate failed the job in a worker. Such a
+    line's pairs read ``no_probability`` without a probability, ``unusable`` with one."""
+    for probability in (np.nan, 0.9):
+        pairs = with_a_broken_line(junction_beyond_the_pairs_pairs(), column, line_id, probability)
+        picked = spark_functions.pick_links_by_tile(
+            _to_spark(sedona, pairs), 0.5, keep_dropped=True
+        )
+        _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
+
+
+def test_the_review_of_f28bc926s_cases_by_tile(sedona):
+    """A line without an id makes no junction, and a line opposite a zone's central meridian
+    stays out of the zone: one call's answers by tile too."""
+    pairs = junction_beyond_the_pairs_pairs()
+    pairs.loc[3, "base_id"] = None
+    for case in (pairs, opposite_meridian_pairs()):
+        expected = pick_links(case, 0.5, keep_dropped=True)
+        assert expected["drop_reason"].iloc[0] is None
+        picked = spark_functions.pick_links_by_tile(_to_spark(sedona, case), 0.5, keep_dropped=True)
+        _same_links(picked.collect(), expected, True)
+
+
+def test_unscored_pairs_are_not_counted_above_the_floor(sedona):
+    """From the review of f28bc926: Spark orders NaN above every number, so 1,001 unscored
+    pairs of one road were counted above the floor, and the line check refused them."""
+    road = metric_line((0, 0), (100, 0))
+    segments = {f"S{n:04d}": metric_line((0, 0.5), (100, 0.5)) for n in range(1_001)}
+    rows = [("R", name, np.nan, 0.0, 1.0, 0.0, 1.0) for name in segments]
+    pairs = make_pairs(rows, {"R": road}, segments)
+    from pyspark.sql import functions as F
+
+    unscored = F.when(F.col("id").isNotNull(), F.lit(float("nan")))
+    table = _to_spark(sedona, pairs).withColumn("probability", unscored)
+    picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=True).collect()
+    assert {r["drop_reason"] for r in picked} == {"no_probability"}
+
+
+def same_random_area_outcome(session, seed):
+    """``test_differential``'s check through Spark: the rows of one ``pick_links`` call,
+    with their groups and drop reasons (components numbering the same groups), or an error
+    that says what its error says."""
+    pairs, floor, tile_m, halo_m = random_area(seed)
+    try:
+        expected = pick_links(pairs, floor, keep_dropped=True)
+    except ValueError as error:
+        expected = error
+    schema = PAIR_SCHEMA
+    if any(isinstance(i, int) for i in [*pairs["id"], *pairs["base_id"]]):
+        schema = PAIR_SCHEMA.replace("id string, base_id string", "id long, base_id long")
+    table = _to_spark(session, pairs, schema)
+    try:
+        rows = spark_functions.pick_links_by_tile(
+            table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True
+        ).collect()
+    except Exception as error:  # noqa: BLE001 - Spark wraps the workers' errors
+        assert isinstance(expected, Exception), error
+        assert str(expected) in str(error)
+        return
+    assert not isinstance(expected, Exception), expected
+
+    def plain(value):
+        return None if value is None or value is pd.NA or value != value else value
+
+    def key(row):
+        return tuple(repr(plain(row[c])) for c in (*_ROW_KEY, "drop_reason", "group"))
+
+    actual = sorted(key(row) for row in rows)
+    assert actual == sorted(key(row) for _, row in expected.iterrows())
+    linked = [(r["group"], r["component"]) for r in rows if r["group"] is not None]
+    assert len(set(linked)) == len({g for g, _ in linked}) == len({c for _, c in linked})
+
+
+_ROW_KEY = ("id", "base_id", "probability", "start", "end", "base_start", "base_end")
+
+
+@pytest.mark.parametrize("seed", [12, 16, 22])
+def test_a_random_area_comes_out_the_same_by_tile(sedona, seed):
+    """A few of ``test_differential``'s random areas, by Spark: across zones, the
+    antimeridian and a pole, with huge and missing ids and NaN coordinates."""
+    same_random_area_outcome(sedona, seed)
 
 
 def test_an_oversized_component_is_refused(sedona, grid_pairs):
@@ -398,6 +485,71 @@ def test_integer_ids_past_2_to_the_53_stay_exact(sedona, monkeypatch, fallback):
     assert sorted((r["id"], r["base_id"], r["version"]) for r in rows) == sorted(
         zip(pairs["id"], pairs["base_id"], pairs["version"], strict=True)
     )
+
+
+def test_integer_ids_in_a_network_table_stay_exact(sedona):
+    """From the review of f28bc926: a network table went through pandas before its ids were
+    sent as text, and one row with a missing id made pandas read the others as floats: a
+    rounded copy of S (9007199254740992) gave S's end a third arm, and AS was dropped as a
+    shifted junction. Every integer column now crosses to pandas and back as text."""
+    pairs = junction_beyond_the_pairs_pairs().iloc[:3].copy()
+    big = 2**53 + 1
+    pairs["id"] = pairs["id"].map({"A": 1, "L": 2, "D": 3})
+    pairs["base_id"] = big
+    s_line = shapely.from_wkb(pairs["base_geometry"].iloc[0])
+    end = s_line.coords[-1]
+    u_line = shapely.LineString([end, (end[0] + 0.001, end[1])])
+    rows = [(big, s_line.wkb), (big + 2, u_line.wkb)]
+    schema = PAIR_SCHEMA.replace("id string, base_id string", "id long, base_id long")
+    table = _to_spark(sedona, pairs, schema)
+    expected = pick_links(
+        pairs,
+        0.5,
+        segments=pd.DataFrame(rows, columns=["id", "geometry"]),
+        keep_dropped=True,
+    )
+    assert expected["drop_reason"].tolist() == [None, "below_floor", "below_floor"]
+    from pyspark.sql import functions as F
+
+    history = F.array(F.lit(big).cast("long"), F.lit(None).cast("long"))
+    table = table.withColumn("history", history)
+    for extra in ([], [(None, None)]):
+        segments = sedona.createDataFrame(
+            [(i, None if g is None else bytearray(g)) for i, g in rows + extra],
+            "id long, geometry binary",
+        )
+        picked = spark_functions.pick_links_by_tile(
+            table, 0.5, segments=segments, keep_dropped=True
+        ).collect()
+        _same_links(picked, expected, True)
+        assert {tuple(r["history"]) for r in picked} == {(big, None)}
+
+
+def test_scoring_keeps_integer_columns_exact(sedona, model_files):
+    """score_nearby_pairs sends the pairs through pandas: a pass-through integer column with
+    a missing value comes back exactly."""
+    big = 2**53 + 1
+    roads = create_roads(
+        sedona,
+        [
+            ("1", "LINESTRING (25 70.00001, 25.003 70.00001)", None, None, "primary", None),
+            ("2", "LINESTRING (25 70.0003, 25.003 70.0003)", None, None, "primary", None),
+        ],
+    )
+    segments = create_roads(
+        sedona, [("3", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
+    )
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).selectExpr(
+        "*",
+        f"CASE WHEN id = '1' THEN CAST({big} AS long) END AS version",
+        f"array(CAST({big} AS long), NULL) AS history",
+        f"named_struct('n', CAST({big} AS long), 'm', map('k', CAST({big} AS long))) AS more",
+    )
+    keep = ["version", "history", "more"]
+    scores = spark_functions.score_nearby_pairs(pairs, *model_files, pass_through=keep)
+    found = sorted((r["id"], r["version"], *r["history"], r["more"]["n"]) for r in scores.collect())
+    assert found == [("1", big, big, None, big), ("2", None, big, None, big)]
+    assert {r["more"]["m"]["k"] for r in scores.collect()} == {big}
 
 
 def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):

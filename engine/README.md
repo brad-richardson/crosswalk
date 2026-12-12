@@ -207,10 +207,21 @@ Things to know:
   over a whole area or a tile's, measures it alike, and one call may span many zones.
   UTM stretches lengths away from its central meridian (0.27% at 500 km, 1.2% at
   1,000 km), so a pair whose road or segment reaches more than 1,000 km east or west of its
-  zone's central meridian is refused, with the line's id and distance. Positions along a
-  line (`start`, `end` and the others) are fractions of its length on the WGS84 ellipsoid,
-  the same in every projection. Both since engine 0.6.0; before, a call projected every
-  line to the zone of the area's middle and refused an area over 1,000 km from it.
+  zone's central meridian is refused, with the line's id and distance. Only pairs that may
+  be links are measured: at or above the floor, with lines that can be read. A zone gets
+  only the lines and junctions within 103 m (`links.RULE_2_REACH_M`) of the boxes of the
+  lines measured in it, as a tile does: a zone draws a line 180 degrees from its central
+  meridian in the wrong place, and one that crosses the equator there runs 40,000 km
+  across it. Positions along a line (`start`, `end` and the others) are fractions of its
+  length on the WGS84 ellipsoid, the same in every projection. All since engine 0.6.0;
+  before, a call projected every line to the zone of the area's middle and refused an area
+  over 1,000 km from it.
+- **A broken line is never linked.** A road or segment with a NaN or infinite coordinate
+  can't be measured. Its pairs read `no_probability` if they have no probability, as
+  `score_pairs` gives them, and `unusable` if they have one. They don't stop the call.
+- **A line without an id makes no junction.** A road or segment whose id is missing (None
+  or NaN), in the pairs or in a network table, is left out of the networks, in one call
+  and in every tile alike. Its own pairs are `unusable`.
 - **One class per id.** A road or segment whose class is given in some rows and missing in
   others takes the given one, whatever the rows' order, a row without a line included; two
   different classes for one id (after trimming and lower-casing) are a `ValueError`, like
@@ -314,11 +325,15 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   (`max_component_candidates`) before any task holds it; pass larger limits, or None, for
   workers that can hold more. Made-up worst cases: a corridor of 500,000 candidates took
   8 s and 600 MB; 1,000 candidates on one stretch of one road took 12 s, and 3,000 took 7
-  minutes and 3.6 GB (rule 4's integer program). Nothing bounds rule 2's junction search
-  over lines stacked on one another without candidates.
-- **Integer ids stay exact.** Spark sends 64-bit integer columns to the tiles' tasks as
-  text, so ids past 2^53 (9007199254740993, say) come back as they went in; pandas would
-  read a column with nulls as floats.
+  minutes and 3.6 GB (rule 4's integer program). Rule 2's junction search over lines
+  stacked on one another asks for at most a million (line end, line) answers at a time
+  (`links.JUNCTION_HITS_PER_BATCH`): 10,000 stacked streets give 200 million, which cost
+  time, not memory.
+- **Integer ids stay exact.** Every time Spark hands rows to pandas and back (scoring, the
+  tiles' boxes, the classes, screening and deciding; `spark.py` lists them), each 64-bit
+  integer goes as text, at the top of a column or inside an array, map or struct, so ids
+  past 2^53 (9007199254740993, say) come back as they went in. Arrow gives pandas a
+  64-bit integer column with a missing value as floats, which round such ids.
 - **Groups lie within a component**, so they come out as in one call, a group that crosses
   a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
@@ -332,9 +347,10 @@ in its road's zone from the same lines, junctions and classes as in one call, an
 to 6 read only those measurements and positions on the ellipsoid, over the same candidates.
 That rests on these conditions, which the tests check but which aren't proofs:
 
-- every line within 103 m of a candidate's lines is in its tile: the halo covers rule 2's
-  reach, and `tiles.chord_pad_m` covers a projected edge's bow under its assumptions (an
-  edge within 2,000 km of its zone's central meridian, latitudes capped at 89.9 degrees);
+- every line within 103 m of a candidate's lines is in its tile and in its zone, in one
+  call and in a tile alike: the halo covers rule 2's reach, and `tiles.chord_pad_m` covers
+  a projected edge's bow under its assumption (an edge within 2,000 km of its zone's
+  central meridian; near the poles the pad needs none);
 - a junction depends only on lines within 0.6 m of it, and the nearest junction to a line's
   end only on junctions within rule 2's reach;
 - projecting a line to a zone gives the same coordinates in every call, as pyproj does for

@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
+import shapely.affinity
+import shapely.ops
 from crosswalk_engine.links import _first_lines, _read_lines, find_junctions
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import area_utm_zone, project_area_to_metres
@@ -520,6 +522,193 @@ def carriageways_2_m_apart_pairs():
     pairs["oneway"] = None
     pairs["base_oneway"] = ["forward", "forward", None]
     return pairs
+
+
+def opposite_meridian_pairs():
+    """The review of f28bc926's projection case: a line 180 degrees from a zone's central
+    meridian, which that zone draws 40,000 km long.
+
+    Roads A, L and D meet on the equator 6 m west of 3 degrees east; segment S ends at 3
+    degrees east, 4.8 m north, as in ``junction_beyond_the_pairs_pairs``. Road and segment
+    T run 111 m north across the equator at 177 degrees west. Projected to UTM zone 31, A's
+    zone, T's ends lie 19,996 km north and south of the equator on the central meridian,
+    and the line between them passes through S's end: a third arm there, so one call
+    dropped AS as a ``shifted_junction``; A's tile never had T, and kept it.
+    """
+    edge = 3.0 - 6 / 111_319.0
+
+    def line(*xy):
+        return _equator_line(edge, *xy)
+
+    roads = {
+        "A": line((0, 0), (100, 0)),
+        "L": line((-100, 0), (0, 0)),
+        "D": line((0, -100), (0, 0)),
+        "T": LineString([(-177.0, -0.0005), (-177.0, 0.0005)]),
+    }
+    segments = {"S": line((-94, 4.8), (6, 4.8)), "T": roads["T"]}
+    rows = [
+        ("A", "S", 0.9, 0.0, 0.06, 0.94, 1.0),
+        ("L", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+        ("D", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+        ("T", "T", 0.9, 0.0, 1.0, 0.0, 1.0),
+    ]
+    return make_pairs(rows, roads, segments)
+
+
+def with_a_broken_line(pairs, column, line_id, probability=np.nan):
+    """``pairs`` with the line of ``line_id`` in ``column`` (``geometry`` or
+    ``base_geometry``) given a NaN coordinate in its second vertex, and its rows given
+    ``probability`` (missing by default, as ``score_pairs`` gives them)."""
+    pairs = pairs.copy()
+    ids = pairs["id" if column == "geometry" else "base_id"]
+    rows = np.flatnonzero((ids == line_id).to_numpy())
+    xy = shapely.get_coordinates(shapely.from_wkb(pairs[column].iloc[rows[0]]))
+    xy[1, 0] = np.nan
+    broken = shapely.to_wkb(LineString(xy))
+    pairs[column] = [broken if i in rows else g for i, g in enumerate(pairs[column])]
+    pairs.loc[pairs.index[rows], "probability"] = probability
+    return pairs
+
+
+# Where random_area puts its clusters of lines: anywhere, by the antimeridian, on a zone's
+# edge, near a pole, on the equator, or by 177 degrees west (opposite zone 31's meridian).
+_PLACES = ("anywhere", "antimeridian", "zone edge", "pole", "equator", "opposite")
+
+
+def _random_place(rng):
+    place = _PLACES[rng.integers(len(_PLACES))]
+    if place == "antimeridian":
+        return rng.choice([-1, 1]) * (180 - rng.uniform(0, 0.003)), rng.uniform(-60, 60)
+    if place == "zone edge":
+        return 6.0 * rng.integers(-29, 30) + rng.uniform(-0.003, 0.003), rng.uniform(-60, 60)
+    if place == "pole":
+        return rng.uniform(-180, 180), rng.choice([-1, 1]) * rng.uniform(84, 89.99)
+    if place == "equator":
+        return rng.uniform(-180, 180), rng.uniform(-0.002, 0.002)
+    if place == "opposite":
+        return rng.choice([3.0, -177.0]) + rng.uniform(-0.001, 0.001), rng.uniform(-0.001, 0.001)
+    return rng.uniform(-180, 180), rng.uniform(-80, 80)
+
+
+def _to_degrees(xy, centre):
+    """Points given in metres east and north of ``centre``, in degrees (roughly, which is
+    all a random area needs), longitudes wrapped to [-180, 180)."""
+    lon0, lat0 = centre
+    lat = np.clip(lat0 + xy[:, 1] / 110_574.0, -89.999, 89.999)
+    lon = lon0 + xy[:, 0] / (111_319.0 * np.cos(np.radians(lat0)))
+    return np.column_stack([(lon + 180) % 360 - 180, lat])
+
+
+def _span(line, other):
+    """The fractions of ``line`` that run within 8 m of ``other`` (else of its closest
+    point), as scoring would align them, roughly."""
+    near = line.intersection(other.buffer(8.0))
+    points = shapely.get_coordinates(near) if not near.is_empty else []
+    if not len(points):
+        points = shapely.get_coordinates(shapely.ops.nearest_points(line, other)[0])
+    at = [line.project(shapely.Point(p), normalized=True) for p in points]
+    return min(at), max(at)
+
+
+def random_area(seed):
+    """A small random area of scored pairs, and how to tile it, for differential tests:
+    ``(pairs, min_probability, tile_m, halo_m)``.
+
+    One to three clusters of streets around random places (``_PLACES``), each a few
+    hundred metres across: roads meeting at shared nodes, segments drawn beside them
+    (moved, cut short, stacked or not there at all) and a few of their own, every road and
+    segment within 30 m paired, with spans from where the lines overlap. Some ids are huge
+    integers or missing, some lines have a NaN coordinate, some probabilities are missing
+    or repeated, some lines are stacked and some classes and directions are given. A few
+    areas give one road two classes, which every call refuses.
+    """
+    rng = np.random.default_rng(seed)
+    big_ids = rng.random() < 0.4
+    names = iter(range(10**6))
+
+    def new_id(prefix):
+        n = next(names)
+        if rng.random() < 0.03:
+            return None
+        return 2**53 + 2 * n + (prefix == "s") if big_ids else f"{prefix}{n}"
+
+    roads, segments = [], []  # (id, line in metres, centre, class, oneway)
+    for _ in range(rng.integers(1, 4)):
+        centre = _random_place(rng)
+        nodes = rng.uniform(-300, 300, size=(rng.integers(3, 9), 2))
+        # The segments' network has the roads' streets, each node drawn a few metres off.
+        moved = nodes + rng.normal(0, 4, size=nodes.shape)
+        for _ in range(rng.integers(2, 10)):
+            path = rng.choice(len(nodes), size=rng.integers(2, 4), replace=False)
+            road = LineString(nodes[path])
+            kind = rng.choice(["primary", "residential", "footway", "service", None])
+            way = rng.choice([None, "forward", "backward"])
+            roads.append((new_id("r"), road, centre, kind, way))
+            for _ in range(rng.choice([0, 1, 1, 1, 2])):  # its segments
+                drawn = LineString(moved[path] if rng.random() < 0.7 else nodes[path])
+                start, end = np.sort(rng.uniform(-0.3, 1.3, 2).clip(0, 1))
+                if end - start < 0.05:
+                    start, end = 0.0, 1.0
+                piece = shapely.ops.substring(drawn, start, end, normalized=True)
+                piece = shapely.affinity.translate(piece, *rng.normal(0, 1.5, 2))
+                if piece.length > 0.5:
+                    copies = 1 + (rng.random() < 0.1) * rng.integers(1, 4)  # stacked
+                    for _ in range(copies):
+                        segments.append((new_id("s"), piece, centre, kind, way))
+        for _ in range(rng.integers(0, 5)):  # segments of the next streets, with no road
+            path = rng.choice(len(nodes), size=2, replace=False)
+            segments.append((new_id("s"), LineString(moved[path]), centre, None, None))
+
+    def wkb(line, centre):
+        xy = _to_degrees(shapely.get_coordinates(line), centre)
+        if rng.random() < 0.04:
+            xy[rng.integers(len(xy)), rng.integers(2)] = np.nan
+        return shapely.to_wkb(LineString(xy))
+
+    road_wkb = [wkb(line, centre) for _, line, centre, _, _ in roads]
+    segment_wkb = [wkb(line, centre) for _, line, centre, _, _ in segments]
+    rows = []
+    for (road_id, road, centre, kind, way), road_line in zip(roads, road_wkb, strict=True):
+        for (segment_id, segment, other, base_kind, base_way), segment_line in zip(
+            segments, segment_wkb, strict=True
+        ):
+            if other is not centre or road.distance(segment) > 30:
+                continue
+            ends, base = _span(road, segment), _span(segment, road)
+            if rng.random() < 0.1:  # spans that don't follow the lines
+                ends, base = rng.uniform(0, 1, 2), rng.uniform(0, 1, 2)
+            probability = rng.uniform(0, 1) if rng.random() < 0.92 else np.nan
+            row = {
+                "id": road_id,
+                "base_id": segment_id,
+                "geometry": road_line,
+                "base_geometry": segment_line,
+                "probability": probability,
+                "start": min(ends),
+                "end": max(ends),
+                "base_start": min(base),
+                "base_end": max(base),
+                "class": kind,
+                "base_class": base_kind,
+                "oneway": way,
+                "base_oneway": base_way,
+            }
+            rows.append(row)
+            if rng.random() < 0.05:  # a repeated pair
+                rows.append({**row, "probability": rng.uniform(0, 1)})
+    columns = ["id", "base_id", "geometry", "base_geometry", "probability", "start", "end"]
+    columns += ["base_start", "base_end", "class", "base_class", "oneway", "base_oneway"]
+    # Built column by column: from rows, pandas would make huge ids with a None floats.
+    pairs = pd.DataFrame({c: pd.Series([r[c] for r in rows], dtype=object) for c in columns})
+    numbers = ["probability", "start", "end", "base_start", "base_end"]
+    pairs = pairs.astype({c: float for c in numbers})
+    if len(pairs) and rng.random() < 0.03:  # two classes for one id: an error, in every call
+        pairs.loc[pairs.index[rng.integers(len(pairs))], "class"] = "track"
+    floor = float(rng.choice([0.3, 0.5, 0.7]))
+    tile_m = float(rng.choice([100.0, 250.0, 1_000.0, 5_000.0]))
+    halo_m = float(rng.uniform(103.0, 400.0))
+    return pairs, floor, tile_m, halo_m
 
 
 # --- Spark -------------------------------------------------------------------------------

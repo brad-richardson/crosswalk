@@ -321,7 +321,7 @@ with a NaN coordinate failed it too, before the rehearsal's fix.
 | Bad input | `score_pairs` / `pick_links` | Spark pipeline |
 |---|---|---|
 | Null geometry, empty line | unscored row / `unusable` | not paired (no row) |
-| NaN coordinate, all-NaN line | unscored row / `no_probability` | road: not paired (it failed the job; fixed). Segment with one NaN: unscored row, `no_probability`; all-NaN: not paired |
+| NaN coordinate, all-NaN line | unscored row / `no_probability` (`unusable` if given a probability) | road: not paired (it failed the job; fixed). Segment with one NaN: unscored row, `no_probability`; all-NaN: not paired |
 | Infinite coordinate, zero-length line | unscored row / `no_probability` | road with an infinite coordinate: not paired (it paired across its latitude band; fixed). Segment: unscored row, `no_probability`. Zero-length: unscored row, `no_probability` |
 | Multi-part line, point, polygon | unscored row / `unusable` | unscored row, `unusable` |
 | Self-crossing line | scored (a valid line) | scored |

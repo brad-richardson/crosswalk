@@ -774,3 +774,31 @@ def test_a_large_component_is_decided(on_one_segment):
     picked = decide_links(_chain(10_000) if not on_one_segment else _chain(20_000, True))
     assert len(picked) == 20_000
     assert picked["component"].nunique() == 1  # every link, in one group
+
+
+def test_stacked_lines_find_junctions_in_bounded_batches(monkeypatch):
+    """From the review of f28bc926: the junction search asked for every line within reach
+    of every line end at once, which for N stacked lines is 2N^2 answers: 200 million for
+    10,000, gigabytes before anything else. It asks in batches of ends now, each giving at
+    most ``JUNCTION_HITS_PER_BATCH`` answers (or one line's worth), and finds the same."""
+    stack = [LineString([(0, 0), (100, 0)])] * 200
+    crossing = [LineString([(50, -50), (50, 0)]), LineString([(0, 0), (0, 70)])]
+    lines = np.array(stack + crossing, dtype=object)
+    found = links.find_junctions(lines)
+    assert found.tolist() == [[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]]
+    answers = []
+    query = shapely.STRtree.query
+
+    def counted(self, *args, **kwargs):
+        result = query(self, *args, **kwargs)
+        answers.append(np.shape(result)[-1])
+        return result
+
+    monkeypatch.setattr(shapely.STRtree, "query", counted)
+    monkeypatch.setattr(links, "JUNCTION_HITS_PER_BATCH", 1_000)
+    assert links.find_junctions(lines).tolist() == found.tolist()
+    assert len(answers) > 1 and max(answers) <= 1_000
+    answers.clear()
+    monkeypatch.setattr(links, "JUNCTION_HITS_PER_BATCH", 10)  # less than one line's worth
+    assert links.find_junctions(lines).tolist() == found.tolist()
+    assert max(answers) <= len(lines)
