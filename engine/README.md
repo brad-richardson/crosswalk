@@ -365,49 +365,58 @@ OSM pairs, at feature version `2026-12-10.3`. Its training data, metrics and lim
 ## Install and versions
 
 `pip install ./engine` from a crosswalk checkout installs it as `crosswalk-engine`, which isn't
-published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark,
-Sedona and graphframes-py. Or copy the folder (above).
+published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark
+(with PyArrow), Sedona and graphframes-py. Or copy the folder (above).
 
 | | Requirement | Where |
 |---|---|---|
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
 | Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.9` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 | `spark` extra |
-| GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar) | `spark` extra |
+| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1, and the 1.7 grouping fallback | `spark` extra |
+| GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar); without them `pick_links_by_tile` falls back to its own loop | `spark` extra |
 
 **Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
 `ST_Intersects`, `ST_Distance` and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary`
 for network tables given as Sedona geometry). Sedona 1.7 has every one of them with the same
-meaning. `pick_links_by_tile` also rebuilds its groups with GraphFrames' connected components,
-through graphframes-py's public API. It needs GraphFrames 0.11 on the JVM: Sedona 1.9.0 and
-1.9.1's shaded jars bundle it (`graphframes-spark3_2.12` 0.11.0), so the extra takes Sedona
-1.9. Sedona 1.7.2's jar bundles an older GraphFrames, without local checkpoints, and its
-Python module, which Spark puts ahead of graphframes-py: `pick_links_by_tile` fails there,
-even with GraphFrames 0.11's jar listed first; `find_nearby_pairs` and `score_nearby_pairs` don't need
-GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the jars the Spark
-tests use.
+meaning. `pick_links_by_tile` rebuilds its groups over all tiles in one of two ways, with the
+same groups, ids and numbers:
+
+| Sedona jars | Grouping | Runs on |
+|---|---|---|
+| 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12`) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
+| 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |
+
+Sedona 1.7 and 1.8's jars bundle an older GraphFrames without local checkpoints, and 1.7's
+also its Python module, which Spark puts ahead of graphframes-py. `pick_links_by_tile` checks
+before any work: whether graphframes-py imports and has 0.11's `connectedComponents`, and with
+classic PySpark whether the JVM has GraphFrames 0.11's classes. Otherwise it falls back. The
+fallback is there for the platform's jobs on Sedona 1.7, and goes away once they move to
+Sedona 1.9 (expected in one step with Glue 6). `find_nearby_pairs` and `score_nearby_pairs`
+don't use GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the
+jars the Spark tests use.
 
 **Checkpoints.** Rebuilding the groups checkpoints its steps. Pass `checkpoint_dir` (a path
 every executor can reach, such as S3 or DBFS), or set the Spark context's checkpoint directory
-or the session's `spark.checkpoint.dir`, for reliable checkpoints. Without any, they are local
-to the executors and a lost executor fails the job; the engine logs a warning saying so.
+or the session's `spark.checkpoint.dir`, for reliable checkpoints; with classic PySpark the
+directory found is made the context's, where GraphFrames and `DataFrame.checkpoint` look.
+Without any, they are local to the executors and a lost executor fails the job; the engine logs
+a warning saying so.
 
-**Running on Databricks.** Nothing here has been tested on Databricks; this is what the code
-needs.
+**Running on Databricks.** Nothing here has been tested on Databricks or with Spark Connect;
+this is what the code needs.
 
 - Install the `spark` extra's packages and the Sedona 1.9 jars as cluster libraries, as
   Sedona's Databricks guide describes. The GraphFrames classes come with Sedona's shaded jar.
-- The engine uses only public PySpark and graphframes-py APIs, no `SparkContext` or RDDs, apart
-  from two places: `checkpoint_dir` is set with `SparkContext.setCheckpointDir` when there is a
-  context, and the local or reliable checkpoint of the tiles' result reads the context's
-  directory.
+- The GraphFrames path uses only public PySpark and graphframes-py APIs, no RDDs, and the
+  `SparkContext` only to read and set the checkpoint directory when there is one.
 - Serverless and shared-access clusters run Spark Connect. There, graphframes-py talks to
-  GraphFrames' Spark Connect server plugin (`graphframes-connect`), which the cluster must load.
-  With Spark Connect, `checkpoint_dir` is set as the session's `spark.checkpoint.dir`, which a
-  Spark 4 server refuses to change per session: set it on the cluster instead, or let the
-  checkpoints be local.
+  GraphFrames' Spark Connect server plugin (`graphframes-connect`), which the cluster must load,
+  and the server must run Spark 4.0 or later: Spark Connect can't checkpoint before 4.0, and
+  `pick_links_by_tile` refuses an older one. With Spark Connect, `checkpoint_dir` is set as the
+  session's `spark.checkpoint.dir`, which a Spark 4 server refuses to change per session: set it
+  on the cluster instead, or let the checkpoints be local.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
 `contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from
