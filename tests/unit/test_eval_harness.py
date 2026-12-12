@@ -394,6 +394,8 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     assert summary["xgb_params_name"] == "DEFAULT_XGB_PARAMS"
     assert summary["xgb_params"]["max_depth"] == 10  # DEFAULT_XGB_PARAMS, as recorded
     assert "scale_pos_weight" in summary["xgb_per_fold"]
+    assert len(summary["features_sha256"]) == 64 and summary["osm_rows_sha256"] is None
+    assert summary["xgboost_version"] and summary["numpy_version"] and summary["platform"]
     ten = CliRunner().invoke(app, ["eval", "--scheme", "seg", "-k", "3", "--skip-save"])
     assert ten.exit_code == 0, ten.output
     assert "3 folds" in ten.output and "No frozen manifest" in ten.output
@@ -403,6 +405,50 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     )
     assert seeded.exit_code == 0, seeded.output
     assert seeds_run[-1] == (42, 43) and "2 seed(s) from 42" in seeded.output
+
+
+def test_input_fingerprints_follow_every_input_that_moves_the_numbers():
+    import dataclasses
+
+    from crosswalk.evaluation.harness import ExtraTrainingRows
+    from crosswalk.evaluation.report import input_fingerprints
+
+    frame = _frame()
+    extra = ExtraTrainingRows(
+        X=np.ones((4, 2), np.float32),
+        y=np.array([1, 0, 1, 0]),
+        region=np.array(["r1", "r1", "r2", "r2"]),
+        group=np.array(["g", "g", "h", "h"]),
+    )
+    base = input_fingerprints(frame, extra, ["signal", "noise"])
+    assert base == input_fingerprints(frame, extra, ["signal", "noise"])
+    assert len(base["osm_rows_sha256"]) == 64
+
+    X = frame.X.copy()
+    X[0, 1] += 0.25  # a re-backfilled feature value, same labels
+    moved = input_fingerprints(dataclasses.replace(frame, X=X), extra, ["signal", "noise"])
+    assert moved["features_sha256"] != base["features_sha256"]
+    nan_X = frame.X.copy()
+    nan_X[0, 1] = np.nan
+    nan_frame = dataclasses.replace(frame, X=nan_X)
+    assert input_fingerprints(nan_frame, extra, ["signal", "noise"]) == input_fingerprints(
+        dataclasses.replace(frame, X=nan_X.copy()), extra, ["signal", "noise"]
+    )
+
+    osm = dataclasses.replace(extra, y=np.array([0, 0, 1, 0]))  # same count, other rows
+    assert (
+        input_fingerprints(frame, osm, ["signal", "noise"])["osm_rows_sha256"]
+        != base["osm_rows_sha256"]
+    )
+
+    meta = frame.meta.copy()
+    meta.loc[meta["dataset"] == "c_w", "region"] = "r2"  # regions.toml moves a dataset
+    regions = input_fingerprints(dataclasses.replace(frame, meta=meta), extra, ["signal", "noise"])
+    assert regions["regions_sha256"] != base["regions_sha256"]
+    assert regions["features_sha256"] == base["features_sha256"]
+
+    fewer = input_fingerprints(frame, extra, ["signal"])
+    assert fewer["feature_list_sha256"] != base["feature_list_sha256"]
 
 
 # --- real labels -----------------------------------------------------------

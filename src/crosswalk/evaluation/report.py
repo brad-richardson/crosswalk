@@ -29,7 +29,14 @@ from .folds import (
     pair_keys,
     without_datasets,
 )
-from .harness import base_xgb_params, engine_osm_rows, load_eval_frame, run_oof
+from .harness import (
+    EvalFrame,
+    ExtraTrainingRows,
+    base_xgb_params,
+    engine_osm_rows,
+    load_eval_frame,
+    run_oof,
+)
 from .holdout import excluded_datasets, holdout_record
 from .metrics import summarize
 
@@ -103,6 +110,9 @@ class SchemeResult:
     xgb_params: dict[str, Any] = field(default_factory=dict)
     #: What the run did with the current holdout (see ``holdout.holdout_record``).
     holdout: dict[str, Any] = field(default_factory=dict)
+    #: Hashes of every input that moves the numbers, and the versions that fit them
+    #: (see :func:`input_fingerprints`).
+    fingerprints: dict[str, Any] = field(default_factory=dict)
 
 
 def labels_fingerprint(meta: pd.DataFrame) -> str:
@@ -111,6 +121,57 @@ def labels_fingerprint(meta: pd.DataFrame) -> str:
 
     rows = sorted(zip(pair_keys(meta).tolist(), meta["label"].astype(str), strict=True))
     return hashlib.sha256("\n".join(f"{k}\t{v}" for k, v in rows).encode()).hexdigest()
+
+
+def _sha256(*parts: Any) -> str:
+    """sha256 over arrays in order: floats as little-endian float64 with one NaN pattern."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for part in parts:
+        a = np.asarray(part)
+        h.update(f"{a.dtype.kind}{a.shape}".encode())
+        if a.dtype.kind == "f":
+            a = np.ascontiguousarray(a, dtype="<f8")
+            h.update(np.where(np.isnan(a), np.nan, a).tobytes())
+        else:
+            h.update("\x1f".join(map(str, a.ravel().tolist())).encode())
+        h.update(b"\x1e")
+    return h.hexdigest()
+
+
+def input_fingerprints(
+    frame: EvalFrame, extra: ExtraTrainingRows | None, features: list[str]
+) -> dict[str, Any]:
+    """What a run's numbers depend on beyond the labels, for ``scripts/check_loro_floor.py``.
+
+    - ``features_sha256``: the scored rows in training order (pair key, label and the
+      stored values of the features used);
+    - ``osm_rows_sha256``: the automatic OSM training rows in order (the features used,
+      label, region and weight group), None without them;
+    - ``regions_sha256``: each dataset's region, which the loro folds follow;
+    - ``feature_list_sha256``: the feature names in model order;
+    - the xgboost and numpy versions and the platform (``system-machine``): float
+      results may differ between them.
+    """
+    import platform
+
+    import xgboost
+
+    cols = frame.columns(features)
+    names = np.array(features)
+    regions = sorted(set(zip(frame.meta["dataset"].astype(str), frame.meta["region"].astype(str))))
+    return {
+        "features_sha256": _sha256(names, pair_keys(frame.meta), frame.y, frame.X[:, cols]),
+        "osm_rows_sha256": None
+        if extra is None
+        else _sha256(names, extra.X[:, cols], extra.y, extra.region, extra.group),
+        "regions_sha256": _sha256(np.array([f"{d}\t{r}" for d, r in regions])),
+        "feature_list_sha256": _sha256(names),
+        "xgboost_version": xgboost.__version__,
+        "numpy_version": np.__version__,
+        "platform": f"{platform.system()}-{platform.machine()}",
+    }
 
 
 def run_scheme_eval(
@@ -198,6 +259,7 @@ def run_scheme_eval(
         params_name=params_name,
         xgb_params=base_xgb_params(params),
         holdout=holdout,
+        fingerprints=input_fingerprints(frame, extra, FEATURE_SETS[feature_set]),
     )
 
 
@@ -238,6 +300,7 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
         "manifest_version": result.manifest_version,
         "manifest_coverage": result.manifest_coverage,
         **result.holdout,
+        **result.fingerprints,
         "n_unscored": s["n_unscored"],
         "osm_training_rows": s.get("osm_training_rows", 0),
         "n_regions": s["n_regions"],
