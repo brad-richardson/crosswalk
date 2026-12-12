@@ -137,15 +137,15 @@ crosswalk data fetch all xx_example_sidewalks
 crosswalk stitch xx_example_sidewalks
 ```
 
-This finds the dataset's files in `data/raw/` and writes
-`data/output/xx_example_sidewalks_bridge.parquet`, with
-`xx_example_sidewalks_unmatched.parquet` and the groups sidecar next to it. To
-pick the files yourself, pass them with `-r` (reference) and `-t` (target):
+`stitch` takes the dataset name and finds the files that steps 3 and 4 fetched into
+`data/raw/`. It writes `data/output/xx_example_sidewalks_bridge.parquet`, with
+`xx_example_sidewalks_unmatched.parquet` and the groups sidecar next to it. To name
+the files yourself, pass both with `-r` and `-t`:
 
 ```bash
 crosswalk stitch xx_example_sidewalks \
-  -r data/raw/xx_example_sidewalks_overture_segments_v1.0.parquet \
-  -t data/raw/xx_example_sidewalks_v1.0.parquet
+  -r data/raw/<reference file>.parquet \
+  -t data/raw/<target file>.parquet
 ```
 
 Tip: use `crosswalk data fetch list` and filenames in `data/raw/` to pick exact file paths.
