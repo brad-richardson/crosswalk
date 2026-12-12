@@ -21,7 +21,7 @@ timing, and the change is one more flag a pair.
 | Python | 3.11.15 | The floor; CI's Spark job also runs 3.11 |
 | Java | OpenJDK 17 | |
 | Spark | pyspark 3.5.10 | Local mode in the rehearsal |
-| Sedona | jars `org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2` and `org.datasyslab:geotools-wrapper:1.7.2-28.5`; Python package `apache-sedona==1.7.2` | Only `find_nearby_pairs` needs Sedona |
+| Sedona | jars `org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2` and `org.datasyslab:geotools-wrapper:1.7.2-28.5`; Python package `apache-sedona==1.7.2` | Only `find_nearby_pairs` needs Sedona's functions. Sedona's jar also decides how `pick_links_by_tile` groups: 1.9's bundles GraphFrames 0.11, which it uses; with 1.7.2's it falls back to its own loop, on classic Spark only, with a warning (engine README, "Sedona and GraphFrames"). Use 1.9.1 for new jobs |
 | XGBoost | 3.2.0 | At least the version that saved the model (3.2), same major: loading refuses an older XGBoost or another major |
 | numba, llvmlite | 0.68.1, 0.50.0 | Disk cache off (the default) |
 | numpy, pandas, pyarrow | 2.4.6, 3.1.2, 26.0.1 | |
@@ -102,9 +102,12 @@ from sedona.spark import SedonaContext
 
 builder = (
     SedonaContext.builder()
+    # Sedona 1.9.1, whose jar bundles GraphFrames 0.11 for pick_links_by_tile. The rehearsal
+    # used 1.7.2 (sedona-spark-shaded-3.5_2.12:1.7.2, geotools-wrapper:1.7.2-28.5), with
+    # which pick_links_by_tile falls back to its own grouping loop.
     .config("spark.jars.packages",
-            "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2,"
-            "org.datasyslab:geotools-wrapper:1.7.2-28.5")
+            "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,"
+            "org.datasyslab:geotools-wrapper:1.9.1-33.5")
     .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
     .config("spark.kryo.registrator", "org.apache.sedona.core.serde.SedonaKryoRegistrator")
     .config("spark.sql.execution.arrow.maxRecordsPerBatch", "10000")   # Spark's default
@@ -117,11 +120,14 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
 - **Use an engine with the rehearsal's fix** (this repository's main after it, or a later
   release). Before it, `pick_links_by_tile` ran the driver out of heap in query planning once
   its cross-tile grouping needed about 20 rounds, at 12 million pairs (section 7).
-- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints each round of its
-  cross-tile grouping: reliably with a checkpoint directory, otherwise on the executors'
-  local disks, where a lost executor fails the job. It ran 24 rounds on the 10 areas (12 million
-  pairs) and 15 on the Netherlands (51 million): the count follows the longest chain of
-  linked lines, not the size.
+- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints its cross-tile grouping:
+  reliably with a checkpoint directory (its `checkpoint_dir` argument, the context's, or
+  `spark.checkpoint.dir`), otherwise on the executors' local disks, where a lost executor
+  fails the job. In the rehearsal its own loop ran 24 rounds on the 10 areas (12 million
+  pairs) and 15 on the Netherlands (51 million). Since engine 0.5.0 the grouping is
+  GraphFrames' connected components with Sedona 1.9's jars, and that loop with 1.7's (table
+  above). Both give the same groups on the examples and a street grid; GraphFrames hasn't
+  been rehearsed at this scale.
 - **Repartition the pairs before scoring**, to about 50,000 pairs a partition, by road:
   `pairs.repartition(n, "id").sortWithinPartitions("id", "base_id")`. `find_nearby_pairs`
   leaves a few large partitions (the spatial join's), so cores sit idle without it. Keeping a
@@ -314,7 +320,8 @@ size and one from bad input, and a cost problem:
   space` in Spark's `SizeInBytesOnlyStatsPlanVisitor`, at 12 million pairs). Spark gives a
   checkpoint the size estimate of the plan it came from, and an inner join multiplies its
   sides' estimates, so through the grouping loop's self-joins the estimate squared every
-  round. Each checkpoint is now rebuilt without it.
+  round. Each checkpoint was then rebuilt without it. Since engine 0.5.0 GraphFrames runs
+  the grouping with Sedona 1.9; the loop, with that fix, is the fallback for 1.7.
 - **A road with a NaN coordinate failed the whole job** ("Points of LinearRing do not form a
   closed linestring", building its search box). It is now left unpaired, like a road without
   a geometry.

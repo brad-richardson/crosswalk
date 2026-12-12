@@ -326,11 +326,10 @@ SPARK = [
     ),
 ]
 
-# pyspark 3.5 and Sedona 1.9. The shaded jar bundles Sedona and its GeoTools dependencies;
-# the geotools-wrapper supplies the remaining GeoTools classes. CROSSWALK_SEDONA_PACKAGES
-# runs the tests against other jars, such as Sedona 1.7.2's
-# ("org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2,"
-#  "org.datasyslab:geotools-wrapper:1.7.2-28.5"), which the engine also supports.
+# pyspark 3.5 and Sedona 1.9. The shaded jar bundles Sedona, its GeoTools dependencies and
+# GraphFrames 0.11 (for pick_links_by_tile); the geotools-wrapper supplies the remaining
+# GeoTools classes. CROSSWALK_SEDONA_PACKAGES runs the tests against other jars. Sedona
+# 1.7.2's fail pick_links_by_tile: their GraphFrames is older (engine README).
 SEDONA_PACKAGES = os.environ.get(
     "CROSSWALK_SEDONA_PACKAGES",
     "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.0,"
