@@ -238,6 +238,13 @@ def test_network_ids_are_made_like_the_pairs_ids(sedona):
     assert [r["drop_reason"] for r in picked.collect()].count(None) == expected[
         "drop_reason"
     ].isna().sum()
+    # From the review of #571: a wider network id isn't cast down to the scored ids' type,
+    # where Spark 3.5 would wrap it silently.
+    narrow = scored.withColumn("id", scored["id"].cast("int"))
+    with pytest.raises(ValueError, match="roads' id is bigint, wider than scored's id"):
+        spark_functions.pick_links_by_tile(
+            narrow, 0.5, roads=table("id long, geometry binary", int)
+        )
 
 
 def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):
@@ -258,9 +265,14 @@ def test_repeated_pairs_tie_as_in_pandas(sedona):
     first = pairs.loc[[linked.index[0]]]
     sliver = first.assign(end=first["start"] + 0.001, base_end=first["base_start"] + 0.001)
     sliver = sliver.assign(start=first["start"], base_start=first["base_start"])
+    rest = pairs.drop(index=first.index)
+    answers = []
     for extra in (pd.concat([first, sliver]), pd.concat([sliver, first])):
-        both = pd.concat([pairs, extra.iloc[[1]]], ignore_index=True)
+        both = pd.concat([rest, extra], ignore_index=True)
         expected = pick_links(both, 0.5, keep_dropped=True)
+        answers.append(
+            expected.sort_values(["id", "base_id", "start", "end"])["drop_reason"].tolist()
+        )
         picked = spark_functions.pick_links_by_tile(
             _to_spark(sedona, both), 0.5, tile_m=500.0, keep_dropped=True
         )
@@ -270,6 +282,7 @@ def test_repeated_pairs_tie_as_in_pandas(sedona):
             actual.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
             == expected.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
         )
+    assert answers[0] == answers[1]
 
 
 def test_tiles_need_wkb_and_free_columns(sedona):

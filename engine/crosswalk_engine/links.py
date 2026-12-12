@@ -624,7 +624,8 @@ def _best_rows(
     Rows of one pair with the same probability are told apart by ``tie_break``, the values
     link picking reads from a row (its spans and directions of travel), smallest first and
     NaN last, so that the choice doesn't depend on the rows' order. Rows equal in all of
-    them give the same links; the first of those is kept.
+    them give the same links; the first of those is kept, so which row's other columns come
+    out follows the input order.
     """
     keys = [f"k{i}" for i in range(tie_break.shape[1])]
     rows = pd.DataFrame(tie_break, columns=keys).assign(s=segment_ids, r=road_ids, p=probability)
