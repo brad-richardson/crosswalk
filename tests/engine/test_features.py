@@ -5,7 +5,6 @@ tests/test_spark_feature_expansion.py compares it with the training features on 
 
 import numpy as np
 import pandas as pd
-import pyarrow as pa
 import pytest
 import shapely
 from crosswalk_engine.contract import FEATURE_NAMES
@@ -97,21 +96,33 @@ def test_elevation_is_ignored():
     )
 
 
-def test_pandas_and_arrow_columns_are_read_by_position():
-    names = ["Main Street", "Oak Road", "Elm Avenue"]
-    classes = ["residential", "footway", "motorway"]
-    subclasses = [None, "sidewalk", None]
-    lines = [STREET, BENT, STREET]
-    expected = compute_features(
-        Roads(lines, names, classes, subclasses), Roads(lines, names, classes, subclasses)
-    ).matrix
+COLUMNS = {
+    "names": ["Main Street", "Oak Road", "Elm Avenue"],
+    "classes": ["residential", "footway", "motorway"],
+    "subclasses": [None, "sidewalk", None],
+}
+LINES = [STREET, BENT, STREET]
+
+
+def _from_lists():
+    roads = Roads(LINES, *COLUMNS.values())
+    return compute_features(roads, roads).matrix
+
+
+def test_pandas_columns_are_read_by_position():
     table = pd.DataFrame(
-        {"line": lines, "name": names, "class": classes, "subclass": subclasses}, index=[2, 0, 1]
+        {"line": LINES, "name": COLUMNS["names"], "class": COLUMNS["classes"]}
+        | {"subclass": COLUMNS["subclasses"]},
+        index=[2, 0, 1],
     )
     roads = Roads(table["line"], table["name"], table["class"], table["subclass"])
-    np.testing.assert_array_equal(compute_features(roads, roads).matrix, expected)
-    roads = Roads(lines, pa.array(names), pa.array(classes), pa.array(subclasses))
-    np.testing.assert_array_equal(compute_features(roads, roads).matrix, expected)
+    np.testing.assert_array_equal(compute_features(roads, roads).matrix, _from_lists())
+
+
+def test_arrow_columns_are_read_by_position():
+    pa = pytest.importorskip("pyarrow", reason="pyarrow isn't one of the engine's dependencies")
+    roads = Roads(LINES, *(pa.array(column) for column in COLUMNS.values()))
+    np.testing.assert_array_equal(compute_features(roads, roads).matrix, _from_lists())
 
 
 def test_subclasses_are_compared():

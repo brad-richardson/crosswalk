@@ -1,7 +1,6 @@
 """Physical evidence is compared by range, and only where the road declares it."""
 
 import math
-import random
 
 import numpy as np
 import pandas as pd
@@ -18,9 +17,6 @@ from crosswalk_engine.physical import (
     tunnel_is_set,
 )
 from shapely import LineString
-
-from crosswalk.features.physical import compute_physical_pair_features
-from crosswalk.fetch.overture import parse_level_rules_lr, parse_road_flags_lr
 
 # A 250 m segment with a bridge at level 1 only over 116-134 m (18 m).
 SEGMENT = LineString([(0, 0), (250, 0)])
@@ -127,13 +123,6 @@ def test_tags():
         parse_domains("bridge,level")
 
 
-def _flags_overlap(flags) -> bool:
-    spans = [(0.0, 1.0) if r["between"] is None else tuple(r["between"]) for r in flags]
-    return any(
-        min(a[1], b[1]) > max(a[0], b[0]) for i, a in enumerate(spans) for b in spans[i + 1 :]
-    )
-
-
 def test_overlapping_flag_rules_add_up():
     """A bridge rule overlapped by an earlier rule with another flag is still a bridge."""
     flags = [
@@ -159,95 +148,6 @@ def test_overlapping_level_rules_keep_the_earlier():
         (0.6, 0.8, 2),
         (0.8, 1.0, 0),
     ]
-
-
-def test_overture_rules_like_crosswalks_reader():
-    """Gap filling and overlap priority match crosswalk's Overture reader on random rules.
-
-    Flags only where no two rules overlap: there the engine adds the flags up, and the
-    reader keeps the earlier rule's.
-    """
-    rng = random.Random(7)
-    for _ in range(300):
-        flags, levels = [], []
-        for _ in range(rng.randrange(4)):
-            between = None if rng.random() < 0.2 else sorted([rng.random(), rng.random()])
-            flags.append(
-                {"values": rng.sample(["is_bridge", "is_tunnel", "is_link"], 2), "between": between}
-            )
-            levels.append({"value": rng.randrange(-2, 3), "between": between})
-        if not _flags_overlap(flags):
-            expected = [
-                (r["between"][0], r["between"][1], frozenset(r["value"]))
-                for r in parse_road_flags_lr(flags).to_dict_list()
-            ]
-            assert segment_flag_ranges(flags) == expected
-        expected = [
-            (r["between"][0], r["between"][1], r["value"])
-            for r in parse_level_rules_lr(levels).to_dict_list()
-        ]
-        assert segment_level_ranges(levels) == expected
-
-
-def test_same_values_as_the_july_experiment_code():
-    """The deltas equal crosswalk.features.physical's on random rules and stretches.
-
-    Flag rules don't overlap here: where they do, crosswalk's reader keeps the earlier one.
-    """
-    rng = random.Random(11)
-    line = LineString([(0, 0), (1000, 0)])
-    for _ in range(200):
-        flags = [
-            {
-                "values": [rng.choice(["is_bridge", "is_tunnel"])],
-                "between": sorted([rng.random(), rng.random()]),
-            }
-            for _ in range(rng.randrange(3))
-        ]
-        if _flags_overlap(flags):
-            continue
-        levels = [
-            {"value": rng.randrange(-2, 3), "between": sorted([rng.random(), rng.random()])}
-            for _ in range(rng.randrange(3))
-        ]
-        a, b = sorted(rng.uniform(0, 1000) for _ in range(2))
-        road = LineString([(a, 1), (b + 1, 1)])
-        bridge, tunnel, layer = (
-            rng.choice([None, "yes"]),
-            rng.choice([None, "yes"]),
-            rng.randrange(-1, 3),
-        )
-        result = compute_features(
-            Roads([line], road_flags=[flags], level_rules=[levels]),
-            Roads([road], bridge=[bridge], tunnel=[tunnel], layer=[layer], physical_domains=[OSM]),
-        )
-        alignment = result.alignments[0]
-        road_flags = [f for f, v in (("is_bridge", bridge), ("is_tunnel", tunnel)) if v]
-        expected = compute_physical_pair_features(
-            ref_level_lr=parse_level_rules_lr(levels).to_dict_list(),
-            target_level_lr=[{"between": [0.0, 1.0], "value": layer}],
-            ref_road_flags_lr=[
-                {**r, "value": sorted(r["value"])}
-                for r in parse_road_flags_lr(flags).to_dict_list()
-            ],
-            target_road_flags_lr=[{"between": [0.0, 1.0], "value": road_flags}],
-            ref_start_frac=alignment.overture_start_frac,
-            ref_end_frac=alignment.overture_end_frac,
-            target_start_frac=alignment.dataset_start_frac,
-            target_end_frac=alignment.dataset_end_frac,
-            target_flag_domains=("is_bridge", "is_tunnel"),
-        )
-        np.testing.assert_allclose(
-            result.physical[0], [expected[name] for name in PHYSICAL_FEATURE_NAMES], atol=1e-12
-        )
-
-
-def test_engine_feature_version_is_crosswalks():
-    from crosswalk_engine.contract import FEATURE_VERSION
-
-    from crosswalk.config import FEATURE_VERSION as CROSSWALK
-
-    assert FEATURE_VERSION == CROSSWALK
 
 
 @pytest.mark.parametrize("missing", [None, float("nan"), np.float32("nan"), pd.NA])

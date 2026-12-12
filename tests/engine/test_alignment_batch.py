@@ -7,7 +7,6 @@ before the change (main at 85b72550), including where it raised ZeroDivisionErro
 """
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,9 +15,11 @@ from crosswalk_engine import alignment as A
 from crosswalk_engine.features import Roads, compute_features
 from shapely import LineString
 
+from .helpers import FIXTURES
+
 # linestring_alignment on main at 85b72550, for 204 varied pairs (parallel, reversed, crossing,
 # junction, loop, zigzag, far apart, at UTM-sized and larger coordinates), as float.hex.
-GOLDEN = Path(__file__).parents[1] / "fixtures" / "alignment_main_85b72550.json"
+GOLDEN = FIXTURES / "alignment_main_85b72550.json"
 
 # Lines of no length: unusable, so they get the whole of both lines (or a row of NaN).
 NO_LENGTH = {

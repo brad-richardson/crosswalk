@@ -1,0 +1,364 @@
+"""Helpers shared by the engine's tests. They use only the engine and its dependencies."""
+
+import json
+import os
+import shutil
+import sys
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import shapely
+from crosswalk_engine.links import _first_lines, _read_lines, find_junctions
+from crosswalk_engine.model import MatchModel
+from crosswalk_engine.projection import area_utm_zone, project_area_to_metres
+from crosswalk_engine.scoring import score_pairs
+from crosswalk_engine.tiles import DEFAULT_TILE_M, assign_tiles, tile_bounds
+from pyproj import Transformer
+from shapely import LineString
+
+# The engine folder (``engine/``): this file is ``tests/engine/helpers.py`` beside it.
+ENGINE = Path(__file__).parents[2] / "engine"
+EXAMPLES = ENGINE / "examples"
+FIXTURES = Path(__file__).parent / "fixtures"
+
+AREAS = json.loads((EXAMPLES / "picked_links.json").read_text(encoding="utf-8"))
+
+# Metres east and north of a point in Missoula, to longitude and latitude.
+TO_DEGREES = Transformer.from_crs(32612, 4326, always_xy=True)
+ORIGIN = (272_000.0, 5_193_000.0)
+
+
+def metric_line(*xy, origin=ORIGIN, to_degrees=TO_DEGREES):
+    """A line through points given in metres east and north of ``origin``, in degrees."""
+    coords = np.array(xy, dtype=float) + origin
+    return LineString(np.column_stack(to_degrees.transform(*coords.T)))
+
+
+def make_pairs(rows, roads, segments):
+    """``rows`` is (road, segment, probability, start, end, base_start, base_end)."""
+    table = pd.DataFrame(
+        rows, columns=["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
+    )
+    table["geometry"] = [shapely.to_wkb(roads[i]) for i in table["id"]]
+    table["base_geometry"] = [shapely.to_wkb(segments[i]) for i in table["base_id"]]
+    return table
+
+
+def street_junction(x):
+    """Two blocks of a street and a side street, meeting at ``x``."""
+    return {
+        "west": metric_line((x - 100, 0), (x, 0)),
+        "east": metric_line((x, 0), (x + 100, 0)),
+        "side": metric_line((x, 0), (x, 80)),
+    }
+
+
+def example_pairs(area):
+    """One area of ``picked_links.json`` as pairs, with WKB geometry."""
+    pairs = pd.DataFrame(area["pairs"], dtype=object)
+    for column in ("geometry", "base_geometry"):
+        pairs[column] = pd.Series(
+            list(shapely.to_wkb(shapely.from_wkt(pairs[column]))), dtype=object
+        )
+    return pairs
+
+
+def wkb_series(lines):
+    """Lines as a Series of WKB, None where a line is None."""
+    return pd.Series(
+        [None if line is None else shapely.to_wkb(line) for line in lines], dtype=object
+    )
+
+
+def derived_junctions(pairs):
+    """The junctions pick_links finds among the pairs' lines, as points in degrees."""
+    sides = []
+    for prefix in ("", "base_"):
+        lines = _read_lines(pairs[f"{prefix}geometry"])
+        sides.append(_first_lines(pairs[f"{prefix}id"], lines, pairs.get(f"{prefix}class")))
+    zone = area_utm_zone(sides[0][1], sides[1][1])
+    metres = project_area_to_metres(sides[0][1], sides[1][1])
+    epsg = 32600 + zone if zone > 0 else 32700 - zone
+    to_degrees = Transformer.from_crs(epsg, 4326, always_xy=True)
+    tables = []
+    for (_, _, classes), lines in zip(sides, metres, strict=True):
+        xy = find_junctions(lines, classes)
+        points = shapely.points(np.column_stack(to_degrees.transform(*xy.T))) if len(xy) else []
+        tables.append(pd.DataFrame({"geometry": [shapely.to_wkb(p) for p in points]}))
+    return tables
+
+
+# A grid of streets around a corner of a default tile. The roads run two blocks between
+# junctions, the segments one (some cut mid-block), a metre or two off and with their own
+# vertices.
+BLOCK_M = 100.0
+STREETS = 13
+
+
+def _street_grid(rng):
+    corner = tile_bounds(_corner_tile(), DEFAULT_TILE_M)
+    lon0, lat0 = corner[0], corner[1]  # the tile's south-west corner
+    span = BLOCK_M * (STREETS - 1)
+
+    def degrees(xy):
+        xy = np.asarray(xy, dtype=float) - span / 2
+        lat = lat0 + xy[:, 1] / 110_574.0
+        lon = lon0 + xy[:, 0] / (111_320.0 * np.cos(np.radians(lat0)))
+        return LineString(np.column_stack([lon, lat]))
+
+    roads, segments = {}, {}
+    for k in range(STREETS):
+        at = k * BLOCK_M
+        for direction in ("ew", "ns"):
+
+            def place(a, b, offset=0.0, d=direction, at=at):
+                if d == "ew":
+                    return [(a, at + offset), (b, at + offset)]
+                return [(at + offset, a), (at + offset, b)]
+
+            for start in np.arange(0, span, 2 * BLOCK_M):
+                end = min(start + 2 * BLOCK_M, span)
+                roads[f"r-{direction}{k}-{int(start)}"] = degrees(place(start, end))
+            # On odd streets the segments are cut mid-block, so they chain the roads into
+            # groups that run the length of the street.
+            cuts = np.arange(0, span + 1, BLOCK_M)
+            if k % 2:
+                cuts = np.r_[0, cuts[1:-1] - BLOCK_M / 2, span]
+            for start, end in zip(cuts[:-1], cuts[1:], strict=True):
+                offset = rng.uniform(-2.0, 2.0)
+                xy = place(start, end, offset)
+                middle = np.mean(xy, axis=0) + rng.uniform(-1.0, 1.0, 2)
+                segments[f"s-{direction}{k}-{int(start)}"] = degrees([xy[0], middle, xy[1]])
+        # A sidewalk beside every third east-west street.
+        if k % 3 == 0:
+            segments[f"w-{k}"] = degrees([(0, at + 6), (span, at + 6)])
+    return roads, segments
+
+
+def _corner_tile():
+    return int(
+        assign_tiles(wkb_series([LineString([(-71.06, 42.36), (-71.059, 42.36)])]))["tile"][0]
+    )
+
+
+def make_grid_pairs():
+    """Scored pairs of a street grid around a corner of a default tile, shuffled."""
+    rng = np.random.default_rng(7)
+    roads, segments = _street_grid(rng)
+    road_ids, segment_ids = list(roads), list(segments)
+    road_lines, segment_lines = np.array(list(roads.values())), np.array(list(segments.values()))
+    near_road, near_segment = shapely.STRtree(segment_lines).query(
+        road_lines, predicate="dwithin", distance=0.0003
+    )
+    pairs = pd.DataFrame(
+        {
+            "id": np.array(road_ids, dtype=object)[near_road],
+            "base_id": np.array(segment_ids, dtype=object)[near_segment],
+            "geometry": wkb_series(road_lines[near_road]).to_numpy(),
+            "base_geometry": wkb_series(segment_lines[near_segment]).to_numpy(),
+            "class": "residential",
+            "base_class": [
+                "footway" if i.startswith("w-") else "residential"
+                for i in np.array(segment_ids)[near_segment]
+            ],
+        }
+    )
+    model = MatchModel.load_bundled()
+    scored = score_pairs(pairs, model, pass_through=["geometry", "base_geometry", "class"])
+    return scored.assign(base_class=pairs["base_class"]).sample(frac=1.0, random_state=3)
+
+
+def long_road_pairs():
+    """A 2.5 km road R owned by one tile, ending 1 km into the next at a crossroads.
+
+    Rule 2 drops (R, S): S runs past the junction where R ends. The cross streets N and X
+    are owned by the next tile and come nowhere near R's: only R's reach brings them.
+    """
+    west, south, east, north = tile_bounds(_corner_tile())
+    latitude = (south + north) / 2
+    metre = 1 / (111_320 * np.cos(np.radians(latitude))), 1 / 110_574.0
+
+    def line(*xy):
+        xy = np.asarray(xy, dtype=float)
+        return LineString(
+            np.column_stack([east + xy[:, 0] * metre[0], latitude + xy[:, 1] * metre[1]])
+        )
+
+    end = 1000.0
+    roads = {
+        "R": line((end - 2500, 0), (end, 0)),
+        "N": line((end, 0), (end, 300)),
+        "X": line((end, 0), (end, -300)),
+        "R2": line((end, 0), (end + 300, 0)),
+    }
+    segments = {
+        "SW": line((end - 2500, 1), (end - 8, 1)),
+        "S": line((end - 8, 1), (end + 300, 1)),
+        "SN": line((end - 8, 1), (end - 8, 300)),
+        "SX": line((end - 8, 1), (end - 8, -300)),
+    }
+    rows = [
+        ("R", "SW", 0.95, 0, 2492 / 2500, 0, 1),
+        ("R", "S", 0.9, 2492 / 2500, 1, 0, 8 / 308),
+        ("R2", "S", 0.95, 0, 1, 8 / 308, 1),
+        ("N", "SN", 0.95, 0, 1, 0, 1),
+        ("X", "SX", 0.95, 0, 1, 0, 1),
+    ]
+    pairs = pd.DataFrame(
+        rows, columns=["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
+    )
+    pairs["geometry"] = wkb_series([roads[i] for i in pairs["id"]]).to_numpy()
+    pairs["base_geometry"] = wkb_series([segments[i] for i in pairs["base_id"]]).to_numpy()
+    return pairs
+
+
+def antimeridian_pairs():
+    """Road X crosses 180 degrees; W, owned by the same tile, lies 4 km east; Y is in the
+    next tile, 55 m from X's end. X's call must get Y however W widens the tile's reach.
+    """
+    latitude = -16.8
+    roads = {
+        "X": LineString([(179.9995, latitude), (-179.9990, latitude)]),
+        "Y": LineString([(179.9990, latitude), (179.9993, latitude + 0.003)]),
+        "W": LineString([(-179.960, latitude), (-179.959, latitude)]),
+    }
+    segments = {f"s{k}": shapely.affinity.translate(v, 0, 0.00001) for k, v in roads.items()}
+    pairs = pd.DataFrame(
+        {
+            "id": list(roads),
+            "base_id": list(segments),
+            "probability": 0.9,
+            "start": 0.0,
+            "end": 1.0,
+            "base_start": 0.0,
+            "base_end": 1.0,
+            "geometry": wkb_series(roads.values()).to_numpy(),
+            "base_geometry": wkb_series(segments.values()).to_numpy(),
+        }
+    )
+    return pairs
+
+
+# Overture's names struct, as Spark tables give it.
+NAMES = "struct<primary: string, common: map<string, string>>"
+
+
+def create_roads(session, rows):
+    """Create a table from (id, WKT, primary name, English name, class, subclass) rows."""
+    columns = ("id", "wkt", "primary", "english", "class", "subclass")
+    return session.createDataFrame(rows, ", ".join(f"{c} string" for c in columns)).selectExpr(
+        "id",
+        "ST_GeomFromWKT(wkt) AS geometry",
+        f"CAST(struct(primary, map('en', english)) AS {NAMES}) AS names",
+        "class",
+        "subclass",
+    )
+
+
+def network_tables(pairs):
+    """The pairs' roads and segments as network tables (``id``, ``geometry``)."""
+    roads = pairs[["id", "geometry"]].drop_duplicates("id")
+    segments = pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
+    return roads, segments.set_axis(["id", "geometry"], axis=1)
+
+
+def missing_road_in_another_tile(missing=None):
+    """A link near the origin; 20 km east, a pair whose road id is missing and one whose road
+    isn't in the roads table, which does hold a row with the missing id."""
+    east = 20_000
+    roads = {
+        "w": metric_line((0, 0.5), (60, 0.5)),
+        "far": metric_line((east, 0.5), (east + 60, 0.5)),
+        "v": metric_line((east + 200, 0.5), (east + 260, 0.5)),
+    }
+    segments = {
+        "a": metric_line((0, 0), (60, 0)),
+        "b": metric_line((east, 0), (east + 60, 0)),
+        "c": metric_line((east + 200, 0), (east + 260, 0)),
+    }
+    rows = [(road, segment, 0.9, 0.0, 1.0, 0.0, 1.0) for road, segment in zip(roads, segments)]
+    pairs = make_pairs(rows, roads, segments)
+    pairs.loc[1, "id"] = missing
+    road_table = pd.DataFrame(
+        {"id": ["w", missing], "geometry": [shapely.to_wkb(roads[r]) for r in ("w", "far")]}
+    )
+    segment_table = network_tables(pairs)[1]
+    return pairs, road_table, segment_table
+
+
+# --- Spark -------------------------------------------------------------------------------
+# The Spark tests need the engine's spark extra (pyspark and apache-sedona) and a JDK.
+# Without them they skip; select them with ``-m spark``.
+
+
+def _java_available() -> bool:
+    """True if a JDK or JRE is reachable (JAVA_HOME/bin/java or java on PATH)."""
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home and os.path.exists(os.path.join(java_home, "bin", "java")):
+        return True
+    return shutil.which("java") is not None
+
+
+def _pyspark_needs_distutils() -> bool:
+    """True if this pyspark can't build a DataFrame from pandas on this Python.
+
+    pyspark 3.5 imports ``distutils`` in ``createDataFrame(pandas_df)``, and Python 3.12
+    removed it. pyspark 4 doesn't.
+    """
+    if sys.version_info < (3, 12):
+        return False
+    try:
+        major = int(version("pyspark").split(".")[0])
+    except PackageNotFoundError:
+        return False
+    return major < 4
+
+
+SPARK = [
+    pytest.mark.spark,
+    pytest.mark.skipif(not _java_available(), reason="no JDK found (need Java for Spark)"),
+    pytest.mark.skipif(
+        _pyspark_needs_distutils(),
+        reason="pyspark 3.5 needs distutils, removed in Python 3.12: use 3.11 or pyspark 4",
+    ),
+]
+
+# pyspark 3.5 and Sedona 1.9. The shaded jar bundles Sedona and its GeoTools dependencies;
+# the geotools-wrapper supplies the remaining GeoTools classes. CROSSWALK_SEDONA_PACKAGES
+# runs the tests against other jars, such as Sedona 1.7.2's
+# ("org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2,"
+#  "org.datasyslab:geotools-wrapper:1.7.2-28.5"), which the engine also supports.
+SEDONA_PACKAGES = os.environ.get(
+    "CROSSWALK_SEDONA_PACKAGES",
+    "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.0,"
+    "org.datasyslab:geotools-wrapper:1.9.0-33.5",
+)
+
+
+def sedona_session(warehouse: Path, app_name: str = "crosswalk-engine-tests"):
+    """Start a local single-worker SparkSession with Sedona registered.
+
+    The first run downloads the Sedona jars from Maven Central. Stop it with ``.stop()``.
+    """
+    from sedona.spark import SedonaContext
+
+    # Run the Python workers on this interpreter, which has the engine installed; a bare
+    # ``python3`` from PATH may not.
+    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
+    os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
+    spark = (
+        SedonaContext.builder()
+        .master("local[1]")
+        .appName(app_name)
+        .config("spark.jars.packages", SEDONA_PACKAGES)
+        .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
+        .config("spark.kryo.registrator", "org.apache.sedona.core.serde.SedonaKryoRegistrator")
+        .config("spark.sql.shuffle.partitions", "1")
+        .config("spark.ui.enabled", "false")
+        .config("spark.sql.warehouse.dir", str(warehouse))
+        .getOrCreate()
+    )
+    return SedonaContext.create(spark)

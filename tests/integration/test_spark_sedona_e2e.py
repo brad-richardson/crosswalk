@@ -30,107 +30,28 @@ can take a minute or two before the session is ready.
 
 from __future__ import annotations
 
-import os
-import shutil
-import sys
-
 import pytest
+
+from tests.engine.helpers import SPARK, sedona_session
 
 # --- Skip guards -----------------------------------------------------------
 # Guard the heavy imports so the suite skips (never errors) when the [spark]
-# extra or a JDK is absent.
+# extra or a JDK is absent. The JDK and Python checks, the Sedona jars
+# (CROSSWALK_SEDONA_PACKAGES) and the session are the engine tests' own.
 pyspark = pytest.importorskip("pyspark", reason="pyspark not installed ([spark] extra)")
 pytest.importorskip("sedona", reason="apache-sedona not installed ([spark] extra)")
 
-
-def _java_available() -> bool:
-    """True if a JDK/JRE is reachable (JAVA_HOME/bin/java or java on PATH)."""
-    java_home = os.environ.get("JAVA_HOME")
-    if java_home and os.path.exists(os.path.join(java_home, "bin", "java")):
-        return True
-    return shutil.which("java") is not None
-
-
-def _pyspark_needs_distutils() -> bool:
-    """True if this pyspark cannot build a DataFrame from pandas on this Python.
-
-    ``pyspark`` 3.5.x calls ``require_minimum_pandas_version()`` on every
-    ``createDataFrame(pandas_df)``, and that helper does
-    ``from distutils.version import LooseVersion``. ``distutils`` was removed in
-    Python 3.12 (PEP 632), so the call dies with a bare
-    ``ModuleNotFoundError: No module named 'distutils'`` from deep inside
-    pyspark -- which reads like a broken test rather than an unsupported
-    interpreter. ``pyproject.toml`` allows ``>=3.11`` and the CI Spark job pins 3.11, so a
-    contributor on 3.12 with the [spark] extra and a JDK installed hits this.
-
-    Skip with a real explanation instead. Removable once the [spark] extra moves
-    to pyspark 4.x, which dropped the distutils import.
-    """
-    if sys.version_info < (3, 12):
-        return False
-    major = int(pyspark.__version__.split(".")[0])
-    return major < 4
-
-
-pytestmark = [
-    pytest.mark.spark,
-    pytest.mark.skipif(not _java_available(), reason="no JDK found (need Java for Spark)"),
-    pytest.mark.skipif(
-        _pyspark_needs_distutils(),
-        reason=(
-            f"pyspark {pyspark.__version__} needs distutils, removed in Python 3.12 "
-            f"(running {sys.version_info.major}.{sys.version_info.minor}). "
-            "Use Python 3.11 (what CI pins) or pyspark >= 4."
-        ),
-    ),
-]
-
-# pyspark 3.5.x <-> apache-sedona 1.9.x. The shaded jar bundles Sedona + its
-# GeoTools deps; the geotools-wrapper supplies the remaining GeoTools classes.
-# CROSSWALK_SEDONA_PACKAGES runs the tests against other jars, such as Sedona 1.7.2's
-# ("org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2,"
-#  "org.datasyslab:geotools-wrapper:1.7.2-28.5"), which the engine also supports.
-_SEDONA_PACKAGES = os.environ.get(
-    "CROSSWALK_SEDONA_PACKAGES",
-    "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.0,"
-    "org.datasyslab:geotools-wrapper:1.9.0-33.5",
-)
+pytestmark = SPARK
 
 
 @pytest.fixture(scope="module")
 def sedona(tmp_path_factory):
     """A local single-worker SparkSession with Sedona registered."""
-    import sys
-
-    from sedona.spark import SedonaContext
-
-    # Pin the Python worker to this very interpreter (the one with pyspark +
-    # xgboost + pandas installed). Without this, Spark launches workers with a
-    # bare `python3` from PATH and fails with "check PYSPARK_PYTHON ...".
-    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
-    os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
-
-    warehouse = tmp_path_factory.mktemp("spark-warehouse")
-    builder = (
-        SedonaContext.builder()
-        .master("local[1]")
-        .appName("crosswalk-sedona-e2e")
-        .config("spark.jars.packages", _SEDONA_PACKAGES)
-        .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
-        .config(
-            "spark.kryo.registrator",
-            "org.apache.sedona.core.serde.SedonaKryoRegistrator",
-        )
-        .config("spark.sql.shuffle.partitions", "1")
-        .config("spark.ui.enabled", "false")
-        .config("spark.sql.warehouse.dir", str(warehouse))
-    )
-    spark = builder.getOrCreate()
-    session = SedonaContext.create(spark)
+    session = sedona_session(tmp_path_factory.mktemp("spark-warehouse"), "crosswalk-sedona-e2e")
     try:
         yield session
     finally:
-        spark.stop()
+        session.stop()
 
 
 def test_sedona_spatial_join_selects_overlapping_pair(sedona):

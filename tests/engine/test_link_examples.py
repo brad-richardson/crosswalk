@@ -1,15 +1,12 @@
 """The engine must pick the example links that copies of it check against."""
 
-import json
-from pathlib import Path
-
 import pandas as pd
 import pytest
 import shapely
 from crosswalk_engine.links import pick_links
 
-PATH = Path(__file__).parents[2] / "engine" / "examples" / "picked_links.json"
-AREAS = json.loads(PATH.read_text(encoding="utf-8"))
+from .helpers import AREAS
+
 REGENERATE = "if this change is intended, run scripts/build_engine_link_examples.py"
 
 
