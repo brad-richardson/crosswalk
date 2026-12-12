@@ -24,12 +24,12 @@ dependencies = [
 # The Spark functions call only Sedona SQL functions that 1.7 has, but pick_links_by_tile
 # needs GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles, and the Python
 # API of the same version (engine README, "Sedona and GraphFrames").
-# graphframes-py 0.11 imports typing_extensions before Python 3.12 without declaring it.
+# graphframes-py 0.11 imports typing_extensions without declaring it.
 spark = [
     "apache-sedona>=1.9",
     "graphframes-py>=0.11,<0.12",
     "pyspark>=3.5,<4",
-    "typing-extensions>=4.4; python_version < '3.12'",
+    "typing-extensions>=4.4",
 ]
 
 [build-system]
