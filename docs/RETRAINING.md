@@ -81,6 +81,33 @@ uv run crosswalk export-spark-model          # writes data/models/export/
   labels from 35 datasets ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
   Development numbers from before 2026-12-12 included the test tiles' pairs and left out
   Sapporo (and, before 2026-12-11, the v1.0 holdout's 9 datasets), so they don't compare.
+- **CI holds this baseline as a floor.** The `accuracy-floor` workflow runs the first command
+  above on `ubuntu-latest`, and `scripts/check_loro_floor.py` compares it with
+  `eval/baselines/loro_spark_seed42.json`. It fails when wrong matches rise more than 10 above
+  the baseline, or F1 falls more than 0.006 below it. Missed matches are reported but not
+  gated on their own. Brad approved these margins on 2026-12-12; seeds 42–51 on that day's
+  labels gave wrong 182–197 and F1 0.8783–0.8820.
+  - The check also fails, as stale, when an input that moves the numbers differs from the
+    baseline's. `summary.json` records each one: the labels (`labels_sha256`), the stored
+    feature values used (`features_sha256`), the OSM training rows (`osm_rows_sha256` and
+    their count), each dataset's region (`regions_sha256`), the feature list,
+    `FEATURE_VERSION`, the XGBoost parameters, the xgboost and numpy versions, and the
+    platform.
+  - Re-pin in the same PR from CI, not from a local run: float results can differ by
+    platform. Download the job's `loro-floor-run` artifact, unzip it, and run
+    `uv run python scripts/check_loro_floor.py --output <unzipped artifact> --write`.
+    `--write` refuses a run from a platform other than CI's (`Linux-x86_64`), a run whose
+    tracked files weren't clean, and a run with unscored rows or a non-finite F1. Put the old
+    and new wrong / missed / F1 in the PR text, with the reason.
+  - A stale result also says whether the run is within the old limits. The reviewer checks
+    that line: a FAIL there means the PR breaks the old floor, and re-pinning must not hide
+    a code regression that came with a label or feature change. The reviewer also checks
+    that the change in wrong matches by dataset (the job summary lists it) sits where the
+    labels or features changed.
+  - Re-pinning when only code or dependencies changed (the label, feature, OSM-row and
+    region hashes unchanged) needs Brad's approval. So does any change to the margin.
+  - The gate scores the features committed under `labels/features`. A bug in the engine's
+    feature code shows only after those features are recomputed and committed (section 1).
 - Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
   no-match F1 too.
 - Compare runs only on one label set and split manifest (`labels_sha256` and
