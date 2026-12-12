@@ -473,12 +473,12 @@ S0 and S1 are in the public `crosswalk-bridges` R2 bucket under `snapshots/<id>/
 README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` downloads one into
 `data/snapshots/S1/` and checks every file against the manifest in `labels/snapshots/`.
 
-- The Overture segments and connectors are there for the 34 datasets S1 was first built with.
-  Sapporo and Thrissur, added to S1 on 2026-12-10, aren't uploaded yet, so
-  `fetch_snapshot.py S1` lists their 10 files as not in the bucket.
+- The Overture segments and connectors are there for every dataset in S1's manifest,
+  Sapporo and Thrissur (added to S1 on 2026-12-10) included.
 - City files are there only where `datasets/licenses.toml` approves publishing the geometry
   (`geometry_status = "approved"`); the bucket's README lists the ones withheld. Sydney's was
-  approved on 2026-12-12 (CC BY 4.0) and is uploaded after that approval.
+  approved on 2026-12-12 (CC BY 4.0) and is in the bucket. On 2026-12-12 every file of S1's
+  manifest was in the bucket but Tokyo's and Mumbai's city files (below).
 - **Tokyo's and Mumbai's city files are withheld for good.** Their licences don't allow
   redistribution (Tokyo: non-commercial only, no redistribution of copies; Mumbai: no
   licence), and both datasets were removed from the repo on 2026-12-12: labels, features,

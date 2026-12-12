@@ -35,6 +35,9 @@ twice as far, but a long diagonal road isn't paired with everything in its bound
 picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
 area on Spark's workers. What one link promises a consumer, and how accurate links are per
 region: [`docs/CONSUMER_CONTRACT.md`](../docs/CONSUMER_CONTRACT.md).
+Taking the engine over to run it elsewhere: start at
+[`docs/HANDOFF.md`](../docs/HANDOFF.md), which points to the runbook, the model card, the
+retraining guide and the known limits.
 
 Things to know:
 
@@ -291,7 +294,9 @@ Every score row (so every link row picked from it) has:
 | `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
 | `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 
-They are filled in on unscored rows too. In Spark they are part of `SCORE_SCHEMA`.
+On an unscored row only the three versions are filled in, with the ids and any
+`pass_through` columns; `probability`, `raw_score`, `physical_conflict`, the overlap
+fractions and `is_reversed` are missing. In Spark these columns are part of `SCORE_SCHEMA`.
 
 ## The model inside the package
 
