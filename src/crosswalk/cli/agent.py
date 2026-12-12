@@ -2437,6 +2437,35 @@ def agent_consensus(
     if show_disagreements:
         # Show disagreements
         disagreements = AgentLabelStore.find_disagreements(batch_dir)
+        if len(disagreements) > 0:
+            # The audit rule (crosswalk.evaluation.holdout): disagreements pick pairs for
+            # review, so none in a test tile, or whose tile isn't known, is listed. Batches
+            # made before 2026-12-12 can hold such pairs.
+            from ..evaluation.holdout import audit_excluded
+
+            datasets = AgentLabelStore.candidate_datasets(batch_dir)
+            keys = pd.DataFrame(
+                {
+                    "dataset": [
+                        datasets.get((str(r), str(t)))
+                        for r, t in zip(
+                            disagreements["ref_id"], disagreements["target_id"], strict=True
+                        )
+                    ],
+                    "target_id": disagreements["target_id"].astype(str).to_numpy(),
+                }
+            )
+            try:
+                out = audit_excluded(keys)
+            except FileNotFoundError as exc:
+                console.print(f"[red]{exc}[/red]")
+                raise typer.Exit(1) from exc
+            if out.any():
+                console.print(
+                    f"[dim]Left out {int(out.sum())} disagreements in test tiles or with no "
+                    "known tile (the audit rule)[/dim]"
+                )
+                disagreements = disagreements[~out]
         if len(disagreements) == 0:
             console.print("[green]No disagreements found![/green]")
             return

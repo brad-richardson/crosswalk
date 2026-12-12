@@ -64,7 +64,22 @@ correct, both easy to get wrong:
    (the Overture snapshot the bridge was built on); the S3 path uses a *current*
    Overture release, because Overture's bucket only keeps recent releases. GERS ids
    are stable across releases (98.9% of this bridge's ids resolve five months
-   later), so mixing them is fine — never reuse the bridge release in the S3 path.
+   later), so mixing them is fine for the id join — never reuse the bridge release
+   in the S3 path.
+
+> **The fractions belong to the bridge release.** `gers_start_frac` and
+> `gers_end_frac` describe the segment's line as it was in the bridge release.
+> Overture can change a segment's geometry and keep its id; on a newer release the
+> same fractions then clip the wrong stretch. Before clipping with a newer release,
+> check that the segment's line is unchanged (compare it with a copy from the bridge
+> release, if you kept one), or treat the clip as approximate. The fractions were
+> also measured in metres, while `ST_LineSubstring` on longitude and latitude
+> measures in degrees, so on a line that turns the clip points can shift a little.
+>
+> The bridge tables on this page were built on 2026-07-05 against Overture release
+> 2026-01-21.0, at feature version 2026-07-04.2 (the Missoula bridge's
+> `manifest.json`). That is before the December 2026 precision rules that the
+> [README](../../README.md) describes. A table's `manifest.json` says what built it.
 
 ```sql
 INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;

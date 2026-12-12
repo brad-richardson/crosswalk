@@ -55,12 +55,17 @@ class ExtraTrainingRows:
     group: np.ndarray
 
 
-def engine_osm_rows(labels_dir: str | Path, feature_names: list[str]) -> ExtraTrainingRows:
-    """The engine model's OSM training rows (physical values hidden on half), as extra rows."""
+def engine_osm_rows(
+    labels_dir: str | Path, feature_names: list[str], *, include_holdout: bool = False
+) -> ExtraTrainingRows:
+    """The engine model's OSM training rows (physical values hidden on half), as extra rows.
+
+    Rows in a test tile are left out unless ``include_holdout``.
+    """
     from ..labeling.osm_physical import load_engine_osm_examples
     from ..matching.ml import MLMatcher
 
-    rows = load_engine_osm_examples(labels_dir)
+    rows = load_engine_osm_examples(labels_dir, exclude_test_tiles=not include_holdout)
     X = MLMatcher()._cap_infinities(rows.reindex(columns=feature_names).to_numpy(np.float32))
     return ExtraTrainingRows(
         X=X,
@@ -114,9 +119,11 @@ def load_eval_frame(
 ) -> EvalFrame:
     """Load human match/no_match labels with ``train()``'s preprocessing.
 
-    The current holdout (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) is
-    left out (its labels and features aren't loaded) unless ``include_holdout``. Leaving it out also refuses a
-    labelled dataset that shares a city with it.
+    The current holdout is left out unless ``include_holdout``: the test tiles' pairs
+    (``crosswalk.evaluation.tile_split``) and any held-out datasets
+    (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`), whose labels and features
+    aren't loaded. Leaving it out also refuses a labelled dataset that shares a city with a
+    held-out dataset.
     """
     import h3
 
@@ -137,6 +144,11 @@ def load_eval_frame(
     if df.empty or "label" not in df.columns:
         raise ValueError(f"No labels found under {labels_dir}")
     df = df[df["label"].isin({"match", "no_match"})].copy()
+    if include_holdout:
+        # The test-tile pairs an audit picked by model or rule are never scored.
+        from .holdout import drop_unscored_test_pairs
+
+        df = drop_unscored_test_pairs(df)
     if df.empty:
         raise ValueError(f"No match/no_match labels under {labels_dir}")
     matcher._check_feature_versions(df, allow_stale_features=allow_stale_features)

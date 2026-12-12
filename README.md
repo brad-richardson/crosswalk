@@ -22,6 +22,8 @@ Prior efforts validated the demand: [SharedStreets](https://sharedstreets.io/) b
 
 Published bridge tables are queryable in your browser (no download) via the DuckDB-WASM live browser under [`site/`](site/) ([deployed to GitHub Pages](https://brad-richardson.github.io/crosswalk/)); see [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
+Building on crosswalk's links? [docs/CONSUMER_CONTRACT.md](docs/CONSUMER_CONTRACT.md) says which table is the output, what one link promises and doesn't, and how accurate links are per region.
+
 ### When to use crosswalk vs a map-matcher
 
 Crosswalk is a **matcher + stitch-resolver** — it produces GERS bridge tables (segment ↔ segment correspondences), not merged geometry. It is not the only way to relate path-like data to a network, and honesty about that is the point:

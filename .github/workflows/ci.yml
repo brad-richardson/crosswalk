@@ -216,8 +216,8 @@ jobs:
       - name: Check the engine's branch coverage
         working-directory: ${{ runner.temp }}/engine-copy
         # The bar is on branches alone: covered branches over all branches, at least
-        # 95% (95.3% when this was set). coverage's own --fail-under would check
-        # statements and branches together, rounded.
+        # 95% (CI measured 95.23% when this was set). coverage's own --fail-under would
+        # check statements and branches together, rounded.
         run: |
           .venv/bin/python -m coverage report --rcfile=engine/pyproject.toml
           .venv/bin/python -m coverage json --rcfile=engine/pyproject.toml -q -o coverage.json

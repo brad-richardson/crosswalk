@@ -101,7 +101,10 @@ def load_frames():
         frame = load_eval_frame(LABELS, feature_names())  # development: holdout left out
     phys = frame.columns(list(ENGINE_PHYSICAL_FEATURES))
     assert np.isnan(frame.X[:, phys]).all(), "city rows must carry no physical values"
-    osm = _canonicalize_training_frame(load_engine_osm_examples(LABELS), source="OSM-drift")
+    # The v1.0 read had no test tiles: every OSM row trained the twin.
+    osm = _canonicalize_training_frame(
+        load_engine_osm_examples(LABELS, exclude_test_tiles=False), source="OSM-drift"
+    )
     return frame, osm.reset_index(drop=True)
 
 
@@ -291,7 +294,7 @@ def cmd_harness(out: Path, workers: int) -> None:
     out.mkdir(parents=True, exist_ok=True)
     with v1_read_holdout():
         frame = load_eval_frame(LABELS, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
-    extra = engine_osm_rows(LABELS, frame.feature_names)
+    extra = engine_osm_rows(LABELS, frame.feature_names, include_holdout=True)  # no tiles in v1.0
     _, params = FEATURE_SET_PARAMS["spark"]
     result = frame.meta[["dataset", "city", "region"]].copy()
     result["y"] = frame.y

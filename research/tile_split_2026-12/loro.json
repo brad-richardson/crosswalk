@@ -1,0 +1,33 @@
+{
+  "command": "crosswalk eval --scheme loro --feature-set spark --seed 42",
+  "labels": 4037,
+  "datasets": 35,
+  "regions": 8,
+  "unscored": 0,
+  "osm_training_rows": 43776,
+  "holdout": {
+    "holdout_included": false,
+    "holdout_datasets": [],
+    "reserved_holdout_datasets": [],
+    "holdout_datasets_present": [],
+    "holdout_datasets_excluded": [],
+    "test_split": {
+      "version": "tiles-z14-v1",
+      "zoom": 14,
+      "test_fraction": 0.18,
+      "salt": "crosswalk-test-split-2026-12-12",
+      "key": "city|z/x/y",
+      "point": "target line midpoint (labels/data, lon/lat)"
+    },
+    "test_tiles_excluded": true
+  },
+  "n": 4037,
+  "match": 2238,
+  "no_match": 1799,
+  "wrong": 210,
+  "missed": 262,
+  "f1": 0.8933,
+  "precision": 0.9039,
+  "recall": 0.8829,
+  "mcc": 0.7643
+}
