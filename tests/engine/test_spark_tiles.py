@@ -19,6 +19,7 @@ from .helpers import (
     derived_junctions,
     example_pairs,
     long_road_pairs,
+    missing_road_in_another_tile,
 )
 
 pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
@@ -181,6 +182,24 @@ def test_networks_and_junctions_by_tile(sedona, grid_pairs):
         tile_m=500.0,
     )
     _same_links(picked.collect(), expected)
+
+
+def test_a_tile_whose_only_table_id_is_missing(sedona):
+    pairs, roads, segments = missing_road_in_another_tile()
+    expected = pick_links(pairs, 0.5, roads=roads, segments=segments, keep_dropped=True)
+
+    def table(frame):
+        rows = [{"id": i, "geometry": bytearray(g)} for i, g in zip(frame["id"], frame["geometry"])]
+        return sedona.createDataFrame(rows, "id string, geometry binary")
+
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs),
+        0.5,
+        roads=table(roads),
+        segments=table(segments),
+        keep_dropped=True,
+    )
+    _same_links(picked.collect(), expected, keep_dropped=True)
 
 
 def test_tiles_need_wkb_and_free_columns(sedona):

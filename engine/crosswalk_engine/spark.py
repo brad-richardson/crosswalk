@@ -33,6 +33,7 @@ from pyspark.sql.types import (
     BinaryType,
     BooleanType,
     DoubleType,
+    FloatType,
     LongType,
     StringType,
     StructField,
@@ -193,9 +194,18 @@ def _load_model(model_json: str, manifest_json: str) -> MatchModel:
     return MatchModel.load(model_json.encode(), json.loads(manifest_json))
 
 
+def _id_as_string(table: "DataFrame", alias: str):
+    """``id`` as a string. A floating-point NaN id is missing (null), not the string "NaN",
+    which the link pickers would take for a real id."""
+    column = F.col(f"{alias}.id")
+    if isinstance(table.schema["id"].dataType, (DoubleType, FloatType)):
+        column = F.when(~F.isnan(column), column)
+    return column.cast("string")
+
+
 def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]) -> list:
     return [
-        F.col(f"{alias}.id").cast("string").alias(f"{prefix}id"),
+        _id_as_string(table, alias).alias(f"{prefix}id"),
         F.expr(f"ST_AsBinary({alias}.geometry)").alias(f"{prefix}geometry"),
         *(
             F.col(f"{alias}.{column}").alias(f"{prefix}{column}")
