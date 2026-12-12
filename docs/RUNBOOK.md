@@ -22,7 +22,7 @@ timing, and the change is one more flag a pair.
 | Java | OpenJDK 17 | |
 | Spark | pyspark 3.5.10 | Local mode in the rehearsal |
 | Sedona | jars `org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.7.2` and `org.datasyslab:geotools-wrapper:1.7.2-28.5`; Python package `apache-sedona==1.7.2` | Only `find_nearby_pairs` needs Sedona |
-| XGBoost | 3.2.0 | Not newer than the version that saved the model (3.2): loading refuses a newer major |
+| XGBoost | 3.2.0 | At least the version that saved the model (3.2), same major: loading refuses an older XGBoost or another major |
 | numba, llvmlite | 0.68.1, 0.50.0 | Disk cache off (the default) |
 | numpy, pandas, pyarrow | 2.4.6, 3.1.2, 26.0.1 | |
 | shapely, pyproj, scipy | 2.2.0, 3.7.2, 1.17.1 | |
