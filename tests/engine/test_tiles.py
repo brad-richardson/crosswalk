@@ -205,3 +205,30 @@ def test_regroup_matches_one_call(grid_pairs):
     expected = pick_links(grid_pairs, 0.5)
     shuffled = expected.sample(frac=1.0, random_state=1).assign(group="x", component=7)
     pd.testing.assert_frame_equal(regroup(shuffled), expected)
+
+
+def test_no_tile_has_no_place():
+    with pytest.raises(ValueError, match="NO_TILE has no place"):
+        tile_bounds(NO_TILE)
+
+
+def test_junction_tables_with_nothing_in_any_tile_tile_as_a_whole():
+    """Empty, far away or unreadable: no tile gets a row, and tiling changes nothing."""
+    pairs = example_pairs(AREAS[0])
+    far = shapely.to_wkb(shapely.Point(-120, -40))
+    for geometry in ([], [far], [None]):
+        junctions = pd.DataFrame({"geometry": pd.Series(geometry, dtype=object)})
+        for name in ("road_junctions", "segment_junctions"):
+            given = {name: junctions}
+            pd.testing.assert_frame_equal(
+                pick_links_by_tile(pairs, 0.5, keep_dropped=True, **given),
+                pick_links(pairs, 0.5, keep_dropped=True, **given),
+            )
+
+
+def test_pairs_without_a_readable_road_tile_as_a_whole():
+    """Every pair in NO_TILE: no tile has a reach, and every pair is unusable."""
+    pairs = example_pairs(AREAS[0]).iloc[:5].assign(geometry=None)
+    tiled = pick_links_by_tile(pairs, 0.5, keep_dropped=True)
+    pd.testing.assert_frame_equal(tiled, pick_links(pairs, 0.5, keep_dropped=True))
+    assert (tiled["drop_reason"] == "unusable").all()

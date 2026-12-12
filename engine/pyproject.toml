@@ -34,3 +34,16 @@ path = "crosswalk_engine/__init__.py"
 [tool.hatch.build.targets.wheel]
 # Includes the model in crosswalk_engine/_model/, which MatchModel.load_bundled reads.
 packages = ["crosswalk_engine"]
+
+# Branch coverage of the engine's tests: run tests/engine with NUMBA_DISABLE_JIT=1 (numba's
+# compiled code is invisible to coverage), then its Spark tests with COVERAGE_PROCESS_START
+# naming this file, so Spark's Python workers are measured too (tests/engine/
+# spark_coverage_daemon.py). CI's engine-compat job does both and requires 90% of branches
+# covered (the branch share itself, not coverage's combined total).
+[tool.coverage.run]
+branch = true
+source = ["crosswalk_engine"]
+parallel = true
+
+[tool.coverage.report]
+show_missing = true
