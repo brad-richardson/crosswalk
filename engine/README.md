@@ -375,7 +375,7 @@ published; the `crosswalk-py` wheel includes the package too. The `spark` extra 
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
 | Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1, and the 1.7 grouping fallback | `spark` extra |
+| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1; the grouping fallback is tested by forcing it on 1.9's jars | `spark` extra |
 | GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar); without them `pick_links_by_tile` falls back to its own loop | `spark` extra |
 
 **Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
@@ -390,10 +390,12 @@ same groups, ids and numbers:
 | 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12`) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
 | 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |
 
-Sedona 1.7 and 1.8's jars bundle an older GraphFrames without local checkpoints, and 1.7's
-also its Python module, which Spark puts ahead of graphframes-py. `pick_links_by_tile` checks
-before any work: whether graphframes-py imports and has 0.11's `connectedComponents`, and with
-classic PySpark whether the JVM has GraphFrames 0.11's classes. Otherwise it falls back. The
+Sedona 1.7 and 1.8's jars bundle an older GraphFrames without the `two_phase` algorithm (1.8.1's
+is 0.10), and 1.7's also its Python module, which Spark puts ahead of graphframes-py.
+`pick_links_by_tile` checks before any work: whether graphframes-py imports and has 0.11's
+`connectedComponents`, and with classic PySpark whether the JVM has `two_phase`'s class,
+`org.graphframes.lib.TwoPhase`. Otherwise it falls back. Sedona 1.7.2, 1.8.0 and 1.8.1's real
+jars were each checked to fall back. The
 fallback is there for the platform's jobs on Sedona 1.7, and goes away once they move to
 Sedona 1.9 (expected in one step with Glue 6). `find_nearby_pairs` and `score_nearby_pairs`
 don't use GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the
@@ -416,9 +418,10 @@ this is what the code needs.
 - Serverless and shared-access clusters run Spark Connect. There, graphframes-py talks to
   GraphFrames' Spark Connect server plugin (`graphframes-connect`), which the cluster must load,
   and the server must run Spark 4.0 or later: Spark Connect can't checkpoint before 4.0, and
-  `pick_links_by_tile` refuses an older one. With Spark Connect, `checkpoint_dir` is set as the
-  session's `spark.checkpoint.dir`, which a Spark 4 server refuses to change per session: set it
-  on the cluster instead, or let the checkpoints be local.
+  `pick_links_by_tile` refuses an older one. A Spark Connect session can't change
+  `spark.checkpoint.dir`: set it on the cluster and leave `checkpoint_dir` out (or pass the
+  same directory), or let the checkpoints be local. A different `checkpoint_dir` is refused
+  before any work, and a server without the GraphFrames plugin fails with an error naming it.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
 `contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from

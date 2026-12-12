@@ -265,15 +265,17 @@ def pick_links_by_tile(
             at least twice ``find_nearby_pairs``' ``radius_m``.
         checkpoint_dir: Where to checkpoint while rebuilding the groups (below). With
             classic PySpark it becomes the Spark context's checkpoint directory, as
-            ``SparkContext.setCheckpointDir`` would make it; with Spark Connect, the
-            session's ``spark.checkpoint.dir``, which the server may refuse to change.
+            ``SparkContext.setCheckpointDir`` would make it. A Spark Connect session can't
+            change the server's ``spark.checkpoint.dir``, so there it must be that
+            directory or None.
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
         ``drop_reason``.
 
     The groups are rebuilt with GraphFrames' connected components (``graphframes-py``, and
-    GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles). It checkpoints its
+    GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles), or without them by
+    the engine's own loop, on classic PySpark only, with a warning. It checkpoints its
     steps, and the tiles' result is checkpointed once. Reliable checkpoints, which a job
     that can lose executors needs, go to ``checkpoint_dir``, else to the Spark context's
     checkpoint directory, else to the session's ``spark.checkpoint.dir``. Without any of
@@ -548,8 +550,8 @@ def _place_table(
     )
 
 
-# GraphFrames' cap on connected-components rounds. graphframes-py 0.11's own default is
-# ``2 ^ 31 - 2``, which Python reads as 31.
+# "two_phase" ignores max_iter in GraphFrames 0.11. It is passed anyway, because
+# graphframes-py 0.11's default is written ``2 ^ 31 - 2``, which Python reads as 31.
 _MAX_ROUNDS = 2**31 - 2
 # Tests only: set to 1 to rebuild the groups without GraphFrames, as on Sedona 1.7.
 _FORCE_FALLBACK = "CROSSWALK_ENGINE_TEST_GROUPING_FALLBACK"
@@ -569,10 +571,18 @@ def _checkpoint_dir(session: "SparkSession", checkpoint_dir: str | None) -> str 
     """The directory to checkpoint in, or None for local checkpoints.
 
     With classic PySpark the directory is made the Spark context's, where GraphFrames and
-    ``DataFrame.checkpoint`` look; with Spark Connect, ``checkpoint_dir`` is set as the
-    session's ``spark.checkpoint.dir``.
+    ``DataFrame.checkpoint`` look. With Spark Connect, the server's ``spark.checkpoint.dir``
+    is used: a session can't change it, so ``checkpoint_dir`` must be that directory.
     """
     context = _context(session)
+    if context is None and checkpoint_dir:
+        server = session.conf.get("spark.checkpoint.dir", None)
+        if checkpoint_dir != server:
+            raise ValueError(
+                "pick_links_by_tile: with Spark Connect, checkpoint_dir can't be set per "
+                f"session (the server's spark.checkpoint.dir is {server!r}). Set "
+                "spark.checkpoint.dir on the cluster and leave checkpoint_dir out."
+            )
     found = checkpoint_dir
     if not found and context is not None:
         found = context.getCheckpointDir()
@@ -584,10 +594,7 @@ def _checkpoint_dir(session: "SparkSession", checkpoint_dir: str | None) -> str 
             "or spark.checkpoint.dir), so checkpoints are local and a lost executor fails the job"
         )
         return None
-    if context is None:
-        if checkpoint_dir:
-            session.conf.set("spark.checkpoint.dir", checkpoint_dir)
-    elif checkpoint_dir or not context.getCheckpointDir():
+    if context is not None and (checkpoint_dir or not context.getCheckpointDir()):
         context.setCheckpointDir(found)
     return found
 
@@ -609,8 +616,8 @@ def _why_not_graphframes(session: "SparkSession") -> str | None:
     """Why GraphFrames 0.11 can't rebuild the groups here, or None if it can.
 
     Checked before any work: the Python module's API, and with classic PySpark the JVM's
-    classes. Sedona 1.7's jar carries an older GraphFrames, and puts its Python module
-    ahead of graphframes-py.
+    classes. Sedona 1.7 and 1.8's jars carry an older GraphFrames (1.8.1's is 0.10), and
+    1.7's puts its Python module ahead of graphframes-py.
     """
     import inspect
     import os
@@ -629,7 +636,7 @@ def _why_not_graphframes(session: "SparkSession") -> str | None:
     from ._spark_fallback import jvm_has_graphframes
 
     if not jvm_has_graphframes(session):
-        return "the JVM has no GraphFrames 0.11 (Sedona 1.9's jar bundles it)"
+        return "the JVM has no GraphFrames 0.11 (Sedona 1.9's jar bundles it; 1.7 and 1.8's don't)"
     return None
 
 
@@ -665,9 +672,41 @@ def _graphframes_labels(edges: "DataFrame", reliable: bool) -> "DataFrame":
         named = found.join(names, on="id").select("vertex", "component")
         smallest = named.groupBy("component").agg(F.min("vertex").alias("label"))
         label = named.join(smallest, on="component").select("vertex", "label")
-        return _materialize(label, reliable)
+        try:
+            return _materialize(label, reliable)
+        except Exception as error:
+            if "No handler found for extension" not in str(error):
+                raise
+            raise RuntimeError(
+                "pick_links_by_tile: this Spark Connect server has no GraphFrames plugin. "
+                "Load GraphFrames' Spark Connect plugin (graphframes-connect) on the server."
+            ) from error
     finally:
         found.unpersist()  # GraphFrames caches its result; the labels no longer need it
+
+
+def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFrame":
+    """``frame`` with ``component``: 0, 1, 2... in the order of ``column``'s (unique) values.
+
+    Numbered across tasks, not in one: the rows are split into ranges of ``column``, each
+    range is numbered in its own task, and each range starts after the rows of the ranges
+    before it.
+    """
+    ranged = _materialize(  # the split must not change between the counts and the numbers
+        frame.repartitionByRange(column).withColumn("_range", F.spark_partition_id()),
+        reliable,
+    )
+    offsets, start = [], 0
+    for row in sorted(ranged.groupBy("_range").count().collect()):
+        offsets.append((row["_range"], start))
+        start += row["count"]
+    offset = frame.sparkSession.createDataFrame(offsets, "_range int, _offset long")
+    within = F.row_number().over(Window.partitionBy("_range").orderBy(column)) - 1
+    return (
+        ranged.join(F.broadcast(offset), on="_range")
+        .withColumn("component", (F.col("_offset") + within).cast("long"))
+        .drop("_range", "_offset")
+    )
 
 
 def _regroup(
@@ -719,10 +758,7 @@ def _regroup(
             GROUP_ID_HEX_DIGITS,
         ).alias("group")
     )
-    # One window over all groups: a single task orders them (a few columns each).
-    numbered = groups.withColumn(
-        "component", (F.row_number().over(Window.orderBy("label")) - 1).cast("long")
-    )
+    numbered = _number_in_order(groups, "label", reliable)
     by_road = (
         label.where(F.col("vertex").startswith("r"))
         .join(numbered, on="label")

@@ -256,11 +256,13 @@ def test_the_score_schema_is_score_pairs_output():
 
 
 class _Conf(dict):
+    """A Spark 4 Connect server's conf: spark.checkpoint.dir is read-only."""
+
     def get(self, key, default=None):
         return super().get(key, default)
 
     def set(self, key, value):
-        self[key] = value
+        raise RuntimeError(f'[CANNOT_MODIFY_CONFIG] Cannot modify the value of "{key}".')
 
 
 class _ConnectSession:
@@ -280,9 +282,11 @@ def test_with_spark_connect_checkpoints_follow_the_sessions_conf(caplog):
         assert lookup(_ConnectSession({}), None) is None
     assert "checkpoints are local" in caplog.text
     assert lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), None) == "s3://a"
-    given = _ConnectSession({"spark.checkpoint.dir": "s3://a"})
-    assert lookup(given, "s3://b") == "s3://b"
-    assert given.conf["spark.checkpoint.dir"] == "s3://b"
+    # A session can't change the server's directory: only the same one is accepted.
+    assert lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), "s3://a") == "s3://a"
+    for conf in ({"spark.checkpoint.dir": "s3://a"}, {}):
+        with pytest.raises(ValueError, match="checkpoint_dir can't be set per session"):
+            lookup(_ConnectSession(conf), "s3://b")
 
 
 @pytest.fixture
@@ -407,7 +411,7 @@ def test_spark_connect_needs_graphframes_and_spark_4(monkeypatch):
     assert spark_functions._why_not_graphframes(session) == "graphframes-py isn't installed"
 
 
-def test_graphframes_result_is_unpersisted(sedona, tmp_path):
+def test_graphframes_result_is_unpersisted(sedona, tmp_path, no_checkpoint_dir):
     """From the stack review: GraphFrames persists its components; the engine releases them."""
     pairs = example_pairs(AREAS[0])
     table = _to_spark(sedona, pairs)
@@ -417,3 +421,62 @@ def test_graphframes_result_is_unpersisted(sedona, tmp_path):
     before = context._jsc.getPersistentRDDs().size()
     spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
     assert context._jsc.getPersistentRDDs().size() == before
+
+
+def test_the_probe_looks_for_two_phase():
+    """From the stack review: GraphFrames 0.10 (Sedona 1.8.1) has local checkpoints but not
+    "two_phase", so probing WithLocalCheckpoints took the GraphFrames path and failed late."""
+    from crosswalk_engine import _spark_fallback
+
+    assert _spark_fallback.TWO_PHASE_CLASS == "org.graphframes.lib.TwoPhase"
+
+
+def test_the_jvm_probe_finds_graphframes_0_11(sedona):
+    from crosswalk_engine import _spark_fallback
+
+    assert _spark_fallback.jvm_has_graphframes(sedona)  # Sedona 1.9's jar
+    jvm = sedona.sparkContext._jvm
+    assert type(jvm.org.graphframes.lib.TwoPhase).__name__ == "JavaClass"
+    assert type(jvm.org.graphframes.lib.NoSuchClass).__name__ == "JavaPackage"
+
+
+def test_groups_are_numbered_in_label_order_across_tasks(sedona):
+    """From the stack review: one window over all groups sorted them in a single task."""
+    import random
+
+    labels = [f"r{n:05d}" for n in range(2_000)]
+    random.Random(7).shuffle(labels)
+    frame = sedona.createDataFrame([(label,) for label in labels], "label string")
+    settings = {
+        "spark.sql.shuffle.partitions": "7",
+        "spark.sql.adaptive.coalescePartitions.enabled": "false",
+    }
+    previous = {key: sedona.conf.get(key) for key in settings}
+    for key, value in settings.items():
+        sedona.conf.set(key, value)
+    try:
+        numbered = spark_functions._number_in_order(frame, "label", reliable=False)
+        parts = numbered.rdd.mapPartitions(lambda rows: [sum(1 for _ in rows)]).collect()
+        rows = sorted((row["label"], row["component"]) for row in numbered.collect())
+        empty = spark_functions._number_in_order(frame.limit(0), "label", reliable=False)
+        assert empty.count() == 0
+    finally:
+        for key, value in previous.items():
+            sedona.conf.set(key, value)
+    assert sum(1 for count in parts if count) > 1, "numbered in one task"
+    assert rows == [(label, n) for n, label in enumerate(sorted(labels))]
+
+
+def test_a_connect_server_without_the_graphframes_plugin_is_named(sedona, monkeypatch):
+    calls = []
+
+    def materialize(frame, reliable):
+        calls.append(frame)
+        if len(calls) == 2:  # the labels, the first thing that runs GraphFrames
+            raise RuntimeError("[INTERNAL_ERROR] No handler found for extension")
+        return frame
+
+    monkeypatch.setattr(spark_functions, "_materialize", materialize)
+    edges = sedona.createDataFrame([("r1", "s1")], "src string, dst string")
+    with pytest.raises(RuntimeError, match="has no GraphFrames plugin"):
+        spark_functions._graphframes_labels(edges, reliable=False)
