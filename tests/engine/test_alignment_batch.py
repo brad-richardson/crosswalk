@@ -13,6 +13,7 @@ import pytest
 import shapely
 from crosswalk_engine import alignment as A
 from crosswalk_engine.features import Roads, compute_features
+from numba.core import config as numba_config
 from shapely import LineString
 
 from .helpers import FIXTURES
@@ -153,21 +154,33 @@ def test_lines_of_no_length(name):
         assert np.isnan(features.matrix).all()
 
 
-def test_align_prepared_lines_with_no_length_as_on_main():
-    """A length of 0 was never allowed. It still raises as a Python number, and gives the same
-    clamped NaN fractions as before as a NumPy number (as ``prepare_line_data`` returns it)."""
+def _no_length_cases():
     zero, plain = A.prepare_line_data(_line("zero_length")), A.prepare_line_data(_line("plain"))
-    seeds = (0.0, 0.0, 0.0)
-    for ref, target, expected in (
+    return (
         (zero, zero, (1.0, 1.0, 1.0, 1.0)),
         (zero, plain, (1.0, 1.0, 0.0, 0.0)),
         (plain, zero, (0.0, 0.0, 1.0, 1.0)),
-    ):
-        result = A.align_prepared_lines(*ref, *target, *seeds)
+    )
+
+
+# Compiled with error_model="numpy", a division by a NumPy zero gives NaN, which the code
+# then clamps. Without numba (NUMBA_DISABLE_JIT, as the coverage run uses) the same division
+# raises ZeroDivisionError, so this pins compiled behaviour only.
+@pytest.mark.skipif(numba_config.DISABLE_JIT, reason="pins what the compiled code does")
+def test_align_prepared_lines_with_no_length_as_on_main():
+    """A length of 0 was never allowed. As a NumPy number (as ``prepare_line_data`` returns
+    it), it gives the same clamped NaN fractions as before."""
+    for ref, target, expected in _no_length_cases():
+        result = A.align_prepared_lines(*ref, *target, 0.0, 0.0, 0.0)
         assert _fields(result) == (*expected, False)
+
+
+def test_align_prepared_lines_with_no_length_as_a_python_number_raises():
+    """A length of 0 was never allowed. It still raises as a Python number."""
+    for ref, target, _ in _no_length_cases():
         with pytest.raises(ZeroDivisionError):
             A.align_prepared_lines(
-                ref[0], ref[1], float(ref[2]), target[0], target[1], float(target[2]), *seeds
+                ref[0], ref[1], float(ref[2]), target[0], target[1], float(target[2]), 0.0, 0.0, 0.0
             )
 
 

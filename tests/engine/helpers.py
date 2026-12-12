@@ -318,9 +318,17 @@ def sedona_session(warehouse: Path, app_name: str = "crosswalk-engine-tests"):
     # ``python3`` from PATH may not.
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
+    builder = SedonaContext.builder()
+    if os.environ.get("COVERAGE_PROCESS_START"):
+        # Measure the code Spark runs in its Python workers too (spark_coverage_daemon).
+        here = str(Path(__file__).parent)
+        os.environ["PYTHONPATH"] = os.pathsep.join(
+            p for p in (here, os.environ.get("PYTHONPATH")) if p
+        )
+        os.environ.setdefault("CROSSWALK_ENGINE_COVERAGE_FILE", os.path.abspath(".coverage"))
+        builder = builder.config("spark.python.daemon.module", "spark_coverage_daemon")
     spark = (
-        SedonaContext.builder()
-        .master("local[1]")
+        builder.master("local[1]")
         .appName(app_name)
         .config("spark.jars.packages", SEDONA_PACKAGES)
         .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")

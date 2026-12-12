@@ -205,3 +205,8 @@ def test_regroup_matches_one_call(grid_pairs):
     expected = pick_links(grid_pairs, 0.5)
     shuffled = expected.sample(frac=1.0, random_state=1).assign(group="x", component=7)
     pd.testing.assert_frame_equal(regroup(shuffled), expected)
+
+
+def test_no_tile_has_no_place():
+    with pytest.raises(ValueError, match="NO_TILE has no place"):
+        tile_bounds(NO_TILE)

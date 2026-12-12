@@ -12,6 +12,7 @@ from crosswalk_engine.links import (
     pick_links_in_metres,
 )
 from crosswalk_engine.projection import project_area_to_metres
+from shapely import LineString
 
 from .helpers import (
     AREAS,
@@ -185,3 +186,10 @@ def test_other_columns_come_through_untouched():
         links = pick_links(pairs, keep_dropped=keep_dropped)
         for name, values in extra.items():
             pd.testing.assert_series_equal(links[name], values, check_names=False)
+
+
+def test_foot_and_service_ways_make_no_junctions():
+    arms = [LineString([(0, 0), (x, y)]) for x, y in ((100, 0), (-100, 0), (0, 100))]
+    assert len(find_junctions(arms)) == 1
+    for kind in ("footway", "service"):
+        assert find_junctions(arms, [kind] * 3).shape == (0, 2)

@@ -184,7 +184,7 @@ jobs:
           uv venv --python 3.11 .venv
           uv pip install --python .venv/bin/python ./engine \
             "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0" \
-            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "xgboost==3.2.0" pytest
+            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "xgboost==3.2.0" pytest pytest-cov
       - name: Restore Sedona/Ivy jar cache
         id: ivy-cache
         uses: actions/cache/restore@v6
@@ -194,10 +194,28 @@ jobs:
       - name: Run the engine tests
         working-directory: ${{ runner.temp }}/engine-copy
         run: .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
-      - name: Run the engine's Spark tests
+      - name: Measure coverage without the JIT
+        working-directory: ${{ runner.temp }}/engine-copy
+        # numba's compiled code is invisible to coverage, so this run is in plain Python.
+        # The bar is checked once, after the Spark tests add theirs.
+        env:
+          NUMBA_DISABLE_JIT: "1"
+        run: >-
+          .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
+          --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-report=
+      - name: Run the engine's Spark tests, with coverage
         working-directory: ${{ runner.temp }}/engine-copy
         # One process, so a single Spark session serves each module, as in `spark`.
-        run: .venv/bin/python -m pytest tests/engine -m spark -p no:cacheprovider -v
+        # COVERAGE_PROCESS_START measures Spark's Python workers too
+        # (tests/engine/spark_coverage_daemon.py).
+        run: >-
+          COVERAGE_PROCESS_START="$PWD/engine/pyproject.toml"
+          .venv/bin/python -m pytest tests/engine -m spark -p no:cacheprovider -v
+          --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-append --cov-report=
+      - name: Check the engine's branch coverage
+        working-directory: ${{ runner.temp }}/engine-copy
+        # Measured at 97.7% (branch) when this was added; keep it there.
+        run: .venv/bin/python -m coverage report --rcfile=engine/pyproject.toml --fail-under=97
       - name: Save Sedona/Ivy jar cache
         # Saved only after a green run, as in the `spark` job (#363).
         if: success() && steps.ivy-cache.outputs.cache-hit != 'true'
