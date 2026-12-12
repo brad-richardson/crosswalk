@@ -369,10 +369,13 @@ def score_candidates_from_geodataframes(
             allow_version_mismatch=allow_version_mismatch or bundled,
         )
 
+    # The name features read Overture ``names`` structs only, so wrap plain
+    # strings as {"primary": ...} on both sides, for scoring only: the frames
+    # returned (and written to the unmatched report) keep the caller's values.
     results = matcher.score_candidates(
         candidates,
-        reference_proj,
-        target_proj,
+        names_as_structs(reference_proj, names_column=ref_name_column),
+        names_as_structs(target_proj, names_column=target_name_column),
         ref_name_column=ref_name_column,
         target_name_column=target_name_column,
         ref_class_column=ref_class_column,
@@ -1917,6 +1920,8 @@ def optimize_and_export(
     progress_callback: Callable[[int], None] | None = None,
     prune_dataset_key: str | None = None,
     model_path: str | Path | None = None,
+    target_name_column: str = NAMES_COLUMN,
+    target_class_column: str = CLASS_COLUMN,
 ) -> PipelineResult:
     """Optimize scored candidates, prune, export sidecar, and write outputs.
 
@@ -1949,6 +1954,8 @@ def optimize_and_export(
         model_path: Exact model that produced ``results``. Defaults to the active
             production setting (bundled unless explicitly overridden) and is
             reused for calibration-dependent thresholds and sidecar provenance.
+        target_name_column: Target name column, kept in the unmatched report.
+        target_class_column: Target class column, kept in the unmatched report.
 
     Returns:
         PipelineResult with statistics.
@@ -1972,6 +1979,8 @@ def optimize_and_export(
             matched_ids=set(),
             output_path=unmatched_path,
             id_column=target_id_column,
+            names_column=target_name_column,
+            class_column=target_class_column,
         )
 
         return PipelineResult(
@@ -2102,6 +2111,8 @@ def optimize_and_export(
         output_path=unmatched_path,
         id_column=target_id_column,
         review_ids=review_target_ids,
+        names_column=target_name_column,
+        class_column=target_class_column,
     )
 
     if progress_callback:
@@ -2205,7 +2216,6 @@ def run_pipeline(
         check_crs(target, target_path, role="target")
     except InputFileError as e:
         raise PipelineError(str(e)) from e
-    target = names_as_structs(target, names_column=target_name_column)
 
     if progress_callback:
         progress_callback(10)
@@ -2257,6 +2267,8 @@ def run_pipeline(
         progress_callback=progress_callback,
         prune_dataset_key=prune_dataset_key,
         model_path=active_model_path,
+        target_name_column=target_name_column,
+        target_class_column=target_class_column,
     )
 
 

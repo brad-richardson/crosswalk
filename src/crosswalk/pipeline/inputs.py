@@ -25,8 +25,14 @@ PARQUET_SUFFIXES = {".parquet", ".geoparquet", ".parq"}
 
 
 def is_parquet(path: Path) -> bool:
-    """Return True for a Parquet file (by extension or first bytes) or a directory."""
-    if path.is_dir() or path.suffix.lower() in PARQUET_SUFFIXES:
+    """Return True for a Parquet file (by extension or first bytes) or dataset directory.
+
+    A directory counts only if it holds ``*.parquet`` files (a partitioned
+    dataset); others, such as a FileGDB (``roads.gdb``), are GDAL's to read.
+    """
+    if path.is_dir():
+        return path.suffix.lower() != ".gdb" and any(path.rglob("*.parquet"))
+    if path.suffix.lower() in PARQUET_SUFFIXES:
         return True
     with path.open("rb") as handle:
         return handle.read(len(PARQUET_MAGIC)) == PARQUET_MAGIC
