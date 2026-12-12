@@ -22,7 +22,7 @@ worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decisio
 
 | Input | Where | Notes |
 |---|---|---|
-| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the reserved datasets, and any current holdout (none since 2026-12-11), by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
+| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the test tiles' pairs (the current holdout since 2026-12-12) and any reserved datasets (none since 2026-12-12) by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
 | Their features | `labels/features` | Parquet in Git LFS, like `labels/data` and the OSM rows. At the current `FEATURE_VERSION`, computed from snapshot S1 |
 | Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | Training rows of the engine model only ([README](../labels/auto/osm_physical/README.md)) |
 | Canary cases | `tests/critical/` | Stored geometry; never used for training or tuning |
@@ -74,9 +74,11 @@ uv run crosswalk export-spark-model          # writes data/models/export/
   human labels plus the OSM rows of other regions, raw scores at 0.5. It writes
   `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
 - **The baseline to beat** is v1.0's recipe on today's development labels, recorded in the
-  [roadmap](ROADMAP.md)'s decisions log (2026-12-11): the first command above gives 247 wrong,
-  287 missed, F1 0.9010 on 4,975 human labels. Development numbers from before 2026-12-11 left
-  out the 9 datasets of the v1.0 holdout, so they don't compare with it.
+  [roadmap](ROADMAP.md)'s decisions log (2026-12-12): the first command above gives 210 wrong,
+  262 missed, F1 0.8933 on 4,037 human labels from 35 datasets, with the test tiles left out
+  and Sapporo in ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
+  Development numbers from before 2026-12-12 included the test tiles' pairs and left out
+  Sapporo (and, before 2026-12-11, the v1.0 holdout's 9 datasets), so they don't compare.
 - Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
   no-match F1 too.
 - Compare runs only on one label set and split manifest (`labels_sha256` and
@@ -94,17 +96,43 @@ uv run crosswalk export-spark-model          # writes data/models/export/
 
 DEVELOPMENT.md ("Train and evaluate") has the harness's other schemes and the holdout rules.
 
-## 3. The development twin
+## 3. The development twin and the test tiles
 
-The shipped model is refit on every label but the reserved datasets, any current holdout
-included, so no held-out label can judge it. The **development twin** is the shipped recipe
-with the test set left out: the model a test-set read scores. With no current holdout (since
-2026-12-11), the twin and the shipped recipe train on the same labels. For the next read,
-its test set is promoted into `HOLDOUT_REGIONS` first ([DEVELOPMENT.md](DEVELOPMENT.md), "Train
-and evaluate").
+The shipped model is refit on every label but any reserved datasets, test tiles included,
+so no held-out label can judge it. The **development twin** is the shipped recipe with the
+test set left out: the model a test-set read scores. Since 2026-12-12 the test set is the
+**test tiles**: about a fifth of the map tiles of every dataset, drawn by a fixed hash
+(`crosswalk.evaluation.tile_split`; DEVELOPMENT.md, "Train and evaluate"). Every development
+command leaves them out; `--include-holdout` brings them back with a warning.
+
+To read a candidate on the test tiles, once, after it is chosen:
+
+```bash
+# The twin, trained once on development labels, scored on every test-tile pair
+uv run python research/tile_split_2026-12/measure.py test OUT
+
+# Or a native model trained without them: its own split plus every test-tile pair,
+# the test-tile metrics printed on their own
+uv run crosswalk train -o data/models/candidate.joblib
+uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
+```
+
+- **The reference** (2026-12-12): the seed-42 twin of v1.0's recipe, trained on 4,037
+  development labels, gives 41 wrong, 19 missed, F1 0.941 on the 973 test-tile pairs (raw
+  score at 0.5). It is in-region (the twin trained on the same cities' other tiles), so it
+  doesn't compare with the out-of-region LORO baseline.
+- **The shipped v1.0 models trained on every current label but Sapporo**, test tiles
+  included. Their test-tile numbers are in-sample: the test tiles only judge models trained
+  from 2026-12-12 on.
+- Never use a test-tile number to choose features, parameters, thresholds or labels. Label
+  audits that pick pairs by model score or disagreement never offer a test-tile pair (the
+  audit rule, DEVELOPMENT.md).
+- 14 datasets have under 20 test pairs, and four have one class only; read the test tiles
+  pooled and by region, not per dataset (research note).
 
 `dev_reference.py` rebuilds v1.0's twin: it loads labels inside `holdout.v1_read_holdout()`,
-which makes the v1.0 holdout current again, so the pinned hashes still reproduce.
+which makes the v1.0 holdout current again, reserves Sapporo again and turns the tile split
+off, so the pinned hashes still reproduce.
 
 ```bash
 uv run python research/v1_gate_2026-12/dev_reference.py twin OUT        # model.json, manifest.json
@@ -114,8 +142,8 @@ uv run python research/v1_gate_2026-12/dev_reference.py summarize OUT JSON
 ```
 
 - `crosswalk export-spark-model` without `--ship` is **not** the twin: it keeps the 80%
-  reporting model. The twin needs `refit_full=True` with `exclude_holdout=True` while the test
-  set is the current holdout, which no CLI command offers.
+  reporting model. The twin needs `refit_full=True` with `exclude_holdout=True`, which no CLI
+  command offers; `measure.py test` and `dev_reference.py` call `MLMatcher.train` directly.
 - It uses seed 42, the seed `--ship` uses. The registration records byte-identical fits
   with 1, 3 and 4 threads.
 - v1.0's twin is pinned by hash in [`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md),
@@ -154,9 +182,8 @@ flagged `physical_conflict` counts as no match.
 - **A test-set read** came last: one read of the feature-study holdout with the twin, against
   a bar agreed beforehand (V1_HOLDOUT_REGISTRATION.md). It came back CONDITIONAL. That read
   spent the holdout, and its 9 datasets rejoined development on 2026-12-11. The next test set
-  is the reserved dataset in `RESERVED_HOLDOUT_DATASETS`, which stays out of every path and
-  needs more blind labels before its read. Its minimum size isn't decided
-  ([DEVELOPMENT.md](DEVELOPMENT.md), "The next holdout is reserved").
+  is the test tiles (section 3), since 2026-12-12; Sapporo, reserved for it before, joined
+  development that day.
 
 ## 5. What runs from the repo alone
 
@@ -181,8 +208,8 @@ uv run crosswalk export-spark-model --ship
 uv run python scripts/build_engine_examples.py
 ```
 
-- `export-spark-model --ship` refits on all labels (the reserved datasets left out) and the OSM
-  rows, writes `spark_model.json` and `spark_manifest.json` into
+- `export-spark-model --ship` refits on all labels (test tiles included, any reserved
+  datasets left out) and the OSM rows, writes `spark_model.json` and `spark_manifest.json` into
   `engine/crosswalk_engine/_model/`, and regenerates the metrics block of
   [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md). It refuses a tree with tracked changes.
 - `build_engine_examples.py` rebuilds `engine/examples/scored_pairs.json` for the new model.

@@ -122,10 +122,13 @@ def select_few_shot_examples(
             continue
         # Batches built before the holdout guard may carry holdout or reserved ground
         # truth; it never becomes a few-shot example (crosswalk.evaluation.holdout).
+        # Nor does a test-tile pair (crosswalk.evaluation.tile_split).
         if "dataset" in df.columns:
-            from ..evaluation.holdout import excluded_datasets
+            from ..evaluation.holdout import drop_test_tile_rows, excluded_datasets
+            from ..labeling.label_store import DEFAULT_LABELS_DIR
 
             df = df[~df["dataset"].isin(excluded_datasets())]
+            df = drop_test_tile_rows(df, DEFAULT_LABELS_DIR)
 
         for _, row in df.iterrows():
             ref_id = str(row["ref_id"])

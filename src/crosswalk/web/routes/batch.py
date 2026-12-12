@@ -8,7 +8,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from shapely.geometry import mapping
 
-from ...evaluation.holdout import refuse_excluded
+from ...evaluation.holdout import labelled_pairs_in_test_tiles, refuse_excluded
+from ...labeling.label_store import DEFAULT_LABELS_DIR
 from ..jinja import templates
 from ..services import (
     delete_batch_manifest,
@@ -523,6 +524,17 @@ async def generate_audit_batch(request: Request):
     pair_ids = [(str(r), str(t)) for r, t in pairs_raw]
     if not pair_ids:
         return HTMLResponse(status_code=400, content="No pairs provided")
+    # The audit rule (crosswalk.evaluation.holdout): an audit list is picked outside this
+    # page, usually by model disagreement or by rule, so it never shows a test-tile pair.
+    # A test-tile label can still be corrected by hand on the review page.
+    in_test = labelled_pairs_in_test_tiles(dataset, pair_ids, DEFAULT_LABELS_DIR)
+    skipped = int(in_test.sum())
+    pair_ids = [p for p, skip in zip(pair_ids, in_test, strict=True) if not skip]
+    if not pair_ids:
+        return HTMLResponse(
+            status_code=400,
+            content=f"All {skipped} pairs are in test tiles, which audit batches never show",
+        )
 
     try:
         views = generate_batch_from_pairs(dataset, pair_ids)
@@ -534,7 +546,8 @@ async def generate_audit_batch(request: Request):
     _audit_datasets.add(dataset)
 
     return HTMLResponse(
-        content=f"Generated audit batch with {len(views)} pairs for {dataset}. "
-        f"Navigate to /labeling/batch?dataset={dataset} to review.",
+        content=f"Generated audit batch with {len(views)} pairs for {dataset}"
+        + (f" ({skipped} test-tile pairs left out)" if skipped else "")
+        + f". Navigate to /labeling/batch?dataset={dataset} to review.",
         status_code=200,
     )

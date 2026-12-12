@@ -15,7 +15,7 @@ import pandas as pd
 from loguru import logger
 
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION
-from ..evaluation.holdout import LabelPurpose, reader_exclusions
+from ..evaluation.holdout import LabelPurpose, drop_test_tile_rows, reader_exclusions
 
 # Default directory for feature storage
 DEFAULT_FEATURES_DIR = Path("labels/features")
@@ -296,8 +296,10 @@ class FeatureStore:
                 unrelated archival/orphan directories are ignored.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the features are read; the default, ``"development"``, leaves
-                out the current holdout and the reserved datasets (see
-                ``crosswalk.evaluation.holdout.label_exclusions``).
+                out the current holdout (the test-tile pairs, and any held-out datasets)
+                and the reserved datasets (see
+                ``crosswalk.evaluation.holdout.label_exclusions`` and
+                ``drop_test_tile_rows``).
             include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
@@ -354,5 +356,11 @@ class FeatureStore:
                     raise
 
         if dfs:
-            return _sort_bulk_rows(pd.concat(dfs, ignore_index=True))
+            rows = drop_test_tile_rows(
+                pd.concat(dfs, ignore_index=True),
+                features_dir.parent,
+                purpose=purpose,
+                include_holdout=include_holdout,
+            )
+            return _sort_bulk_rows(rows.reset_index(drop=True))
         return pd.DataFrame(columns=columns)

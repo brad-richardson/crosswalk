@@ -1,0 +1,409 @@
+{
+  "split": {
+    "version": "tiles-z14-v1",
+    "zoom": 14,
+    "test_fraction": 0.18,
+    "salt": "crosswalk-test-split-2026-12-12",
+    "key": "city|z/x/y",
+    "point": "target line midpoint (labels/data, lon/lat)"
+  },
+  "pairs": 5073,
+  "test_pairs": 985,
+  "unknown_tile_pairs": 0,
+  "by_dataset": [
+    {
+      "dataset": "au_melbourne_roads",
+      "pairs": 87,
+      "tiles": 70,
+      "test_tiles": 9,
+      "test_pairs": 10,
+      "test_match": 9,
+      "test_no_match": 1
+    },
+    {
+      "dataset": "au_sydney_roads",
+      "pairs": 217,
+      "tiles": 153,
+      "test_tiles": 28,
+      "test_pairs": 37,
+      "test_match": 21,
+      "test_no_match": 16
+    },
+    {
+      "dataset": "br_sao_paulo_roads",
+      "pairs": 93,
+      "tiles": 68,
+      "test_tiles": 6,
+      "test_pairs": 9,
+      "test_match": 2,
+      "test_no_match": 7
+    },
+    {
+      "dataset": "ca_toronto_roads",
+      "pairs": 73,
+      "tiles": 59,
+      "test_tiles": 15,
+      "test_pairs": 20,
+      "test_match": 13,
+      "test_no_match": 7
+    },
+    {
+      "dataset": "ch_geneva_hiking_routes",
+      "pairs": 49,
+      "tiles": 18,
+      "test_tiles": 7,
+      "test_pairs": 17,
+      "test_match": 4,
+      "test_no_match": 13
+    },
+    {
+      "dataset": "ch_geneva_pedestrian_network",
+      "pairs": 45,
+      "tiles": 31,
+      "test_tiles": 3,
+      "test_pairs": 3,
+      "test_match": 3,
+      "test_no_match": 0
+    },
+    {
+      "dataset": "co_bogota_bike_network",
+      "pairs": 27,
+      "tiles": 21,
+      "test_tiles": 4,
+      "test_pairs": 5,
+      "test_match": 5,
+      "test_no_match": 0
+    },
+    {
+      "dataset": "co_bogota_roads",
+      "pairs": 120,
+      "tiles": 48,
+      "test_tiles": 6,
+      "test_pairs": 11,
+      "test_match": 8,
+      "test_no_match": 3
+    },
+    {
+      "dataset": "de_berlin_roads",
+      "pairs": 118,
+      "tiles": 98,
+      "test_tiles": 20,
+      "test_pairs": 21,
+      "test_match": 12,
+      "test_no_match": 9
+    },
+    {
+      "dataset": "fi_helsinki_roads",
+      "pairs": 75,
+      "tiles": 72,
+      "test_tiles": 14,
+      "test_pairs": 15,
+      "test_match": 11,
+      "test_no_match": 4
+    },
+    {
+      "dataset": "gb_london_roads",
+      "pairs": 191,
+      "tiles": 172,
+      "test_tiles": 27,
+      "test_pairs": 29,
+      "test_match": 8,
+      "test_no_match": 21
+    },
+    {
+      "dataset": "hk_hongkong_roads",
+      "pairs": 176,
+      "tiles": 75,
+      "test_tiles": 15,
+      "test_pairs": 33,
+      "test_match": 15,
+      "test_no_match": 18
+    },
+    {
+      "dataset": "in_mumbai_streets",
+      "pairs": 159,
+      "tiles": 66,
+      "test_tiles": 11,
+      "test_pairs": 24,
+      "test_match": 13,
+      "test_no_match": 11
+    },
+    {
+      "dataset": "in_thrissur_pmgsy_roads",
+      "pairs": 39,
+      "tiles": 35,
+      "test_tiles": 3,
+      "test_pairs": 3,
+      "test_match": 3,
+      "test_no_match": 0
+    },
+    {
+      "dataset": "jp_sapporo_roads",
+      "pairs": 40,
+      "tiles": 32,
+      "test_tiles": 4,
+      "test_pairs": 6,
+      "test_match": 4,
+      "test_no_match": 2
+    },
+    {
+      "dataset": "jp_tokyo_emergency_roads",
+      "pairs": 188,
+      "tiles": 119,
+      "test_tiles": 15,
+      "test_pairs": 25,
+      "test_match": 15,
+      "test_no_match": 10
+    },
+    {
+      "dataset": "ke_kisumu_roads",
+      "pairs": 103,
+      "tiles": 58,
+      "test_tiles": 12,
+      "test_pairs": 20,
+      "test_match": 20,
+      "test_no_match": 0
+    },
+    {
+      "dataset": "ke_nairobi_roads",
+      "pairs": 40,
+      "tiles": 35,
+      "test_tiles": 8,
+      "test_pairs": 8,
+      "test_match": 5,
+      "test_no_match": 3
+    },
+    {
+      "dataset": "nl_amsterdam_roads",
+      "pairs": 169,
+      "tiles": 83,
+      "test_tiles": 21,
+      "test_pairs": 52,
+      "test_match": 25,
+      "test_no_match": 27
+    },
+    {
+      "dataset": "sg_singapore_footpaths",
+      "pairs": 52,
+      "tiles": 33,
+      "test_tiles": 7,
+      "test_pairs": 11,
+      "test_match": 9,
+      "test_no_match": 2
+    },
+    {
+      "dataset": "sg_singapore_roads",
+      "pairs": 170,
+      "tiles": 76,
+      "test_tiles": 13,
+      "test_pairs": 30,
+      "test_match": 17,
+      "test_no_match": 13
+    },
+    {
+      "dataset": "tn_tunis_ml_roads",
+      "pairs": 187,
+      "tiles": 113,
+      "test_tiles": 19,
+      "test_pairs": 26,
+      "test_match": 20,
+      "test_no_match": 6
+    },
+    {
+      "dataset": "us_austin_sidewalks",
+      "pairs": 91,
+      "tiles": 44,
+      "test_tiles": 8,
+      "test_pairs": 9,
+      "test_match": 5,
+      "test_no_match": 4
+    },
+    {
+      "dataset": "us_boston_bike_network",
+      "pairs": 83,
+      "tiles": 4,
+      "test_tiles": 1,
+      "test_pairs": 24,
+      "test_match": 13,
+      "test_no_match": 11
+    },
+    {
+      "dataset": "us_boston_sidewalks",
+      "pairs": 273,
+      "tiles": 35,
+      "test_tiles": 8,
+      "test_pairs": 73,
+      "test_match": 23,
+      "test_no_match": 50
+    },
+    {
+      "dataset": "us_boston_streets",
+      "pairs": 601,
+      "tiles": 46,
+      "test_tiles": 9,
+      "test_pairs": 165,
+      "test_match": 75,
+      "test_no_match": 90
+    },
+    {
+      "dataset": "us_fort_collins_sidewalks",
+      "pairs": 230,
+      "tiles": 34,
+      "test_tiles": 8,
+      "test_pairs": 42,
+      "test_match": 30,
+      "test_no_match": 12
+    },
+    {
+      "dataset": "us_fort_collins_streets",
+      "pairs": 198,
+      "tiles": 54,
+      "test_tiles": 11,
+      "test_pairs": 42,
+      "test_match": 19,
+      "test_no_match": 23
+    },
+    {
+      "dataset": "us_frisco_trails",
+      "pairs": 173,
+      "tiles": 25,
+      "test_tiles": 2,
+      "test_pairs": 20,
+      "test_match": 6,
+      "test_no_match": 14
+    },
+    {
+      "dataset": "us_montana_helena",
+      "pairs": 185,
+      "tiles": 89,
+      "test_tiles": 13,
+      "test_pairs": 29,
+      "test_match": 7,
+      "test_no_match": 22
+    },
+    {
+      "dataset": "us_philadelphia_sidewalks",
+      "pairs": 307,
+      "tiles": 119,
+      "test_tiles": 24,
+      "test_pairs": 43,
+      "test_match": 21,
+      "test_no_match": 22
+    },
+    {
+      "dataset": "us_seattle_sidewalks",
+      "pairs": 193,
+      "tiles": 73,
+      "test_tiles": 20,
+      "test_pairs": 55,
+      "test_match": 23,
+      "test_no_match": 32
+    },
+    {
+      "dataset": "us_usfs_flathead",
+      "pairs": 50,
+      "tiles": 41,
+      "test_tiles": 10,
+      "test_pairs": 12,
+      "test_match": 3,
+      "test_no_match": 9
+    },
+    {
+      "dataset": "us_usfs_lolo",
+      "pairs": 88,
+      "tiles": 70,
+      "test_tiles": 11,
+      "test_pairs": 18,
+      "test_match": 15,
+      "test_no_match": 3
+    },
+    {
+      "dataset": "us_utah_slc_roads",
+      "pairs": 183,
+      "tiles": 137,
+      "test_tiles": 29,
+      "test_pairs": 38,
+      "test_match": 15,
+      "test_no_match": 23
+    }
+  ],
+  "by_region": [
+    {
+      "region": "africa",
+      "pairs": 330,
+      "tiles": 206,
+      "test_tiles": 39,
+      "test_pairs": 54,
+      "test_match": 45,
+      "test_no_match": 9
+    },
+    {
+      "region": "east_asia",
+      "pairs": 404,
+      "tiles": 226,
+      "test_tiles": 34,
+      "test_pairs": 64,
+      "test_match": 34,
+      "test_no_match": 30
+    },
+    {
+      "region": "europe",
+      "pairs": 647,
+      "tiles": 470,
+      "test_tiles": 91,
+      "test_pairs": 137,
+      "test_match": 63,
+      "test_no_match": 74
+    },
+    {
+      "region": "north_america",
+      "pairs": 2728,
+      "tiles": 766,
+      "test_tiles": 152,
+      "test_pairs": 590,
+      "test_match": 268,
+      "test_no_match": 322
+    },
+    {
+      "region": "oceania",
+      "pairs": 304,
+      "tiles": 223,
+      "test_tiles": 37,
+      "test_pairs": 47,
+      "test_match": 30,
+      "test_no_match": 17
+    },
+    {
+      "region": "south_america",
+      "pairs": 240,
+      "tiles": 128,
+      "test_tiles": 15,
+      "test_pairs": 25,
+      "test_match": 15,
+      "test_no_match": 10
+    },
+    {
+      "region": "south_asia",
+      "pairs": 198,
+      "tiles": 101,
+      "test_tiles": 14,
+      "test_pairs": 27,
+      "test_match": 16,
+      "test_no_match": 11
+    },
+    {
+      "region": "southeast_asia",
+      "pairs": 222,
+      "tiles": 84,
+      "test_tiles": 16,
+      "test_pairs": 41,
+      "test_match": 26,
+      "test_no_match": 15
+    }
+  ],
+  "segments_with_several_pairs_in_a_dataset": 117,
+  "of_which_straddle": 7,
+  "segments_with_several_pairs_any_dataset": 140,
+  "of_which_straddle_any_dataset": 8,
+  "test_pairs_whose_segment_has_a_development_pair": 8
+}

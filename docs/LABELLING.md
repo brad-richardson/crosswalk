@@ -15,8 +15,11 @@ the time of a review decided before the ledger is applied), then run
 `LabelStore.update_label`, so only `label`, `labeler`, `labeled_at` and `session_id` change;
 ids, the aligned stretch and the stored geometry and features don't. It refuses a pair that
 doesn't resolve to exactly one row, a stored verdict that isn't the ledger's old one, and the
-current holdout (none since 2026-12-11), the reserved datasets and their cities. The v1.0
-holdout's datasets are development data, so their labels can be corrected. Record confirmed labels, which change
+held-out datasets (none since 2026-12-11), the reserved datasets (none since 2026-12-12) and
+their cities. The v1.0 holdout's datasets and Sapporo are development data, so their labels
+can be corrected. So can a test-tile pair, by hand; but a list of pairs to audit that a
+model or a rule picked never includes one (the audit rule, DEVELOPMENT.md, "Train and
+evaluate"). Record confirmed labels, which change
 nothing, in a separate `*_confirmed.csv` beside the ledger. Proposed corrections that wait for
 an audit, and change nothing yet, are listed under `labels/corrections/pending/`. Features don't depend on the verdict, so no backfill is needed;
 the shipped models are refit (needs Brad).
@@ -37,8 +40,8 @@ the same on every row). There is no second labeller and no measure of agreement 
 people. The LLM panel studies (for example `research/agent_stitching_panel_eval.md`) measure
 how often a model agrees with these labels, which is a different thing.
 
-The table counts the rows in `labels/human` on 2026-12-11, with the reserved dataset left out
-and parked pairs included. All dates and times are UTC: `labeled_at` as stored, and a rule's date is when its PR merged
+The table counts the rows in `labels/human` on 2026-12-11, with Sapporo (then reserved) left
+out and parked pairs included. All dates and times are UTC: `labeled_at` as stored, and a rule's date is when its PR merged
 into `main`.
 
 | `labeled_at` | Rules in force | Rows (match / no match / unsure) |

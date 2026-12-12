@@ -135,10 +135,10 @@ Things to know:
 3. **Split.** `LabelStore.load_all()` joins labels and features. Training holds out 20% of the
    human labels by segment component (seed 42, `namespaced-segment-component-group-shuffle`)
    and fits a reporting model on the rest; its holdout metrics go into the artifact.
-   A plain `crosswalk train` first leaves the current holdout (`evaluation/holdout.py`; none
-   since the v1.0 read on 2026-12-11) out of steps 1 to 4; `--ship` doesn't, so the shipped
-   models split every label but the reserved datasets (`RESERVED_HOLDOUT_DATASETS`), which
-   every path leaves out.
+   A plain `crosswalk train` first leaves the current holdout (`evaluation/holdout.py`: the
+   test tiles since 2026-12-12, about a fifth of every dataset's map tiles) out of steps 1
+   to 4; `--ship` doesn't, so the shipped models split every label but the reserved datasets
+   (`RESERVED_HOLDOUT_DATASETS`, empty since 2026-12-12), which every path leaves out.
 4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
    calibrator on out-of-fold scores over all rows. `--ship` writes the result into
    `src/crosswalk/_model/` (the engine model: `engine/crosswalk_engine/_model/`) and refuses
@@ -301,10 +301,12 @@ check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
 The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each training fold under `lodo`, `locity`, `locountry` and `loro` (not `seg` or `spatial`, whose folds span every region), as described under "The two models". The harness leaves out the
-reserved datasets, and the current holdout (`HOLDOUT_REGIONS` in `evaluation/holdout.py`)
-unless `--include-holdout` is passed; `summary.json` records `holdout_included` and the list.
-There is no current holdout since 2026-12-11: the v1.0 holdout (7 regions, 9 datasets,
-`V1_READ_REGIONS`) was read once and rejoined development, and the flag is refused.
+reserved datasets, and the current holdout unless `--include-holdout` is passed;
+`summary.json` records `holdout_included`, the held-out datasets and the tile split. Since
+2026-12-12 the current holdout is the test tiles (`evaluation/tile_split.py`): the pairs whose
+target line lies in about a fifth of each dataset's zoom-14 map tiles. No whole dataset is
+held out (`HOLDOUT_REGIONS` is empty): the v1.0 holdout (7 regions, 9 datasets,
+`V1_READ_REGIONS`) was read once and rejoined development on 2026-12-11.
 `eval --model` rebuilds the model's own split on the labels train() used (the split
 fingerprint needs train()'s frame: every label for a shipped model, none of the current
 holdout for a default `crosswalk train` model), then drops any holdout rows, so none is

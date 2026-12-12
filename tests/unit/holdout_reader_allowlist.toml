@@ -27,6 +27,8 @@
 "src/crosswalk/labeling/data_store.py::DataStore.__post_init__" = "labels/data: no verdicts"
 "src/crosswalk/labeling/data_store.py::DataStore.load_all" = "labels/data: no verdicts"
 "src/crosswalk/labeling/geometry_store.py::GeometryStore.__post_init__" = "stored geometry, no verdicts"
+"src/crosswalk/evaluation/tile_split.py::TileSplit.definition" = "the split's definition text, no read"
+"src/crosswalk/evaluation/tile_split.py::pair_tiles" = "labels/data target lines for the tile split: geometry, no verdicts"
 
 # --- Whole-set mechanics: backfill, snapshot, migration, label import and corrections ---
 "src/crosswalk/cli/main.py::register_commands.backfill" = "backfill: recomputes features for every label (purpose='backfill'); prints counts only"
@@ -190,6 +192,16 @@
 "src/crosswalk/matching/ml.py::MLMatcher.train include_holdout=not exclude_holdout" = "train --ship / export-spark-model --ship / --include-holdout pass exclude_holdout=False; reserved stay out"
 "src/crosswalk/matching/ml.py::_holdout_datasets include_holdout=not exclude_holdout" = "the same exclusion as train()"
 "src/crosswalk/matching/ml.py::model_holdout include_holdout=True" = "rebuilds a model's own split (a shipped model trained on the holdout); the CLI drops holdout rows unless --include-holdout; reserved stay out"
+
+# --- The test tiles (crosswalk.evaluation.tile_split, 2026-12-12) -------------------------
+"src/crosswalk/evaluation/tile_split.py::split_report include_holdout=True" = "counts the test tiles' pairs and verdict mix for the split's report and docs; picks no pair"
+"src/crosswalk/matching/ml.py::MLMatcher.train exclude_test_tiles=exclude_holdout" = "OSM rows in test tiles: out of development training, in for --ship"
+"src/crosswalk/labeling/osm_physical.py::load_engine_osm_examples exclude_test_tiles=exclude_test_tiles" = "passes the caller's choice to the drift loader"
+"src/crosswalk/evaluation/harness.py::engine_osm_rows exclude_test_tiles=not include_holdout" = "eval --scheme --include-holdout keeps the OSM rows in test tiles"
+"research/v1_gate_2026-12/dev_reference.py::load_frames exclude_test_tiles=False" = "the v1.0 read had no test tiles: every OSM row, as its pinned twin trained"
+"research/v1_gate_2026-12/dev_reference.py::cmd_harness include_holdout=True" = "the v1.0 read had no test tiles: every OSM row, as its pinned results ran (labels load inside v1_read_holdout)"
+"research/physical_osm_2026-12/ship_readout.py::frames exclude_test_tiles=False" = "reproduces committed results from before the test tiles; scores OSM truth only"
+"research/tile_split_2026-12/measure.py::cmd_test include_holdout=True" = "the one test-tile read of 2026-12-12: scores a twin trained on development labels only; aggregate counts"
 
 # --- The registered one-time read (docs/V1_HOLDOUT_REGISTRATION.md) ---------------------
 "research/v1_gate_2026-12/read_holdout.py::load_holdout include_holdout=True" = "the v1.0 holdout read, once: refuses unless every registered hash matches and no earlier read exists; scores the frozen keys only, prints aggregates only; reserved stay out"

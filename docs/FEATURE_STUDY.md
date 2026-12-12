@@ -10,7 +10,7 @@
    - F3 vs pair-local-only (F1) is reported on the holdout too, descriptively.
    - It is **not** a clean confirmation: those datasets were in the 2026-12 ablation that produced the hypotheses.
    - A true confirmation needs newly labelled, independent regions (about 15–20 geographic units, sized by power simulation). Brad deferred that on 2026-12-06.
-   - The first such region is reserved: Sapporo (`jp_sapporo_roads`, added 2026-12-10), to be labelled blind as the Japanese region of the next holdout. It is not part of this study's frozen holdout.
+   - The first such region was reserved: Sapporo (`jp_sapporo_roads`, added 2026-12-10), to be labelled blind as the Japanese region of the next holdout. It is not part of this study's frozen holdout. On 2026-12-12 Brad dropped the held-out region for a test set of map tiles within every dataset, and Sapporo joined development ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate").
 2. **A per-feature verdict for each of the 83 plus the revived graveyard features:** KEEP / MOVE / DROP / FIX / REVIVE / insufficient evidence to remove / mixed, each with its evidence.
    - Each verdict is labelled **exploratory** or **internally validated**. Only the pre-declared stage-4 claims can be internally validated.
    - MOVE is an architectural recommendation (the network stage should recover this value), not a deletion. It does not authorize removing an N feature before a network stage shows it recovers the value.

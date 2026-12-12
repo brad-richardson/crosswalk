@@ -11,7 +11,6 @@ import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
 from crosswalk.evaluation import V1_READ_DATASETS, load_eval_frame
 from crosswalk.evaluation.holdout import (
-    RESERVED_HOLDOUT_DATASETS,
     excluded_datasets,
     holdout_record,
 )
@@ -44,10 +43,13 @@ def fast_xgb(monkeypatch):
 
 
 def test_reserved_is_separate_from_the_frozen_holdout():
-    assert RESERVED in RESERVED_HOLDOUT_DATASETS
-    assert not RESERVED_HOLDOUT_DATASETS & V1_READ_DATASETS
-    assert excluded_datasets(False) == V1_READ_DATASETS | RESERVED_HOLDOUT_DATASETS
-    assert excluded_datasets(True) == RESERVED_HOLDOUT_DATASETS  # --include-holdout keeps them out
+    from crosswalk.evaluation import holdout
+
+    reserved = holdout.RESERVED_HOLDOUT_DATASETS  # Sapporo, while the v1.0 read is current
+    assert RESERVED in reserved
+    assert not reserved & V1_READ_DATASETS
+    assert excluded_datasets(False) == V1_READ_DATASETS | reserved
+    assert excluded_datasets(True) == reserved  # --include-holdout keeps them out
 
 
 @pytest.mark.parametrize("include_holdout", [False, True])

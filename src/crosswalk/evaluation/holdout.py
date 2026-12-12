@@ -1,31 +1,45 @@
-"""The holdout: datasets kept out of development numbers until their one read.
+"""The holdout: labels kept out of development numbers until they are read.
 
-There are two kinds, and one mechanism for both:
+Since 2026-12-12 the current holdout is the **test tiles**: about a fifth of the map tiles of
+every labelled dataset (:mod:`crosswalk.evaluation.tile_split`). There is one mechanism for
+every kind of holdout:
 
-- ``HOLDOUT_REGIONS`` is the *current* holdout: datasets that development leaves out, and that
-  ``--include-holdout`` (``include_holdout=True``) brings back for a read. **It is empty
-  since 2026-12-11.** The v1.0 holdout below was read once that day and is spent, so its
-  datasets rejoined development. With no current holdout, ``--include-holdout`` has nothing to
-  bring back, and the commands that offer it refuse it (:func:`require_current_holdout`).
-- ``RESERVED_HOLDOUT_DATASETS`` are set aside for the NEXT holdout (Sapporo, 2026-12-10). It
-  needs more blind labels before it can be read. Every reader leaves them out,
-  ``--include-holdout`` never brings them back, and ``train --ship`` / ``export-spark-model``
-  never train on them. They stay out until they are promoted into ``HOLDOUT_REGIONS`` (and
-  ``docs/FEATURE_STUDY.md``) by hand; there is no flag for them.
+- :data:`CURRENT_TEST_SPLIT` is the tile split in force. Development leaves the pair labels
+  of its test tiles out (human and agent labels, and their features), and
+  ``--include-holdout`` (``include_holdout=True``) brings them back, with a warning. The test
+  tiles are a release test set: read them for a candidate model that trained without them,
+  not to choose features or parameters.
+- ``HOLDOUT_REGIONS`` holds whole datasets out the same way. **It is empty since
+  2026-12-11.** The v1.0 holdout below was read once that day and is spent, so its datasets
+  rejoined development.
+- ``RESERVED_HOLDOUT_DATASETS`` are datasets set aside for a later holdout: every reader
+  leaves them out, ``--include-holdout`` never brings them back, and ``train --ship`` /
+  ``export-spark-model --ship`` never train on them. **It is empty since 2026-12-12**, when
+  Sapporo (``jp_sapporo_roads``, reserved 2026-12-10) joined development and got test tiles
+  like any other dataset.
+
+**The audit rule** (Brad, 2026-12-12): a label tool that picks pairs by model score or model
+disagreement never offers a test-tile pair: out-of-fold disagreement audits, rule-driven
+audit selection, agent batches and candidate pickers. Its development loaders already drop
+them; tools that pick unlabelled candidates call
+:func:`crosswalk.evaluation.tile_split.lines_in_test_tiles`. A person may still label or
+correct a test-tile pair by hand.
 
 ``V1_READ_REGIONS`` keeps the record of the spent holdout: the 7 regions and 9 datasets that
 ``docs/FEATURE_STUDY.md`` froze on 2026-12-06, read once for v1.0 on 2026-12-11
-(``docs/V1_HOLDOUT_REGISTRATION.md``). The study's frozen record,
-``research/feature_study_2026-12/holdout.json`` (with the hash of the frozen key list), stays as
-it was; a unit test checks that the two lists agree. Research scripts that reproduce results
-from before 2026-12-11 use it: ``research/v1_gate_2026-12/`` through :func:`v1_read_holdout`,
-to rebuild the development side of that read.
+(``docs/V1_HOLDOUT_REGISTRATION.md``), with ``V1_READ_RESERVED`` (Sapporo), which that read
+left out. The study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the
+hash of the frozen key list), stays as it was; a unit test checks that the two lists agree.
+:func:`v1_read_holdout` restores that state (the v1.0 datasets held out, Sapporo reserved, no
+tile split) for ``research/v1_gate_2026-12/``, which rebuilds the development side of that
+read.
 
-This module is the single source of truth for these lists in ``src/``. While a holdout is
-current, ``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
-``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave it out unless
-``--include-holdout`` is passed, and say which way each run went. ``crosswalk eval --stitch``
-refuses it, and datasets in a holdout or reserved city.
+This module is the single source of truth for these lists in ``src/``. ``crosswalk eval``,
+``crosswalk train`` (not ``--ship``), ``export-spark-model`` (not ``--ship``), ``crosswalk
+analyze errors``, ``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature
+scripts leave the holdout out unless ``--include-holdout`` is passed, and say which way each
+run went. ``crosswalk eval --stitch`` refuses holdout datasets; stitching labels are group
+labels with no stored geometry, so the tile split doesn't apply to them.
 
 Label readers enforce this by default. The bulk loaders (``LabelStore.load_all``,
 ``load_human_labels``, ``load_agent_labels``, ``FeatureStore.load_all``,
@@ -34,11 +48,12 @@ Label readers enforce this by default. The bulk loaders (``LabelStore.load_all``
 default) drops the current holdout and the reserved datasets, ``include_holdout=True`` brings the
 current holdout back, ``"ship"`` drops only the reserved datasets, and only the whole-set
 mechanics (``"backfill"``, ``"snapshot"``, ``"label_maintenance"``) read every partition.
-``tests/unit/test_holdout_readers.py`` fails on any other way of reading ``labels/`` and on
-any opt-in that isn't in its reviewed allowlist.
+The pair-label loaders also drop test-tile rows when :func:`excludes_test_tiles` says so
+(:func:`drop_test_tile_rows`). ``tests/unit/test_holdout_readers.py`` fails on any other way
+of reading ``labels/`` and on any opt-in that isn't in its reviewed allowlist.
 
-Nothing here opens a holdout or reserved label file: run records (:func:`holdout_record`) name
-datasets only, and count no rows.
+Run records (:func:`holdout_record`) name datasets and the split's definition only, and count
+no rows.
 """
 
 from __future__ import annotations
@@ -47,6 +62,11 @@ from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
+
+import pandas as pd
+from loguru import logger
+
+from .tile_split import TILE_SPLIT, TileSplit, pair_sides
 
 #: The v1.0 read's holdout: region (a city or natural area) -> its datasets, as frozen on
 #: 2026-12-06 and read once on 2026-12-11. Development data since then; kept as the record.
@@ -72,54 +92,196 @@ HOLDOUT_DATASETS: frozenset[str] = frozenset(
     d for datasets in HOLDOUT_REGIONS.values() for d in datasets
 )
 
-#: Datasets reserved for the next holdout. Always excluded from development, evaluation and
-#: shipping until promoted into :data:`HOLDOUT_REGIONS`.
-RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset({"jp_sapporo_roads"})
+#: Datasets reserved for a later holdout. Always excluded from development, evaluation and
+#: shipping until promoted into :data:`HOLDOUT_REGIONS`. Empty since 2026-12-12, when Sapporo
+#: joined development; kept for the next dataset set aside whole.
+RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset()
+#: What was reserved when the v1.0 holdout was read (2026-12-11): that read left it out.
+V1_READ_RESERVED: frozenset[str] = frozenset({"jp_sapporo_roads"})
+
+#: The tile split in force: its test tiles are the current holdout (since 2026-12-12).
+#: ``None`` inside :func:`v1_read_holdout`.
+CURRENT_TEST_SPLIT: TileSplit | None = TILE_SPLIT
 
 
 def require_current_holdout() -> None:
     """Raise ``ValueError`` when there is no current holdout for ``--include-holdout``.
 
-    The flag only ever brings back :data:`HOLDOUT_REGIONS`, never the reserved datasets, so
-    with no current holdout it would change nothing. Refusing it keeps a run from looking as if
-    it included the next holdout.
+    The flag only ever brings back the test tiles and :data:`HOLDOUT_REGIONS`, never the
+    reserved datasets, so with neither it would change nothing. Refusing it keeps a run from
+    looking as if it included a holdout.
     """
-    if HOLDOUT_DATASETS:
+    if HOLDOUT_DATASETS or CURRENT_TEST_SPLIT is not None:
         return
     raise ValueError(
-        "--include-holdout: there is no current holdout. The v1.0 holdout was read on "
-        f"{V1_READ_DATE} and rejoined development, so its datasets are already in every run. "
-        "The datasets reserved for the next holdout (RESERVED_HOLDOUT_DATASETS) have no "
-        "opt-in; promote them into crosswalk.evaluation.holdout.HOLDOUT_REGIONS by hand for "
-        "their read."
+        "--include-holdout: there is no current holdout (no test tiles and no held-out "
+        "datasets), so the flag would change nothing. Datasets reserved for a later holdout "
+        "(RESERVED_HOLDOUT_DATASETS) have no opt-in."
     )
+
+
+def excludes_test_tiles(
+    purpose: LabelPurpose = "development", include_holdout: bool = False
+) -> bool:
+    """Whether a reader with this ``purpose`` leaves the test-tile pairs out.
+
+    Development does, unless ``include_holdout``; ``"ship"`` and the whole-set purposes read
+    them; nothing does while no split is current (inside :func:`v1_read_holdout`).
+    """
+    return CURRENT_TEST_SPLIT is not None and purpose == "development" and not include_holdout
+
+
+def drop_test_tile_rows(
+    df: pd.DataFrame,
+    labels_dir: Path | str,
+    *,
+    purpose: LabelPurpose = "development",
+    include_holdout: bool = False,
+) -> pd.DataFrame:
+    """``df`` without its test-tile pairs, when ``purpose`` leaves them out.
+
+    ``df`` needs ``dataset`` and ``target_id``; ``labels_dir`` is the labels root (its
+    ``data/`` holds the target lines). A pair whose target line has no stored geometry has no
+    tile: it stays, with a warning, since its side can't be known.
+    """
+    if df.empty or not excludes_test_tiles(purpose, include_holdout):
+        return df
+    if "dataset" not in df.columns or "target_id" not in df.columns:
+        raise ValueError("drop_test_tile_rows needs dataset and target_id columns")
+    split = CURRENT_TEST_SPLIT
+    assert split is not None
+    sides = pair_sides(df, labels_dir, split)["side"].to_numpy()
+    unknown = int((sides == "unknown").sum())
+    if unknown and (Path(labels_dir) / "data").is_dir():
+        logger.warning(
+            f"{unknown} label rows have no stored target geometry, so no test tile; they "
+            "stay in development (run crosswalk backfill to store it)"
+        )
+    return df[sides != "test"]
+
+
+def candidate_lines_in_test_tiles(dataset: str, geometries: Any, crs: Any = None) -> Any:
+    """For candidate pickers: whether each candidate's target line lies in a test tile.
+
+    The audit rule (2026-12-12): a tool that picks pairs by model score or disagreement never
+    offers a test-tile pair, labelled or not. ``geometries`` are the candidates' target lines
+    (a GeoSeries, or shapely geometries in ``crs``, lon/lat when ``None``). All ``False``
+    while no split is current.
+    """
+    import numpy as np
+
+    from .tile_split import lines_in_test_tiles
+
+    if CURRENT_TEST_SPLIT is None:
+        return np.zeros(len(geometries), dtype=bool)
+    import geopandas as gpd
+
+    series = (
+        geometries
+        if isinstance(geometries, gpd.GeoSeries)
+        else gpd.GeoSeries(list(geometries), crs=crs or "EPSG:4326")
+    )
+    if series.crs is not None and series.crs.to_epsg() != 4326:
+        series = series.to_crs("EPSG:4326")
+    return lines_in_test_tiles(dataset, series.to_numpy(), CURRENT_TEST_SPLIT)
+
+
+def labelled_pairs_in_test_tiles(
+    dataset: str, pairs: list[tuple[str, str]], labels_dir: Path | str
+) -> Any:
+    """For audit pickers: whether each labelled ``(gers_id, target_id)`` is a test-tile pair.
+
+    Uses the stored target lines (``labels/data``). All ``False`` while no split is current.
+    """
+    import numpy as np
+
+    if CURRENT_TEST_SPLIT is None or not pairs:
+        return np.zeros(len(pairs), dtype=bool)
+    frame = pd.DataFrame(
+        {"dataset": dataset, "gers_id": [p[0] for p in pairs], "target_id": [p[1] for p in pairs]}
+    )
+    return (pair_sides(frame, labels_dir, CURRENT_TEST_SPLIT)["side"] == "test").to_numpy()
+
+
+def all_test_tiles(labels_dir: Path | str) -> frozenset[str]:
+    """Every tile that is a test tile of some labelled dataset under ``labels_dir``.
+
+    Reads ``labels/data`` geometry only. Empty while no split is current.
+    """
+    if CURRENT_TEST_SPLIT is None:
+        return frozenset()
+    from .tile_split import pair_tiles
+
+    tiles = pair_tiles(labels_dir, labelled_datasets(Path(labels_dir)), CURRENT_TEST_SPLIT)
+    return frozenset(tiles.loc[tiles["test"].astype(bool), "tile"])
+
+
+def drop_test_tile_auto_rows(
+    rows: pd.DataFrame, labels_dir: Path | str, *, exclude: bool = True
+) -> pd.DataFrame:
+    """Automatic OSM rows (``labels/auto``) without those lying in a test tile.
+
+    No person labelled them and they never score, but one in a test tile shares streets,
+    and often Overture segments, with test pairs, so development training leaves it out
+    (``exclude``); a shipping refit keeps it. The row's tile is that of its OSM way's midpoint
+    (``target_wkb`` in the UTM zone ``epsg``), and it is out when that tile is a test tile of
+    any labelled dataset.
+    """
+    if not exclude or rows.empty or CURRENT_TEST_SPLIT is None:
+        return rows
+    import numpy as np
+    import pyproj
+    import shapely
+
+    from .tile_split import tile_ids
+
+    held = all_test_tiles(labels_dir)
+    if not held:
+        return rows
+    lon = np.full(len(rows), np.nan)
+    lat = np.full(len(rows), np.nan)
+    epsg = rows["epsg"].to_numpy()
+    for code in pd.unique(epsg):
+        at = np.flatnonzero(epsg == code)
+        lines = shapely.from_wkb(rows["target_wkb"].to_numpy()[at])
+        mid = shapely.line_interpolate_point(lines, 0.5, normalized=True)
+        to_lonlat = pyproj.Transformer.from_crs(int(code), 4326, always_xy=True)
+        lon[at], lat[at] = to_lonlat.transform(shapely.get_x(mid), shapely.get_y(mid))
+    inside = np.isin(tile_ids(lon, lat, CURRENT_TEST_SPLIT.zoom), list(held))
+    if inside.any():
+        logger.info(f"Leaving out {int(inside.sum())} automatic OSM rows in test tiles")
+    return rows[~inside]
 
 
 @contextmanager
 def v1_read_holdout() -> Iterator[None]:
-    """Make the v1.0 read's datasets the current holdout again, inside the ``with`` block.
+    """Restore the holdout as the v1.0 read had it, inside the ``with`` block.
 
-    For ``research/v1_gate_2026-12/``, which rebuilds the development side of that read (the
-    development twin and its folds) exactly as it ran, and for tests of the holdout mechanism.
-    Every reader looks the current holdout up in this module when it runs, so the whole
-    mechanism applies in this process: loaders, ``exclude_holdout`` and ``include_holdout``.
-    Worker processes don't see it, so load labels inside the block, not in workers. Not for
-    development work, and not thread-safe.
+    The v1.0 datasets are the current holdout again, Sapporo is reserved again
+    (:data:`V1_READ_RESERVED`), and no tile split applies. For ``research/v1_gate_2026-12/``,
+    which rebuilds the development side of that read (the development twin and its folds)
+    exactly as it ran, and for tests of the holdout mechanism. Every reader looks the current
+    holdout up in this module when it runs, so the whole mechanism applies in this process:
+    loaders, ``exclude_holdout`` and ``include_holdout``. Worker processes don't see it, so
+    load labels inside the block, not in workers. Not for development work, and not
+    thread-safe.
     """
-    global HOLDOUT_REGIONS, HOLDOUT_DATASETS
-    saved = HOLDOUT_REGIONS, HOLDOUT_DATASETS
+    global HOLDOUT_REGIONS, HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT
+    saved = HOLDOUT_REGIONS, HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT
     HOLDOUT_REGIONS, HOLDOUT_DATASETS = dict(V1_READ_REGIONS), V1_READ_DATASETS
+    RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT = V1_READ_RESERVED, None
     try:
         yield
     finally:
-        HOLDOUT_REGIONS, HOLDOUT_DATASETS = saved
+        HOLDOUT_REGIONS, HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT = saved
 
 
 def excluded_datasets(include_holdout: bool = False) -> frozenset[str]:
-    """Datasets a development or evaluation run leaves out.
+    """Whole datasets a development or evaluation run leaves out.
 
-    The reserved datasets are always out; the current holdout (empty since 2026-12-11) is
-    out unless ``include_holdout``.
+    The reserved datasets are always out; the held-out datasets (none since 2026-12-11) are
+    out unless ``include_holdout``. The test tiles are left out row by row
+    (:func:`drop_test_tile_rows`).
     """
     if include_holdout:
         return RESERVED_HOLDOUT_DATASETS
@@ -297,6 +459,11 @@ def refuse_holdout_city_overlap(datasets: Iterable[str]) -> None:
         )
 
 
+def current_split_definition() -> dict[str, Any] | None:
+    """The current tile split's definition, or ``None`` when none applies."""
+    return CURRENT_TEST_SPLIT.definition() if CURRENT_TEST_SPLIT is not None else None
+
+
 def holdout_record(labels_dir: Path, include: bool) -> dict[str, Any]:
     """What a run did with the holdout, for its summary and console output."""
     present = holdout_datasets_present(labels_dir)
@@ -306,6 +473,8 @@ def holdout_record(labels_dir: Path, include: bool) -> dict[str, Any]:
         "reserved_holdout_datasets": sorted(RESERVED_HOLDOUT_DATASETS),
         "holdout_datasets_present": present,
         "holdout_datasets_excluded": [] if include else present,
+        "test_split": current_split_definition(),
+        "test_tiles_excluded": excludes_test_tiles("development", include),
     }
 
 
@@ -316,9 +485,16 @@ def holdout_warning() -> str:
     so every command that warns before using the holdout refuses the flag instead.
     """
     require_current_holdout()
-    regions = ", ".join(HOLDOUT_REGIONS)
+    parts = []
+    if CURRENT_TEST_SPLIT is not None:
+        parts.append(f"the test tiles (split {CURRENT_TEST_SPLIT.version})")
+    if HOLDOUT_DATASETS:
+        regions = ", ".join(HOLDOUT_REGIONS)
+        parts.append(
+            f"{len(HOLDOUT_REGIONS)} held-out regions, {len(HOLDOUT_DATASETS)} datasets: {regions}"
+        )
     return (
-        f"--include-holdout: this run uses the current holdout ({len(HOLDOUT_REGIONS)} "
-        f"regions, {len(HOLDOUT_DATASETS)} datasets: {regions}). Those labels are kept "
-        "for its one read; numbers from this run spend them and are not development numbers."
+        f"--include-holdout: this run uses the current holdout ({'; '.join(parts)}). Those "
+        "labels are the release test set; numbers from this run are not development numbers, "
+        "and must not steer feature, parameter or label choices."
     )

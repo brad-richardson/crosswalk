@@ -13,10 +13,12 @@ Schemes:
 - ``locountry``: leave one country out.
 - ``loro``: leave one region out. The headline generalisation number.
 
-The datasets reserved for the next holdout are left out of every run, and so is the current
+Any datasets reserved for a later holdout are left out of every run, and so is the current
 holdout (:mod:`crosswalk.evaluation.holdout`) unless ``include_holdout`` /
-``--include-holdout`` is passed. There is no current holdout since 2026-12-11: the v1.0
-holdout (7 regions, 9 datasets) was read once and rejoined development.
+``--include-holdout`` is passed. Since 2026-12-12 the current holdout is the test tiles
+(:mod:`crosswalk.evaluation.tile_split`): about a fifth of the map tiles of every dataset.
+The v1.0 holdout (7 regions, 9 datasets) was read once on 2026-12-11 and rejoined
+development.
 
 Geography comes from ``regions.toml`` in this package. ``seg`` and ``spatial``
 fold assignments are deterministic hashes of each component and can be frozen in

@@ -55,12 +55,17 @@ class ExtraTrainingRows:
     group: np.ndarray
 
 
-def engine_osm_rows(labels_dir: str | Path, feature_names: list[str]) -> ExtraTrainingRows:
-    """The engine model's OSM training rows (physical values hidden on half), as extra rows."""
+def engine_osm_rows(
+    labels_dir: str | Path, feature_names: list[str], *, include_holdout: bool = False
+) -> ExtraTrainingRows:
+    """The engine model's OSM training rows (physical values hidden on half), as extra rows.
+
+    Rows in a test tile are left out unless ``include_holdout``.
+    """
     from ..labeling.osm_physical import load_engine_osm_examples
     from ..matching.ml import MLMatcher
 
-    rows = load_engine_osm_examples(labels_dir)
+    rows = load_engine_osm_examples(labels_dir, exclude_test_tiles=not include_holdout)
     X = MLMatcher()._cap_infinities(rows.reindex(columns=feature_names).to_numpy(np.float32))
     return ExtraTrainingRows(
         X=X,
@@ -114,9 +119,11 @@ def load_eval_frame(
 ) -> EvalFrame:
     """Load human match/no_match labels with ``train()``'s preprocessing.
 
-    The current holdout (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`) is
-    left out (its labels and features aren't loaded) unless ``include_holdout``. Leaving it out also refuses a
-    labelled dataset that shares a city with it.
+    The current holdout is left out unless ``include_holdout``: the test tiles' pairs
+    (``crosswalk.evaluation.tile_split``) and any held-out datasets
+    (:data:`~crosswalk.evaluation.holdout.HOLDOUT_DATASETS`), whose labels and features
+    aren't loaded. Leaving it out also refuses a labelled dataset that shares a city with a
+    held-out dataset.
     """
     import h3
 

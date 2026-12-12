@@ -20,7 +20,7 @@ from loguru import logger
 from shapely.geometry import LineString
 
 from ..config import ALIGNMENT_FULL_TOLERANCE, FEATURE_COLUMNS, FEATURE_VERSION
-from ..evaluation.holdout import LabelPurpose, reader_exclusions
+from ..evaluation.holdout import LabelPurpose, drop_test_tile_rows, reader_exclusions
 from ..utils.frames import set_cell
 
 
@@ -619,7 +619,9 @@ class LabelStore:
                         and the human-feature join.
             purpose: Why the labels are read (``crosswalk.evaluation.holdout.LabelPurpose``).
                         The default, ``"development"``, leaves out the current
-                        holdout and the reserved datasets; see ``label_exclusions``.
+                        holdout (the test-tile pairs, and any held-out datasets) and the
+                        reserved datasets; see ``label_exclusions`` and
+                        ``drop_test_tile_rows``.
             include_holdout: With ``"development"``, keep the current holdout
                         (an explicit ``--include-holdout`` run).
 
@@ -752,8 +754,9 @@ class LabelStore:
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the labels are read; the default, ``"development"``, leaves out
-                the current holdout and the reserved datasets (see
-                ``crosswalk.evaluation.holdout.label_exclusions``).
+                the current holdout (the test-tile pairs, and any held-out datasets) and the
+                reserved datasets (see ``crosswalk.evaluation.holdout.label_exclusions``
+                and ``drop_test_tile_rows``).
             include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
@@ -813,7 +816,15 @@ class LabelStore:
                     raise
 
         if dfs:
-            return _sort_bulk_rows(pd.concat(dfs, ignore_index=True))
+            # The test tiles' pairs leave development row by row; their target lines are in
+            # labels/data beside labels/human.
+            rows = drop_test_tile_rows(
+                pd.concat(dfs, ignore_index=True),
+                human_dir.parent,
+                purpose=purpose,
+                include_holdout=include_holdout,
+            )
+            return _sort_bulk_rows(rows.reset_index(drop=True))
         return pd.DataFrame(columns=HUMAN_LABEL_COLUMNS + ["dataset"])
 
     @staticmethod
@@ -834,8 +845,9 @@ class LabelStore:
             required_datasets: If provided, load only these dataset partitions.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the labels are read; the default, ``"development"``, leaves out
-                the current holdout and the reserved datasets (see
-                ``crosswalk.evaluation.holdout.label_exclusions``).
+                the current holdout (the test-tile pairs, and any held-out datasets) and the
+                reserved datasets (see ``crosswalk.evaluation.holdout.label_exclusions``
+                and ``drop_test_tile_rows``).
             include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
@@ -895,5 +907,11 @@ class LabelStore:
                     raise
 
         if dfs:
-            return _sort_bulk_rows(pd.concat(dfs, ignore_index=True))
+            rows = drop_test_tile_rows(
+                pd.concat(dfs, ignore_index=True),
+                agent_dir.parent,
+                purpose=purpose,
+                include_holdout=include_holdout,
+            )
+            return _sort_bulk_rows(rows.reset_index(drop=True))
         return pd.DataFrame(columns=AGENT_LABEL_COLUMNS + ["dataset"])
