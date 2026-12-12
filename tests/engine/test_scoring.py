@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import shapely
 from crosswalk_engine.contract import FEATURE_NAMES, MODEL_FEATURE_NAMES
-from crosswalk_engine.model import MatchModel, bundled_model_files
+from crosswalk_engine.model import MatchModel, bundled_model_files, model_digest
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
 from pyproj import Geod
@@ -53,9 +53,68 @@ class TestModel:
 
     @pytest.mark.parametrize("version", [[99, 0, 0], [3, 99, 0], [2, 1, 0]])
     def test_rejects_unreadable_xgboost_versions(self, version):
-        model_json = json.loads(bundled_model_files()[0]) | {"version": version}
+        model_json = json.dumps(json.loads(bundled_model_files()[0]) | {"version": version})
+        manifest = bundled_model_files()[1] | {"model_sha256": model_digest(model_json.encode())}
         with pytest.raises(ValueError, match="can't safely read"):
-            MatchModel.load(json.dumps(model_json).encode(), bundled_model_files()[1])
+            MatchModel.load(model_json.encode(), manifest)
+
+    def test_rejects_a_booster_its_manifest_wasnt_written_for(self):
+        """From the external review: a different booster of the same width loaded, with the
+        manifest's calibration and name."""
+        model_json, manifest = bundled_model_files()
+        other = json.loads(model_json)
+        trees = other["learner"]["gradient_booster"]["model"]["trees"]
+        trees[0]["base_weights"][0] += 1.0  # still a booster of 38 features
+        other = json.dumps(other).encode()
+        with pytest.raises(ValueError, match="isn't the one its manifest was written for"):
+            MatchModel.load(other, manifest)
+        rebound = manifest | {"model_sha256": model_digest(other)}
+        assert MatchModel.load(other, rebound).booster.num_features() == len(MODEL_FEATURE_NAMES)
+        with pytest.raises(ValueError, match="isn't the one"):
+            MatchModel.load(model_json + b"\n", manifest)  # the file's bytes, exactly
+
+    @pytest.mark.parametrize("digest", [None, 42])
+    def test_rejects_a_manifest_without_a_digest(self, digest):
+        model_json, manifest = bundled_model_files()
+        manifest = {k: v for k, v in manifest.items() if k != "model_sha256"}
+        if digest is not None:
+            manifest["model_sha256"] = digest
+        with pytest.raises(ValueError, match="manifest has no model_sha256"):
+            MatchModel.load(model_json, manifest)
+
+    @pytest.mark.parametrize(
+        ("knots", "message"),
+        [
+            # The review's case: descending scores, probabilities outside [0, 1] gave 2.0.
+            (([0.9, 0.5, 0.1], [2.0, 0.5, -1.0]), "must increase"),
+            (([0.1, 0.5, 0.5], [0.0, 0.5, 1.0]), "must increase"),
+            (([0.1, 0.5, 0.9], [0.0, 0.7, 0.6]), "must not decrease"),
+            (([0.1, 0.5, 0.9], [0.0, 0.5, 1.5]), "from 0 to 1"),
+            (([0.1, 0.5, 0.9], [-0.1, 0.5, 1.0]), "from 0 to 1"),
+            (([0.1, np.nan, 0.9], [0.0, 0.5, 1.0]), "finite"),
+            (([0.1, 0.5, 0.9], [0.0, 0.5, np.inf]), "finite"),
+            (([0.1, 0.5], [0.0, 0.5, 1.0]), "one length"),
+            (([], []), "one length"),
+            (([[0.1, 0.2]], [[0.0, 1.0]]), "one length"),
+            ((["low", "high"], [0.0, 1.0]), "lists of numbers"),
+            (None, "lists of numbers"),
+        ],
+    )
+    def test_rejects_calibration_that_isnt_a_monotone_map_into_0_1(self, knots, message):
+        model_json, manifest = bundled_model_files()
+        if knots is None:
+            del manifest["calibration"]["y_thresholds"]
+        else:
+            manifest["calibration"]["x_thresholds"], manifest["calibration"]["y_thresholds"] = knots
+        with pytest.raises(ValueError, match=message):
+            MatchModel.load(model_json, manifest)
+
+    def test_the_shipped_calibration_passes(self, model):
+        assert len(model.calibration_scores) == len(model.calibration_probabilities) > 1
+        assert model.calibrate(np.array([-1.0, 2.0])).tolist() == [
+            model.calibration_probabilities[0],
+            model.calibration_probabilities[-1],
+        ]
 
     def test_rejects_another_feature_version(self):
         manifest = bundled_model_files()[1] | {"feature_version": "2000-01-01.1"}
