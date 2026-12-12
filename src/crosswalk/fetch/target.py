@@ -40,6 +40,7 @@ from loguru import logger
 
 from ..datasets.schema import FetchConfig, get_dataset_config, list_dataset_configs
 from ..filenames import target_filename
+from ..utils.crs import crs_label
 from ..utils.geometry import convert_polygons_to_centerlines, flatten_to_linestring
 from ..utils.linear_ref import create_trivial_lr
 from .arcgis import fetch_arcgis_layer
@@ -1004,7 +1005,7 @@ def fetch_download(
 
         # Reproject to WGS84 if needed
         if gdf.crs and gdf.crs != "EPSG:4326":
-            logger.info(f"Reprojecting from {gdf.crs} to EPSG:4326")
+            logger.info(f"Reprojecting from {crs_label(gdf.crs)} to EPSG:4326")
             gdf = gdf.to_crs("EPSG:4326")
 
         # Source-specific derived columns, on the whole file so ids don't depend on bbox
@@ -1234,7 +1235,7 @@ def fetch_os_downloads(
 
     # Reproject to WGS84 if needed (OS data is typically in EPSG:27700)
     if gdf.crs and gdf.crs != "EPSG:4326":
-        logger.info(f"Reprojecting from {gdf.crs} to EPSG:4326")
+        logger.info(f"Reprojecting from {crs_label(gdf.crs)} to EPSG:4326")
         gdf = gdf.to_crs("EPSG:4326")
 
     # Apply bbox filter after download (if specified)

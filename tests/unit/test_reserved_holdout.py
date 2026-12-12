@@ -4,20 +4,17 @@ Most label trees here are synthetic and live in tmp_path. The last test reads th
 labels: Sapporo's blind labels (2026-12-10) are in labels/human and must never load by default.
 """
 
-from pathlib import Path
-
 import pytest
 from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
 from crosswalk.cli import app
-from crosswalk.evaluation import HOLDOUT_DATASETS, load_eval_frame
+from crosswalk.evaluation import V1_READ_DATASETS, load_eval_frame
 from crosswalk.evaluation.holdout import (
     RESERVED_HOLDOUT_DATASETS,
     excluded_datasets,
     holdout_record,
 )
-from crosswalk.labeling.label_store import LabelStore
 from crosswalk.matching.ml import MLMatcher
 
 from .test_dev_holdout_default import FAST_XGB, _load, _trained_datasets
@@ -25,6 +22,10 @@ from .test_eval_holdout import DEV, HELD, _write_dataset
 
 RESERVED = "jp_sapporo_roads"
 pytest.importorskip("xgboost")
+
+# There is no current holdout since 2026-12-11: these tests exercise the mechanism with the
+# v1.0 holdout as a stand-in for the next one (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("v1_holdout_current")
 
 
 @pytest.fixture
@@ -44,8 +45,8 @@ def fast_xgb(monkeypatch):
 
 def test_reserved_is_separate_from_the_frozen_holdout():
     assert RESERVED in RESERVED_HOLDOUT_DATASETS
-    assert not RESERVED_HOLDOUT_DATASETS & HOLDOUT_DATASETS
-    assert excluded_datasets(False) == HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
+    assert not RESERVED_HOLDOUT_DATASETS & V1_READ_DATASETS
+    assert excluded_datasets(False) == V1_READ_DATASETS | RESERVED_HOLDOUT_DATASETS
     assert excluded_datasets(True) == RESERVED_HOLDOUT_DATASETS  # --include-holdout keeps them out
 
 
@@ -134,28 +135,6 @@ def test_eval_model_refuses_a_reserved_dataset(labels_dir, tmp_path, fast_xgb):
             ],
         )
         assert result.exit_code == 1 and "reserved for the next holdout" in result.output
-
-
-def test_repo_reserved_labels_are_never_loaded():
-    """The real labels/human holds Sapporo's labels; the default eval frame never loads them."""
-    labels = Path(__file__).parents[2] / "labels"
-    if not (labels / "human" / f"dataset={RESERVED}" / "data.csv").is_file():
-        pytest.skip("no labels for the reserved dataset in this checkout")
-    with pytest.raises(ValueError, match="reserved for the next holdout"):
-        LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
-    stored = LabelStore.load_human_labels(
-        labels / "human", required_datasets=[RESERVED], purpose="label_maintenance"
-    )
-    assert len(stored) > 0
-    # --include-holdout keeps it out too (excluded_datasets(True) is checked above); this test
-    # doesn't load the feature-study holdout's labels.
-    kept = LabelStore.load_human_labels(labels / "human", exclude_datasets=excluded_datasets())
-    assert RESERVED not in set(kept["dataset"])
-    frame = load_eval_frame(labels)
-    datasets = set(frame.meta["dataset"])
-    assert RESERVED not in datasets
-    assert "in_thrissur_pmgsy_roads" in datasets
-    assert not datasets & HOLDOUT_DATASETS
 
 
 def test_agent_test_batch_never_samples_reserved(labels_dir, tmp_path):

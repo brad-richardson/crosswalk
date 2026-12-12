@@ -222,7 +222,7 @@ see Task 1b.)
 #### de_berlin_roads (dense EU road grid; 43,369 local x 391,918 Overture)
 
 ```
-uv run matcher stitch de_berlin_roads -m xgboost -o data/output/de_berlin_roads_bridge.parquet
+uv run matcher stitch de_berlin_roads -o data/output/de_berlin_roads_bridge.parquet
 ```
 
 | Metric | Value |
@@ -253,7 +253,7 @@ this to a handful of batches.
 #### tn_tunis_ml_roads (ML-derived MENA roads, zero names/classes; 113,566 local x 147,523 Overture)
 
 ```
-uv run matcher stitch tn_tunis_ml_roads -m xgboost -o data/output/tn_tunis_ml_roads_bridge.parquet
+uv run matcher stitch tn_tunis_ml_roads -o data/output/tn_tunis_ml_roads_bridge.parquet
 ```
 
 | Metric | Value |

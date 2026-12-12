@@ -1,10 +1,10 @@
 """Tests for the zero-cost Spark accessor module (``crosswalk.spark``).
 
 Covers:
-- calibration parity with the in-process ``IsotonicCalibrator``,
+- calibration parity: the shipped manifest's knots, through
+  ``MatchModel.calibrate``, reproduce the in-process ``IsotonicCalibrator``,
 - import hygiene: ``import crosswalk.spark`` + ``spark_manifest()`` must not pull
-  in shapely/geopandas/xgboost/pandas (numpy allowed only after
-  ``apply_calibration`` runs).
+  in numpy/shapely/geopandas/xgboost/pandas.
 """
 
 import os
@@ -13,9 +13,10 @@ import sys
 import textwrap
 
 import numpy as np
+from crosswalk_engine.model import MatchModel
 
 from crosswalk.matching.calibration import IsotonicCalibrator
-from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
+from crosswalk.spark import spark_manifest, spark_model_json
 
 
 def test_accessors_return_expected_types():
@@ -26,36 +27,25 @@ def test_accessors_return_expected_types():
     assert manifest["features"] and isinstance(manifest["features"], list)
 
 
-def test_apply_calibration_matches_isotonic_calibrator():
-    """apply_calibration must reproduce IsotonicCalibrator.transform bit-for-bit."""
+def test_engine_calibration_matches_isotonic_calibrator():
+    """MatchModel.calibrate over the manifest's knots reproduces IsotonicCalibrator."""
     manifest = spark_manifest()
-    knots = manifest["calibration"]
-    calibrator = IsotonicCalibrator.from_knots(knots)
+    model = MatchModel.load(spark_model_json().encode(), manifest)
+    calibrator = IsotonicCalibrator.from_knots(manifest["calibration"])
 
     rng = np.random.default_rng(42)
     # Cover the interior plus out-of-range values to exercise endpoint clipping.
     scores = np.concatenate([rng.random(1000), np.array([-0.5, -0.001, 0.0, 1.0, 1.001, 1.5])])
 
-    expected = calibrator.transform(scores)
-    actual = apply_calibration(scores, knots)
-
-    np.testing.assert_array_equal(actual, expected)
-
-
-def test_apply_calibration_accepts_list_and_returns_float64_array():
-    manifest = spark_manifest()
-    result = apply_calibration([0.1, 0.9], manifest["calibration"])
-    assert isinstance(result, np.ndarray)
-    assert result.dtype == np.float64
-    assert result.shape == (2,)
+    np.testing.assert_array_equal(model.calibrate(scores), calibrator.transform(scores))
 
 
 def test_import_matcher_spark_stays_dependency_light():
     """`import crosswalk.spark; spark_manifest()` must not import heavy deps.
 
-    shapely/geopandas/xgboost/pandas must be absent from sys.modules; numpy is
-    absent until apply_calibration is called. Runs in a subprocess so the parent
-    test process's already-imported modules don't mask a regression.
+    numpy/shapely/geopandas/xgboost/pandas must be absent from sys.modules. Runs
+    in a subprocess so the parent test process's already-imported modules don't
+    mask a regression.
     """
     script = textwrap.dedent(
         """
@@ -63,7 +53,7 @@ def test_import_matcher_spark_stays_dependency_light():
 
         import crosswalk.spark as ms
 
-        heavy = ("shapely", "geopandas", "xgboost", "pandas", "sklearn")
+        heavy = ("numpy", "shapely", "geopandas", "xgboost", "pandas", "sklearn")
 
         manifest = ms.spark_manifest()
         assert isinstance(manifest, dict) and manifest["features"]
@@ -72,14 +62,6 @@ def test_import_matcher_spark_stays_dependency_light():
 
         leaked = [m for m in heavy if m in sys.modules]
         assert not leaked, f"heavy deps leaked after manifest/model read: {leaked}"
-        assert "numpy" not in sys.modules, "numpy imported before apply_calibration"
-
-        # numpy is allowed to appear only after apply_calibration is invoked.
-        ms.apply_calibration([0.1, 0.5, 0.9], manifest["calibration"])
-        assert "numpy" in sys.modules
-
-        still_leaked = [m for m in heavy if m in sys.modules]
-        assert not still_leaked, f"heavy deps leaked after apply_calibration: {still_leaked}"
 
         print("OK")
         """

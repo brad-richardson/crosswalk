@@ -68,7 +68,7 @@ column, ``drop_reason``: missing for a link, otherwise why the row isn't one (``
 ``group`` and ``component`` are missing for those rows.
 
 ``min_probability`` is the caller's policy, not part of the engine. Crosswalk's own pipeline
-uses 0.5 with its 83-feature model; the probabilities of the 34-feature model that
+uses 0.5 with its 83-feature model; the probabilities of the 38-feature model that
 ``score_pairs`` uses aren't on the same scale. Set the floor from your own labels.
 """
 

@@ -23,15 +23,28 @@ from ..config import (
 )
 from ..fetch.overture import backfill_overture_physical_lr
 from ..fetch.target import backfill_physical_lr_from_source_tags
-from ..filenames import candidates_sidecar_path, extract_version_from_filename, groups_sidecar_path
+from ..filenames import (
+    candidates_sidecar_path,
+    extract_version_from_filename,
+    groups_sidecar_path,
+    unmatched_sidecar_path,
+)
 from ..matching import MatchDecision, optimize_matches_with_grouping
 from ..matching.optimizer import compute_sliver_candidate_edges
 from ..matching.types import MatchResult, MatchType
 from ..resolution import generate_bridge_file, generate_unmatched_report
 from ..utils import ensure_projected_crs
-from ..utils.crs import ProjectionResult
+from ..utils.crs import ProjectionResult, crs_label
 from ..utils.geometry import filter_to_linestrings
 from ..utils.physical import clip_physical_attributes, physical_attributes
+from .inputs import (
+    InputFileError,
+    check_crs,
+    check_id_column,
+    check_target_columns,
+    names_as_structs,
+    read_vector_file,
+)
 
 
 class PipelineError(Exception):
@@ -322,7 +335,9 @@ def score_candidates_from_geodataframes(
     reference_proj = projection_result.reference
     target_proj = projection_result.target
     if projection_result.was_reprojected:
-        logger.info(f"Projected to {projection_result.projected_crs} for meter-based computations")
+        logger.info(
+            f"Projected to {crs_label(projection_result.projected_crs)} for meter-based computations"
+        )
 
     # Generate candidates (blocking step)
     candidates = generate_candidates(
@@ -354,10 +369,13 @@ def score_candidates_from_geodataframes(
             allow_version_mismatch=allow_version_mismatch or bundled,
         )
 
+    # The name features read Overture ``names`` structs only, so wrap plain
+    # strings as {"primary": ...} on both sides, for scoring only: the frames
+    # returned (and written to the unmatched report) keep the caller's values.
     results = matcher.score_candidates(
         candidates,
-        reference_proj,
-        target_proj,
+        names_as_structs(reference_proj, names_column=ref_name_column),
+        names_as_structs(target_proj, names_column=target_name_column),
         ref_name_column=ref_name_column,
         target_name_column=target_name_column,
         ref_class_column=ref_class_column,
@@ -715,6 +733,18 @@ def _active_model_hash(model_path: str | Path | None = None) -> str:
         for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def bridge_pipeline_version(model_path: str | Path | None = None) -> str:
+    """The bridge's ``pipeline_version``: crosswalk's version plus the model's hash.
+
+    For example ``0.2.0+model.1a2b3c4d5e6f``: the package version, then the
+    first 12 hex digits of the SHA-256 of the model file that scored the run
+    (the full hash is ``model_hash`` in the groups sidecar).
+    """
+    from .. import __version__
+
+    return f"{__version__}+model.{_active_model_hash(model_path)[:12]}"
 
 
 # Non-feature columns of the typed candidates sidecar parquet, in row order.
@@ -1813,19 +1843,20 @@ def load_and_filter_inputs(
         raise PipelineError(f"Target file not found: {target_path}")
 
     logger.info("Step 1: Loading data...")
+    # GeoParquet, or any vector file GDAL reads (inputs.read_vector_file).
     try:
-        reference = gpd.read_parquet(reference_path)
-    except Exception as e:
-        raise PipelineError(f"Failed to read reference file {reference_path}: {e}") from e
+        reference = read_vector_file(reference_path)
+    except InputFileError as e:
+        raise PipelineError(str(e)) from e
 
     # Existing Overture snapshots retain current top-level road_flags and
     # level_rules even when an older transform wrote stale derived LR columns.
     reference = backfill_overture_physical_lr(reference)
 
     try:
-        target = gpd.read_parquet(target_path)
-    except Exception as e:
-        raise PipelineError(f"Failed to read target file {target_path}: {e}") from e
+        target = read_vector_file(target_path)
+    except InputFileError as e:
+        raise PipelineError(str(e)) from e
 
     if dataset_id:
         from ..datasets.schema import get_dataset_config
@@ -1889,6 +1920,8 @@ def optimize_and_export(
     progress_callback: Callable[[int], None] | None = None,
     prune_dataset_key: str | None = None,
     model_path: str | Path | None = None,
+    target_name_column: str = NAMES_COLUMN,
+    target_class_column: str = CLASS_COLUMN,
 ) -> PipelineResult:
     """Optimize scored candidates, prune, export sidecar, and write outputs.
 
@@ -1921,6 +1954,8 @@ def optimize_and_export(
         model_path: Exact model that produced ``results``. Defaults to the active
             production setting (bundled unless explicitly overridden) and is
             reused for calibration-dependent thresholds and sidecar provenance.
+        target_name_column: Target name column, kept in the unmatched report.
+        target_class_column: Target class column, kept in the unmatched report.
 
     Returns:
         PipelineResult with statistics.
@@ -1934,15 +1969,18 @@ def optimize_and_export(
         generate_bridge_file(
             matches=[],
             output_path=output_path,
+            pipeline_version=bridge_pipeline_version(active_model_path),
             match_method=method,
         )
 
-        unmatched_path = output_path.parent / "unmatched.parquet"
+        unmatched_path = unmatched_sidecar_path(output_path)
         generate_unmatched_report(
             target=target,
             matched_ids=set(),
             output_path=unmatched_path,
             id_column=target_id_column,
+            names_column=target_name_column,
+            class_column=target_class_column,
         )
 
         return PipelineResult(
@@ -2057,21 +2095,24 @@ def optimize_and_export(
     generate_bridge_file(
         matches=optimized,
         output_path=output_path,
+        pipeline_version=bridge_pipeline_version(active_model_path),
         match_method=method,
         bridge_min_confidence=settings.bridge_min_confidence,
     )
 
     # Unmatched report
     # Only MATCH decisions count as matched. REVIEW decisions are low-confidence
-    # and should appear in unmatched.parquet so they can be labeled/reviewed.
+    # and should appear in the unmatched report so they can be labeled/reviewed.
     matched_target_ids, review_target_ids = _partition_target_decision_ids(optimized)
-    unmatched_path = output_path.parent / "unmatched.parquet"
+    unmatched_path = unmatched_sidecar_path(output_path)
     generate_unmatched_report(
         target=target,
         matched_ids=matched_target_ids,
         output_path=unmatched_path,
         id_column=target_id_column,
         review_ids=review_target_ids,
+        names_column=target_name_column,
+        class_column=target_class_column,
     )
 
     if progress_callback:
@@ -2160,6 +2201,21 @@ def run_pipeline(
     reference, target = load_and_filter_inputs(
         reference_path, target_path, dataset_id=prune_dataset_key
     )
+    # Check the inputs before any scoring: a missing id or CRS fails in one
+    # line, missing names/class only warn (they lower accuracy).
+    try:
+        check_id_column(reference, reference_path, role="reference", id_column=ref_id_column)
+        check_crs(reference, reference_path, role="reference")
+        check_target_columns(
+            target,
+            target_path,
+            id_column=target_id_column,
+            names_column=target_name_column,
+            class_column=target_class_column,
+        )
+        check_crs(target, target_path, role="target")
+    except InputFileError as e:
+        raise PipelineError(str(e)) from e
 
     if progress_callback:
         progress_callback(10)
@@ -2167,13 +2223,8 @@ def run_pipeline(
     # Steps 2-3: Generate candidates and score using shared function
     logger.info("Steps 2-3: Generating candidates and scoring...")
 
-    if method == "rule":
-        raise ValueError(
-            "Rule-based matching has been removed. Use method='xgboost' instead. "
-            "Train a model first with 'crosswalk train'."
-        )
-    elif method != "xgboost":
-        raise ValueError(f"Unknown method: {method}")
+    if method != "xgboost":
+        raise ValueError(f"Unknown method: {method!r}; the only matcher is 'xgboost'")
 
     results, projection_result = score_candidates_from_geodataframes(
         reference=reference,
@@ -2211,6 +2262,8 @@ def run_pipeline(
         progress_callback=progress_callback,
         prune_dataset_key=prune_dataset_key,
         model_path=active_model_path,
+        target_name_column=target_name_column,
+        target_class_column=target_class_column,
     )
 
 

@@ -122,7 +122,7 @@ def main() -> None:
     ap.add_argument("--with-votes", action="store_true", help="add panel soft labels")
     ap.add_argument("--n-splits", type=int, default=5)
     args = ap.parse_args()
-    # Resolver training data: never the feature-study holdout or the reserved datasets.
+    # Resolver training data: never the current holdout or the reserved datasets.
     refuse_excluded(args.datasets)
 
     specs = _specs(args.data_root, args.datasets)

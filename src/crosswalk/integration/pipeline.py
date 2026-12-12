@@ -408,12 +408,12 @@ def run_integration_from_config(config_path: Path, output_dir: Path) -> Integrat
     targets:
       - name: boston_streets
         bridge: data/boston_streets/bridge.parquet
-        unmatched: data/boston_streets/unmatched.parquet
+        unmatched: data/boston_streets/bridge_unmatched.parquet
         target: data/raw/boston_streets.parquet  # optional
         priority: 1
       - name: boston_bikes
         bridge: data/boston_bikes/bridge.parquet
-        unmatched: data/boston_bikes/unmatched.parquet
+        unmatched: data/boston_bikes/bridge_unmatched.parquet
         priority: 2
     overlap_threshold: 0.8
     min_segment_length: 3.0

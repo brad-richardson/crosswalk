@@ -70,9 +70,9 @@ The lab computes the 34 pair-local features with the engine's own functions
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
-and manifest out of the wheel and offers `apply_calibration` and `check_feature_columns`, for
-a job that computes the features itself. With it, calibration is the caller's choice. Prefer
-the engine.
+and manifest out of the wheel and offers `check_feature_columns`, for a job that computes the
+features itself. Such a job calibrates with `MatchModel.calibrate`, or the same `np.interp`
+over the manifest's `calibration` knots. Prefer the engine.
 
 ## The two models
 
@@ -87,7 +87,7 @@ below are from each artifact's `training_metadata`.
 |---|---|---|
 | File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
 | Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
-| Trained on | 4,984 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,271 rows) | the same 4,984 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
+| Trained on | 4,975 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,262 rows) | the same 4,975 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
 | Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of human rows only |
 | Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
 | Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
@@ -135,9 +135,10 @@ Things to know:
 3. **Split.** `LabelStore.load_all()` joins labels and features. Training holds out 20% of the
    human labels by segment component (seed 42, `namespaced-segment-component-group-shuffle`)
    and fits a reporting model on the rest; its holdout metrics go into the artifact.
-   A plain `crosswalk train` first leaves the feature-study holdout (`evaluation/holdout.py`)
-   out of steps 1 to 4; `--ship` doesn't, so the shipped models split every label but the
-   reserved datasets (`RESERVED_HOLDOUT_DATASETS`), which every path leaves out.
+   A plain `crosswalk train` first leaves the current holdout (`evaluation/holdout.py`; none
+   since the v1.0 read on 2026-12-11) out of steps 1 to 4; `--ship` doesn't, so the shipped
+   models split every label but the reserved datasets (`RESERVED_HOLDOUT_DATASETS`), which
+   every path leaves out.
 4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
    calibrator on out-of-fold scores over all rows. `--ship` writes the result into
    `src/crosswalk/_model/` (the engine model: `engine/crosswalk_engine/_model/`) and refuses
@@ -299,12 +300,15 @@ removed pair or a conflict. Compare numbers only within one manifest version, an
 check `labels_sha256` and `manifest_coverage` in `summary.json`. Use
 `paired_cluster_bootstrap` for A/B deltas on the same OOF rows.
 
-The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each training fold under `lodo`, `locity`, `locountry` and `loro` (not `seg` or `spatial`, whose folds span every region), as described under "The two models". The harness leaves out the feature-study
-holdout (7 regions, 9 datasets, listed in `evaluation/holdout.py`) unless `--include-holdout`
-is passed; `summary.json` records `holdout_included` and the list. `eval --model` rebuilds the
-model's own split on the labels train() used (the split fingerprint needs train()'s frame: every
-label for a shipped model, none of the holdout for a default `crosswalk train` model), then
-drops any holdout rows, so none is scored. Each feature set is fitted with
+The harness scores human labels only. The `full` feature set trains on human labels only; the `spark` set also adds the automatic OSM rows to each training fold under `lodo`, `locity`, `locountry` and `loro` (not `seg` or `spatial`, whose folds span every region), as described under "The two models". The harness leaves out the
+reserved datasets, and the current holdout (`HOLDOUT_REGIONS` in `evaluation/holdout.py`)
+unless `--include-holdout` is passed; `summary.json` records `holdout_included` and the list.
+There is no current holdout since 2026-12-11: the v1.0 holdout (7 regions, 9 datasets,
+`V1_READ_REGIONS`) was read once and rejoined development, and the flag is refused.
+`eval --model` rebuilds the model's own split on the labels train() used (the split
+fingerprint needs train()'s frame: every label for a shipped model, none of the current
+holdout for a default `crosswalk train` model), then drops any holdout rows, so none is
+scored. Each feature set is fitted with
 its own model's parameters: `full` with `DEFAULT_XGB_PARAMS`, `spark` with
 `SPARK_PORTABLE_XGB_PARAMS` over those defaults, as `export-spark-model` fits the shipped Spark
 model (`scale_pos_weight` comes from each training fold's class balance). `summary.json`

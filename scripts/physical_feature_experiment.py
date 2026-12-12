@@ -8,7 +8,7 @@ the production model. Results include global grouped-CV metrics, the smaller
 physical-comparable/informative slices, and an OOF disagreement queue for
 manual review.
 
-The feature-study holdout (``crosswalk.evaluation.holdout``) is left out unless
+The current holdout (``crosswalk.evaluation.holdout``) is left out unless
 ``--include-holdout`` is passed; the result's protocol records which way it went.
 """
 
@@ -500,7 +500,7 @@ def main() -> None:
     parser.add_argument(
         "--include-holdout",
         action="store_true",
-        help="Also use the feature-study holdout (left out by default). Spends it.",
+        help="Also use the current holdout (left out by default). Spends it.",
     )
     args = parser.parse_args()
 
