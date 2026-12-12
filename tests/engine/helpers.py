@@ -258,6 +258,37 @@ def create_roads(session, rows):
     )
 
 
+def network_tables(pairs):
+    """The pairs' roads and segments as network tables (``id``, ``geometry``)."""
+    roads = pairs[["id", "geometry"]].drop_duplicates("id")
+    segments = pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
+    return roads, segments.set_axis(["id", "geometry"], axis=1)
+
+
+def missing_road_in_another_tile(missing=None):
+    """A link near the origin; 20 km east, a pair whose road id is missing and one whose road
+    isn't in the roads table, which does hold a row with the missing id."""
+    east = 20_000
+    roads = {
+        "w": metric_line((0, 0.5), (60, 0.5)),
+        "far": metric_line((east, 0.5), (east + 60, 0.5)),
+        "v": metric_line((east + 200, 0.5), (east + 260, 0.5)),
+    }
+    segments = {
+        "a": metric_line((0, 0), (60, 0)),
+        "b": metric_line((east, 0), (east + 60, 0)),
+        "c": metric_line((east + 200, 0), (east + 260, 0)),
+    }
+    rows = [(road, segment, 0.9, 0.0, 1.0, 0.0, 1.0) for road, segment in zip(roads, segments)]
+    pairs = make_pairs(rows, roads, segments)
+    pairs.loc[1, "id"] = missing
+    road_table = pd.DataFrame(
+        {"id": ["w", missing], "geometry": [shapely.to_wkb(roads[r]) for r in ("w", "far")]}
+    )
+    segment_table = network_tables(pairs)[1]
+    return pairs, road_table, segment_table
+
+
 # --- Spark -------------------------------------------------------------------------------
 # The Spark tests need the engine's spark extra (pyspark and apache-sedona) and a JDK.
 # Without them they skip; select them with ``-m spark``.

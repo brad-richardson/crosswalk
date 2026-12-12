@@ -21,14 +21,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The Spark functions call only Sedona SQL functions that 1.7 has, but pick_links_by_tile
-# needs GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles, and the Python
-# API of the same version (engine README, "Sedona and GraphFrames").
-# graphframes-py 0.11 imports typing_extensions without declaring it.
+# The Spark functions call only Sedona SQL functions that 1.7 has. pick_links_by_tile
+# rebuilds its groups with GraphFrames 0.11, which Sedona 1.9's shaded jar bundles, through
+# graphframes-py of the same version; with Sedona 1.7 or 1.8 it falls back to its own loop
+# (engine README, "Sedona and GraphFrames"). pyspark's sql extra brings PyArrow, which the
+# pandas UDFs need. graphframes-py 0.11 imports typing_extensions without declaring it.
 spark = [
-    "apache-sedona>=1.9",
+    "apache-sedona>=1.7",
     "graphframes-py>=0.11,<0.12",
-    "pyspark>=3.5,<4.2",
+    "pyspark[sql]>=3.5,<4.2",
     "typing-extensions>=4.4",
 ]
 
@@ -46,7 +47,8 @@ packages = ["crosswalk_engine"]
 # Branch coverage of the engine's tests: run tests/engine with NUMBA_DISABLE_JIT=1 (numba's
 # compiled code is invisible to coverage), then its Spark tests with COVERAGE_PROCESS_START
 # naming this file, so Spark's Python workers are measured too (tests/engine/
-# spark_coverage_daemon.py). CI's engine-compat job does both and checks the total.
+# spark_coverage_daemon.py). CI's engine-compat job does both and requires 95% of branches
+# covered (the branch share itself, not coverage's combined total).
 [tool.coverage.run]
 branch = true
 source = ["crosswalk_engine"]

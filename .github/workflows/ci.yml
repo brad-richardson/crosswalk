@@ -233,8 +233,21 @@ jobs:
           --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-append --cov-report=
       - name: Check the engine's branch coverage
         working-directory: ${{ runner.temp }}/engine-copy
-        # Measured at 97.7% (branch) when this was added; keep it there.
-        run: .venv/bin/python -m coverage report --rcfile=engine/pyproject.toml --fail-under=97
+        # The bar is on branches alone: covered branches over all branches, at least
+        # 95% (95.3% when this was set). coverage's own --fail-under would check
+        # statements and branches together, rounded.
+        run: |
+          .venv/bin/python -m coverage report --rcfile=engine/pyproject.toml
+          .venv/bin/python -m coverage json --rcfile=engine/pyproject.toml -q -o coverage.json
+          .venv/bin/python - <<'EOF'
+          import json
+
+          totals = json.load(open("coverage.json"))["totals"]
+          covered, branches = totals["covered_branches"], totals["num_branches"]
+          print(f"branch coverage: {covered} of {branches} branches, {covered / branches:.2%}")
+          if covered < 0.95 * branches:
+              raise SystemExit("branch coverage is below 95%")
+          EOF
       - name: Save Sedona/Ivy jar cache
         # Saved only after a green run, as in the `spark` job (#363).
         if: success() && steps.ivy-cache.outputs.cache-hit != 'true'

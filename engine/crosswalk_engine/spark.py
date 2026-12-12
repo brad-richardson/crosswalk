@@ -33,6 +33,7 @@ from pyspark.sql.types import (
     BinaryType,
     BooleanType,
     DoubleType,
+    FloatType,
     LongType,
     StringType,
     StructField,
@@ -193,9 +194,18 @@ def _load_model(model_json: str, manifest_json: str) -> MatchModel:
     return MatchModel.load(model_json.encode(), json.loads(manifest_json))
 
 
+def _id_as_string(table: "DataFrame", alias: str):
+    """``id`` as a string. A floating-point NaN id is missing (null), not the string "NaN",
+    which the link pickers would take for a real id."""
+    column = F.col(f"{alias}.id")
+    if isinstance(table.schema["id"].dataType, (DoubleType, FloatType)):
+        column = F.when(~F.isnan(column), column)
+    return column.cast("string")
+
+
 def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]) -> list:
     return [
-        F.col(f"{alias}.id").cast("string").alias(f"{prefix}id"),
+        _id_as_string(table, alias).alias(f"{prefix}id"),
         F.expr(f"ST_AsBinary({alias}.geometry)").alias(f"{prefix}geometry"),
         *(
             F.col(f"{alias}.{column}").alias(f"{prefix}{column}")
@@ -541,6 +551,10 @@ def _place_table(
 # GraphFrames' cap on connected-components rounds. graphframes-py 0.11's own default is
 # ``2 ^ 31 - 2``, which Python reads as 31.
 _MAX_ROUNDS = 2**31 - 2
+# Tests only: set to 1 to rebuild the groups without GraphFrames, as on Sedona 1.7.
+_FORCE_FALLBACK = "CROSSWALK_ENGINE_TEST_GROUPING_FALLBACK"
+# The parameters of graphframes-py 0.11's connectedComponents this module passes.
+_GRAPHFRAMES_PARAMETERS = {"algorithm", "use_local_checkpoints", "max_iter"}
 
 
 def _context(session: "SparkSession"):
@@ -552,59 +566,142 @@ def _context(session: "SparkSession"):
 
 
 def _checkpoint_dir(session: "SparkSession", checkpoint_dir: str | None) -> str | None:
-    """The directory GraphFrames checkpoints in (setting ``checkpoint_dir`` where it will
-    look), or None for local checkpoints."""
+    """The directory to checkpoint in, or None for local checkpoints.
+
+    With classic PySpark the directory is made the Spark context's, where GraphFrames and
+    ``DataFrame.checkpoint`` look; with Spark Connect, ``checkpoint_dir`` is set as the
+    session's ``spark.checkpoint.dir``.
+    """
     context = _context(session)
-    if checkpoint_dir:
-        if context is not None:
-            context.setCheckpointDir(checkpoint_dir)
-        else:
-            session.conf.set("spark.checkpoint.dir", checkpoint_dir)
-        return checkpoint_dir
-    # GraphFrames looks in this order too.
-    found = (context.getCheckpointDir() if context is not None else None) or session.conf.get(
-        "spark.checkpoint.dir", None
-    )
+    found = checkpoint_dir
+    if not found and context is not None:
+        found = context.getCheckpointDir()
+    if not found:
+        found = session.conf.get("spark.checkpoint.dir", None)
     if not found:
         _LOG.warning(
             "pick_links_by_tile: no checkpoint directory (checkpoint_dir, the Spark context's "
             "or spark.checkpoint.dir), so checkpoints are local and a lost executor fails the job"
         )
-    return found or None
+        return None
+    if context is None:
+        if checkpoint_dir:
+            session.conf.set("spark.checkpoint.dir", checkpoint_dir)
+    elif checkpoint_dir or not context.getCheckpointDir():
+        context.setCheckpointDir(found)
+    return found
+
+
+def _check_spark_connect(session: "SparkSession") -> None:
+    """Spark Connect checkpoints DataFrames from Spark 4.0 on; refuse an older server."""
+    if _context(session) is not None:
+        return
+    major = int(session.version.split(".")[0])
+    if major < 4:
+        raise ValueError(
+            f"pick_links_by_tile needs Spark 4.0 or later with Spark Connect (this is "
+            f"{session.version}): Spark Connect can't checkpoint before 4.0. Use classic "
+            "PySpark or a newer server."
+        )
+
+
+def _why_not_graphframes(session: "SparkSession") -> str | None:
+    """Why GraphFrames 0.11 can't rebuild the groups here, or None if it can.
+
+    Checked before any work: the Python module's API, and with classic PySpark the JVM's
+    classes. Sedona 1.7's jar carries an older GraphFrames, and puts its Python module
+    ahead of graphframes-py.
+    """
+    import inspect
+    import os
+
+    if os.environ.get(_FORCE_FALLBACK) == "1":
+        return f"{_FORCE_FALLBACK} is set (tests only)"
+    try:
+        from graphframes import GraphFrame
+    except ImportError:
+        return "graphframes-py isn't installed"
+    parameters = inspect.signature(GraphFrame.connectedComponents).parameters
+    if not parameters.keys() >= _GRAPHFRAMES_PARAMETERS:
+        return "the graphframes Python module is older than 0.11 (Sedona 1.7's jar has one)"
+    if _context(session) is None:
+        return None  # Spark Connect: GraphFrames' server plugin is the only way
+    from ._spark_fallback import jvm_has_graphframes
+
+    if not jvm_has_graphframes(session):
+        return "the JVM has no GraphFrames 0.11 (Sedona 1.9's jar bundles it)"
+    return None
+
+
+def _materialize(frame: "DataFrame", reliable: bool) -> "DataFrame":
+    """``frame`` computed once: checkpointed reliably, or locally on the executors."""
+    return frame.checkpoint() if reliable else frame.localCheckpoint()
+
+
+def _graphframes_labels(edges: "DataFrame", reliable: bool) -> "DataFrame":
+    """(``vertex``, ``label``): each vertex with the smallest vertex of its component.
+
+    GraphFrames gets numbers for the vertices, not their names: with names it numbers them
+    itself, in one partition, and keeps that table cached after the call.
+    """
+    from graphframes import GraphFrame
+
+    names = (
+        edges.select(F.col("src").alias("vertex"))
+        .union(edges.select(F.col("dst").alias("vertex")))
+        .distinct()
+        .withColumn("id", F.monotonically_increasing_id())
+    )
+    names = _materialize(names, reliable)  # the numbers must not change between uses
+    numbered = (
+        edges.join(names.select(F.col("vertex").alias("src"), F.col("id").alias("a")), "src")
+        .join(names.select(F.col("vertex").alias("dst"), F.col("id").alias("b")), "dst")
+        .select(F.col("a").alias("src"), F.col("b").alias("dst"))
+    )
+    found = GraphFrame(names.select("id"), numbered).connectedComponents(
+        algorithm="two_phase", use_local_checkpoints=not reliable, max_iter=_MAX_ROUNDS
+    )
+    try:
+        named = found.join(names, on="id").select("vertex", "component")
+        smallest = named.groupBy("component").agg(F.min("vertex").alias("label"))
+        label = named.join(smallest, on="component").select("vertex", "label")
+        return _materialize(label, reliable)
+    finally:
+        found.unpersist()  # GraphFrames caches its result; the labels no longer need it
 
 
 def _regroup(
     picked: "DataFrame", columns: list[str], keep_dropped: bool, checkpoint_dir: str | None
 ) -> "DataFrame":
-    """Groups over all tiles: the connected components of the links (GraphFrames)."""
-    from graphframes import GraphFrame
-
+    """Groups over all tiles: the connected components of the links, by GraphFrames, or
+    without it by the engine's own loop (``_spark_fallback``)."""
     session = picked.sparkSession
-    directory = _checkpoint_dir(session, checkpoint_dir)
-    context = _context(session)
-    # Computed once: the edges and the result both read it. Dataset.checkpoint needs the
-    # directory in the Spark context (with Connect, the server's).
-    if directory is not None and (context is None or context.getCheckpointDir()):
-        picked = picked.checkpoint()
-    else:
-        picked = picked.localCheckpoint()
+    _check_spark_connect(session)
+    reliable = _checkpoint_dir(session, checkpoint_dir) is not None
+    why_not = _why_not_graphframes(session)
+    if why_not is not None and _context(session) is None:
+        raise ValueError(f"pick_links_by_tile needs GraphFrames with Spark Connect: {why_not}")
+    # Computed once: the edges and the result both read it.
+    picked = _materialize(picked, reliable)
     is_link = F.col("drop_reason").isNull()
     links = picked.where(is_link)
     road, segment = F.col("id").cast("string"), F.col("base_id").cast("string")
     edges = links.select(
         F.concat(F.lit("r"), road).alias("src"), F.concat(F.lit("s"), segment).alias("dst")
     ).distinct()
-    vertices = (
-        edges.select(F.col("src").alias("id"))
-        .union(edges.select(F.col("dst").alias("id")))
-        .distinct()
-    )
-    found = GraphFrame(vertices, edges).connectedComponents(
-        algorithm="two_phase", use_local_checkpoints=directory is None, max_iter=_MAX_ROUNDS
-    )
+    if why_not is None:
+        label = _graphframes_labels(edges, reliable)
+    else:
+        from ._spark_fallback import labels
+
+        _LOG.warning(
+            "pick_links_by_tile: rebuilding the groups without GraphFrames, as %s. The same "
+            "groups, by a slower loop that needs classic PySpark; Sedona 1.9's jars and "
+            "graphframes-py 0.11 give GraphFrames.",
+            why_not,
+        )
+        label = labels(edges)
     # Each group is labelled by its smallest vertex, which orders the groups' numbers.
-    smallest = found.groupBy("component").agg(F.min("id").alias("label"))
-    label = found.join(smallest, on="component").select(F.col("id").alias("vertex"), "label")
     member = links.select(
         road.alias("_road"), segment.alias("_segment"), F.concat(F.lit("r"), road).alias("vertex")
     ).join(label, on="vertex")

@@ -19,6 +19,8 @@ from .helpers import (
     derived_junctions,
     example_pairs,
     long_road_pairs,
+    make_grid_pairs,
+    missing_road_in_another_tile,
 )
 
 pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
@@ -183,6 +185,24 @@ def test_networks_and_junctions_by_tile(sedona, grid_pairs):
     _same_links(picked.collect(), expected)
 
 
+def test_a_tile_whose_only_table_id_is_missing(sedona):
+    pairs, roads, segments = missing_road_in_another_tile()
+    expected = pick_links(pairs, 0.5, roads=roads, segments=segments, keep_dropped=True)
+
+    def table(frame):
+        rows = [{"id": i, "geometry": bytearray(g)} for i, g in zip(frame["id"], frame["geometry"])]
+        return sedona.createDataFrame(rows, "id string, geometry binary")
+
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs),
+        0.5,
+        roads=table(roads),
+        segments=table(segments),
+        keep_dropped=True,
+    )
+    _same_links(picked.collect(), expected, keep_dropped=True)
+
+
 def test_tiles_need_wkb_and_free_columns(sedona):
     pairs = example_pairs(AREAS[0])
     table = _to_spark(sedona, pairs)
@@ -265,8 +285,27 @@ def test_with_spark_connect_checkpoints_follow_the_sessions_conf(caplog):
     assert given.conf["spark.checkpoint.dir"] == "s3://b"
 
 
-def test_checkpoints_are_local_unless_a_directory_is_given(sedona, tmp_path, caplog):
-    """Last in this module: the directory stays set on the session's context."""
+@pytest.fixture
+def no_checkpoint_dir(sedona):
+    """The context without a checkpoint directory, before and after the test.
+
+    PySpark can set the directory but not unset it, so this reaches into the JVM (tests
+    only; the engine may not).
+    """
+    context = sedona.sparkContext
+
+    def set_dir(path):
+        getattr(context._jsc.sc(), "checkpointDir_$eq")(context._jvm.scala.Option.apply(path))
+
+    previous = context.getCheckpointDir()
+    set_dir(None)
+    yield
+    set_dir(previous)
+
+
+def test_checkpoints_are_local_unless_a_directory_is_given(
+    sedona, tmp_path, caplog, no_checkpoint_dir
+):
     assert not sedona.sparkContext.getCheckpointDir()
     pairs = example_pairs(AREAS[0])
     expected = pick_links(pairs, 0.5)
@@ -284,3 +323,97 @@ def test_checkpoints_are_local_unless_a_directory_is_given(sedona, tmp_path, cap
     assert any(path.is_file() for path in folder.rglob("*")), "nothing was checkpointed there"
     _same_links(local, expected)
     _same_links(reliable, expected)
+
+
+def test_a_checkpoint_dir_only_in_the_session_conf_is_used_reliably(
+    sedona, tmp_path, caplog, no_checkpoint_dir
+):
+    """From the stack review: with only spark.checkpoint.dir set, GraphFrames checkpointed
+    there, but the tiles' result was checkpointed locally."""
+    folder = tmp_path / "from-conf"
+    try:
+        sedona.conf.set("spark.checkpoint.dir", str(folder))
+    except Exception as error:  # Spark 4: a cluster setting, which the context reads at start
+        pytest.skip(f"this Spark won't set spark.checkpoint.dir per session: {error}")
+    try:
+        pairs = example_pairs(AREAS[0])
+        with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+            picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5).collect()
+        assert "checkpoints are local" not in caplog.text
+        assert str(folder) in sedona.sparkContext.getCheckpointDir()
+        _same_links(picked, pick_links(pairs, 0.5))
+    finally:
+        sedona.conf.unset("spark.checkpoint.dir")
+
+
+def _rows(spark_rows):
+    return sorted(
+        (r["id"], r["base_id"], r["group"], r["component"], r["drop_reason"]) for r in spark_rows
+    )
+
+
+def test_the_fallback_gives_the_same_groups_and_ids(sedona, monkeypatch, caplog):
+    """Sedona 1.7's jars have no GraphFrames 0.11; the engine's own loop must match it, on
+    the examples and on the street grid, group ids and numbers included."""
+    cases = [example_pairs(area) for area in AREAS] + [make_grid_pairs()]
+    for pairs in cases:
+        table = _to_spark(sedona, pairs)
+        kwargs = {"keep_dropped": True, "tile_m": 500.0}
+        with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+            by_graphframes = spark_functions.pick_links_by_tile(table, 0.5, **kwargs).collect()
+        assert "without GraphFrames" not in caplog.text
+        monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
+        with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+            by_loop = spark_functions.pick_links_by_tile(table, 0.5, **kwargs).collect()
+        monkeypatch.delenv(spark_functions._FORCE_FALLBACK)
+        assert "rebuilding the groups without GraphFrames" in caplog.text
+        caplog.clear()
+        assert _rows(by_loop) == _rows(by_graphframes)
+        assert any(row[2] for row in _rows(by_loop))
+
+
+def test_why_graphframes_is_not_used(sedona, monkeypatch):
+    import sys
+
+    from crosswalk_engine import _spark_fallback
+
+    why_not = spark_functions._why_not_graphframes
+    assert why_not(sedona) is None  # Sedona 1.9's jar and graphframes-py 0.11
+    monkeypatch.setattr(_spark_fallback, "jvm_has_graphframes", lambda session: False)
+    assert "the JVM has no GraphFrames 0.11" in why_not(sedona)
+
+    class OldGraphFrame:  # GraphFrames 0.8's Python API, as Sedona 1.7's jar carries it
+        def connectedComponents(self, algorithm="graphframes", checkpointInterval=2):
+            pass
+
+    monkeypatch.setitem(sys.modules, "graphframes", type(sys)("graphframes"))
+    sys.modules["graphframes"].GraphFrame = OldGraphFrame
+    assert "older than 0.11" in why_not(sedona)
+    monkeypatch.setitem(sys.modules, "graphframes", None)
+    assert why_not(sedona) == "graphframes-py isn't installed"
+
+
+def test_spark_connect_needs_graphframes_and_spark_4(monkeypatch):
+    import sys
+
+    session = _ConnectSession({})
+    session.version = "3.5.4"
+    with pytest.raises(ValueError, match="needs Spark 4.0 or later with Spark Connect"):
+        spark_functions._check_spark_connect(session)
+    session.version = "4.1.1"
+    spark_functions._check_spark_connect(session)
+    assert spark_functions._why_not_graphframes(session) is None
+    monkeypatch.setitem(sys.modules, "graphframes", None)
+    assert spark_functions._why_not_graphframes(session) == "graphframes-py isn't installed"
+
+
+def test_graphframes_result_is_unpersisted(sedona, tmp_path):
+    """From the stack review: GraphFrames persists its components; the engine releases them."""
+    pairs = example_pairs(AREAS[0])
+    table = _to_spark(sedona, pairs)
+    context = sedona.sparkContext
+    folder = str(tmp_path / "checkpoints")
+    spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
+    before = context._jsc.getPersistentRDDs().size()
+    spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
+    assert context._jsc.getPersistentRDDs().size() == before

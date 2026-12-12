@@ -523,9 +523,10 @@ def pick_in_tile(
     The groups are this tile's only; ``regroup`` rebuilds them over every tile.
     """
     # pick_links refuses a network holding none of the pairs' ids. Over a whole area that
-    # means ids of another type; in a tile it can just mean roads without a table row.
+    # means ids of another type; in a tile it can just mean roads without a table row. A
+    # missing id matches nothing, as in pick_links (pandas 2's isin matches None to None).
     unusable = any(
-        table is not None and not pairs[f"{prefix}id"].isin(table["id"]).any()
+        table is not None and not pairs[f"{prefix}id"].dropna().isin(table["id"]).any()
         for table, prefix in ((roads, ""), (segments, "base_"))
     )
     if unusable and len(pairs):
