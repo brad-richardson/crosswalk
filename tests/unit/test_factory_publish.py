@@ -216,6 +216,42 @@ def test_unlisted_dataset_is_excluded(factory_root, tmp_path, empty_datasets_dir
     assert "no license registry entry" in zz.reason
 
 
+def test_excluded_status_is_never_published():
+    """A dataset removed for licence reasons is excluded, with its removal reason."""
+    registry = LicenseRegistry(
+        {
+            "datasets": {
+                "xx_removed_roads": {
+                    "status": "excluded",
+                    "removed_on": "2026-12-12",
+                    "removal_reason": "no redistribution",
+                    "license": "L",
+                    "attribution": "A",
+                    "geometry_status": "approved",
+                    "note": "older panel note",
+                },
+            }
+        }
+    )
+    decision = registry.decision("xx_removed_roads")
+    assert not decision.approved and not decision.geometry_approved
+    assert "excluded" in decision.reason and "pending" not in decision.reason
+    assert decision.note == "no redistribution"
+
+
+def test_repo_registry_excludes_the_removed_datasets_and_approves_sydney():
+    """Tokyo and Mumbai were removed for licence reasons on 2026-12-12; Sydney was approved."""
+    registry = LicenseRegistry.load()
+    for name in ("jp_tokyo_emergency_roads", "in_mumbai_streets"):
+        decision = registry.decision(name)
+        assert not decision.approved and not decision.geometry_approved
+        assert "excluded" in decision.reason
+    sydney = registry.decision("au_sydney_roads")
+    assert sydney.approved and sydney.geometry_approved
+    assert sydney.license == "CC-BY-4.0"
+    assert "CC BY 4.0" in sydney.attribution
+
+
 # --------------------------------------------------------------------------
 # Quality hold (declarative do-not-ship in the dataset YAML)
 # --------------------------------------------------------------------------

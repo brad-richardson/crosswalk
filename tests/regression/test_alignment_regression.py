@@ -312,8 +312,10 @@ class TestShortSegmentOnLongReference:
 
 # -- Shared geometry fixtures for overalignment tests --
 
-# Mumbai pair: target end barely meets reference start (~5m overlap on 214m ref)
-_MUMBAI_REF_WGS = [
+# Target end barely meets reference start (~5m overlap on a 214m ref). The reference is an
+# Overture segment; the target is made up: a straight 125 m line approaching the reference's
+# start along its first bearing, 1.5 m to its side, ending 5 m past it.
+_JUNCTION_REF_WGS = [
     (72.8673478, 19.0670971),
     (72.8673947, 19.0671258),
     (72.8674923, 19.0671855),
@@ -323,12 +325,11 @@ _MUMBAI_REF_WGS = [
     (72.8684056, 19.0675331),
     (72.8688529, 19.0668792),
 ]
-_MUMBAI_TGT_WGS = [
-    (72.8662591430328, 19.0664357013479),
-    (72.8665335555516, 19.0666071109827),
-    (72.8668575929, 19.0667960206963),
-    (72.8671447645236, 19.0669840156765),
-    (72.867384158045, 19.0671211095619),
+_JUNCTION_TGT_WGS = [
+    (72.8663816, 19.0665219),
+    (72.8667011, 19.0667174),
+    (72.8670206, 19.066913),
+    (72.86738, 19.0671329),
 ]
 
 _UTM43N = pyproj.Transformer.from_crs(
@@ -353,18 +354,18 @@ class TestOveralignment:
         "ref_coords, tgt_coords, max_ref_cov, max_tgt_cov",
         [
             pytest.param(
-                _MUMBAI_REF_WGS,
-                _MUMBAI_TGT_WGS,
+                _JUNCTION_REF_WGS,
+                _JUNCTION_TGT_WGS,
                 0.15,
                 0.15,
-                id="mumbai-degree-space",
+                id="junction-degree-space",
             ),
             pytest.param(
-                list(shapely_transform(_UTM43N, LineString(_MUMBAI_REF_WGS)).coords),
-                list(shapely_transform(_UTM43N, LineString(_MUMBAI_TGT_WGS)).coords),
+                list(shapely_transform(_UTM43N, LineString(_JUNCTION_REF_WGS)).coords),
+                list(shapely_transform(_UTM43N, LineString(_JUNCTION_TGT_WGS)).coords),
                 0.05,
                 0.05,
-                id="mumbai-projected-meters",
+                id="junction-projected-meters",
             ),
             pytest.param(
                 [(95, 0), (200, 0), (300, 0)],

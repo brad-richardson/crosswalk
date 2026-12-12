@@ -113,7 +113,7 @@ def _keys(frame: pd.DataFrame) -> set[tuple[str, str, str]]:
 def test_the_definition_is_pinned():
     """Changing any part of the split must come with a new TEST_SPLIT_VERSION."""
     assert TILE_SPLIT.definition() == {
-        "version": "tiles-z14-v1",
+        "version": "tiles-z14-v2",
         "zoom": 14,
         "test_fraction": 0.18,
         "salt": "crosswalk-test-split-2026-12-12",
@@ -772,8 +772,9 @@ def test_the_split_results_are_pinned():
 
 def test_the_unscored_test_pairs_are_recorded_with_their_reason():
     rows = pd.read_csv(holdout.UNSCORED_TEST_PAIRS_PATH, dtype=str)
-    assert len(rows) == 54
-    assert rows["review"].value_counts().to_dict() == {"changed": 52, "confirmed": 2}
+    # 54 when recorded; Mumbai's 3 left with the dataset (licence removal, 2026-12-12).
+    assert len(rows) == 51
+    assert rows["review"].value_counts().to_dict() == {"changed": 49, "confirmed": 2}
     assert set(rows["reason"]) == {"selected for correction by model or rule"}
     assert not rows.duplicated(["dataset", "gers_id", "target_id"]).any()
     if (REPO_LABELS / "data").is_dir():

@@ -25,7 +25,7 @@ The plan is to tag unclear links with a reason, such as "next block" or "short p
 
 ![One example of each case](screenshots/hard_cases.png)
 
-*Map data: OpenStreetMap contributors, Overture Maps Foundation, and open data from the cities shown.*
+*Map data: © OpenStreetMap contributors (ODbL) via the Overture Maps Foundation. City lines: Sydney (panels 1, 3, 8), Road Segment data © State of New South Wales (Spatial Services) / Transport for NSW, CC BY 4.0; Missoula (2), Montana State Library, public domain; Singapore (4, 6), LTA DataMall, Singapore Open Data Licence 1.0; Boston (5), City of Boston, PDDL 1.0; Hong Kong (7), Transport Department of the HKSAR Government via DATA.GOV.HK; São Paulo (9, 10), GeoSampa © Prefeitura do Município de São Paulo, CC BY-SA 4.0. Panel 9 was redrawn on 2026-12-12 from São Paulo.*
 
 "Grouping" is the default way to pick links. "Interval" is the newer one, off by default (`MATCHER_LINK_ASSIGNMENT=interval`).
 
@@ -47,8 +47,8 @@ The same situation, but the junctions are more than 10 m apart.
 One network has a single junction where the other has several, or a fork where the other has a triangle.
 
 - **Why it's hard:** it's more than a shift, so sliding one network doesn't line them up. No piece on one side has a true equivalent on the other.
-- **Now:** decided one by one. The two we looked at stay match, without much confidence.
-- **Examples:** South Parade, Sydney; Mount Carmel Road, Mumbai, where the names also differ.
+- **Now:** decided one by one. The ones we looked at stay match, without much confidence.
+- **Example:** South Parade, Sydney.
 
 ### 4. A short piece between two carriageways
 Overture draws a divided road as two lines, with a short piece of the cross street between them. The city draws one line, so its junction falls in the middle of that piece.
@@ -91,7 +91,7 @@ They can be two carriageways or the same road drawn twice, and the city data oft
 
 - **Why it's hard:** for two carriageways both links are right. For a duplicate, one would be enough.
 - **Now:** both link in interval. Grouping may keep only one.
-- **Examples:** Pandurang Budhkar Marg, Mumbai, with a city line on each side of the Overture line; Avenida da Liberdade, São Paulo, where the two city lines are nearly identical.
+- **Example:** Avenida da Liberdade, São Paulo, where the two city lines are nearly identical.
 
 ### 10. A street or a footway
 The city calls it a residential street because there are houses. OpenStreetMap calls it a footway because it is narrow and unpaved.
@@ -146,7 +146,6 @@ Most changes went from match to no match. The original labels followed a rule th
 | Telok Blangah Street 31 | short overlap | `sg_singapore_roads` | `5d6ae8f6-63aa-4dc2-a11c-a58b2b03e4bb` | `sg_road_c1fc02500f6a_886520d803` | `match`, marked unsure |
 | Dundee Court | short overlap | `us_fort_collins_streets` | `adee8da8-799f-4e48-b223-07ee0f311a26` | `fc_street_5732_8826aa5325` | `match`, marked unsure |
 | South Parade | 3 | `au_sydney_roads` | `da04ede6-db06-4244-80ae-f95812679853` | `au_sydney_2338391_88be0e26d1` | `match` |
-| Mount Carmel Road | 3 | `in_mumbai_streets` | `fc354bf6-1426-4a24-9bfd-e9099cd3b9a1` | `mum_street_42999_88608b084d` | `match` |
 | Massachusetts Avenue | 5 | `us_boston_streets` | `031ee08a-a821-4305-882b-e6f2ea5f5542` | `us_boston_streets_2080_882a306633` | picked, marked unsure |
 | Massachusetts Avenue | 5 | `us_boston_streets` | `bedb964a-1c33-4760-9283-3e98a499ee74` | `us_boston_streets_2080_882a306633` | picked, marked unsure |
 | Phillips Avenue | 6 | `sg_singapore_roads` | `47396995-9664-43df-aaee-5389648d0a9e` | `sg_road_7d1a8bfc8b44_8865263657` | linked, questioned by Brad |
