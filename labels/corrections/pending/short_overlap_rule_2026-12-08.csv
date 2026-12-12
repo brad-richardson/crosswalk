@@ -10,7 +10,6 @@ c79adb15561f,br_sao_paulo_roads,80de9331-49cc-484e-8808-8c7bb3083405,sp_road_777
 012e85b1f344,br_sao_paulo_roads,f0e457e7-54a5-44ff-b991-eef838839f34,sp_road_84324_88a8101283,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 66c0707ddfe0,br_sao_paulo_roads,f105ecf6-db08-483f-808c-e74150f8e259,sp_road_178441_88a8100885,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 1d073719a695,ca_toronto_roads,0ecd8dff-c570-4e9d-b4e4-aa266112c32a,ca_toronto_29829_882b9bc2db,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
-c0d5b68aab8a,ca_toronto_roads,17745cd0-33e9-4acb-acf6-79ef792b1d73,ca_toronto_2377_882b9bc1bb,match,56e0396e,no_match,same-junction-rule-2026-12,last-29
 1c343a40ed69,ca_toronto_roads,5b6ad3d4-068c-4d8a-8792-7599f19be1e3,ca_toronto_44359_882b9bc283,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 ae6812928266,ca_toronto_roads,9f5c6ed9-a2f8-41d8-a79b-bc0ad6251303,ca_toronto_38256_882b9bd6cb,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 d2ea8c5a70c0,ca_toronto_roads,b75569c4-117d-4829-8e5c-fccab29eace8,ca_toronto_253411_882b9bcea9,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
@@ -19,7 +18,6 @@ ad60e17caa42,ca_toronto_roads,d807e709-6b1d-44fc-b2f7-3dbdac7772d5,ca_toronto_26
 99639170132b,fi_helsinki_roads,5426470a-b28d-4b19-b4c4-a60458951dac,hel_road_f2073920-6b83-4170-a25d-bbc5b678db9a:4_881126d747,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,last-29
 a06ad123f0b4,fi_helsinki_roads,69914c2e-d9c0-43b6-ba0e-ec70f50d77f0,hel_road_dde4bd18-c6a6-4ac4-b094-ac7e4b8a828d:3_881126d605,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,first-34
 4fcc95130277,sg_singapore_roads,1009fc19-2433-4003-b9c5-ff66162aebc4,sg_road_4c32ae499884_886520c159,match,7e09b6dd,no_match,same-junction-rule-2026-12,last-29
-87e2bacfd209,sg_singapore_roads,1a8a7331-bfa3-436a-a51e-2129c489a592,sg_road_4d7d7ccc123f_8865263605,match,02c70b6e,no_match,same-junction-rule-2026-12,first-34
 3d96e4892e94,sg_singapore_roads,5b3bc47e-1f76-4133-91a8-961a6a80ff5b,sg_road_ead2df9260ac_886520c1d1,match,295b72a3,no_match,same-junction-rule-2026-12,last-29
 7d596674e7a6,sg_singapore_roads,c22b4e0a-7105-4ff0-8971-d84d76d5d9a5,sg_road_048aeb2ef6fa_8865263455,match,0a5c7454,no_match,same-junction-rule-2026-12,last-29
 5c3da97a9f79,sg_singapore_roads,c6f09f17-b4ff-4f7f-8db7-793ece0d157c,sg_road_74ff99efc329_886526acb9,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
@@ -27,14 +25,11 @@ a06ad123f0b4,fi_helsinki_roads,69914c2e-d9c0-43b6-ba0e-ec70f50d77f0,hel_road_dde
 1e2bfa122274,us_boston_streets,3931d67e-fc5d-4913-89a8-a2c1ede8b793,us_boston_streets_409_882a306687,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,first-34
 2cf74091f9af,us_boston_streets,3fc99059-079e-44fc-a9b9-aa006c924e04,us_boston_streets_3600_882a30661d,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,first-34
 f1d45f9532c3,us_boston_streets,d496ff26-2d0a-41fb-b8dc-b7c979ebe8a8,us_boston_streets_7021_882a30661d,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,first-34
-e2fb222d1331,us_boston_streets,e66dbb89-0607-49d2-ad56-d361805ef3d5,us_boston_streets_3399_882a306615,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,first-34
 c81cfd287b59,us_fort_collins_streets,bd49002f-88ce-47c8-b69d-482e84d75e23,fc_street_5082_8826aa5153,match,a4135cb6,no_match,same-junction-rule-2026-12,first-34
 e70851a59beb,us_fort_collins_streets,bf6c0582-b69f-41a3-9906-a2933760cf24,fc_street_8692_8826aa501d,match,dc39b4b7,no_match,same-junction-rule-2026-12,last-29
-de23b918d734,us_fort_collins_streets,c651067b-4133-4a58-816f-c540d89d4358,fc_street_2059_8826aa516d,match,daae6082,no_match,same-junction-rule-2026-12,last-29
 1291bd308b8f,us_montana_helena,1314b6f1-63d7-4a38-bf20-4ad3dfdf3d29,us_montana_helena_219464_882792633b,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 060dc541d3ec,us_montana_helena,1a1e688e-85a1-4b49-bc77-e2f7d51e3708,us_montana_helena_217674_882792672d,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 a42e3011ec4b,us_montana_helena,48a9d612-8285-4f22-b5a3-8f9199b16de4,us_montana_helena_218220_882792609d,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
-fa4f661321cd,us_montana_helena,5501a0ab-cdd1-4e83-b4a1-593fff1822d7,us_montana_helena_164352_882893649d,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 597831aabd7f,us_montana_helena,cb3e3a52-637f-41ff-91d4-c0014a8a5fe1,us_montana_helena_221533_8827926621,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 895e23b971da,us_montana_helena,e99acdd3-12d9-4085-aa96-bfc024443f7a,us_montana_helena_220295_8827926213,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77
 4233e1469f37,us_montana_helena,f7c11d33-4a93-4725-b538-faceaecdfb10,us_montana_helena_221997_88279274a7,no_match,label-audit-2026-12-10-pass1,no_match,same-junction-rule-2026-12,next-77

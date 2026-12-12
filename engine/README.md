@@ -33,7 +33,8 @@ and `spark.score_nearby_pairs` do the same from a table of roads and one of segm
 `find_nearby_pairs` pairs every segment within the radius of a road, and some up to about
 twice as far, but a long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
 picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
-area on Spark's workers.
+area on Spark's workers. What one link promises a consumer, and how accurate links are per
+region: [`docs/CONSUMER_CONTRACT.md`](../docs/CONSUMER_CONTRACT.md).
 
 Things to know:
 
@@ -175,9 +176,10 @@ Things to know:
 - **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
   conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
   tunnels and levels").
-- **The floor is your policy.** Crosswalk uses 0.5 with its 83-feature model. The
-  engine model's probabilities aren't on the same scale, so set the floor from your own
-  labels.
+- **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
+  v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
+  numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
+  scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,
@@ -373,7 +375,7 @@ published; the `crosswalk-py` wheel includes the package too. The `spark` extra 
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11 (with numpy 2 and pandas 3 from `uv.lock`, and with numpy 1.26 and pandas 2.3) and on 3.13 | `pyproject.toml` |
 | Spark | 3.5 and 4.1 (`pyspark>=3.5,<4.2` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 (Spark 3.5) and 1.9.1 (Spark 4.1), and the 1.7 grouping fallback | `spark` extra |
+| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 (Spark 3.5) and 1.9.1 (Spark 4.1); the grouping fallback is tested by forcing it on 1.9's jars | `spark` extra |
 | GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar); without them `pick_links_by_tile` falls back to its own loop | `spark` extra |
 
 **Spark versions.** CI's `engine-compat` job runs the engine's tests on Spark 3.5 (Python 3.11,
@@ -395,10 +397,12 @@ same groups, ids and numbers:
 | 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12` for Spark 3.5, `graphframes-spark4_2.13` for 4.1) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
 | 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |
 
-Sedona 1.7 and 1.8's jars bundle an older GraphFrames without local checkpoints, and 1.7's
-also its Python module, which Spark puts ahead of graphframes-py. `pick_links_by_tile` checks
-before any work: whether graphframes-py imports and has 0.11's `connectedComponents`, and with
-classic PySpark whether the JVM has GraphFrames 0.11's classes. Otherwise it falls back. The
+Sedona 1.7 and 1.8's jars bundle an older GraphFrames without the `two_phase` algorithm (1.8.1's
+is 0.10), and 1.7's also its Python module, which Spark puts ahead of graphframes-py.
+`pick_links_by_tile` checks before any work: whether graphframes-py imports and has 0.11's
+`connectedComponents`, and with classic PySpark whether the JVM has `two_phase`'s class,
+`org.graphframes.lib.TwoPhase`. Otherwise it falls back. Sedona 1.7.2, 1.8.0 and 1.8.1's real
+jars were each checked to fall back. The
 fallback is there for the platform's jobs on Sedona 1.7, and goes away once they move to
 Sedona 1.9 (expected in one step with Glue 6). `find_nearby_pairs` and `score_nearby_pairs`
 don't use GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the
@@ -421,9 +425,10 @@ this is what the code needs.
 - Serverless and shared-access clusters run Spark Connect. There, graphframes-py talks to
   GraphFrames' Spark Connect server plugin (`graphframes-connect`), which the cluster must load,
   and the server must run Spark 4.0 or later: Spark Connect can't checkpoint before 4.0, and
-  `pick_links_by_tile` refuses an older one. With Spark Connect, `checkpoint_dir` is set as the
-  session's `spark.checkpoint.dir`, which a Spark 4 server refuses to change per session: set it
-  on the cluster instead, or let the checkpoints be local.
+  `pick_links_by_tile` refuses an older one. A Spark Connect session can't change
+  `spark.checkpoint.dir`: set it on the cluster and leave `checkpoint_dir` out (or pass the
+  same directory), or let the checkpoints be local. A different `checkpoint_dir` is refused
+  before any work, and a server without the GraphFrames plugin fails with an error naming it.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
 `contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from

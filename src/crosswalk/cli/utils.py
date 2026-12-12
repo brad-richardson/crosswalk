@@ -26,9 +26,9 @@ def exit_if_excluded(datasets, *, include_holdout: bool = False, why: str = "") 
 def holdout_warning_or_exit() -> str:
     """The ``--include-holdout`` warning; exit 1 when there is no current holdout.
 
-    ``crosswalk.evaluation.holdout.holdout_warning`` refuses the flag while
-    ``HOLDOUT_REGIONS`` is empty (since 2026-12-11), so the flag never looks as if it
-    brought back the datasets reserved for the next holdout.
+    ``crosswalk.evaluation.holdout.holdout_warning`` refuses the flag while there are
+    neither test tiles nor held-out datasets, so the flag never looks as if it brought
+    back datasets reserved for a later holdout.
     """
     import typer
 

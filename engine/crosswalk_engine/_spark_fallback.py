@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """``spark.pick_links_by_tile``'s grouping without GraphFrames 0.11, for Sedona 1.7 and 1.8.
 
-Their shaded jars bundle an older GraphFrames (without local checkpoints), so the groups
+Their shaded jars bundle an older GraphFrames (without the "two_phase" algorithm), so the groups
 are found here by spreading the smallest vertex along the links, the engine's own loop
 before GraphFrames. It reaches into classic PySpark's JVM objects, so it needs a
 SparkContext (not Spark Connect). This is the only module of the engine allowed to; it goes
@@ -16,12 +16,19 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
 
+# The class behind connectedComponents' "two_phase" algorithm, new in GraphFrames 0.11.
+# GraphFrames 0.10 (in Sedona 1.8.1's jar) already has local checkpoints, but not this.
+TWO_PHASE_CLASS = "org.graphframes.lib.TwoPhase"
+
+
 def jvm_has_graphframes(session: "SparkSession") -> bool:
-    """Whether the JVM has GraphFrames 0.10 or later: the first with local checkpoints."""
+    """Whether the JVM has GraphFrames 0.11 or later: the first with "two_phase"."""
     from py4j.java_gateway import JavaClass
 
-    jvm = session.sparkContext._jvm
-    return isinstance(jvm.org.graphframes.WithLocalCheckpoints, JavaClass)
+    found = session.sparkContext._jvm
+    for name in TWO_PHASE_CLASS.split("."):
+        found = getattr(found, name)
+    return isinstance(found, JavaClass)
 
 
 def _keep(frame: "DataFrame") -> "DataFrame":

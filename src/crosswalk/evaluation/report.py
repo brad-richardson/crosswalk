@@ -150,7 +150,9 @@ def run_scheme_eval(
                 "trains on OSM rows, so use --scheme loro, locity or lodo to measure it"
             )
         elif engine_osm_examples_present(labels_dir):
-            extra = engine_osm_rows(labels_dir, frame.feature_names)
+            extra = engine_osm_rows(
+                labels_dir, frame.feature_names, include_holdout=include_holdout
+            )
         else:
             logger.warning(f"No engine OSM examples under {labels_dir}/auto: human labels only")
     holdout = holdout_record(labels_dir, include_holdout)

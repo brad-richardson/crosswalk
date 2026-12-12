@@ -1,0 +1,111 @@
+{
+  "model": "development twin, seed 42, refit on development labels only",
+  "training_human_labels": 4037,
+  "test_split": {
+    "version": "tiles-z14-v1",
+    "zoom": 14,
+    "test_fraction": 0.18,
+    "salt": "crosswalk-test-split-2026-12-12",
+    "key": "city|z/x/y",
+    "point": "target line midpoint (labels/data, lon/lat)"
+  },
+  "n": 973,
+  "match": 497,
+  "no_match": 476,
+  "wrong": 41,
+  "missed": 19,
+  "f1": 0.9409,
+  "precision": 0.921,
+  "recall": 0.9618,
+  "mcc": 0.8774,
+  "by_region": {
+    "africa": {
+      "n": 53,
+      "match": 45,
+      "no_match": 8,
+      "wrong": 0,
+      "missed": 0,
+      "f1": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mcc": 1.0
+    },
+    "east_asia": {
+      "n": 59,
+      "match": 34,
+      "no_match": 25,
+      "wrong": 9,
+      "missed": 0,
+      "f1": 0.8831,
+      "precision": 0.7907,
+      "recall": 1.0,
+      "mcc": 0.7114
+    },
+    "europe": {
+      "n": 134,
+      "match": 63,
+      "no_match": 71,
+      "wrong": 9,
+      "missed": 5,
+      "f1": 0.8923,
+      "precision": 0.8657,
+      "recall": 0.9206,
+      "mcc": 0.7925
+    },
+    "north_america": {
+      "n": 588,
+      "match": 268,
+      "no_match": 320,
+      "wrong": 17,
+      "missed": 10,
+      "f1": 0.9503,
+      "precision": 0.9382,
+      "recall": 0.9627,
+      "mcc": 0.9079
+    },
+    "oceania": {
+      "n": 47,
+      "match": 30,
+      "no_match": 17,
+      "wrong": 1,
+      "missed": 1,
+      "f1": 0.9667,
+      "precision": 0.9667,
+      "recall": 0.9667,
+      "mcc": 0.9078
+    },
+    "south_america": {
+      "n": 25,
+      "match": 15,
+      "no_match": 10,
+      "wrong": 2,
+      "missed": 1,
+      "f1": 0.9032,
+      "precision": 0.875,
+      "recall": 0.9333,
+      "mcc": 0.7485
+    },
+    "south_asia": {
+      "n": 27,
+      "match": 16,
+      "no_match": 11,
+      "wrong": 1,
+      "missed": 0,
+      "f1": 0.9697,
+      "precision": 0.9412,
+      "recall": 1.0,
+      "mcc": 0.925
+    },
+    "southeast_asia": {
+      "n": 40,
+      "match": 26,
+      "no_match": 14,
+      "wrong": 2,
+      "missed": 2,
+      "f1": 0.9231,
+      "precision": 0.9231,
+      "recall": 0.9231,
+      "mcc": 0.7802
+    }
+  }
+}

@@ -55,13 +55,19 @@ def engine_osm_examples_present(labels_dir: Path | str) -> bool:
 
 
 def load_engine_osm_examples(
-    labels_dir: Path | str, *, exclude_countries: Iterable[str] = (), mask: bool = True
+    labels_dir: Path | str,
+    *,
+    exclude_countries: Iterable[str] = (),
+    mask: bool = True,
+    exclude_test_tiles: bool = True,
 ) -> pd.DataFrame:
     """The OSM rows the engine model trains on, with ``osm_group`` and ``region``.
 
     The committed drift examples within 10 km of a canary case or 50 km of a holdout city
     are left out (as in the study). With ``mask``, physical values are hidden on about
-    half the rows (:func:`physical_hidden`).
+    half the rows (:func:`physical_hidden`). With ``exclude_test_tiles`` (development; a
+    shipping refit passes False), rows in a test tile are left out
+    (``crosswalk.evaluation.holdout.drop_test_tile_auto_rows``).
 
     Raises:
         FileNotFoundError: A file is missing.
@@ -69,7 +75,9 @@ def load_engine_osm_examples(
     """
     exclude = set(exclude_countries)
     folder = osm_physical_dir(labels_dir)
-    drift = load_osm_drift_examples(labels_dir, exclude_countries=exclude)
+    drift = load_osm_drift_examples(
+        labels_dir, exclude_countries=exclude, exclude_test_tiles=exclude_test_tiles
+    )
     side = pd.read_parquet(folder / "drift_examples.parquet")
     keys = ["target_id", "gers_id"]
     drift = drift.merge(
@@ -99,6 +107,9 @@ def load_engine_osm_examples(
         dataset=OSM_PHYSICAL_DATASET,
         osm_group=np.where(new["set"] == "drift", "drift", "source_linked"),
     )
+    from ..evaluation.holdout import drop_test_tile_auto_rows
+
+    new = drop_test_tile_auto_rows(new, labels_dir, exclude=exclude_test_tiles)
     out = pd.concat([drift, new], ignore_index=True, sort=False)
     if mask:
         hidden = physical_hidden(out)

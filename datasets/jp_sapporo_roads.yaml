@@ -1,11 +1,8 @@
-# RESERVED HOLDOUT: Sapporo is reserved as the Japanese region of the NEXT
-# feature-study holdout and is to be labelled blind (pairs shown without model
-# scores). Do not use its labels for selection, tuning, calibration or screening.
-# It is listed in crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS, which every
-# eval, train (including --ship), tuning and analysis path leaves out, with or without
-# --include-holdout. It is the next test set, after the v1.0 holdout was read and
-# rejoined development (2026-12-11). It needs more blind labels first; then promote it
-# into HOLDOUT_REGIONS (and docs/FEATURE_STUDY.md) for its read.
+# Development data since 2026-12-12 (Brad). Sapporo was reserved on 2026-12-10 as the next
+# holdout, then joined development: its labels are used like any other dataset's, and its
+# pairs get test tiles like any other's (crosswalk.evaluation.tile_split). The v1.0 holdout
+# read (2026-12-11) left it out; crosswalk.evaluation.holdout.V1_READ_RESERVED keeps that
+# record.
 name: jp_sapporo_roads
 display_name: Sapporo City Certified Road Network
 type: road
