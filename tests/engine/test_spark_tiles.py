@@ -480,3 +480,13 @@ def test_a_connect_server_without_the_graphframes_plugin_is_named(sedona, monkey
     edges = sedona.createDataFrame([("r1", "s1")], "src string, dst string")
     with pytest.raises(RuntimeError, match="has no GraphFrames plugin"):
         spark_functions._graphframes_labels(edges, reliable=False)
+
+    # From the fix review: releasing GraphFrames' result fails the same way there, and
+    # must not hide the error that names the plugin.
+    def unpersist(self, *args, **kwargs):
+        raise RuntimeError("InvalidPlanInput [INTERNAL_ERROR] No handler found for extension")
+
+    monkeypatch.setattr(type(edges), "unpersist", unpersist)
+    calls.clear()
+    with pytest.raises(RuntimeError, match="has no GraphFrames plugin"):
+        spark_functions._graphframes_labels(edges, reliable=False)
