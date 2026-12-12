@@ -1,0 +1,72 @@
+name: Accuracy floor
+
+# Cross-region accuracy floor (transfer-ready gate item 6). Runs the development
+# baseline (leave one region out, the engine's 38 features and its OSM training rows,
+# SPARK_PORTABLE_XGB_PARAMS, seed 42, test tiles left out) and fails when wrong
+# matches rise, or F1 falls, past the margin in eval/baselines/loro_spark_seed42.json.
+# scripts/check_loro_floor.py does the comparison; docs/RETRAINING.md has the
+# re-pinning rule.
+#
+# x86_64 only. The run is bit-identical across repeats and worker counts on one
+# machine (each fold fits with one XGBoost thread), but float results may differ by
+# architecture, so the baseline is pinned for this runner type, not arm64.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v[0-9]*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  accuracy-floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Fetch the LFS objects here so they can be cached: the labels are about 21 MB
+      # and change only in label PRs, so most runs download nothing from LFS.
+      - uses: actions/checkout@v7
+      - name: List LFS objects for the cache key
+        # hashFiles reads only inside the workspace; the file is untracked.
+        run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-oids
+      - name: Restore LFS cache
+        id: lfs-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-oids') }}
+          restore-keys: lfs-
+      - name: Pull LFS objects
+        run: git lfs pull --include "labels/**"
+      - name: Save LFS cache
+        # Only after a complete pull, so a partial download is never cached.
+        if: success() && steps.lfs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-oids') }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Set up Python 3.14
+        run: uv python install 3.14
+      - name: Create virtual environment
+        run: uv venv --python 3.14
+      - name: Install dependencies
+        # Core dependencies are enough for the eval (xgboost, scikit-learn, h3, pandas).
+        run: uv sync --locked
+      - name: Out-of-region eval (engine recipe, seed 42)
+        run: uv run --no-sync crosswalk eval --scheme loro --feature-set spark --seed 42 --output "$RUNNER_TEMP/eval"
+      - name: Check the accuracy floor
+        run: uv run --no-sync python scripts/check_loro_floor.py --output "$RUNNER_TEMP/eval"
+      - name: Upload the run
+        # summary.json, the per-group CSVs and oof.parquet (about 0.5 MB), so a stale
+        # or failed check can be read, or the baseline re-pinned (--output <unzipped
+        # artifact>), without a rerun.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: loro-floor-run
+          path: ${{ runner.temp }}/eval/
+          if-no-files-found: ignore
+          retention-days: 30

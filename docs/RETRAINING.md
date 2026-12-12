@@ -81,6 +81,23 @@ uv run crosswalk export-spark-model          # writes data/models/export/
   labels from 35 datasets ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
   Development numbers from before 2026-12-12 included the test tiles' pairs and left out
   Sapporo (and, before 2026-12-11, the v1.0 holdout's 9 datasets), so they don't compare.
+- **CI holds this baseline as a floor.** The `accuracy-floor` workflow runs the first command
+  above on `ubuntu-latest`, and `scripts/check_loro_floor.py` compares it with
+  `eval/baselines/loro_spark_seed42.json`. It fails when wrong matches rise more than 10 above
+  the baseline, or F1 falls more than 0.006 below it. Missed matches are reported but not
+  gated on their own. Brad approved these margins on 2026-12-12; seeds 42–51 on that day's
+  labels gave wrong 182–197 and F1 0.8783–0.8820.
+  - The check also fails, as stale, when the run's `labels_sha256`, `FEATURE_VERSION`, OSM
+    training row count or XGBoost parameters differ from the baseline's. Re-pin in the same
+    PR: run the command, then `uv run python scripts/check_loro_floor.py --output benchmarks
+    --write`. You can also pass `--output` the unzipped `loro-floor-run` artifact the job
+    uploads. Put the old and new wrong / missed / F1 in the PR text, with the reason.
+  - The reviewer checks that the change in wrong matches by dataset (the job summary lists
+    it) sits where the labels or features changed.
+  - Re-pinning for a code change, with the labels fingerprint unchanged, needs Brad's
+    approval. So does any change to the margin.
+  - The gate scores the features committed under `labels/features`. A bug in the engine's
+    feature code shows only after those features are recomputed and committed (section 1).
 - Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
   no-match F1 too.
 - Compare runs only on one label set and split manifest (`labels_sha256` and
