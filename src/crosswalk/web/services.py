@@ -21,7 +21,12 @@ import shapely
 from ..config import FEATURE_COLUMNS, FEATURE_VERSION, settings
 from ..datasets.loader import DatasetLoader
 from ..datasets.schema import list_dataset_configs
-from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS, excluded_datasets, refuse_excluded
+from ..evaluation.holdout import (
+    RESERVED_HOLDOUT_DATASETS,
+    candidate_lines_in_test_tiles,
+    excluded_datasets,
+    refuse_excluded,
+)
 from ..features.semantic import display_name
 from ..filenames import (
     LABELING_CACHE_DIR,
@@ -111,7 +116,10 @@ def get_unlabeled_candidates(
     dataset_id: str,
     candidates: list[CandidatePairView],
 ) -> list[CandidatePairView]:
-    """Filter candidates to only unlabeled pairs.
+    """Filter candidates to only unlabeled pairs outside the test tiles.
+
+    The queue is ordered by model score, so it never offers a pair whose target line is in
+    a test tile (the audit rule, ``crosswalk.evaluation.holdout``).
 
     Args:
         dataset_id: Dataset identifier
@@ -122,7 +130,22 @@ def get_unlabeled_candidates(
     """
     store = LabelStore(dataset_id)
     labeled_pairs = store.get_labeled_pairs()
-    return filter_candidates(candidates, labeled_pairs=labeled_pairs, show_labeled=False)
+    unlabeled = filter_candidates(candidates, labeled_pairs=labeled_pairs, show_labeled=False)
+    return _without_test_tile_candidates(dataset_id, unlabeled)
+
+
+def _without_test_tile_candidates(
+    dataset_id: str, views: list[CandidatePairView]
+) -> list[CandidatePairView]:
+    """``views`` without those whose target line lies in a test tile (lon/lat views)."""
+    if not views:
+        return views
+    in_test = candidate_lines_in_test_tiles(
+        dataset_id,
+        [v.target_geometry for v in views],
+        target_ids=[v.target_id for v in views],
+    )
+    return [v for v, skip in zip(views, in_test, strict=True) if not skip]
 
 
 def get_labeler_name() -> str:
@@ -758,6 +781,9 @@ def generate_batch(
 ) -> list[CandidatePairView]:
     """Generate a stratified batch of candidates for labeling.
 
+    Candidates whose target line is in a test tile are never offered: the buckets are
+    model scores (the audit rule, ``crosswalk.evaluation.holdout``).
+
     Samples from three confidence buckets:
     - likely_match (>0.75): 20% of n
     - borderline (0.50-0.75): 60% of n
@@ -800,6 +826,30 @@ def generate_batch(
     unlabeled_mask = np.array(
         [(str(r), str(t)) not in labeled_pairs for r, t in zip(ref_ids, target_ids)]
     )
+
+    # The audit rule: no candidate in a test tile, since the buckets are model scores.
+    loader = DatasetLoader(DATA_DIR)
+    ref_path = loader.find_reference_path(dataset_id)
+    target_path = loader.find_target_path(dataset_id)
+    if ref_path is None or target_path is None:
+        return []
+    target_gdf = load_geodataframe(target_path)
+    target_lines = target_gdf.drop_duplicates("id").set_index("id").geometry
+    test_targets = {
+        str(t)
+        for t, skip in zip(
+            target_lines.index,
+            candidate_lines_in_test_tiles(
+                dataset_id, target_lines.reset_index(drop=True), target_ids=target_lines.index
+            ),
+            strict=True,
+        )
+        if skip
+    }
+    in_test_tile = np.array([str(t) in test_targets for t in target_ids], dtype=bool)
+    if in_test_tile.any():
+        logger.info(f"Batch generation: left out {int(in_test_tile.sum())} test-tile candidates")
+    unlabeled_mask &= ~in_test_tile
 
     # Apply unlabeled filter
     available_indices = np.where(unlabeled_mask)[0]
@@ -877,15 +927,7 @@ def generate_batch(
     # Build views for sampled candidates
     sampled_feature_df = feature_df.iloc[selected_feature_indices].reset_index(drop=True)
 
-    loader = DatasetLoader(DATA_DIR)
-    ref_path = loader.find_reference_path(dataset_id)
-    target_path = loader.find_target_path(dataset_id)
-
-    if ref_path is None or target_path is None:
-        return []
-
     reference = load_geodataframe(ref_path)
-    target_gdf = load_geodataframe(target_path)
 
     # Build context tile cache if it doesn't exist yet
     build_context_cache(dataset_id, target_gdf)

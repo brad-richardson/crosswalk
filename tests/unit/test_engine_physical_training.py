@@ -40,13 +40,17 @@ def test_fold_weights_follow_the_fold():
 
 @pytest.fixture(scope="module")
 def osm_rows():
-    return load_engine_osm_examples(LABELS), load_engine_osm_examples(LABELS, mask=False)
+    # Every committed row (a shipping refit's view); development drops those in test tiles.
+    return (
+        load_engine_osm_examples(LABELS, exclude_test_tiles=False),
+        load_engine_osm_examples(LABELS, mask=False, exclude_test_tiles=False),
+    )
 
 
 def test_training_rows(osm_rows):
     masked, shown = osm_rows
     side = pd.read_parquet(LABELS / "auto" / "osm_physical" / "drift_examples.parquet")
-    drift = load_osm_drift_examples(LABELS)
+    drift = load_osm_drift_examples(LABELS, exclude_test_tiles=False)
     assert len(side) == len(drift)
     kept = int(side["excluded"].isna().sum())
     assert (masked["dataset"] == "osm_drift").sum() == kept

@@ -1,0 +1,54 @@
+{
+  "audited_test_tile_pairs": {
+    "changed": 52,
+    "confirmed": 2
+  },
+  "audited_and_scored": {
+    "changed": 48,
+    "either": 50
+  },
+  "all": {
+    "n": 973,
+    "match": 497,
+    "no_match": 476,
+    "wrong": 41,
+    "missed": 19,
+    "f1": 0.9409,
+    "precision": 0.921,
+    "recall": 0.9618,
+    "mcc": 0.8774
+  },
+  "without_audited": {
+    "n": 923,
+    "match": 492,
+    "no_match": 431,
+    "wrong": 37,
+    "missed": 18,
+    "f1": 0.9452,
+    "precision": 0.9276,
+    "recall": 0.9634,
+    "mcc": 0.8807
+  },
+  "without_changed": {
+    "n": 925,
+    "match": 493,
+    "no_match": 432,
+    "wrong": 38,
+    "missed": 19,
+    "f1": 0.9433,
+    "precision": 0.9258,
+    "recall": 0.9615,
+    "mcc": 0.8766
+  },
+  "audited_only": {
+    "n": 50,
+    "match": 5,
+    "no_match": 45,
+    "wrong": 4,
+    "missed": 1,
+    "f1": 0.6154,
+    "precision": 0.5,
+    "recall": 0.8,
+    "mcc": 0.5819
+  }
+}

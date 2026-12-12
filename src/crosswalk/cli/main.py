@@ -185,22 +185,28 @@ def _print_holdout_policy(include_holdout: bool) -> None:
 
 
 def _print_holdout_record(record: dict) -> None:
-    """One line on what the run did with the current holdout."""
+    """One line on what the run did with the current holdout (test tiles and datasets)."""
+    from ..evaluation.holdout import CURRENT_TEST_SPLIT
+
+    tiles = CURRENT_TEST_SPLIT.version if CURRENT_TEST_SPLIT is not None else None
     if record.get("holdout_included"):
+        held = len(record.get("holdout_datasets_present", []))
         console.print(
             "[bold red]Current holdout INCLUDED: "
-            f"{len(record['holdout_datasets_present'])} holdout dataset(s) in this run "
-            "(holdout_included: true).[/bold red]"
+            + (f"the test tiles (split {tiles})" if tiles else "no test tiles")
+            + (f" and {held} held-out dataset(s)" if held else "")
+            + " in this run (holdout_included: true).[/bold red]"
         )
-    elif not record.get("holdout_datasets"):
-        console.print(
-            "No current holdout (the v1.0 holdout rejoined development on 2026-12-11); "
-            "the datasets reserved for the next holdout are left out."
-        )
+    elif not record.get("holdout_datasets") and not tiles:
+        console.print("No current holdout; datasets reserved for a later one are left out.")
     else:
         n_ds = len(record.get("holdout_datasets_excluded", []))
         console.print(
-            f"Left out the current holdout: {n_ds} dataset(s) (--include-holdout to use them)."
+            "Left out the current holdout: "
+            + (f"the test tiles (split {tiles})" if tiles else "")
+            + (" and " if tiles and n_ds else "")
+            + (f"{n_ds} dataset(s)" if n_ds else "")
+            + " (--include-holdout to use them)."
         )
 
 
@@ -241,7 +247,13 @@ def _stitch_eval(
         console.print(f"[red]{dataset} is reserved for the next holdout and is never scored.[/red]")
         raise typer.Exit(1)
     if include_holdout and not HOLDOUT_DATASETS:
-        _print_holdout_policy(include_holdout)  # refuses: there is no current holdout
+        # Stitching labels are group labels with no stored geometry, so the test tiles
+        # don't apply to them: only held-out datasets would change this run.
+        console.print(
+            "[red]--include-holdout: the stitch gate has no test tiles, and no dataset is "
+            "held out whole, so the flag would change nothing.[/red]"
+        )
+        raise typer.Exit(1)
     if dataset in HOLDOUT_DATASETS and not include_holdout:
         console.print(
             f"[red]{dataset} belongs to the current holdout; pass --include-holdout "
@@ -509,22 +521,40 @@ def _eval_existing_model(
                 console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
+    # Test-tile metrics mean something only for a model that left the test tiles out of
+    # training and records which split it left out; any other model trained on them.
+    left_out_tiles = bool(
+        ((matcher.training_metadata or {}).get("training_options") or {}).get("test_split")
+    )
     if include_holdout:
         in_study_holdout = test_df["dataset"].isin(HOLDOUT_DATASETS)
         study_holdout_datasets = sorted(set(test_df.loc[in_study_holdout, "dataset"]))
         _print_holdout_record(
             {"holdout_included": True, "holdout_datasets_present": study_holdout_datasets}
         )
+        if holdout.test_tile_rows and left_out_tiles:
+            console.print(
+                f"  Test-tile rows scored: {holdout.test_tile_rows} "
+                "(metrics for them alone follow the overall ones)."
+            )
+        elif not left_out_tiles:
+            console.print(
+                "  This model records no test split, so it trained on the test tiles: no "
+                "test-tile metrics."
+            )
         study_holdout_note = "current holdout included"
-    elif not HOLDOUT_DATASETS:
-        _print_holdout_record({"holdout_datasets": []})
-        study_holdout_note = "no current holdout"
     else:
-        # model_holdout already dropped them; name how many datasets, never how many rows.
+        # model_holdout already dropped them: the test tiles' rows, and any held-out
+        # datasets' rows.
         console.print(
-            f"Left out the current holdout: the model's test rows from "
-            f"{len(holdout.holdout_datasets_dropped)} dataset(s) "
-            "(--include-holdout to score them)."
+            "Left out the current holdout: the model's test rows in the test tiles"
+            + (
+                f" and in {len(set(holdout.holdout_datasets_dropped) & HOLDOUT_DATASETS)} "
+                "held-out dataset(s)"
+                if HOLDOUT_DATASETS
+                else ""
+            )
+            + " (--include-holdout to score them)."
         )
         study_holdout_note = "current holdout excluded"
     if (matcher.training_metadata or {}).get("split") and seed != holdout.seed:
@@ -615,6 +645,37 @@ def _eval_existing_model(
     console.print(f"  F1:        {overall_f1:.3f}")
     console.print(f"  Precision: {overall_precision:.3f}")
     console.print(f"  Recall:    {overall_recall:.3f}")
+    # Test-tile results are read pooled and by region, never by dataset (Brad, 2026-12-12):
+    # most datasets have too few test pairs to say anything alone.
+    reads_test_tiles = bool(include_holdout and left_out_tiles and holdout.test_tile_rows)
+    if reads_test_tiles:
+        import numpy as np
+
+        from ..evaluation.regions import load_regions
+
+        tile_rows = test_df["test_tile"].astype(bool).to_numpy()
+        regions = load_regions()
+        tile_region = np.array(
+            [regions.get(d, {}).get("region", "?") for d in test_df["dataset"]], dtype=object
+        )
+
+        def _tile_line(mask: np.ndarray) -> str:
+            yt, pt = y_test[mask], y_pred_production[mask]
+            return (
+                f"F1 {f1_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"precision {precision_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"recall {recall_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"wrong matches {int(((pt == 1) & (yt == 0)).sum())}, "
+                f"missed matches {int(((pt == 0) & (yt == 1)).sum())}"
+            )
+
+        console.print(
+            f"\nTest tiles only ({int(tile_rows.sum())} rows; production path; pooled and by "
+            f"region, never by dataset): {_tile_line(tile_rows)}"
+        )
+        for region in sorted(set(tile_region[tile_rows])):
+            mask = tile_rows & (tile_region == region)
+            console.print(f"  {region} ({int(mask.sum())} rows): {_tile_line(mask)}")
 
     # Feature importances (if available)
     top_features = []
@@ -628,9 +689,17 @@ def _eval_existing_model(
     # Per-dataset metrics
     results = {}
     if by_dataset:
-        console.print("\nPer-dataset results:")
-        for ds in sorted(test_df["dataset"].unique()):
-            ds_test = test_df[test_df["dataset"] == ds]
+        dataset_rows = test_df
+        if reads_test_tiles:
+            dataset_rows = test_df[~test_df["test_tile"].astype(bool)]
+            console.print(
+                "\nPer-dataset results (the model's own split only: test-tile rows are read "
+                "pooled and by region, above):"
+            )
+        else:
+            console.print("\nPer-dataset results:")
+        for ds in sorted(dataset_rows["dataset"].unique()):
+            ds_test = dataset_rows[dataset_rows["dataset"] == ds]
             X_ds, y_ds = matcher._extract_features_and_labels(ds_test, binary=True)
             X_ds = matcher._cap_infinities(X_ds)
             y_ds_pred = matcher.model.predict(X_ds)
@@ -1280,12 +1349,11 @@ def register_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Also use the current holdout (crosswalk.evaluation.holdout), which is "
-            "left out of training, the test split and the CV by default. Spends it: the run "
-            "warns and the artifact records holdout_included: true. There is no current "
-            "holdout since the v1.0 read (2026-12-11), so the flag is refused; it never "
-            "brings back the datasets reserved for the next holdout. --ship always trains "
-            "on every label but the reserved datasets and refuses it.",
+            help="Also use the current holdout (crosswalk.evaluation.holdout): the test "
+            "tiles, which are left out of training, the test split and the CV by default. "
+            "The run warns and the artifact records holdout_included: true. It never brings "
+            "back datasets reserved for a later holdout. --ship always trains on every "
+            "label but the reserved datasets and refuses it.",
         ),
     ):
         """Train an ML model on labeled data.
@@ -1468,9 +1536,9 @@ def register_commands(app: typer.Typer) -> None:
             False,
             "--include-holdout",
             help="Without --ship: also train and measure on the current holdout "
-            "(crosswalk.evaluation.holdout; none since 2026-12-11, so the flag is refused). "
-            "Off by default, as for `train`; --ship always uses it, after measuring. The "
-            "reserved datasets are never used.",
+            "(crosswalk.evaluation.holdout: the test tiles). Off by default, as for "
+            "`train`; --ship always uses it, after measuring. The reserved datasets are "
+            "never used.",
         ),
     ):
         """Train and export the engine's (Spark-portable) XGBoost model.
@@ -1736,11 +1804,12 @@ def register_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Also use the current holdout (crosswalk.evaluation.holdout), which is "
-            "left out by default. Spends it: the run warns and records holdout_included: "
-            "true. There is no current holdout since the v1.0 read (2026-12-11), so the "
-            "flag is refused; it never brings back the datasets reserved for the next "
-            "holdout.",
+            help="Also use the current holdout (crosswalk.evaluation.holdout): the test "
+            "tiles, left out by default. The run warns and records holdout_included: true. "
+            "With --model, a model that trained without the test tiles is also scored on "
+            "every test-tile row, reported on its own. It never brings back datasets "
+            "reserved for a later holdout. --stitch refuses it: stitching labels have no "
+            "test tiles.",
         ),
     ):
         """Evaluate ML model performance with the grouped harness or on a model's holdout.
@@ -1750,9 +1819,9 @@ def register_commands(app: typer.Typer) -> None:
         trained model on its own training-time holdout. --stitch runs the stitch
         gate on one dataset. One of the three is required.
 
-        All three leave out the datasets reserved for the next holdout, and the
-        current holdout (crosswalk.evaluation.holdout; none since 2026-12-11) unless
-        --include-holdout is passed.
+        All three leave out any datasets reserved for a later holdout, and the
+        current holdout (crosswalk.evaluation.holdout: the test tiles since 2026-12-12)
+        unless --include-holdout is passed.
 
         Examples:
             # Grouped evaluation harness (roadmap 0.3)

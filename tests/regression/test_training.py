@@ -22,8 +22,9 @@ class TestTrainingRegression:
     def test_training_meets_quality_thresholds(self, labels_dir, tmp_path):
         """The 83-feature model trained on all development labels meets both thresholds.
 
-        It is the lab's model (``crosswalk train``), not the engine model, and the numbers are
-        on its seed-42 segment-grouped split, not across regions.
+        It is the lab's model (``crosswalk train``), not the engine model, trained on the human
+        labels plus the OSM-drift examples (``osm_examples=True``, the shipped recipe). The
+        numbers are on its seed-42 segment-grouped split, not across regions.
 
         Trains the model once and verifies both metrics to avoid redundant
         expensive training operations.
