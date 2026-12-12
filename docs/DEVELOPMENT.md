@@ -239,62 +239,71 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   The harness writes `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
-- **The feature-study holdout is left out by default** (7 regions, 9 datasets: Berlin, Tokyo,
-  Bogotá, Seattle, Geneva, Frisco, Nairobi; `crosswalk.evaluation.holdout` is the list, and
-  `research/feature_study_2026-12/holdout.json` the frozen record it must match). Every scheme,
-  both feature sets and `eval --model` (which drops those rows from the model's own split) skip
-  them and print how many datasets were left out (by name: run records and console lines
-  count no holdout rows).
-  `--scheme` never loads their labels; `eval --model` loads them only to rebuild the split of
-  a model trained on them (a shipped or `--include-holdout` one), which its fingerprint check
-  needs, and scores none of them. A labelled dataset in a
-  holdout city that isn't in the list is refused.
-  `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside on 2026-12-10 for the next
-  holdout; 40 blind labels in `labels/human` since that day) are a separate set: every path above leaves them out, `--include-holdout`
-  does not bring them back, and `train --ship` and `export-spark-model` do not train on them
-  (the current holdout is measured before it ships; a reserved dataset has not been). `eval
-  --model` and `analyze errors` refuse them in `--dataset`. They stay out until promoted into
-  `HOLDOUT_REGIONS` and `FEATURE_STUDY.md` by hand.
-  `--include-holdout` uses them, warns, and records `holdout_included: true` in `summary.json`
-  (`eval --model` notes it in the results CSV). That spends the holdout reserved for
-  [`FEATURE_STUDY.md`](FEATURE_STUDY.md)'s stage-4 read, so don't pass it for development
-  numbers. `--freeze-manifest` keeps the holdout's frozen fold assignments as they are.
-  Harness runs before 2026-12-10 included the holdout (their `labels_sha256` differs).
-- **The other development paths leave it out too** (2026-12-10), with the same
-  `--include-holdout` opt-in, warning and holdout-city refusal:
-  - `crosswalk train` (without `--ship`) leaves it out of training, the 20% test split, the CV
-    and `--refit-full`, records `training_options.exclude_holdout` and a
+- **The v1.0 holdout rejoined development on 2026-12-11.** The feature-study holdout (7
+  regions, 9 datasets: Berlin, Tokyo, Bogotá, Seattle, Geneva, Frisco, Nairobi), frozen on
+  2026-12-06, was read once that day for the v1.0 decision
+  ([`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md)). A read spends a holdout, so
+  its datasets are now development data: every scheme, `train`, `analyze errors`, the tuning
+  scripts and the label loaders use them like any other dataset. `V1_READ_REGIONS` in
+  `crosswalk.evaluation.holdout` keeps the record of what it was, and must match the frozen
+  record `research/feature_study_2026-12/holdout.json`. `research/v1_gate_2026-12/` rebuilds
+  the development side of that read with `v1_read_holdout()`, which makes the v1.0 set the
+  current holdout again for the duration. Harness runs from 2026-12-10 to 2026-12-11 left
+  those datasets out, and runs before 2026-12-10 included them; their `labels_sha256` tells
+  them apart. A model trained by default before 2026-12-11 left them out too, so
+  `eval --model` no longer verifies its split: it warns, names that cause and says to
+  retrain the model (it still exits 0, as for any split that no longer verifies). Models
+  trained since record the holdout datasets they left out by name
+  (`training_options.holdout_datasets_excluded`), and `eval --model` rebuilds their split
+  from that list, so promoting the next holdout won't break it.
+- **The next holdout is reserved.** `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside
+  on 2026-12-10 and labelled blind) is left out of every development, evaluation and shipping
+  path. `--include-holdout` does not bring it back, `train --ship` and `export-spark-model` do
+  not train on it, `eval --model` and `analyze errors` refuse it in `--dataset`, and
+  `eval --stitch` refuses it. A labelled dataset in its city is refused too. Sapporo needs
+  more blind labels before it can be read; the minimum size of the next test set is not
+  decided yet. It stays out until it is promoted into `HOLDOUT_REGIONS` and `FEATURE_STUDY.md`
+  by hand for its read.
+- **There is no current holdout, so `--include-holdout` is refused.** The mechanism stays for
+  the next read. `HOLDOUT_REGIONS` is the current holdout, empty since 2026-12-11. While it
+  holds datasets, the development paths below leave them out by default and say how many
+  datasets they left out (by name: run records and console lines count no holdout rows), and
+  `--include-holdout` brings them back, warns, and records `holdout_included: true` in
+  `summary.json` (`eval --model` notes it in the results CSV). That spends the holdout, so it
+  is for its one read only. With no current holdout, `eval`, `train`, `export-spark-model`,
+  `analyze errors` and `blocking-recall` exit 1 on `--include-holdout`, and
+  `holdout_warning()` raises for the scripts and `run_loo_by_type_cv`: the flag would change
+  nothing, and must not look as if it brought back the reserved datasets.
+  - `crosswalk train` (without `--ship`) leaves the current holdout out of training, the 20%
+    test split, the CV and `--refit-full`, records `training_options.exclude_holdout` and a
     `feature_study_holdout` block in the artifact's `training_metadata`, and `eval --model`
-    rebuilds that split. OSM-drift examples from holdout countries still train (no area is
-    near a holdout city). `train --ship` and `export-spark-model --ship` are unchanged: they
-    train on every label except the reserved datasets, holdout included, after measuring
-    their split, and both refuse `--include-holdout`. `export-spark-model` without `--ship`
-    leaves the holdout out like `train` (since 2026-12-10, with the same `--include-holdout`
-    opt-in and `feature_study_holdout` record in its manifest). `MLMatcher.train()` itself
-    defaults to `exclude_holdout=True`; the ship commands pass `False`. So a default
-    `crosswalk train` no longer reproduces the shipped
-    model's reporting split; when CI's artifact left the holdout out,
-    `tests/regression/test_model_evaluation.py` gates it on its own split and compares the
-    bundled model with the shipped recipe trained in the test.
+    rebuilds that split. OSM-drift examples from holdout countries still train.
+    `train --ship` and `export-spark-model --ship` train on every label except the reserved
+    datasets, any current holdout included, after measuring their split, and both refuse
+    `--include-holdout`. `export-spark-model` without `--ship` leaves the current holdout out
+    like `train`. `MLMatcher.train()` itself defaults to `exclude_holdout=True`; the ship
+    commands pass `False`. With no current holdout, a default `crosswalk train` and the
+    shipped models split the same labels again. While a holdout is current they differ, and
+    `tests/regression/test_model_evaluation.py` gates CI's artifact on its own split and
+    compares the bundled model with the shipped recipe trained in the test.
   - `crosswalk analyze errors`, `scripts/tune_model.py`, `scripts/physical_feature_experiment.py`
     and `eval_utils.run_loo_by_type_cv` (`include_holdout=True` to opt in). Tuning's split is
-    now the default `crosswalk train` split, not the shipped models'.
-  - `crosswalk eval --stitch` refuses a holdout dataset, or one in a holdout city (the stitch
-    gate, below). mbench's `run-batch`, which skipped them too, was retired the same day.
-  - The label loaders leave both sets out by default (2026-12-10, below), so the research
-    LOO and tuning scripts (`research/spark_name_block_loo.py`,
-    `research/spark_retune_candidates.py`, `research/spark_feature_expansion.py`,
-    `research/scripts/ablation_study.py`, `research/scripts/tier_penalty_evidence.py`,
-    `research/jev_decision_model_trial_2026-09-21/build_corpus.py`) no longer read the
-    holdout or the reserved datasets; their committed results predate that. So does
-    `research/scripts/class_sim_ablation.py`, which used to opt in unconditionally; its
-    `--include-holdout` flag now does that explicitly (the reserved datasets stay out).
+    the default `crosswalk train` split.
+  - `crosswalk eval --stitch` refuses a current-holdout or reserved dataset, or one in their
+    cities (the stitch gate, below).
+  - Research scripts read through the label loaders, so they now see the v1.0 datasets.
+    Their committed results from 2026-12-10 to 2026-12-11 left those datasets out.
+    Three scripts still leave them out, as they did when their results were committed:
+    `research/physical_osm_2026-12/city_frame.py` and `ship_readout.py` load labels inside
+    `v1_read_holdout()`, and `research/network_alignment_2026-12/build.py` checks that
+    `city_frame.py`'s output has none of `V1_READ_DATASETS`. Their other inputs (snapshots,
+    OSM extracts) are not in the repo, so this was not rerun here.
 - **The label loaders enforce it** (2026-12-10). `LabelStore.load_all`, `load_human_labels`,
   `load_agent_labels`, `FeatureStore.load_all`, `StitchingLabelStore.load_all` and
   `crosswalk.evaluation.holdout.label_partitions` take `purpose=` (default `"development"`)
-  and `include_holdout=`; see `label_exclusions`. `"development"` drops the holdout and the
-  reserved datasets, `include_holdout=True` keeps the holdout, `"ship"` drops only the
-  reserved, and `"backfill"`, `"snapshot"` and `"label_maintenance"` (label import,
+  and `include_holdout=`; see `label_exclusions`. `"development"` drops the current holdout
+  and the reserved datasets, `include_holdout=True` keeps the current holdout, `"ship"` drops
+  only the reserved, and `"backfill"`, `"snapshot"` and `"label_maintenance"` (label import,
   corrections, rekeys, schema migrations) read everything. Naming an excluded dataset in
   `required_datasets` raises. The review and audit pages, agent batches (`agent sweep`,
   `test-batch`, `stitch-batch`), `blocking-recall`, `class update-mappings` and the stitching
@@ -463,8 +472,8 @@ uv run crosswalk eval --stitch us_boston_streets --picker lab   # lab pipeline, 
 ```
 
 Boston takes about a minute on 8 processes (`--workers`); `--save-run DIR` keeps the links
-and groups. Like `eval --scheme`, it refuses a feature-study holdout dataset unless
-`--include-holdout` is passed.
+and groups. It refuses a reserved dataset, and a current-holdout dataset unless
+`--include-holdout` is passed (there is no current holdout since 2026-12-11).
 
 - **Where things live:** `crosswalk/evaluation/engine_stitch.py` (the run and the conversion
   into groups), `stitch_metrics.py` (label mapping and scores), `stitch_gate.py` (floors)

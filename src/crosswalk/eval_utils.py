@@ -120,7 +120,7 @@ class LooTypeCvResult:
     seed: int = 0
     quality_threshold: float = DEFAULT_QUALITY_THRESHOLD
     run_date: datetime = field(default_factory=lambda: datetime.now(UTC))
-    # The feature-study holdout: whether the run used it, and which of its datasets it
+    # The current holdout: whether the run used it, and which of its datasets it
     # dropped (those present in the input) when it didn't.
     holdout_included: bool = False
     holdout_datasets_excluded: list[str] = field(default_factory=list)
@@ -206,7 +206,7 @@ def run_loo_by_type_cv(
             this function and ignored if passed.
         log: Optional callable for progress output (e.g. ``console.print``).
             Receives rich-markup strings. No-op if None.
-        include_holdout: Also use the feature-study holdout
+        include_holdout: Also use the current holdout
             (:data:`crosswalk.evaluation.holdout.HOLDOUT_DATASETS`). By default its
             datasets are dropped (from a directory, not even loaded), and a labelled
             dataset sharing a city with it is refused. The result records which way
@@ -263,7 +263,7 @@ def run_loo_by_type_cv(
     holdout_excluded = [] if include_holdout else holdout_present
     if holdout_excluded:
         _log(
-            f"  Left out the feature-study holdout: {len(holdout_excluded)} dataset(s) "
+            f"  Left out the current holdout: {len(holdout_excluded)} dataset(s) "
             "(include_holdout to use them)"
         )
 

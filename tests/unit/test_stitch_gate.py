@@ -548,8 +548,8 @@ def test_engine_settings_are_validated(engine, message):
 
 def test_gated_datasets_have_labels_and_a_registry_entry():
     """Each [gate.*] dataset is a registered dataset with stitching labels, outside the
-    feature-study holdout (``crosswalk eval --stitch`` refuses holdout datasets)."""
-    from crosswalk.evaluation.holdout import HOLDOUT_DATASETS
+    current holdout and the reserved datasets (``crosswalk eval --stitch`` refuses them)."""
+    from crosswalk.evaluation.holdout import HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS
 
     repo = Path(__file__).resolve().parents[2]
     gated = set(load_gate_config(read_gate_config(), strict=True))
@@ -557,7 +557,7 @@ def test_gated_datasets_have_labels_and_a_registry_entry():
     for dataset in gated:
         assert (repo / "datasets" / f"{dataset}.yaml").is_file(), dataset
         assert (repo / "labels" / "stitching" / f"dataset={dataset}" / "data.csv").is_file()
-    assert not gated & HOLDOUT_DATASETS
+    assert not gated & (HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS)
 
 
 # --------------------------------------------------------------------------- #
@@ -573,10 +573,16 @@ def _eval(*args: str):
     return CliRunner().invoke(app, ["eval", *args])
 
 
-def test_stitch_refuses_a_holdout_dataset():
+def test_stitch_refuses_a_holdout_dataset(v1_holdout_current):
     result = _eval("--stitch", "de_berlin_roads")
     assert result.exit_code == 1
-    assert "feature-study holdout" in result.output
+    assert "current holdout" in result.output
+
+
+def test_stitch_refuses_include_holdout_without_a_current_holdout():
+    result = _eval("--stitch", "de_berlin_roads", "--include-holdout")
+    assert result.exit_code == 1
+    assert "there is no current holdout" in result.output
 
 
 def test_stitch_options_need_stitch():

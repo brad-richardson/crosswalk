@@ -1,6 +1,6 @@
 """The label loaders' holdout default, and the paths the 2026-12-10 holdout audit closed.
 
-Loaders leave out the feature-study holdout and the reserved datasets unless a caller opts
+Loaders leave out the current holdout and the reserved datasets unless a caller opts
 in (``purpose=``, ``include_holdout=``). The review and audit pages, agent batches,
 blocking-recall, class mappings and the stitching tools refuse or skip them. Every label
 tree here is synthetic and lives in tmp_path.
@@ -26,6 +26,10 @@ from .test_eval_holdout import DEV, HELD, _write_dataset
 
 RESERVED = "jp_sapporo_roads"
 ALL = {*DEV, HELD, RESERVED}
+
+# There is no current holdout since 2026-12-11: these tests exercise the mechanism with the
+# v1.0 holdout as a stand-in for the next one (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("v1_holdout_current")
 
 
 @pytest.fixture
@@ -73,7 +77,7 @@ def test_only_whole_set_purposes_read_reserved(labels_dir, purpose):
 
 
 def test_asking_for_an_excluded_dataset_by_name_raises(labels_dir):
-    with pytest.raises(ValueError, match="feature-study holdout"):
+    with pytest.raises(ValueError, match="current holdout"):
         LabelStore.load_human_labels(labels_dir / "human", required_datasets=[HELD])
     with pytest.raises(ValueError, match="reserved for the next holdout"):
         FeatureStore.load_all(
@@ -137,7 +141,7 @@ def test_review_page_refuses_the_holdout_and_reserved(web, labels_dir):
             services.get_labels_for_review(ds)
         page = web.get("/review", params={"dataset": ds})
         assert page.status_code == 200
-        assert "never read here" in page.text or "feature-study holdout" in page.text
+        assert "never read here" in page.text or "current holdout" in page.text
         assert f"{ds}_G0" not in page.text
         assert (
             web.put(f"/review/{ds}_G0/t", data={"dataset": ds, "label": "match"}).status_code == 403
