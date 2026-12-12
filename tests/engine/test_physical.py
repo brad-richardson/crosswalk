@@ -1,6 +1,7 @@
 """Physical evidence is compared by range, and only where the road declares it."""
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,7 @@ import pytest
 from crosswalk_engine.contract import FEATURE_NAMES, PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features
 from crosswalk_engine.physical import (
+    compute_physical_features,
     layer_value,
     parse_domains,
     physical_conflict,
@@ -254,3 +256,50 @@ def test_segment_tags_are_read_the_same_way():
     assert whole_segment_road_flags(None, "culvert") == []
     assert whole_segment_road_flags(None, "building_passage") == [{"values": ["is_tunnel"]}]
     assert whole_segment_level_rules("-1;0") == []
+
+
+def test_rules_that_say_nothing_are_skipped():
+    flags = [
+        None,
+        "not a rule",
+        {"values": None, "between": [0.0, 0.5]},
+        {"values": "is_bridge", "between": [0.0, 0.5]},  # not a list
+        {"values": ["is_bridge"], "between": [0.5, 1.0]},
+    ]
+    assert segment_flag_ranges(flags) == [
+        (0.0, 0.5, frozenset()),
+        (0.5, 1.0, frozenset({"is_bridge"})),
+    ]
+    levels = [{"value": "high", "between": [0.0, 0.5]}, {"value": None}, {"value": 1}]
+    assert segment_level_ranges(levels) == [(0.0, 1.0, 1)]
+
+
+def test_a_rule_beyond_the_segments_end_flags_nothing():
+    flags = [{"values": ["is_bridge"], "between": [1.2, 1.5]}]
+    row = _physical(LineString([(0, 1), (250, 1)]), flags=flags, levels=[])
+    assert row["bridge_fraction_delta"] == 0.0
+
+
+def test_two_separate_bridges_add_up():
+    flags = [
+        {"values": ["is_bridge"], "between": [0.1, 0.2]},
+        {"values": ["is_bridge"], "between": [0.5, 0.6]},
+    ]
+    row = _physical(LineString([(0, 1), (250, 1)]), flags=flags, levels=[])
+    assert row["bridge_fraction_delta"] == pytest.approx(0.2)
+
+
+def test_an_overlap_of_no_length_is_unknown():
+    alignment = SimpleNamespace(
+        overture_start_frac=0.5, overture_end_frac=0.5, dataset_start_frac=0.0, dataset_end_frac=1.0
+    )
+    features = compute_physical_features(
+        [alignment],
+        segment_road_flags=[FLAGS],
+        segment_level_rules=[LEVELS],
+        bridge=["yes"],
+        tunnel=[None],
+        layer=["1"],
+        domains=[",".join(OSM)],
+    )
+    assert np.isnan(features).all()

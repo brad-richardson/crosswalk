@@ -211,6 +211,8 @@ def test_tiles_need_wkb_and_free_columns(sedona):
         )
     with pytest.raises(ValueError, match="missing"):
         spark_functions.pick_links_by_tile(table.drop("base_geometry"))
+    with pytest.raises(ValueError, match="columns this function uses: __crosswalk_tile"):
+        spark_functions.pick_links_by_tile(table.selectExpr("*", "1 AS __crosswalk_tile"))
 
 
 def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):
