@@ -9,10 +9,12 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine at the time of writing is 0.3.0 (feature version `2026-12-10.3`, model
-`fc219b16a704`). The timings were taken on 0.2.0 after #544 (the batched alignment); 0.3.0
-adds the `physical_conflict` column; its small-stage rerun checked the output, not the
-timing, and the change is one more flag a pair.
+The engine is 0.5.0 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
+were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physical_conflict`
+column; its small-stage rerun checked the output, not the timing, and the change is one more
+flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
+GraphFrames where Sedona 1.9's jars provide it (section 3); neither was rehearsed at scale.
+The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment
 
@@ -51,7 +53,7 @@ EOF
 )
 
 # Or a wheel, for a read-only install into the executors' environment:
-uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.3.0-py3-none-any.whl
+uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.5.0-py3-none-any.whl
 ```
 
 ```python
@@ -193,7 +195,7 @@ CPU-bound Python map, many small shuffles), and a failure then costs one stage.
 `research/scale_rehearsal_2026-12/rehearse.py` is this, with the measurements;
 `prepare_inputs.py` builds the two input tables from an OSM extract and an Overture release.
 
-**Don't threshold `probability` alone.** Score rows carry `physical_conflict` (engine 0.3.0):
+**Don't threshold `probability` alone.** Score rows carry `physical_conflict` (since engine 0.3.0):
 the road declares bridge, tunnel or layer, and the two lines disagree on it over more than
 half of their overlap (a viaduct over a street, a passage under a sidewalk). Such a pair can
 score high. `pick_links` never links it by default (rule 0, `drop_reason =
@@ -256,7 +258,7 @@ combination; a second means two engine copies on the cluster:
 
 ```python
 links.select("engine_version", "model_version", "feature_version").distinct().show()
-# 0.3.0 | fc219b16a704 | 2026-12-10.3   (this release)
+# 0.5.0 | fc219b16a704 | 2026-12-10.3   (this release)
 ```
 
 **Parity fixtures.** `engine/examples/scored_pairs.json` (260 made-up pairs with the expected
@@ -276,6 +278,12 @@ PYTHONPATH=crosswalk_engine.zip python research/scale_rehearsal_2026-12/check_pa
 It needs only the engine and its dependencies, not crosswalk's test suite: run it in CI on
 the artifact you deploy, and after any dependency upgrade. A difference beyond 1e-6 means a
 different engine, model or dependency.
+
+The script lives outside `engine/`, so a copy of the engine folder doesn't carry it. Copy it
+too: it is one file, and imports only `crosswalk_engine`, numpy, pandas and shapely, plus
+pyspark with `--spark`. It takes the `examples/` folder as its argument and reads nothing
+else. In local mode the Spark task shares the driver's environment; pass `--master` to check
+a cluster's executors.
 
 **Sanity checks on a run** (expected values in section 5):
 

@@ -24,6 +24,8 @@ Published bridge tables are queryable in your browser (no download) via the Duck
 
 Building on crosswalk's links? [docs/CONSUMER_CONTRACT.md](docs/CONSUMER_CONTRACT.md) says which table is the output, what one link promises and doesn't, and how accurate links are per region.
 
+Running the engine on a platform? [docs/HANDOFF.md](docs/HANDOFF.md) is the entry point: install, running on Spark, parity checks, the model, retraining, the CI gates and the known limits.
+
 ### When to use crosswalk vs a map-matcher
 
 Crosswalk is a **matcher + stitch-resolver** — it produces GERS bridge tables (segment ↔ segment correspondences), not merged geometry. It is not the only way to relate path-like data to a network, and honesty about that is the point:
