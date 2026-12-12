@@ -2223,13 +2223,8 @@ def run_pipeline(
     # Steps 2-3: Generate candidates and score using shared function
     logger.info("Steps 2-3: Generating candidates and scoring...")
 
-    if method == "rule":
-        raise ValueError(
-            "Rule-based matching has been removed. Use method='xgboost' instead. "
-            "Train a model first with 'crosswalk train'."
-        )
-    elif method != "xgboost":
-        raise ValueError(f"Unknown method: {method}")
+    if method != "xgboost":
+        raise ValueError(f"Unknown method: {method!r}; the only matcher is 'xgboost'")
 
     results, projection_result = score_candidates_from_geodataframes(
         reference=reference,

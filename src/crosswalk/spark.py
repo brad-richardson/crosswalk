@@ -3,11 +3,9 @@
 Spark consumers (the tf-data-platform sister project) can ``pip install
 crosswalk-py`` and read the bundled XGBoost-native booster + manifest straight
 from the wheel — no hand-copying stale files, no heavy imports. This module is
-deliberately import-light: at *module import* time it touches **only the
-standard library** (``importlib.resources`` / ``json``), so ``import
-crosswalk.spark`` never drags in shapely/geopandas/xgboost/pandas. ``numpy`` is
-imported lazily inside :func:`apply_calibration` (the one function that needs
-it), so a job that only reads the model/manifest bytes stays numpy-free too.
+deliberately import-light: it touches **only the standard library**
+(``importlib.resources`` / ``json``), so ``import crosswalk.spark`` never drags
+in numpy/shapely/geopandas/xgboost/pandas.
 
 The shipped artifacts live in the engine package, at
 ``crosswalk_engine/_model/spark_model.json`` and
@@ -18,16 +16,16 @@ lockstep with ``config.FEATURE_VERSION`` by
 
 Typical Spark use::
 
-    from crosswalk.spark import (
-        spark_model_json, spark_manifest, apply_calibration, check_feature_columns
-    )
+    from crosswalk.spark import spark_model_json, spark_manifest, check_feature_columns
 
     manifest = spark_manifest()
     features = manifest["features"]          # broadcast; column order matters
     check_feature_columns(df.columns, manifest)   # fail fast, see below
     booster.load_model(bytearray(spark_model_json().encode()))
-    # ... score to raw P(match), then optionally:
-    calibrated = apply_calibration(raw_scores, manifest["calibration"])
+    # ... score to raw P(match), then calibrate: piecewise-linear over the
+    # manifest's isotonic knots, as crosswalk_engine.model.MatchModel.calibrate does
+    knots = manifest["calibration"]
+    calibrated = np.interp(raw_scores, knots["x_thresholds"], knots["y_thresholds"])
 
 .. warning::
 
@@ -55,10 +53,7 @@ from __future__ import annotations
 
 import json
 from importlib import resources
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    import numpy as np
+from typing import Any
 
 # Package, folder and filenames of the shipped Spark artifacts. Kept in sync with
 # config.bundled_spark_model_path / bundled_spark_manifest_path, the pyproject wheel
@@ -90,35 +85,6 @@ def spark_manifest() -> dict[str, Any]:
     folder = resources.files(_MODEL_PACKAGE) / _MODEL_FOLDER
     text = (folder / _MANIFEST_RESOURCE).read_text(encoding="utf-8")
     return json.loads(text)
-
-
-def apply_calibration(scores: Any, knots: dict[str, Any]) -> np.ndarray:
-    """Apply the isotonic calibration knots to raw ``P(match)`` scores.
-
-    Piecewise-linear interpolation over ``knots["x_thresholds"]`` /
-    ``knots["y_thresholds"]`` with endpoint clipping — ``np.interp`` clamps to
-    the first/last knot value outside the knot range, matching
-    ``IsotonicRegression(out_of_bounds="clip")`` and reproducing
-    ``crosswalk.matching.calibration.IsotonicCalibrator.transform`` exactly.
-
-    ``numpy`` is imported lazily here (not at module import) so that a job which
-    only reads the model/manifest bytes never pays for numpy.
-
-    Args:
-        scores: Raw predicted probabilities (array-like).
-        knots: The manifest's ``calibration`` dict (or any dict with
-            ``x_thresholds`` / ``y_thresholds`` lists).
-
-    Returns:
-        Calibrated probabilities as a ``float64`` numpy array (a 0-d
-        ``np.float64`` scalar for scalar input, matching ``np.interp`` /
-        ``IsotonicCalibrator.transform`` semantics).
-    """
-    import numpy as np
-
-    x_thresholds = np.asarray(knots["x_thresholds"], dtype=np.float64)
-    y_thresholds = np.asarray(knots["y_thresholds"], dtype=np.float64)
-    return np.interp(np.asarray(scores, dtype=np.float64), x_thresholds, y_thresholds)
 
 
 class FeatureContractError(ValueError):

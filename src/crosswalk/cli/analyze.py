@@ -973,12 +973,6 @@ def analyze_validate(
         "-s",
         help="Drop strategy: random, bbox, source, class",
     ),
-    method: str = typer.Option(
-        "xgboost",
-        "--method",
-        "-m",
-        help="Matching method: xgboost",
-    ),
     fraction: float = typer.Option(
         0.1,
         "--fraction",
@@ -1068,7 +1062,6 @@ def analyze_validate(
     console.print("[blue]Starting validation experiment...[/blue]")
     console.print(f"  Overture: {overture}")
     console.print(f"  Strategy: {strategy}")
-    console.print(f"  Matcher: {method}")
     console.print(f"  Output: {output}")
 
     try:
@@ -1077,7 +1070,6 @@ def analyze_validate(
             output_dir=output,
             bbox=bbox_tuple,
             strategy=strategy,
-            matcher_method=method,
             fraction=fraction,
             source_dataset=source_dataset,
             road_class=road_class,
