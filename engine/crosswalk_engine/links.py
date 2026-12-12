@@ -58,8 +58,9 @@ The output has the chosen rows, with every input column (named or not, of any ty
 as it is and the input's index, plus two columns. Links that share a road or a segment,
 directly or through other links, form a group. ``group`` identifies the group: the first 16
 hex digits of a SHA-256 hash of its segment and road ids (``GROUP_ID_HEX_DIGITS``). The same
-members give the same ``group`` in every run, and it changes whenever a member joins or
-leaves. It isn't a key for a link: join links on (``id``, ``base_id``). ``component`` numbers
+roads and segments give the same ``group`` in every run, and it changes whenever a road or
+segment joins or leaves; a link between roads and segments already in the group changes
+nothing. It isn't a key for a link: join links on (``id``, ``base_id``). ``component`` numbers
 the groups of this call 0, 1, ... and always tells them apart, even if two hashes collide.
 Rows come one group after another, in ``component`` order.
 
