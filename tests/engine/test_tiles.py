@@ -224,3 +224,11 @@ def test_junction_tables_with_nothing_in_any_tile_tile_as_a_whole():
                 pick_links_by_tile(pairs, 0.5, keep_dropped=True, **given),
                 pick_links(pairs, 0.5, keep_dropped=True, **given),
             )
+
+
+def test_pairs_without_a_readable_road_tile_as_a_whole():
+    """Every pair in NO_TILE: no tile has a reach, and every pair is unusable."""
+    pairs = example_pairs(AREAS[0]).iloc[:5].assign(geometry=None)
+    tiled = pick_links_by_tile(pairs, 0.5, keep_dropped=True)
+    pd.testing.assert_frame_equal(tiled, pick_links(pairs, 0.5, keep_dropped=True))
+    assert (tiled["drop_reason"] == "unusable").all()
