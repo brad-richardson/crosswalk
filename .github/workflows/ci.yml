@@ -172,8 +172,9 @@ jobs:
             sedona-packages: "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
             # Where spark.jars.packages keeps its jars (Spark 3.5's Ivy 2.5.1).
             ivy-dir: "~/.ivy2"
-          # AWS Glue 6.0's Spark 4.1 on Python 3.13, with numpy 2 and Sedona
-          # 1.9.1's Scala 2.13 build (it bundles GraphFrames 0.11 for Spark 4).
+          # Matches AWS Glue 6.0's published versions (Spark 4.1.1, Python 3.13,
+          # Java 17), with numpy 2 and Sedona 1.9.1's Scala 2.13 build (it bundles
+          # GraphFrames 0.11 for Spark 4).
           - spark: "4.1"
             python: "3.13"
             pins: >-
