@@ -188,9 +188,14 @@ def test_repo_development_labels_include_v1_and_sapporo_but_not_the_test_tiles()
     labels = Path(__file__).parents[2] / "labels"
     if not (labels / "features").is_dir():
         pytest.skip("no labels in this checkout")
+    from crosswalk.factory.licenses import LicenseRegistry
+
     frame = harness.load_eval_frame(labels)
     datasets = set(frame.meta["dataset"])
-    assert datasets >= V1_READ_DATASETS | {SAPPORO, "in_thrissur_pmgsy_roads"}
+    # Tokyo, a v1.0 dataset, was removed from the repo for licence reasons on 2026-12-12.
+    removed = LicenseRegistry.load().excluded_datasets()
+    assert not datasets & removed
+    assert datasets >= (V1_READ_DATASETS - removed) | {SAPPORO, "in_thrissur_pmgsy_roads"}
     full = harness.load_eval_frame(labels, include_holdout=True)
     assert len(frame.y) < len(full.y)
     keys = ["dataset", "gers_id", "target_id"]

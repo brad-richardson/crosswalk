@@ -50,6 +50,25 @@ def labels_dir() -> Path:
     return path
 
 
+#: sha256 of the frozen v1.0 bundled model (``src/crosswalk/_model/``, shipped in #548). It
+#: trained on Tokyo's and Mumbai's labels, removed from the repo for licence reasons on
+#: 2026-12-12, so its provenance can't match the repo's labels. Only this artifact may skip
+#: the provenance checks; any other bundled model trained on an excluded dataset fails.
+V1_BUNDLED_MODEL_SHA256 = "97050299034d4e8cc60c3cfa3b3df0a1d6d00ddd295565c6047ac73694246c25"
+V1_LICENCE_REMOVED = frozenset({"jp_tokyo_emergency_roads", "in_mumbai_streets"})
+
+
+def _licence_removed_datasets_in(metadata: dict) -> set[str]:
+    """Datasets a model trained on that ``datasets/licenses.toml`` now marks ``excluded``."""
+    from crosswalk.factory.licenses import LicenseRegistry
+
+    trained = set((metadata.get("counts") or {}).get("training_datasets") or {})
+    trained |= set(
+        ((metadata.get("refit") or {}).get("counts") or {}).get("training_datasets") or {}
+    )
+    return trained & set(LicenseRegistry.load().excluded_datasets())
+
+
 def _gate_on_own_split(matcher: MLMatcher, labels_dir: Path) -> None:
     """Production and raw F1 gates on the model's own holdout, rebuilt and verified."""
     holdout = model_holdout(matcher, labels_dir)
@@ -193,10 +212,36 @@ class TestModelEvaluation:
 
         reporting = reference if reference is not None else matchers["ci-trained"]
         ci_metadata = reporting.training_metadata or {}
-        assert ci_metadata.get("fingerprints") == bundled_metadata.get("fingerprints"), (
-            "The bundled model was not trained from the same labeled data and split "
-            "as CI's fresh artifact. Retrain and reship the bundled model."
-        )
+        # Datasets removed from the repo for licence reasons after the bundled model was
+        # trained on them (Tokyo and Mumbai, 2026-12-12; the frozen v1.0 model still ships).
+        # Its labels can't match the repo's any more, so the provenance checks give way to
+        # the agreement gates below, on today's labels.
+        licence_removed = _licence_removed_datasets_in(bundled_metadata)
+        if licence_removed:
+            import hashlib
+            import warnings
+
+            bundled_sha = hashlib.sha256(bundled_model_path().read_bytes()).hexdigest()
+            assert bundled_sha == V1_BUNDLED_MODEL_SHA256, (
+                "The bundled model trained on datasets removed from the repo for licence "
+                f"reasons ({', '.join(sorted(licence_removed))}) and isn't the frozen v1.0 "
+                "model. Retrain without them and reship."
+            )
+            assert licence_removed == V1_LICENCE_REMOVED, (
+                f"Excluded datasets in the v1.0 model's training data changed: "
+                f"{sorted(licence_removed)}"
+            )
+            warnings.warn(
+                "Provenance checks skipped for the frozen v1.0 bundled model: it trained on "
+                f"{', '.join(sorted(licence_removed))}, removed from the repo for licence "
+                "reasons on 2026-12-12. The quality and agreement gates still run.",
+                stacklevel=1,
+            )
+        else:
+            assert ci_metadata.get("fingerprints") == bundled_metadata.get("fingerprints"), (
+                "The bundled model was not trained from the same labeled data and split "
+                "as CI's fresh artifact. Retrain and reship the bundled model."
+            )
         reference_name = "ci-trained"
         if bundled_refit:
             recorded = bundled_metadata.get("holdout_metrics") or {}
@@ -211,16 +256,18 @@ class TestModelEvaluation:
                 if reference is not None
                 else production_f1_scores["ci-trained"]
             )
-            assert abs(recorded_f1 - ci_f1) <= MAX_CROSS_PLATFORM_F1_DELTA, (
-                f"Bundled model's recorded holdout F1 {recorded_f1:.3f} differs from CI's "
-                f"{ci_f1:.3f} for the same split."
-            )
+            if not licence_removed:
+                assert abs(recorded_f1 - ci_f1) <= MAX_CROSS_PLATFORM_F1_DELTA, (
+                    f"Bundled model's recorded holdout F1 {recorded_f1:.3f} differs from "
+                    f"CI's {ci_f1:.3f} for the same split."
+                )
             if reference is None:
                 reference = MLMatcher()
                 reference.train(refit_full=True, **recipe)
-            assert (reference.training_metadata["refit"]["training_data_sha256"]) == (
-                bundled_refit.get("training_data_sha256")
-            ), "The bundled refit was not trained on the current labels. Reship it."
+            if not licence_removed:
+                assert (reference.training_metadata["refit"]["training_data_sha256"]) == (
+                    bundled_refit.get("training_data_sha256")
+                ), "The bundled refit was not trained on the current labels. Reship it."
             matchers["ci-refit"] = reference
             reference_name = "ci-refit"
             production_probs = reference.predict(feature_records)
