@@ -8,9 +8,9 @@ the lab's matcher (83-feature model, grouping optimizer, prunes) takes part.
 :func:`to_groups` turns the picked links into the groups format the stitch metrics read
 (:mod:`crosswalk.evaluation.stitch_metrics`), the same shape as the lab's groups sidecar:
 
-- one group per ``pick_links`` group, with the first 8 hex digits of its ``group`` hash as
-  ``group_id``. That is the hash of segment and road ids the lab's sidecar uses, so a
-  label's verbatim group id still matches when the membership is the same;
+- one group per ``pick_links`` group, with the lab's 8-digit id of its segments and roads
+  as ``group_id`` (``crosswalk.matching.optimizer.compute_group_id``, as the lab's sidecar
+  has it), so a label's verbatim group id still matches when the membership is the same;
 - ``edges``: the group's links (``selected``) plus every other scored pair between its
   segments and roads with a probability of at least :data:`RECOVERY_MIN_PROBABILITY`
   (not selected). Predictions are only the links; the others are there so junction
@@ -44,8 +44,6 @@ from shapely.geometry import mapping
 #: Pairs at least this likely help map labels to groups (the lab's sidecar uses the same
 #: floor). They never count as predictions.
 RECOVERY_MIN_PROBABILITY = 0.1
-# Group ids in the lab's labels: crosswalk.matching.optimizer.compute_group_id's width.
-LAB_GROUP_ID_HEX_DIGITS = 8
 _CHUNK = 5_000
 _OPTIONAL = ("names", "class", "subclass")
 
@@ -254,9 +252,14 @@ def to_groups(run: EngineRun) -> tuple[pd.DataFrame, list[dict]]:
     likely = scored[scored["probability"].fillna(0.0) >= RECOVERY_MIN_PROBABILITY]
     by_segment: dict[str, list[Any]] = defaultdict(list)
     by_road: dict[str, list[Any]] = defaultdict(list)
-    # Most likely row first, so a pair repeated in the input (duplicate ids) takes the
-    # row pick_links would choose.
-    ordered = scored.sort_values("probability", ascending=False, kind="stable", na_position="last")
+    # Most likely row first, ties by their spans, so a pair repeated in the input (duplicate
+    # ids) takes the row pick_links would choose.
+    ordered = scored.sort_values(
+        ["probability", "start", "end", "base_start", "base_end"],
+        ascending=[False, True, True, True, True],
+        kind="stable",
+        na_position="last",
+    )
     for row in ordered.itertuples(index=False):
         by_segment[row.base_id].append(row)
         by_road[row.id].append(row)
@@ -271,18 +274,22 @@ def to_groups(run: EngineRun) -> tuple[pd.DataFrame, list[dict]]:
         for frame in (run.roads, run.segments)
     )
 
+    from ..matching.optimizer import compute_group_id
+
     groups: list[dict] = []
     match_type: dict[tuple[str, str], str] = {}
     used_ids: set[str] = set()
     for _, members in links.groupby("component", sort=True):
-        # Hashes can collide in principle; the component number always tells groups apart.
-        # The engine's group id is 16 hex digits; the lab's labels keep the first 8.
-        group_id = str(members["group"].iloc[0])[:LAB_GROUP_ID_HEX_DIGITS]
+        segment_ids = set(members["base_id"])
+        road_ids = set(members["id"])
+        # The lab's labels key groups by compute_group_id's 8 hex digits. The engine's own
+        # group id hashes its members another way (crosswalk_engine.links.group_key), so
+        # the lab's id is computed from the same members here. Hashes can collide in
+        # principle; the component number always tells groups apart.
+        group_id = compute_group_id(segment_ids, road_ids)
         if group_id in used_ids:
             group_id = f"{group_id}:{members['component'].iloc[0]}"
         used_ids.add(group_id)
-        segment_ids = set(members["base_id"])
-        road_ids = set(members["id"])
         kind = (
             "1:1"
             if len(members) == 1
