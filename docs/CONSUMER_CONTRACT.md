@@ -42,7 +42,7 @@ names, and the lab's with a different model:
 | Overlap on the segment | `base_start`, `base_end` | `gers_start_frac`, `gers_end_frac` | only in `groups.json` |
 | Direction | `is_reversed` | none | none |
 | Group | `group`, `component` | in the `*_groups.json` sidecar | in `groups.json` |
-| Versions | `engine_version`, `model_version`, `feature_version` on every row | the release's `manifest.json` | none |
+| Versions | `engine_version`, `model_version`, `feature_version` on every row | `pipeline_version` on every row (crosswalk's version and the model's hash; `0.1.0` in older bridges), and the release's `manifest.json` | none |
 
 - The **engine links** are what a platform pipeline gets, and what this page describes.
 - The **lab bridge table** is what `crosswalk stitch` writes and what the published bridge
