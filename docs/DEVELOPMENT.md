@@ -263,15 +263,22 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   tiles of every labelled dataset are held out of development, within every dataset rather
   than as a held-out region (`crosswalk.evaluation.tile_split`, split `tiles-z14-v1`):
   - A pair's tile is the zoom-14 Web Mercator tile (about 2.4 km across at the equator, 1.2 km
-    at 60°) that holds the midpoint of its target line, as stored in `labels/data`. All pairs
-    of one target line are on the same side.
+    at 60°) that holds the midpoint of its target line, as first stored in `labels/data`.
+    All pairs of one target line are on the same side. A relabel rewrites the stored row
+    with the line's current geometry, so `DataStore.add` keeps the line's first point in
+    `split_anchor_lon` / `split_anchor_lat` and carries it to every later row: a relabel
+    after a source refresh doesn't move the line.
   - A tile is a test tile when the first 8 bytes of `sha256("<salt>|<city>|<z>/<x>/<y>")`, as
     a fraction, are below 0.18. `city` comes from `regions.toml`, so the datasets of one city
     (Boston's streets, sidewalks and bike network) share their test tiles and don't leak
     into each other through shared Overture segments.
   - The split reads only the dataset, ids and stored geometry, never a verdict. Correcting a
     label, or adding one elsewhere, moves no pair. Changing the zoom, point, salt, fraction
-    or key is a new split: bump `TEST_SPLIT_VERSION`.
+    or key is a new split: bump `TEST_SPLIT_VERSION`. So is changing a labelled dataset's
+    city in `regions.toml`: `tests/unit/tile_split_pin.json` pins the dataset-to-city map
+    and the test tiles drawn on 2026-12-12, and a test checks them against two digests in
+    `tile_split.py` (`PINNED_CITY_MAP_SHA256`, `PINNED_TEST_TILES_SHA256`). Every labelled
+    dataset must be in `regions.toml`.
   - `uv run python -m crosswalk.evaluation.tile_split` prints the test set per dataset and
     region. The first counts and the reasons for these choices are in
     [`research/tile_split_2026-12/`](../research/tile_split_2026-12/README.md).
@@ -289,7 +296,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   and count no test rows.
   - `--include-holdout` brings them back, warns, and records `holdout_included: true`.
     `eval --model --include-holdout` scores a model that trained without them on every
-    test-tile pair as well as on its own split, and prints the test-tile metrics on their own.
+    test-tile pair as well as on its own split, and prints the test-tile metrics on their own
+    when the artifact records `training_options.test_split` (a model trained on the test
+    tiles gets no such block).
     That is the release read for a candidate: read it after the candidate is chosen, never to
     choose features, parameters, thresholds or labels.
   - A trained artifact records the split it left out (`training_options.test_split`, the
@@ -299,18 +308,29 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     `--include-holdout` drops test-tile rows from what it scores, whatever the model trained
     on.
   - The shipped v1.0 models trained on every label but Sapporo, so their test-tile numbers are
-    in-sample. The test tiles only judge models trained from 2026-12-12 on.
+    in-sample. The test tiles only judge models trained from 2026-12-12 on. Even then the
+    first reads are optimistic: v1.0's features, parameters and calibration were chosen while
+    these pairs were development data, and 54 test labels were picked for review by a model
+    or a rule before the split (research note).
 - **The audit rule** (Brad, 2026-12-12): a label tool that picks pairs by model score or model
   disagreement never offers a test-tile pair. This covers out-of-fold disagreement audits,
   rule-driven audit selection, agent batches and candidate pickers:
   - `analyze errors` never lists a test-tile pair, even with `--include-holdout`;
   - the labelling queue (`get_unlabeled_candidates`), model-scored `/labeling` batches
     (`generate_batch`) and the agent sampler (`agent_labeling.sampler`) skip candidates whose
-    target line is in a test tile (`holdout.candidate_lines_in_test_tiles`);
+    target line is in a test tile, or whose labelled line's stored point is
+    (`holdout.candidate_lines_in_test_tiles`);
   - audit batches (`POST /labeling/audit-batch`) drop test-tile pairs from the list they are
     given, and say how many;
-  - agent test batches and sweeps, and few-shot examples, read through the loaders, which
-    leave the test tiles out.
+  - `agent consensus --disagreements` leaves out disagreements on test-tile pairs, which
+    batches made before 2026-12-12 can hold;
+  - agent test batches and sweeps read through the loaders, which leave the test tiles out,
+    and few-shot examples skip test-tile pairs.
+
+  The rule fails closed (`holdout.audit_excluded`): a pair or candidate whose tile isn't
+  known (no stored target line, no geometry, no dataset) is left out too, the tools read the
+  repo's `labels/data` wherever they run from, and they refuse to run when it is missing
+  (`git lfs pull`).
 
   Build an audit list from `eval`'s `oof.parquet` or the loaders' defaults, which have no
   test-tile pair. A person may still label or correct a test-tile pair by hand (the review

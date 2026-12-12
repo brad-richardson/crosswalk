@@ -385,13 +385,20 @@ def analyze_errors(
             "(--include-holdout to use them)"
         )
     # The audit rule (2026-12-12): a list of the model's errors picks pairs by model
-    # disagreement, so it never shows a test-tile pair, --include-holdout or not.
-    from ..evaluation.tile_split import pairs_in_test_tiles
+    # disagreement, so it never shows a test-tile pair, --include-holdout or not, nor one
+    # whose tile isn't known.
+    from ..evaluation.holdout import audit_excluded
 
-    in_test_tiles = pairs_in_test_tiles(all_labels, labels_dir)
+    try:
+        in_test_tiles = audit_excluded(all_labels, labels_dir)
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
     if in_test_tiles.any():
         all_labels = all_labels[~in_test_tiles].copy()
-    console.print("  Test-tile pairs are never listed here (the audit rule)")
+    console.print(
+        "  Test-tile pairs, and pairs with no known tile, are never listed here (the audit rule)"
+    )
 
     # Filter to valid labels only
     valid_labels = {"match", "no_match"}

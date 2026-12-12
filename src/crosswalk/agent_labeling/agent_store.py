@@ -181,6 +181,27 @@ class AgentLabelStore:
         return pd.concat(dfs, ignore_index=True)
 
     @staticmethod
+    def candidate_datasets(batch_dir: Path) -> dict[tuple[str, str], str]:
+        """``(ref_id, target_id) -> dataset`` from a batch's manifest and candidate metadata."""
+        import yaml
+
+        batch_dir = Path(batch_dir)
+        out: dict[tuple[str, str], str] = {}
+        manifest_path = batch_dir / "manifest.yaml"
+        if manifest_path.is_file():
+            manifest = yaml.safe_load(manifest_path.read_text()) or {}
+            default = manifest.get("dataset")
+            for c in manifest.get("candidates") or []:
+                dataset = c.get("dataset") or default
+                if dataset:
+                    out[(str(c.get("ref_id")), str(c.get("target_id")))] = str(dataset)
+        for meta in sorted((batch_dir / "candidates").glob("*/metadata.yaml")):
+            c = (yaml.safe_load(meta.read_text()) or {}).get("candidate") or {}
+            if c.get("dataset"):
+                out.setdefault((str(c.get("ref_id")), str(c.get("target_id"))), str(c["dataset"]))
+        return out
+
+    @staticmethod
     def find_disagreements(batch_dir: Path) -> pd.DataFrame:
         """Find candidates where agents disagree.
 

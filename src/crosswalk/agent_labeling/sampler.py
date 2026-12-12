@@ -206,7 +206,9 @@ def sample_candidates(
     from ..evaluation.holdout import candidate_lines_in_test_tiles
 
     lines = target.drop_duplicates(target_id_column).set_index(target_id_column).geometry
-    in_test = candidate_lines_in_test_tiles(dataset_name, lines.reset_index(drop=True))
+    in_test = candidate_lines_in_test_tiles(
+        dataset_name, lines.reset_index(drop=True), target_ids=lines.index
+    )
     test_targets = {str(t) for t, skip in zip(lines.index, in_test, strict=True) if skip}
     if test_targets:
         before = len(scored)

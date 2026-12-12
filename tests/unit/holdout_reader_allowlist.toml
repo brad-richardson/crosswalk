@@ -29,6 +29,7 @@
 "src/crosswalk/labeling/geometry_store.py::GeometryStore.__post_init__" = "stored geometry, no verdicts"
 "src/crosswalk/evaluation/tile_split.py::TileSplit.definition" = "the split's definition text, no read"
 "src/crosswalk/evaluation/tile_split.py::pair_tiles" = "labels/data target lines for the tile split: geometry, no verdicts"
+"src/crosswalk/evaluation/holdout.py::_stored_lines_dir" = "checks labels/data exists for the audit rule; reads nothing"
 
 # --- Whole-set mechanics: backfill, snapshot, migration, label import and corrections ---
 "src/crosswalk/cli/main.py::register_commands.backfill" = "backfill: recomputes features for every label (purpose='backfill'); prints counts only"
@@ -202,6 +203,7 @@
 "research/v1_gate_2026-12/dev_reference.py::cmd_harness include_holdout=True" = "the v1.0 read had no test tiles: every OSM row, as its pinned results ran (labels load inside v1_read_holdout)"
 "research/physical_osm_2026-12/ship_readout.py::frames exclude_test_tiles=False" = "reproduces committed results from before the test tiles; scores OSM truth only"
 "research/tile_split_2026-12/measure.py::cmd_test include_holdout=True" = "the one test-tile read of 2026-12-12: scores a twin trained on development labels only; aggregate counts"
+"research/tile_split_2026-12/measure.py::cmd_keys include_holdout=True" = "compares the city and dataset keys of the split: tile counts only, no verdict read, picks no pair"
 
 # --- The registered one-time read (docs/V1_HOLDOUT_REGISTRATION.md) ---------------------
 "research/v1_gate_2026-12/read_holdout.py::load_holdout include_holdout=True" = "the v1.0 holdout read, once: refuses unless every registered hash matches and no earlier read exists; scores the frozen keys only, prints aggregates only; reserved stay out"

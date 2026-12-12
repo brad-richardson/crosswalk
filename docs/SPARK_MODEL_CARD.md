@@ -464,7 +464,9 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   and evaluate"). This model trained on every label but Sapporo, test tiles included, so its
   numbers on them are in-sample: the test tiles judge models trained from 2026-12-12 on. The
   reference for them, a development twin trained without the test tiles and read once on
-  them: wrong / missed / F1 41 / 19 / 0.941 on 973 pairs (raw score at 0.5, in-region). The
+  them: wrong / missed / F1 41 / 19 / 0.941 on 973 pairs (raw score at 0.5, in-region, and
+  optimistic: this model's features, parameters and calibration were chosen with those pairs
+  in development, and earlier audits picked 54 of them for review). The
   development baseline, out of region with the test tiles left out: 210 / 262 / 0.893 on
   4,037 labels ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
   [roadmap](ROADMAP.md#decisions-log), 2026-12-12). Label audits that pick pairs by model

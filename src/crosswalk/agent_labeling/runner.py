@@ -124,11 +124,10 @@ def select_few_shot_examples(
         # truth; it never becomes a few-shot example (crosswalk.evaluation.holdout).
         # Nor does a test-tile pair (crosswalk.evaluation.tile_split).
         if "dataset" in df.columns:
-            from ..evaluation.holdout import drop_test_tile_rows, excluded_datasets
-            from ..labeling.label_store import DEFAULT_LABELS_DIR
+            from ..evaluation.holdout import audit_excluded, excluded_datasets
 
             df = df[~df["dataset"].isin(excluded_datasets())]
-            df = drop_test_tile_rows(df, DEFAULT_LABELS_DIR)
+            df = df[~audit_excluded(df)]
 
         for _, row in df.iterrows():
             ref_id = str(row["ref_id"])

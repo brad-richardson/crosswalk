@@ -521,16 +521,26 @@ def _eval_existing_model(
                 console.print(f"  {key}: {value}")
         raise typer.Exit(1) from exc
     test_df = holdout.test_df
+    # Test-tile metrics mean something only for a model that left the test tiles out of
+    # training and records which split it left out; any other model trained on them.
+    left_out_tiles = bool(
+        ((matcher.training_metadata or {}).get("training_options") or {}).get("test_split")
+    )
     if include_holdout:
         in_study_holdout = test_df["dataset"].isin(HOLDOUT_DATASETS)
         study_holdout_datasets = sorted(set(test_df.loc[in_study_holdout, "dataset"]))
         _print_holdout_record(
             {"holdout_included": True, "holdout_datasets_present": study_holdout_datasets}
         )
-        if holdout.test_tile_rows:
+        if holdout.test_tile_rows and left_out_tiles:
             console.print(
                 f"  Test-tile rows scored: {holdout.test_tile_rows} "
                 "(metrics for them alone follow the overall ones)."
+            )
+        elif not left_out_tiles:
+            console.print(
+                "  This model records no test split, so it trained on the test tiles: no "
+                "test-tile metrics."
             )
         study_holdout_note = "current holdout included"
     else:
@@ -635,7 +645,7 @@ def _eval_existing_model(
     console.print(f"  F1:        {overall_f1:.3f}")
     console.print(f"  Precision: {overall_precision:.3f}")
     console.print(f"  Recall:    {overall_recall:.3f}")
-    if include_holdout and holdout.test_tile_rows:
+    if include_holdout and left_out_tiles and holdout.test_tile_rows:
         tile_rows = test_df["test_tile"].astype(bool).to_numpy()
         yt, pt = y_test[tile_rows], y_pred_production[tile_rows]
         console.print(

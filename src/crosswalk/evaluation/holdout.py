@@ -160,17 +160,42 @@ def drop_test_tile_rows(
     return df[sides != "test"]
 
 
-def candidate_lines_in_test_tiles(dataset: str, geometries: Any, crs: Any = None) -> Any:
-    """For candidate pickers: whether each candidate's target line lies in a test tile.
+#: The committed label tree, wherever the process runs from. Audit pickers read the stored
+#: target lines here, so a run from another directory can't silently skip nothing.
+REPO_LABELS_DIR = Path(__file__).resolve().parents[3] / "labels"
+
+
+def _stored_lines_dir(labels_dir: Path | str) -> Path:
+    data = Path(labels_dir) / "data"
+    if not data.is_dir():
+        raise FileNotFoundError(
+            f"The audit rule needs the stored target lines in {data} to find the test tiles, "
+            "and there are none. Point the tool at the labels directory (labels/data in Git "
+            "LFS: git lfs pull)."
+        )
+    return data
+
+
+def candidate_lines_in_test_tiles(
+    dataset: str,
+    geometries: Any,
+    crs: Any = None,
+    *,
+    target_ids: Iterable[Any] | None = None,
+    labels_dir: Path | str | None = None,
+) -> Any:
+    """For candidate pickers: which candidates the audit rule keeps out.
 
     The audit rule (2026-12-12): a tool that picks pairs by model score or disagreement never
     offers a test-tile pair, labelled or not. ``geometries`` are the candidates' target lines
-    (a GeoSeries, or shapely geometries in ``crs``, lon/lat when ``None``). All ``False``
-    while no split is current.
+    (a GeoSeries, or shapely geometries in ``crs``, lon/lat when ``None``). A candidate is out
+    when its line lies in a test tile, when it has no geometry (fails closed), or, with
+    ``target_ids``, when its line is labelled and its stored point is in a test tile (a source
+    refresh may have moved the line since). All ``False`` while no split is current.
     """
     import numpy as np
 
-    from .tile_split import lines_in_test_tiles
+    from .tile_split import is_test_tile, line_tiles, pair_tiles
 
     if CURRENT_TEST_SPLIT is None:
         return np.zeros(len(geometries), dtype=bool)
@@ -183,24 +208,48 @@ def candidate_lines_in_test_tiles(dataset: str, geometries: Any, crs: Any = None
     )
     if series.crs is not None and series.crs.to_epsg() != 4326:
         series = series.to_crs("EPSG:4326")
-    return lines_in_test_tiles(dataset, series.to_numpy(), CURRENT_TEST_SPLIT)
+    tiles = line_tiles(series.to_numpy(), CURRENT_TEST_SPLIT)
+    out = np.array([t == "" or is_test_tile(dataset, t, CURRENT_TEST_SPLIT) for t in tiles], bool)
+    if target_ids is not None:
+        labels_dir = REPO_LABELS_DIR if labels_dir is None else labels_dir
+        _stored_lines_dir(labels_dir)
+        stored = pair_tiles(labels_dir, [dataset], CURRENT_TEST_SPLIT)
+        held = set(stored.loc[stored["test"].astype(bool), "target_id"])
+        out |= np.array([str(t) in held for t in target_ids], dtype=bool)
+    return out
 
 
-def labelled_pairs_in_test_tiles(
-    dataset: str, pairs: list[tuple[str, str]], labels_dir: Path | str
-) -> Any:
-    """For audit pickers: whether each labelled ``(gers_id, target_id)`` is a test-tile pair.
+def audit_excluded(df: pd.DataFrame, labels_dir: Path | str | None = None) -> Any:
+    """For audit pickers: which labelled pairs (``dataset``, ``target_id``) they must not offer.
 
-    Uses the stored target lines (``labels/data``). All ``False`` while no split is current.
+    The audit rule (2026-12-12): test-tile pairs, and pairs whose tile isn't known (no stored
+    target line, or no dataset), so the rule fails closed. ``labels_dir`` defaults to the
+    repo's (:data:`REPO_LABELS_DIR`), wherever the process runs. Raises ``FileNotFoundError``
+    when it has no stored target lines. All ``False`` while no split is current.
     """
     import numpy as np
 
-    if CURRENT_TEST_SPLIT is None or not pairs:
-        return np.zeros(len(pairs), dtype=bool)
+    if CURRENT_TEST_SPLIT is None or df.empty:
+        return np.zeros(len(df), dtype=bool)
+    labels_dir = REPO_LABELS_DIR if labels_dir is None else labels_dir
+    _stored_lines_dir(labels_dir)
+    frame = pd.DataFrame(
+        {
+            "dataset": df["dataset"].fillna("").astype(str).to_numpy(),
+            "target_id": df["target_id"].astype(str).to_numpy(),
+        }
+    )
+    return (pair_sides(frame, labels_dir, CURRENT_TEST_SPLIT)["side"] != "development").to_numpy()
+
+
+def labelled_pairs_excluded_from_audit(
+    dataset: str, pairs: list[tuple[str, str]], labels_dir: Path | str | None = None
+) -> Any:
+    """:func:`audit_excluded` for ``(gers_id, target_id)`` pairs of one dataset."""
     frame = pd.DataFrame(
         {"dataset": dataset, "gers_id": [p[0] for p in pairs], "target_id": [p[1] for p in pairs]}
     )
-    return (pair_sides(frame, labels_dir, CURRENT_TEST_SPLIT)["side"] == "test").to_numpy()
+    return audit_excluded(frame, labels_dir)
 
 
 def all_test_tiles(labels_dir: Path | str) -> frozenset[str]:

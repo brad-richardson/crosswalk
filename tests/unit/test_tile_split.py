@@ -429,13 +429,14 @@ def test_an_audit_batch_never_shows_a_test_tile_pair(labels_dir, monkeypatch):
     from crosswalk.web.routes import batch
 
     shown = {}
-    monkeypatch.setattr(batch, "DEFAULT_LABELS_DIR", labels_dir)
+    monkeypatch.setattr(batch, "AUDIT_LABELS_DIR", labels_dir)
     monkeypatch.setattr(batch, "list_datasets", lambda: [DATASET])
     monkeypatch.setattr(
         batch, "generate_batch_from_pairs", lambda _d, pairs: shown.setdefault("pairs", pairs)
     )
     human = LabelStore.load_human_labels(labels_dir / "human", include_holdout=True)
-    body = {"dataset": DATASET, "pairs": human[["gers_id", "target_id"]].to_numpy().tolist()}
+    pairs = [*human[["gers_id", "target_id"]].to_numpy().tolist(), ["G_x", "not_stored"]]
+    body = {"dataset": DATASET, "pairs": pairs}
 
     class _Request:
         async def json(self):
@@ -444,10 +445,18 @@ def test_an_audit_batch_never_shows_a_test_tile_pair(labels_dir, monkeypatch):
     response = asyncio.run(batch.generate_audit_batch(_Request()))
     assert response.status_code == 200
     test_targets = _expected_test_targets()
+    # Test-tile pairs are left out, and so is a pair with no known tile (fails closed).
     assert {t for _, t in shown["pairs"]} == set(human["target_id"]) - test_targets
-    assert f"{2 * len(test_targets)} test-tile pairs left out" in response.body.decode()
+    assert f"{2 * len(test_targets) + 1} test-tile or untiled pairs left out" in (
+        response.body.decode()
+    )
     batch._batch_cache.pop(DATASET, None)
     batch._audit_datasets.discard(DATASET)
+    # Without stored target lines the rule can't be applied, so the batch is refused.
+    monkeypatch.setattr(batch, "AUDIT_LABELS_DIR", labels_dir / "missing")
+    refused = asyncio.run(batch.generate_audit_batch(_Request()))
+    assert refused.status_code == 500 and "stored target lines" in refused.body.decode()
+    assert DATASET not in batch._batch_cache
 
 
 def test_the_agent_sampler_never_samples_a_test_tile_candidate(monkeypatch, tmp_path):
@@ -528,3 +537,224 @@ def test_eval_model_include_holdout_reports_the_test_tiles_on_their_own(labels_d
     out = " ".join(read.output.split())
     assert "WARNING: --include-holdout" in out
     assert f"Test tiles only ({2 * len(_expected_test_targets())} rows" in out
+
+
+# --- review fixes: a stable point, a fail-closed audit rule, pinned results --------------
+
+
+def _relabel(labels_dir: Path, gers_id: str, target_id: str, line: LineString, label: str):
+    """The labelling page's write: a new row with the line's geometry as the source has it."""
+    LabelStore(DATASET, labels_dir).add(
+        gers_id=gers_id,
+        target_id=target_id,
+        label=label,
+        labeler="human",
+        session_id="relabel",
+        original_decision="review",
+        original_confidence=0.5,
+        features={},
+        ref_geometry=line,
+        target_geometry=line,
+    )
+
+
+def _side(labels_dir: Path, target_id: str) -> tuple[str, str]:
+    frame = pd.DataFrame({"dataset": [DATASET], "target_id": [target_id]})
+    row = pair_sides(frame, labels_dir).iloc[0]
+    return row["tile"], row["side"]
+
+
+def _moved_line(i: int) -> LineString:
+    """Line ``i`` after a source refresh moved it into a tile on the other side."""
+    side = is_test_tile(DATASET, line_tiles([_line(i)])[0])
+    for j in range(N_TARGETS, 4 * N_TARGETS):
+        if is_test_tile(DATASET, line_tiles([_line(j)])[0]) != side:
+            return _line(j)
+    raise AssertionError("no tile on the other side")
+
+
+def test_a_relabel_moves_no_pair(labels_dir):
+    i = 0
+    target = f"{DATASET}_T{i}"
+    before = _side(labels_dir, target)
+    _relabel(labels_dir, "G0", target, _line(i), "no_match")
+    assert _side(labels_dir, target) == before
+
+
+def test_a_relabel_after_a_source_refresh_moves_no_pair(labels_dir):
+    """Both pairs of a line relabelled with the moved geometry: the line keeps its point."""
+    from crosswalk.evaluation.tile_split import ANCHOR_COLUMNS
+
+    for i in (0, 1):
+        target = f"{DATASET}_T{i}"
+        before = _side(labels_dir, target)
+        moved = _moved_line(i)
+        assert line_tiles([moved])[0] != before[0]
+        for gers in (f"G{2 * i}", f"G{2 * i + 1}"):
+            _relabel(labels_dir, gers, target, moved, "unsure")
+        assert _side(labels_dir, target) == before
+        stored = pd.read_parquet(labels_dir / "data" / f"dataset={DATASET}" / "data.parquet")
+        rows = stored[stored["target_id"] == target]
+        # The stored geometry is the current one; the split point is the first one.
+        assert all(shapely.from_wkb(g).equals(moved) for g in rows["target_geometry"])
+        mid = shapely.line_interpolate_point(_line(i), 0.5, normalized=True)
+        assert np.allclose(rows[list(ANCHOR_COLUMNS)].to_numpy(float), [[mid.x, mid.y]] * 2)
+
+
+def test_a_new_line_gets_its_own_point(labels_dir):
+    line = _moved_line(0)
+    _relabel(labels_dir, "G_new", "new_line", line, "match")
+    assert _side(labels_dir, "new_line")[0] == line_tiles([line])[0]
+
+
+def test_repo_lines_have_one_split_point():
+    """Every stored target line of the repo has one split point, so one tile."""
+    from crosswalk.evaluation.tile_split import stored_split_points
+
+    if not (REPO_LABELS / "data").is_dir():
+        pytest.skip("no labels in this checkout")
+    for path in sorted((REPO_LABELS / "data").glob("dataset=*/data.parquet")):
+        rows = pd.read_parquet(path)
+        lon, lat = stored_split_points(rows)
+        tiles = pd.Series(tile_ids(lon, lat), index=rows.index)
+        several = tiles.groupby(rows["target_id"]).nunique()
+        assert (several <= 1).all(), (path.parent.name, list(several[several > 1].index[:5]))
+
+
+def test_the_audit_rule_fails_closed(labels_dir, tmp_path):
+    test_target = sorted(_expected_test_targets())[0]
+    dev_target = next(
+        f"{DATASET}_T{i}"
+        for i in range(N_TARGETS)
+        if f"{DATASET}_T{i}" not in _expected_test_targets()
+    )
+    frame = pd.DataFrame(
+        {
+            "dataset": [DATASET, DATASET, DATASET, None],
+            "target_id": [test_target, dev_target, "not_stored", dev_target],
+        }
+    )
+    # Test-tile pairs, pairs with no stored line, and pairs with no dataset are all out.
+    assert holdout.audit_excluded(frame, labels_dir).tolist() == [True, False, True, True]
+    with pytest.raises(FileNotFoundError, match="stored target lines"):
+        holdout.audit_excluded(frame, tmp_path / "elsewhere")
+    with holdout.v1_read_holdout():  # no split: nothing to keep out
+        assert not holdout.audit_excluded(frame, tmp_path / "elsewhere").any()
+    # The default is the repo's label tree, wherever the process runs.
+    assert holdout.REPO_LABELS_DIR.is_absolute()
+    assert REPO_LABELS.resolve() == holdout.REPO_LABELS_DIR
+
+
+def test_candidate_pickers_fail_closed(labels_dir):
+    i = 0
+    target = f"{DATASET}_T{i}"
+    tile, side = _side(labels_dir, target)
+    moved = _moved_line(i)
+    out = holdout.candidate_lines_in_test_tiles(DATASET, [_line(i), None, moved])
+    assert out.tolist() == [side == "test", True, side != "test"]
+    # With ids, a labelled line whose stored point is in a test tile stays out even after a
+    # source refresh moved it.
+    test_i = next(j for j in range(N_TARGETS) if f"{DATASET}_T{j}" in _expected_test_targets())
+    moved = _moved_line(test_i)
+    assert not holdout.candidate_lines_in_test_tiles(DATASET, [moved])[0]
+    assert holdout.candidate_lines_in_test_tiles(
+        DATASET, [moved], target_ids=[f"{DATASET}_T{test_i}"], labels_dir=labels_dir
+    )[0]
+
+
+def test_agent_consensus_disagreements_skip_test_tiles(labels_dir, tmp_path, monkeypatch):
+    import yaml
+    from typer.testing import CliRunner
+
+    from crosswalk.cli import app
+
+    monkeypatch.setattr(holdout, "REPO_LABELS_DIR", labels_dir)
+    test_target = sorted(_expected_test_targets())[0]
+    dev_target = next(
+        f"{DATASET}_T{i}"
+        for i in range(N_TARGETS)
+        if f"{DATASET}_T{i}" not in _expected_test_targets()
+    )
+    pairs = [("R1", test_target), ("R2", dev_target), ("R3", "not_stored")]
+    batch_dir = tmp_path / "batch"
+    for agent, label in (("a", "match"), ("b", "no_match")):
+        d = batch_dir / "labels" / agent
+        d.mkdir(parents=True)
+        pd.DataFrame(
+            {
+                "ref_id": [r for r, _ in pairs],
+                "target_id": [t for _, t in pairs],
+                "label": [label] * len(pairs),
+                "confidence": [0.9] * len(pairs),
+                "reasoning": [""] * len(pairs),
+                "agent_id": [agent] * len(pairs),
+                "labeled_at": ["2026-01-01"] * len(pairs),
+            }
+        ).to_csv(d / "data.csv", index=False)
+    (batch_dir / "manifest.yaml").write_text(
+        yaml.dump(
+            {"dataset": DATASET, "candidates": [{"ref_id": r, "target_id": t} for r, t in pairs]}
+        )
+    )
+    result = CliRunner().invoke(app, ["agent", "consensus", str(batch_dir), "--disagreements"])
+    assert result.exit_code == 0, result.output
+    assert "Found 1 disagreements" in result.output
+    assert f"R2 <-> {dev_target}" in result.output
+    assert test_target not in result.output and "not_stored" not in result.output
+    assert "Left out 2 disagreements" in result.output
+
+
+def test_eval_model_include_holdout_prints_no_test_tile_metrics_for_a_model_trained_on_them(
+    labels_dir, tmp_path
+):
+    pytest.importorskip("xgboost")
+    from typer.testing import CliRunner
+
+    from crosswalk.cli import app
+    from crosswalk.matching.ml import MLMatcher
+
+    matcher = MLMatcher()
+    matcher.train(labels_dir=str(labels_dir), n_estimators=5, max_depth=2, exclude_holdout=False)
+    model = tmp_path / "m.joblib"
+    matcher.save_model(str(model))
+    result = CliRunner().invoke(
+        app,
+        [
+            "eval",
+            "--model",
+            str(model),
+            "--labels",
+            str(labels_dir),
+            "--skip-save",
+            "--include-holdout",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    out = " ".join(result.output.split())
+    assert "Test tiles only" not in out and "Test-tile rows scored" not in out
+    assert "records no test split" in out
+
+
+def test_the_split_results_are_pinned():
+    """A regions.toml edit or a change to the draw can't silently redraw the test tiles."""
+    from crosswalk.evaluation.regions import load_regions
+    from crosswalk.evaluation.tile_split import (
+        PINNED_CITY_MAP_SHA256,
+        PINNED_TEST_TILES_SHA256,
+        _city_of,
+        city_map_digest,
+        drawn_test_tiles_digest,
+    )
+
+    pin = json.loads((Path(__file__).parent / "tile_split_pin.json").read_text())
+    assert pin["version"] == TILE_SPLIT.version
+    assert city_map_digest(pin["city_of"]) == pin["city_of_sha256"] == PINNED_CITY_MAP_SHA256
+    assert {d: _city_of(d) for d in pin["city_of"]} == pin["city_of"]
+    tiles = [(c, t) for c, ts in pin["tiles"].items() for t in ts]
+    assert len(tiles) == pin["tile_count"]
+    assert drawn_test_tiles_digest(tiles) == pin["test_tiles_sha256"] == PINNED_TEST_TILES_SHA256
+    # Every labelled dataset has its city in regions.toml (none falls back to its own name).
+    if (REPO_LABELS / "human").is_dir():
+        regions = load_regions()
+        labelled = holdout.labelled_datasets(REPO_LABELS)
+        assert labelled and not [d for d in labelled if d not in regions]

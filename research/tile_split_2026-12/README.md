@@ -9,10 +9,16 @@ neighbourhoods. The split is `crosswalk.evaluation.tile_split`; how it is used i
 
 ## The split (`tiles-z14-v1`)
 
-- **Point:** the midpoint of the pair's target line (the dataset's own line), as stored in
-  `labels/data` at labelling time. Each line has one point, so all of its pairs are on one
-  side. The Overture segment would put a long segment's pairs in one tile too, but the
-  target line is the dataset's own unit and is the same for every pair labelled on it.
+- **Point:** the midpoint of the pair's target line (the dataset's own line), as first stored
+  in `labels/data`. Each line has one point, so all of its pairs are on one side. The
+  Overture segment would put a long segment's pairs in one tile too, but the target line is
+  the dataset's own unit and is the same for every pair labelled on it.
+- **The point stays put.** Relabelling a pair on the labelling page rewrites its stored row
+  with the line's geometry as the source has it then, and a source refresh may have moved
+  it. So `DataStore.add` stores the line's first point (`split_anchor_lon`,
+  `split_anchor_lat`) and carries it to every later row of the line; rows written before
+  2026-12-12 have no such columns and use their own line's midpoint. Every committed line has
+  one stored geometry today, so nothing moved.
 - **Tile:** the Web Mercator tile at zoom 14 that holds the point: 2.4 km across at the
   equator, 1.8 km at 42° (Boston) and 1.2 km at 60° (Helsinki): a few blocks, within the
   1–3 km aimed for. Zoom 13 doubles that, which leaves fewer, lumpier tiles per dataset;
@@ -20,20 +26,28 @@ neighbourhoods. The split is `crosswalk.evaluation.tile_split`; how it is used i
 - **Draw:** test when the first 8 bytes of `sha256("crosswalk-test-split-2026-12-12|<city>|z/x/y")`,
   as a fraction, are below 0.18. Fixed before any count was looked at, and never tuned.
 - **Key: city, not dataset.** The brief proposed hashing (dataset, tile). Same-city datasets
-  share Overture segments (`regions.toml` says so for the same reason), and with the dataset
-  as key, 264 of 1,001 test pairs shared their tile with another same-city dataset's
-  development pairs (Boston's streets, sidewalks and bike network, for example). With the
-  city as key, none does. Every dataset still gets its own share of test tiles; for a city
-  with one dataset the two keys are the same.
+  share Overture segments (`regions.toml` says so for the same reason). With the dataset as
+  key, 108 of the 895 test pairs it draws share their map tile with another same-city
+  dataset's development pairs (Boston's streets, sidewalks and bike network, for example);
+  with the city as key, none of the 985 does (`keys.json`, `measure.py keys`). Six cities
+  have two or more datasets. Every dataset still gets its own share of test tiles; for a
+  city with one dataset the two keys are the same.
+- **Pinned.** The split version covers the parameters above. The city comes from
+  `regions.toml`, which it doesn't cover, so `tests/unit/tile_split_pin.json` pins the
+  dataset-to-city map and every tile holding a stored line on 2026-12-12 (2,343 tiles, 427
+  of them test tiles), and a test redraws them against two digests in `tile_split.py`. A
+  city renamed, or a labelled dataset missing from `regions.toml`, fails that test.
 
 The split reads only the dataset, ids and stored geometry. A verdict change moves no pair,
-and neither does a label added elsewhere (`tests/unit/test_tile_split.py`).
+and neither does a relabel after a source refresh or a label added elsewhere
+(`tests/unit/test_tile_split.py`).
 
 ## Size (`split_report.json`)
 
 On the 5,073 human match / no-match labels that training can use (parked labels left out),
-985 pairs (19.4%) are test pairs, in 421 of the datasets' 2,306 labelled tiles. `measure.py counts`
-prints the same table.
+985 pairs (19.4%) are test pairs, in 398 of the 2,204 map tiles that hold such a label.
+`measure.py counts` prints the same table, whose per-dataset tile counts add up to 421 of
+2,306 because a tile with two datasets' labels counts once for each.
 
 - **Straddling:** of 117 Overture segments labelled with two or more target lines in one
   dataset, 7 have pairs on both sides (8 of 140 across datasets). 8 test pairs share their
@@ -59,14 +73,14 @@ sample in Kisumu's test tiles so its test set has negatives.
 
 ## Pairs in test tiles that earlier audits touched
 
-Before the split existed, model- and rule-picked audits corrected labels. Their ledgers in
-`labels/corrections/` put 54 changed pairs in test tiles (12 of the 2026-12-10 out-of-fold
-audit's 87, 15 of the wide batch's 85, 17 of the wide individual pass's 97 and 8 of the
-short-overlap review's 52) and 2 confirmed ones. Those test labels were chosen for review
-by a model or a rule, so the test set is not fully blind to the model. 5 of the 44
-rule-picked pairs still pending in `labels/corrections/pending/` are in test tiles, and the
-audit rule now keeps them out of a model- or rule-picked audit. Whether to keep the 54 in the
-test set is Brad's call.
+Before the split existed, model- and rule-picked audits reviewed labels. Their ledgers in
+`labels/corrections/` put 54 reviewed pairs in test tiles: 52 changed (12 of the
+2026-12-10 out-of-fold audit's 87, 15 of the wide batch's 85, 17 of the wide individual
+pass's 97 and 8 of the short-overlap review's 52) and 2 confirmed. Those test labels were
+chosen for review by a model or a rule, so the test set is not fully blind to the model. 5
+of the 44 rule-picked pairs still pending in `labels/corrections/pending/` are in test
+tiles, and the audit rule now keeps them out of a model- or rule-picked audit. Whether to
+keep the 54 in the test set is Brad's call.
 
 ## Measurements (run once, `measure.py`, seed 42, 2 threads, `nice -n 10`)
 
@@ -87,15 +101,28 @@ Africa 0 / 0 of 53, East Asia 9 / 0 of 59, Europe 9 / 5 of 134, North America 17
 Oceania 1 / 1 of 47, South America 2 / 1 of 25, South Asia 1 / 0 of 27, Southeast Asia 2 / 2
 of 40.
 
+**Without the 54 audited pairs** (`audited.json`, `measure.py audited`, the same scores): 50
+of them are among the 973 scored; on the other 923, wrong / missed / F1 **37 / 18 / 0.9452**
+(precision 0.928, recall 0.963). On the 50 alone: 4 wrong, 1 missed (5 matches).
+
 This is the reference for future candidates: a model trained from now on, on development
-labels only, read once on the test tiles. It is in-region (the twin trained on the same
-cities' other tiles), so it reads higher than the out-of-region LORO baseline and doesn't
-compare with it. **The shipped v1.0 models trained on every current label but Sapporo**, test
+labels only, read once on the test tiles. **It is optimistic**, for three reasons:
+
+- v1.0's features, XGBoost parameters, class weight and calibration were all chosen while
+  these pairs were development data, and the twin reuses them.
+- 54 test labels were picked for review by a model or a rule before the split (above).
+- It is in-region: the twin trained on the same cities' other tiles, and 93 of the 985 test
+  pairs have a same-city development pair within 250 m.
+
+So it reads higher than the out-of-region LORO baseline and doesn't compare with it; a
+candidate tuned from now on should be read against it with that in mind. **The shipped v1.0 models trained on every current label but Sapporo**, test
 tiles included, so their test-tile numbers are in-sample: the test tiles only judge models
 trained from 2026-12-12 on. The bundled models were not refit or reshipped.
 
 ## Files
 
-- `measure.py`: the three measurements.
-- `loro.json`, `test.json`: their results.
+- `measure.py`: the measurements.
+- `loro.json`, `test.json`: the development baseline and the test-tile read.
+- `audited.json`: the test-tile read with and without the audited pairs.
+- `keys.json`: the city key against the dataset key.
 - `split_report.json`: test-set counts per dataset and region, and the straddle counts.

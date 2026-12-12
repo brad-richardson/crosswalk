@@ -140,7 +140,11 @@ def _without_test_tile_candidates(
     """``views`` without those whose target line lies in a test tile (lon/lat views)."""
     if not views:
         return views
-    in_test = candidate_lines_in_test_tiles(dataset_id, [v.target_geometry for v in views])
+    in_test = candidate_lines_in_test_tiles(
+        dataset_id,
+        [v.target_geometry for v in views],
+        target_ids=[v.target_id for v in views],
+    )
     return [v for v, skip in zip(views, in_test, strict=True) if not skip]
 
 
@@ -835,7 +839,9 @@ def generate_batch(
         str(t)
         for t, skip in zip(
             target_lines.index,
-            candidate_lines_in_test_tiles(dataset_id, target_lines.reset_index(drop=True)),
+            candidate_lines_in_test_tiles(
+                dataset_id, target_lines.reset_index(drop=True), target_ids=target_lines.index
+            ),
             strict=True,
         )
         if skip

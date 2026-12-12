@@ -14,6 +14,13 @@ See ``README.md`` beside this file. Two measurements, each run once:
     as the LORO baseline scores. The bundled model isn't touched.
 ``counts OUT``
     Test-set size and verdict mix per dataset and region, on the labels training can use.
+``audited OUT``
+    The ``test`` read again from ``OUT/test_tile_scores.parquet`` (no refit), with and without
+    the test-tile pairs that a model- or rule-picked audit corrected or confirmed before
+    2026-12-12 (``labels/corrections/*.csv``).
+``keys OUT``
+    The city key against the dataset key: how many test pairs share their map tile with
+    another same-city dataset's development pairs under each.
 
 Run with ``nice -n 10`` and 2 threads::
 
@@ -143,8 +150,80 @@ def cmd_counts(out: Path) -> dict:
     return report
 
 
+def cmd_audited(out: Path) -> dict:
+    import pandas as pd
+
+    from crosswalk.evaluation.tile_split import pairs_in_test_tiles
+
+    keys = ["dataset", "gers_id", "target_id"]
+    scores = pd.read_parquet(out / "test_tile_scores.parquet")
+    ledgers = {"changed": [], "confirmed": []}
+    for path in sorted((LABELS / "corrections").glob("*.csv")):
+        rows = pd.read_csv(path, dtype=str)
+        rows = rows[pairs_in_test_tiles(rows, LABELS)]
+        ledgers["confirmed" if "confirmed" in path.name else "changed"].append(rows)
+    touched = {k: set(map(tuple, pd.concat(v)[keys].to_numpy())) for k, v in ledgers.items()}
+    key = pd.Series(list(map(tuple, scores[keys].to_numpy())), index=scores.index)
+    changed = key.isin(touched["changed"]).to_numpy()
+    either = key.isin(touched["changed"] | touched["confirmed"]).to_numpy()
+
+    def read(mask: np.ndarray) -> dict:
+        g = scores[mask]
+        return _counts(g["label"].eq("match").astype(int).to_numpy(), g["p"].to_numpy())
+
+    everything = np.ones(len(scores), dtype=bool)
+    summary = {
+        "audited_test_tile_pairs": {k: len(v) for k, v in touched.items()},
+        "audited_and_scored": {"changed": int(changed.sum()), "either": int(either.sum())},
+        "all": read(everything),
+        "without_audited": read(~either),
+        "without_changed": read(~changed),
+        "audited_only": read(either),
+    }
+    print(json.dumps(summary, indent=2))
+    return summary
+
+
+def cmd_keys(out: Path) -> dict:
+    from crosswalk.evaluation.tile_split import TILE_SPLIT, _city_of, pair_sides, tile_fraction
+    from crosswalk.labeling.label_store import LabelStore
+
+    human = LabelStore.load_all(LABELS, skip_errors=False, include_holdout=True)
+    human = human[human["label"].isin({"match", "no_match"})].copy()
+    human["tile"] = pair_sides(human, LABELS)["tile"].to_numpy()
+    human["city"] = [_city_of(d) for d in human["dataset"]]
+
+    def leak(test_mask: np.ndarray) -> dict:
+        dev = human[~test_mask].groupby(["city", "tile"])["dataset"].agg(set).to_dict()
+        test = human[test_mask]
+        shared = sum(
+            bool(dev.get((c, t), set()) - {d})
+            for c, t, d in zip(test["city"], test["tile"], test["dataset"], strict=True)
+        )
+        return {"test_pairs": int(test_mask.sum()), "share_a_tile_with_another_dataset": shared}
+
+    def drawn(key: str) -> np.ndarray:
+        return np.array(
+            [
+                tile_fraction(k, t, TILE_SPLIT.salt) < TILE_SPLIT.test_fraction
+                for k, t in zip(human[key], human["tile"], strict=True)
+            ]
+        )
+
+    summary = {"city_key": leak(drawn("city")), "dataset_key": leak(drawn("dataset"))}
+    print(json.dumps(summary, indent=2))
+    return summary
+
+
 if __name__ == "__main__":
     command, target = sys.argv[1], Path(sys.argv[2])
-    result = {"loro": cmd_loro, "test": cmd_test, "counts": cmd_counts}[command](target)
+    commands = {
+        "loro": cmd_loro,
+        "test": cmd_test,
+        "counts": cmd_counts,
+        "audited": cmd_audited,
+        "keys": cmd_keys,
+    }
+    result = commands[command](target)
     target.mkdir(parents=True, exist_ok=True)
     (target / f"{command}.json").write_text(json.dumps(result, indent=2, default=str) + "\n")

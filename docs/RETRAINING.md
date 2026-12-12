@@ -119,8 +119,12 @@ uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
 
 - **The reference** (2026-12-12): the seed-42 twin of v1.0's recipe, trained on 4,037
   development labels, gives 41 wrong, 19 missed, F1 0.941 on the 973 test-tile pairs (raw
-  score at 0.5). It is in-region (the twin trained on the same cities' other tiles), so it
-  doesn't compare with the out-of-region LORO baseline.
+  score at 0.5); 37 wrong, 18 missed, F1 0.945 on the 923 left when the pairs earlier audits
+  reviewed are taken out. It is in-region (the twin trained on the same cities' other
+  tiles), so it doesn't compare with the out-of-region LORO baseline. It is also
+  optimistic: v1.0's features, parameters and calibration were chosen while these pairs
+  were development data, and 54 test labels were picked for review by a model or a rule
+  before the split.
 - **The shipped v1.0 models trained on every current label but Sapporo**, test tiles
   included. Their test-tile numbers are in-sample: the test tiles only judge models trained
   from 2026-12-12 on.
