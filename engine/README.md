@@ -369,11 +369,18 @@ Sedona and graphframes-py. Or copy the folder (above).
 
 | | Requirement | Where |
 |---|---|---|
-| Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
-| Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
+| Python | 3.11 or newer; CI runs the Spark tests on 3.11 (with numpy 2 and pandas 3 from `uv.lock`, and with numpy 1.26 and pandas 2.3) and on 3.13 | `pyproject.toml` |
+| Spark | 3.5 and 4.1 (`pyspark>=3.5,<4.2` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.9` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 | `spark` extra |
+| Sedona | `>=1.9` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 (Spark 3.5) and 1.9.1 (Spark 4.1) | `spark` extra |
 | GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar) | `spark` extra |
+
+**Spark versions.** CI's `engine-compat` job runs the engine's tests on Spark 3.5 (Python 3.11,
+numpy 1.26, pandas 2.3, Sedona 1.9.1's `3.5_2.12` jars) and on Spark 4.1 (Python 3.13, numpy
+2.3, pandas 2.3, Sedona 1.9.1's `4.1_2.13` jars), with the same tests and the same links on the
+examples. Spark 4.2 and 4.3 aren't tested yet: Sedona hasn't released jars for them (1.9.1 has
+none, and its Python package caps pyspark below 4.2). The engine names no Maven coordinates;
+pick the Sedona jars for your Spark and Scala versions (`tests/engine/helpers.py` shows both).
 
 **Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
@@ -381,7 +388,8 @@ Sedona and graphframes-py. Or copy the folder (above).
 for network tables given as Sedona geometry). Sedona 1.7 has every one of them with the same
 meaning. `pick_links_by_tile` also rebuilds its groups with GraphFrames' connected components,
 through graphframes-py's public API. It needs GraphFrames 0.11 on the JVM: Sedona 1.9.0 and
-1.9.1's shaded jars bundle it (`graphframes-spark3_2.12` 0.11.0), so the extra takes Sedona
+1.9.1's shaded jars bundle it (0.11.0: `graphframes-spark3_2.12` for Spark 3.5,
+`graphframes-spark4_2.13` for 4.1), so the extra takes Sedona
 1.9. Sedona 1.7.2's jar bundles an older GraphFrames, without local checkpoints, and its
 Python module, which Spark puts ahead of graphframes-py: `pick_links_by_tile` fails there,
 even with GraphFrames 0.11's jar listed first; `find_nearby_pairs` and `score_nearby_pairs` don't need
