@@ -68,9 +68,11 @@ With ``keep_dropped``, the output has every input row instead, in input order, a
 column, ``drop_reason``: missing for a link, otherwise why the row isn't one (``DROP_REASONS``).
 ``group`` and ``component`` are missing for those rows.
 
-``min_probability`` is the caller's policy, not part of the engine. Crosswalk's own pipeline
-uses 0.5 with its 83-feature model; the probabilities of the 38-feature model that
-``score_pairs`` uses aren't on the same scale. Set the floor from your own labels.
+``min_probability`` is the caller's policy, not part of the engine. The default is a
+calibrated ``probability`` of 0.5, where the v1.0 test-set read, the stitch gate and the scale
+rehearsal were measured; the cross-region numbers use the raw score at 0.5. The 83-feature
+model's probabilities aren't on the same scale, so its thresholds don't carry over. To use
+another floor, set it from your own labels.
 """
 
 import hashlib
