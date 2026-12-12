@@ -14,7 +14,14 @@ from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
 from shapely import LineString
 
-from .helpers import AREAS, make_pairs, metric_line, street_junction
+from .helpers import (
+    AREAS,
+    make_pairs,
+    metric_line,
+    missing_road_in_another_tile,
+    network_tables,
+    street_junction,
+)
 
 
 def test_a_road_links_to_every_segment_along_it():
@@ -329,12 +336,6 @@ def test_a_tile_across_the_antimeridian_fits():
     assert 10_000 < shapely.length(projected[0]) < 11_000
 
 
-def _network_tables(pairs):
-    roads = pairs[["id", "geometry"]].drop_duplicates("id")
-    segments = pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
-    return roads, segments.set_axis(["id", "geometry"], axis=1)
-
-
 def test_networks_without_classes_use_the_pairs_classes():
     """From the engine review: without ``class`` in the networks, the pairs' were dropped."""
     for area in AREAS:
@@ -345,7 +346,7 @@ def test_networks_without_classes_use_the_pairs_classes():
             )
         floor = area["min_probability"]
         expected = pick_links(pairs, floor)
-        found = pick_links(pairs, floor, *_network_tables(pairs))
+        found = pick_links(pairs, floor, *network_tables(pairs))
         assert found.index.tolist() == expected.index.tolist(), area["place"]
 
 
@@ -353,7 +354,7 @@ def test_network_ids_of_another_type_are_an_error():
     roads = {"101": metric_line((0, 0), (100, 0))}
     segments = {"s": metric_line((0, 1), (100, 1))}
     pairs = make_pairs([("101", "s", 0.9, 0, 1, 0, 1)], roads, segments)
-    road_table, segment_table = _network_tables(pairs)
+    road_table, segment_table = network_tables(pairs)
     assert len(pick_links(pairs, roads=road_table, segments=segment_table)) == 1
     road_table["id"] = [101]  # Spark's find_nearby_pairs casts ids to strings
     with pytest.raises(ValueError, match="none of the pairs' ids is in roads.*int, str"):
@@ -365,7 +366,7 @@ def test_one_id_with_two_lines_is_an_error():
     segments = {"a": metric_line((0, 0), (60, 0)), "b": metric_line((60, 0), (600, 0))}
     pairs = make_pairs([("w", "a", 1.0, 0, 1, 0, 1), ("w2", "b", 1.0, 0, 1, 0, 1)], roads, segments)
     assert len(pick_links(pairs)) == 2
-    road_table, segment_table = _network_tables(pairs)
+    road_table, segment_table = network_tables(pairs)
     assert len(pick_links(pairs, roads=road_table, segments=segment_table)) == 2
 
     one_id = pairs.assign(id="w")  # a way split into two pieces that keep its id
@@ -387,14 +388,47 @@ def test_a_pair_with_a_missing_id_is_never_a_link(column, missing):
     roads = {"w": metric_line((0, 0.5), (60, 0.5)), "w2": metric_line((60, 0.5), (600, 0.5))}
     segments = {"a": metric_line((0, 0), (60, 0)), "b": metric_line((60, 0), (600, 0))}
     pairs = make_pairs([("w", "a", 1.0, 0, 1, 0, 1), ("w2", "b", 1.0, 0, 1, 0, 1)], roads, segments)
-    road_table, segment_table = _network_tables(pairs)
     pairs = pd.concat([pairs, pairs.iloc[[0]].assign(**{column: missing})], ignore_index=True)
+    road_table, segment_table = network_tables(pairs)  # one of them holds the missing id
     for networks in ({}, {"roads": road_table, "segments": segment_table}):
         every = pick_links(pairs, keep_dropped=True, **networks)
         assert every["drop_reason"].tolist() == [None, None, "unusable"]
         assert pick_links(pairs, **networks).index.tolist() == [0, 1]
-    by_tile = pick_links_by_tile(pairs, keep_dropped=True)
-    assert by_tile["drop_reason"].tolist() == [None, None, "unusable"]
+        by_tile = pick_links_by_tile(pairs, keep_dropped=True, **networks)
+        assert by_tile["drop_reason"].tolist() == [None, None, "unusable"]
+
+
+@pytest.mark.parametrize("column", ["id", "base_id"])
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_in_metres_a_pair_with_a_missing_id_is_never_a_link(column, missing):
+    """Even when a network the caller built holds the missing id."""
+    line = LineString([(0, 0), (60, 0)])
+    ids = {"id": ["w", missing], "base_id": ["a", missing]}
+    networks = {
+        name: Network(ids[name], [line] * 2) if name == column else Network([ids[name][0]], [line])
+        for name in ("id", "base_id")
+    }
+    pairs = pd.DataFrame(
+        {"id": ["w", "w"], "base_id": ["a", "a"], "probability": [0.9, 1.0]}
+        | dict.fromkeys(["start", "base_start"], 0.0)
+        | dict.fromkeys(["end", "base_end"], 1.0)
+    )
+    pairs.loc[1, column] = missing
+    every = pick_links_in_metres(pairs, networks["id"], networks["base_id"], keep_dropped=True)
+    assert every["drop_reason"].tolist() == [None, "unusable"]
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_tile_whose_only_table_id_is_missing(missing):
+    """From the PR review: the far tile's pairs name no road in the table but the missing id."""
+    pairs, roads, segments = missing_road_in_another_tile(missing)
+    every = pick_links(pairs, keep_dropped=True, roads=roads, segments=segments)
+    assert every["drop_reason"].tolist() == [None, "unusable", "unusable"]
+    by_tile = pick_links_by_tile(pairs, keep_dropped=True, roads=roads, segments=segments)
+    pd.testing.assert_frame_equal(by_tile, every)
+    assert pick_links_by_tile(pairs, 0.5, tile_m=500.0, roads=roads, segments=segments)[
+        "id"
+    ].tolist() == ["w"]
 
 
 def test_geometry_may_be_hex_wkb():
