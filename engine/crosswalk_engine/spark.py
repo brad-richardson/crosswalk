@@ -530,6 +530,21 @@ def _as_text(kind: DataType) -> DataType:
     return kind
 
 
+def _nullable(kind: DataType) -> DataType:
+    """``kind`` with every nested field, element and map value nullable. Spark 3.5 won't
+    cast text into a non-nullable nested integer (a cast from text can give null), so the
+    text comes back to this; only the nullability flags differ, not the values."""
+    if isinstance(kind, ArrayType):
+        return ArrayType(_nullable(kind.elementType), True)
+    if isinstance(kind, MapType):
+        return MapType(kind.keyType, _nullable(kind.valueType), True)
+    if isinstance(kind, StructType):
+        return StructType(
+            [StructField(f.name, _nullable(f.dataType), True, f.metadata) for f in kind]
+        )
+    return kind
+
+
 def _int_of(value):
     import pandas as pd
 
@@ -601,7 +616,7 @@ def _cast(frame: "DataFrame", columns: dict[str, DataType], text: bool) -> "Data
         return frame
     return frame.select(
         *(
-            F.col(c).cast(_as_text(columns[c]) if text else columns[c]).alias(c)
+            F.col(c).cast(_as_text(columns[c]) if text else _nullable(columns[c])).alias(c)
             if c in columns
             else F.col(c)
             for c in frame.columns
