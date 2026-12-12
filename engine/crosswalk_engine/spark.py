@@ -206,13 +206,16 @@ def _id_as_string(table: "DataFrame", alias: str):
     return column.cast("string")
 
 
+_INTEGER_BYTES = {"byte": 1, "short": 2, "integer": 4, "long": 8}
+
+
 def _ids_like_pairs(table: "DataFrame", name: str, scored: "DataFrame", column: str):
     """``table`` with its ``id`` of the type of ``scored[column]``, or a ValueError.
 
     The tiles find a network's lines by equal ids, so ``"42"`` never finds ``42``. Where the
     pairs' ids are strings, as ``find_nearby_pairs`` makes them, a network's ids of another
-    type are turned into strings the same way. Integer ids of another width are widened.
-    Anything else is refused.
+    type are turned into strings the same way. Narrower integer ids are widened; wider ones
+    are refused, since narrowing them could wrap or fail mid-job. Anything else is refused.
     """
     want, have = scored.schema[column].dataType, table.schema["id"].dataType
     if have == want:
@@ -221,7 +224,13 @@ def _ids_like_pairs(table: "DataFrame", name: str, scored: "DataFrame", column: 
         table = table.alias("_network")
         return table.withColumn("id", _id_as_string(table, "_network"))
     if isinstance(want, IntegralType) and isinstance(have, IntegralType):
-        return table.withColumn("id", F.col("id").cast(want))
+        if _INTEGER_BYTES[have.typeName()] < _INTEGER_BYTES[want.typeName()]:
+            return table.withColumn("id", F.col("id").cast(want))
+        raise ValueError(
+            f"{name}' id is {have.simpleString()}, wider than scored's {column} "
+            f"({want.simpleString()}): widen scored's ids instead (casting yours down could "
+            "change them)"
+        )
     raise ValueError(
         f"{name}' id is {have.simpleString()} but scored's {column} is {want.simpleString()}: "
         "give them the same type (find_nearby_pairs gives strings)"
@@ -288,8 +297,8 @@ def pick_links_by_tile(
             Sedona geometry). A row goes to every tile whose reach it touches and every
             tile whose pairs name it. Their ids must have the type of ``scored``'s ``id`` and
             ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
-            ids are made strings as it makes them; integers are widened; any other
-            difference is a ``ValueError``.
+            ids are made strings as it makes them; narrower integers are widened; any
+            other difference, wider integers included, is a ``ValueError``.
         road_junctions, segment_junctions: Optional junction points, as for
             ``pick_links``, instead of finding them among the lines.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.

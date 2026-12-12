@@ -149,7 +149,9 @@ links = pick_links(scored, min_probability=0.5)  # the chosen rows, with their g
 `oneway` and `base_oneway`: `"forward"` or `"backward"` where a line is one-way along the
 overlap, anything else where it runs both ways (a missing value too, pandas' `NA`
 included). Without an `oneway` column a road isn't known to run both ways, so it never links
-to two carriageways (rule 4). OSM's raw `yes` or `-1`
+to two carriageways (rule 4); with the column, a missing value means both ways, which lets
+rule 4 link a road to two carriageways. So fill in one-ways that the data only implies
+(motorways, roundabouts) before picking. OSM's raw `yes` or `-1`
 mean both ways here: convert them first. In Spark, give either table an `oneway` column and
 `find_nearby_pairs` carries it along (as `oneway` and `base_oneway`).
 Links that share a line form a group. `group` identifies the group: 16 hex digits of a
@@ -171,7 +173,9 @@ them apart even if two hashes collide. The rules, in plain words:
    (a road end that only touches another road in a junction). A pair given in several rows
    counts in its most likely row. Rows tied on probability are ordered by `start`, `end`,
    `base_start` and `base_end` (smallest first, missing last), then direction of travel, so
-   the choice doesn't depend on the rows' order, which Spark doesn't keep.
+   the choice doesn't depend on the rows' order, which Spark doesn't keep. Rows equal in
+   all of these give the same links, but which of them is kept, with its other columns
+   and its index, still follows the input order.
 2. An overlap that exists only because the two networks draw the same junction a few
    metres apart isn't a link.
 3. A street that has a road segment doesn't also get the sidewalk beside it.
@@ -211,8 +215,8 @@ Things to know:
   that hold none of the pairs' ids, which is what ids of another type look like:
   `find_nearby_pairs` casts ids to strings, so a network with integer ids never matches.
   `spark.pick_links_by_tile` checks the types before any work: where the scored ids are
-  strings it makes a network's ids strings the same way, it widens integers, and it refuses
-  any other difference.
+  strings it makes a network's ids strings the same way, it widens narrower integers, and
+  it refuses any other difference, wider integers included.
 - **Your columns come along.** Every input column, of any type, is copied to the output as
   it is, and the input's index is kept.
 
