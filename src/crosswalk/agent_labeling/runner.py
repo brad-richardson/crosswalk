@@ -122,10 +122,12 @@ def select_few_shot_examples(
             continue
         # Batches built before the holdout guard may carry holdout or reserved ground
         # truth; it never becomes a few-shot example (crosswalk.evaluation.holdout).
+        # Nor does a test-tile pair (crosswalk.evaluation.tile_split).
         if "dataset" in df.columns:
-            from ..evaluation.holdout import excluded_datasets
+            from ..evaluation.holdout import audit_excluded, excluded_datasets
 
             df = df[~df["dataset"].isin(excluded_datasets())]
+            df = df[~audit_excluded(df)]
 
         for _, row in df.iterrows():
             ref_id = str(row["ref_id"])

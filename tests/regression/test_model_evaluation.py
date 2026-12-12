@@ -12,8 +12,14 @@ import pytest
 from sklearn.metrics import f1_score
 
 from crosswalk.config import METRIC_AVERAGE, bundled_model_path, settings
+from crosswalk.evaluation import holdout
 from crosswalk.labeling.label_store import LabelStore
-from crosswalk.matching.ml import MLMatcher, model_holdout, segment_aware_split
+from crosswalk.matching.ml import (
+    MLMatcher,
+    model_holdout,
+    recorded_reserved_datasets,
+    segment_aware_split,
+)
 
 # Minimum acceptable F1 scores on the held-out test set. The production gate is
 # the important one; raw XGBoost classification remains visible for diagnosis.
@@ -64,7 +70,7 @@ def _gate_on_own_split(matcher: MLMatcher, labels_dir: Path) -> None:
 class TestModelEvaluation:
     """Test that model meets F1 score quality threshold on held-out test data."""
 
-    def test_f1_score_meets_threshold(self, trained_model_path, labels_dir):
+    def test_f1_score_meets_threshold(self, trained_model_path, labels_dir, monkeypatch):
         """Calibrated deployment predictions should achieve F1 >= 0.90.
 
         This test loads all labels, splits into train/test using segment-aware
@@ -94,19 +100,28 @@ class TestModelEvaluation:
             "osm_examples": bool(
                 (bundled_metadata.get("training_options") or {}).get("osm_examples", False)
             ),
-            # The shipped recipe: every label but the reserved datasets, any current
-            # holdout included (train() leaves it out by default; none since 2026-12-11).
+            # The shipped recipe: every label but the reserved datasets, the current
+            # holdout (the test tiles) included; train() leaves it out by default.
             "exclude_holdout": False,
         }
         reference = None
         ci_options = (matcher.training_metadata or {}).get("training_options") or {}
         if ci_options.get("exclude_holdout"):
-            # `crosswalk train` leaves the current holdout out by default (there is none
-            # since 2026-12-11), but the shipped recipe splits every label, holdout included. Gate CI's artifact on
+            # `crosswalk train` leaves the current holdout (the test tiles) out by default,
+            # but the shipped recipe splits every label, holdout included. Gate CI's artifact on
             # its own split, and compare the bundled model with the shipped recipe trained
             # here: a refit (whose metadata describes its 80% reporting model) or, for a
             # bundled model that isn't refit, that 80% model itself.
             _gate_on_own_split(matcher, labels_dir)
+        # From here, the shipped recipe and its frame use the reserved datasets the bundled
+        # model left out: models shipped before 2026-12-12 left Sapporo out, which has
+        # joined development since. CI's own artifact was gated above on its own record.
+        monkeypatch.setattr(
+            holdout,
+            "RESERVED_HOLDOUT_DATASETS",
+            recorded_reserved_datasets(bundled_metadata.get("training_options") or {}),
+        )
+        if ci_options.get("exclude_holdout"):
             if bundled_refit:
                 del matchers["ci-trained"]
                 reference = MLMatcher()

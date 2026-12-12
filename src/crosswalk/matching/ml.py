@@ -877,6 +877,55 @@ def _holdout_datasets(exclude_holdout: bool) -> frozenset[str]:
 
 #: ``training_options`` key: the current-holdout datasets a training run left out, by name.
 HOLDOUT_EXCLUDED_KEY = "holdout_datasets_excluded"
+#: ``training_options`` key: the reserved datasets a training run left out, by name (since
+#: 2026-12-12, when the set became empty).
+RESERVED_EXCLUDED_KEY = "reserved_datasets_excluded"
+#: ``training_options`` key: the definition of the tile split whose test tiles a training
+#: run left out (``crosswalk.evaluation.tile_split``), or ``None`` when it left none out.
+TEST_SPLIT_KEY = "test_split"
+
+
+def _training_test_split(exclude_holdout: bool) -> dict[str, Any] | None:
+    """The split definition a training run records: the current one when it leaves the test
+    tiles out."""
+    from ..evaluation.holdout import current_split_definition, excludes_test_tiles
+
+    if exclude_holdout and excludes_test_tiles("development", include_holdout=False):
+        return current_split_definition()
+    return None
+
+
+def _recorded_test_split(options: dict[str, Any]) -> dict[str, Any] | None:
+    """The tile split an artifact's training left out, checked against the code's.
+
+    ``None`` for an artifact that trained on every tile (a shipped model, or one trained
+    before 2026-12-12). Raises ``ValueError`` for a split this code doesn't know, whose test
+    tiles can't be rebuilt.
+    """
+    from ..evaluation.tile_split import TILE_SPLIT
+
+    recorded = options.get(TEST_SPLIT_KEY)
+    if not recorded:
+        return None
+    if recorded.get("version") != TILE_SPLIT.version:
+        raise ValueError(
+            f"This model left out the test tiles of split {recorded.get('version')!r}; this "
+            f"code defines {TILE_SPLIT.version!r}, so its training frame can't be rebuilt. "
+            "Retrain it."
+        )
+    return recorded
+
+
+def recorded_reserved_datasets(options: dict[str, Any]) -> frozenset[str]:
+    """The reserved datasets an artifact's training left out, from its ``training_options``.
+
+    Artifacts from before 2026-12-12 record none: every one of them left Sapporo out
+    (``V1_READ_RESERVED``), whose labels arrived on 2026-12-10.
+    """
+    from ..evaluation.holdout import V1_READ_RESERVED
+
+    names = options.get(RESERVED_EXCLUDED_KEY)
+    return frozenset(names) if names is not None else V1_READ_RESERVED
 
 
 def _recorded_holdout_exclusions(options: dict[str, Any]) -> frozenset[str]:
@@ -884,14 +933,15 @@ def _recorded_holdout_exclusions(options: dict[str, Any]) -> frozenset[str]:
 
     Uses the names recorded in ``training_options`` when present, so a later change to the
     current holdout doesn't change the frame a model's split is rebuilt on. Older artifacts
-    record only ``exclude_holdout``; for them it is today's current holdout.
+    record only ``exclude_holdout``; for them it is today's current holdout. Artifacts from
+    before 2026-12-12 record no reserved datasets: every one of them left Sapporo out
+    (``V1_READ_RESERVED``), whose labels arrived on 2026-12-10.
     """
-    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
-
+    reserved = recorded_reserved_datasets(options)
     recorded = options.get(HOLDOUT_EXCLUDED_KEY)
     if recorded is not None:
-        return frozenset(recorded) | RESERVED_HOLDOUT_DATASETS
-    return _holdout_datasets(bool(options.get("exclude_holdout")))
+        return frozenset(recorded) | reserved
+    return _holdout_datasets(bool(options.get("exclude_holdout"))) | reserved
 
 
 def unverified_split_hint(matcher: "MLMatcher") -> str:
@@ -1494,11 +1544,19 @@ class MLMatcher:
             if engine_physical:
                 from ..labeling.osm_physical import load_engine_osm_examples
 
-                osm_df = load_engine_osm_examples(labels_dir, exclude_countries=exclude_countries)
+                osm_df = load_engine_osm_examples(
+                    labels_dir,
+                    exclude_countries=exclude_countries,
+                    exclude_test_tiles=exclude_holdout,
+                )
             else:
                 from ..labeling.osm_drift import load_osm_drift_examples
 
-                osm_df = load_osm_drift_examples(labels_dir, exclude_countries=exclude_countries)
+                osm_df = load_osm_drift_examples(
+                    labels_dir,
+                    exclude_countries=exclude_countries,
+                    exclude_test_tiles=exclude_holdout,
+                )
             # No _validate_training_pairs: its Hausdorff cut catches stale geometry
             # lookups, and here a short way beside a very long segment is legitimate.
             osm_df = _canonicalize_training_frame(osm_df, source="OSM-drift")
@@ -1741,6 +1799,10 @@ class MLMatcher:
                 HOLDOUT_EXCLUDED_KEY: sorted(_holdout_datasets(True) - _holdout_datasets(False))
                 if exclude_holdout
                 else [],
+                # The tile split whose test tiles this run left out (2026-12-12), so
+                # model_holdout rebuilds the same frame and refuses another split's.
+                RESERVED_EXCLUDED_KEY: sorted(_holdout_datasets(False)),
+                TEST_SPLIT_KEY: _training_test_split(exclude_holdout),
                 **({"engine_physical": True} if engine_physical else {}),
             },
             "model_params": _json_safe(params),
@@ -2839,10 +2901,14 @@ class ModelHoldout(NamedTuple):
     # Requested datasets that train() excluded entirely; all their rows are
     # out-of-sample and are included in test_df.
     excluded_datasets: tuple[str, ...] = ()
-    # Test rows from current-holdout datasets left out of test_df (without
-    # include_holdout), and their datasets: counts and names only.
+    # Test rows from current-holdout datasets or test tiles left out of test_df
+    # (without include_holdout), and their datasets: counts and names only.
     holdout_rows_dropped: int = 0
     holdout_datasets_dropped: tuple[str, ...] = ()
+    # Test-tile rows in test_df (only with include_holdout; for a model that trained
+    # without the test tiles, all of them, out of sample). test_df marks them in
+    # ``test_tile``.
+    test_tile_rows: int = 0
 
 
 def model_holdout(
@@ -2870,6 +2936,12 @@ def model_holdout(
     dataset never. The split itself is rebuilt with the holdout if the model trained
     on it (a shipped model); its test rows are dropped from ``test_df`` unless
     ``include_holdout`` (counted in ``holdout_rows_dropped``).
+
+    The test tiles (``crosswalk.evaluation.tile_split``) work the same way, row by row: the
+    frame is rebuilt without them when the artifact records that its training left them out
+    (``training_options["test_split"]``), and with them otherwise. Test-tile rows never stay
+    in ``test_df`` without ``include_holdout``. With it, a model that trained without them
+    is also scored on every test-tile row (``test_tile_rows``; ``test_df["test_tile"]``).
     """
     from ..labeling.label_store import LabelStore
 
@@ -2902,7 +2974,10 @@ def model_holdout(
 
     # The split must be rebuilt on the frame the model split, so the holdout is loaded
     # when the model trained on it; the reserved datasets never are.
-    labels = _prepare(
+    from ..evaluation.tile_split import TILE_SPLIT, pairs_in_test_tiles
+
+    recorded_split = _recorded_test_split(options)
+    all_tiles = _prepare(
         LabelStore.load_all(
             Path(labels_dir),
             skip_errors=False,
@@ -2910,6 +2985,16 @@ def model_holdout(
             include_holdout=True,
         )
     )
+    in_test_tiles = pairs_in_test_tiles(all_tiles, labels_dir, TILE_SPLIT)
+    if recorded_split is not None:
+        from ..evaluation.holdout import drop_unscored_test_pairs
+
+        labels = all_tiles[~in_test_tiles].reset_index(drop=True)
+        # Test-tile pairs an audit picked by model or rule are never scored.
+        test_tile_labels = drop_unscored_test_pairs(all_tiles[in_test_tiles]).copy()
+    else:
+        labels = all_tiles
+        test_tile_labels = all_tiles.iloc[0:0]
     requested_excluded = sorted(set(datasets or []) & set(excluded))
     excluded_labels = (
         _prepare(
@@ -2923,9 +3008,16 @@ def model_holdout(
         if requested_excluded
         else labels.iloc[0:0]
     )
+    excluded_labels = excluded_labels.assign(
+        test_tile=pairs_in_test_tiles(excluded_labels, labels_dir, TILE_SPLIT)
+    )
 
     if datasets:
-        available = set(labels["dataset"].unique()) | set(excluded_labels["dataset"].unique())
+        available = (
+            set(labels["dataset"].unique())
+            | set(excluded_labels["dataset"].unique())
+            | set(test_tile_labels["dataset"].unique())
+        )
         missing = sorted(set(datasets) - available)
         if missing:
             raise ValueError(f"No valid labels for requested datasets: {missing}")
@@ -2956,6 +3048,10 @@ def model_holdout(
         verified = actual == expected
 
     test_df = labels.iloc[test_idx].copy()
+    test_df["test_tile"] = pairs_in_test_tiles(test_df, labels_dir, TILE_SPLIT)
+    if include_holdout and len(test_tile_labels):
+        # The model never saw them: every test-tile row is out of sample.
+        test_df = pd.concat([test_df, test_tile_labels.assign(test_tile=True)])
     if datasets:
         test_df = test_df[test_df["dataset"].isin(datasets)]
         if requested_excluded:
@@ -2969,7 +3065,7 @@ def model_holdout(
     if not include_holdout:
         from ..evaluation.holdout import HOLDOUT_DATASETS
 
-        held = test_df["dataset"].isin(HOLDOUT_DATASETS)
+        held = test_df["dataset"].isin(HOLDOUT_DATASETS) | test_df["test_tile"].astype(bool)
         n_dropped = int(held.sum())
         dropped = tuple(sorted(set(test_df.loc[held, "dataset"])))
         test_df = test_df[~held].copy()
@@ -2985,4 +3081,5 @@ def model_holdout(
         excluded_datasets=tuple(requested_excluded),
         holdout_rows_dropped=n_dropped,
         holdout_datasets_dropped=dropped,
+        test_tile_rows=int(test_df["test_tile"].astype(bool).sum()),
     )

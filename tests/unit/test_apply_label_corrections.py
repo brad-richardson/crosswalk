@@ -133,7 +133,7 @@ def test_rolls_back_a_dataset_when_a_check_fails(tmp_path, monkeypatch):
     assert not path.with_suffix(".csv.bak").exists()
 
 
-def test_refuses_a_holdout_dataset(tmp_path, monkeypatch):
+def test_refuses_a_holdout_dataset(tmp_path, monkeypatch, v1_holdout_current):
     _labels(tmp_path)
     ledger = _ledger(
         tmp_path,
