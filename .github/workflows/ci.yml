@@ -79,19 +79,18 @@ jobs:
     #
     # ARCH MATRIX. x86_64 is the leg to act on; arm64 is a divergence detector.
     #
-    # Why both, when nothing here ships a compiled artifact: the numeric gates
-    # only ever run on CI. tests/regression/test_loo_cv.py and
-    # test_training.py are `skipif GITHUB_ACTIONS != "true"`, and the `test` job
-    # trains its own model to evaluate them. So the runner architecture IS the
-    # sole environment those floors are measured in, and `other` currently clears
-    # its floor by +0.0011 (0.8891 vs 0.88). XGBoost `hist` chooses split points
-    # from histogram bins; SIMD width, FMA contraction and libm differences
-    # across x86/aarch64 can move macro-F1 by more than that margin.
+    # Why both, when nothing here ships a compiled artifact: the model-quality
+    # floors run only on CI. tests/regression/test_training.py is `skipif
+    # GITHUB_ACTIONS != "true"`. In the `test` job it trains the lab's matcher
+    # model with the shipped recipe (MLMatcher, with the OSM examples) from
+    # labels/, and requires MIN_TEST_ACCURACY and MIN_CV_F1_MEAN of 0.88. So the
+    # runner is the only place those floors are measured. XGBoost `hist` picks
+    # split points from histogram bins, and SIMD width, FMA contraction and libm
+    # differ between x86 and aarch64, so the two can land on either side of a
+    # floor.
     #
-    # Running ARM-only would silently re-baseline the only place cross-dataset
-    # generalization is checked. Running x86-only leaves aarch64 wheel and
-    # numeric behaviour untested for anyone installing the published wheel there.
-    # So: both, x86 authoritative.
+    # Running ARM-only would silently re-baseline the floors. Running x86-only
+    # leaves the published wheel untested on aarch64. So: both, x86 authoritative.
     #
     # `fail-fast: false` is deliberate -- when they diverge you want to see WHICH
     # arch diverged, not have the first failure cancel the other. There is no
@@ -149,6 +148,64 @@ jobs:
           path: ~/.ivy2
           key: ivy2-${{ matrix.runner }}-sedona-1.9.0-spark-3.5
 
+  engine-compat:
+    # The engine's tests on the stack that OvertureMaps/matchers and the platform
+    # run, which the jobs above don't: Python 3.11, numpy 1.x, pandas 2.3, Spark
+    # 3.5 and Sedona 1.9.1 (matchers' locked versions). Only the engine and these
+    # pins are installed, not crosswalk, and the tests run from a copy of
+    # engine/ and tests/engine/, so this also checks that they need nothing else.
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.11"
+      # Sedona 1.9.1's jars for Spark 3.5 (tests/engine/helpers.py reads this).
+      CROSSWALK_SEDONA_PACKAGES: "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Set up Python 3.11
+        run: uv python install 3.11
+      - name: Copy the engine and its tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine-copy/tests"
+          cp -r engine "$RUNNER_TEMP/engine-copy/engine"
+          cp -r tests/engine "$RUNNER_TEMP/engine-copy/tests/engine"
+      - name: Install the engine on matchers' pins
+        working-directory: ${{ runner.temp }}/engine-copy
+        # Matchers installs xgboost-cpu 3.2.0. The engine depends on `xgboost`,
+        # and xgboost 3.2.0 is the same code with GPU support built in.
+        run: |
+          uv venv --python 3.11 .venv
+          uv pip install --python .venv/bin/python ./engine \
+            "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0" \
+            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "xgboost==3.2.0" pytest
+      - name: Restore Sedona/Ivy jar cache
+        id: ivy-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.ivy2
+          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-3.5
+      - name: Run the engine tests
+        working-directory: ${{ runner.temp }}/engine-copy
+        run: .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
+      - name: Run the engine's Spark tests
+        working-directory: ${{ runner.temp }}/engine-copy
+        # One process, so a single Spark session serves each module, as in `spark`.
+        run: .venv/bin/python -m pytest tests/engine -m spark -p no:cacheprovider -v
+      - name: Save Sedona/Ivy jar cache
+        # Saved only after a green run, as in the `spark` job (#363).
+        if: success() && steps.ivy-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.ivy2
+          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-3.5
+
   publish:
     # PyPI Trusted Publishing (OIDC): the PyPI project `crosswalk-py` trusts this
     # repo's ci.yml workflow — no API token stored anywhere. Releases are cut by
@@ -161,9 +218,10 @@ jobs:
     # tagged release even though arm64 is informational for PRs. That is
     # deliberate and is the one place the arm leg is not merely advisory: the
     # wheel ships matcher_model_combined.joblib and the Spark booster, so if the
-    # two architectures disagree about whether that model clears its LOO floors,
-    # the right move is to stop and look rather than publish. Split arm64 into a
-    # standalone job if you ever want releases to ignore it.
+    # two architectures disagree about whether the shipped training recipe
+    # clears test_training.py's floors, the right move is to stop and look
+    # rather than publish. Split arm64 into a standalone job if you ever want
+    # releases to ignore it.
     needs: [lint, test]
     runs-on: ubuntu-latest
     env:
