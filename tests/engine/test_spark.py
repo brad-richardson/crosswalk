@@ -222,6 +222,27 @@ def test_a_repeated_id_is_refused(sedona, table):
     assert len(unchecked.collect()) == 1
 
 
+@pytest.mark.parametrize("side", ["roads", "segments"])
+def test_a_nan_id_is_missing_not_the_string_nan(sedona, model_files, side):
+    """From the stack review: a float NaN id was cast to "NaN", which passed as a real id."""
+    near = "LINESTRING (25 70.00001, 25.003 70.00001)", "LINESTRING (25 70, 25.003 70)"
+    numbered = sedona.createDataFrame(
+        [(1.0, near[side == "segments"]), (float("nan"), near[side == "segments"])],
+        "id double, wkt string",
+    ).selectExpr("id", "ST_GeomFromWKT(wkt) AS geometry")
+    other = create_roads(sedona, [("other", near[side == "roads"], *[None] * 4)])
+    roads, segments = (numbered, other) if side == "roads" else (other, numbered)
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    column = "id" if side == "roads" else "base_id"
+    assert {row[column] for row in pairs.collect()} == {None, "1.0"}
+    scored = spark_functions.score_nearby_pairs(
+        pairs, *model_files, pass_through=["geometry", "base_geometry"]
+    )
+    picked = spark_functions.pick_links_by_tile(scored, 0.0, keep_dropped=True).collect()
+    reasons = {row[column]: row["drop_reason"] for row in picked}
+    assert reasons[None] == "unusable" and reasons["1.0"] is None
+
+
 def test_unique_ids_add_no_rows(sedona):
     road = ("road", "LINESTRING (25 70.00001, 25.003 70.00001)", *[None] * 4)
     segment = ("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)
