@@ -134,9 +134,16 @@ crosswalk data fetch all xx_example_sidewalks
 ## 5) Run stitch pipeline
 
 ```bash
-crosswalk stitch \
-  data/raw/xx_example_sidewalks_overture_segments_*.parquet \
-  data/raw/xx_example_sidewalks_target_*.parquet \
+crosswalk stitch xx_example_sidewalks -o data/output/xx_example_sidewalks_bridge.parquet
+```
+
+`stitch` takes the dataset name and finds the files that steps 3 and 4 fetched into
+`data/raw/`. To name the files yourself, pass both with `-r` and `-t`:
+
+```bash
+crosswalk stitch xx_example_sidewalks \
+  -r data/raw/<reference file>.parquet \
+  -t data/raw/<target file>.parquet \
   -o data/output/xx_example_sidewalks_bridge.parquet
 ```
 

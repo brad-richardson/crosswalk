@@ -1,4 +1,4 @@
-"""Experimental pairwise physical-road features.
+"""The lab's copy of the four pairwise physical-road features.
 
 These features compare only attributes that both providers actually expose.
 Missing target domains stay NaN; in particular, an empty flag list from a
@@ -6,21 +6,21 @@ tunnel-only source is not evidence that the source surveyed bridges. Vertical
 comparison deliberately uses ground/non-ground fractions and sign rather than
 exact numeric levels, whose scale and semantics vary across providers.
 
-EXPERIMENT-ONLY: these features are deliberately excluded from the production ML
-contract (``config.FEATURE_COLUMNS``); see the go/no-go criteria in
-``research/physical_feature_experiment_2026-07-15.md``. The disjointness is
-enforced by ``tests/unit/test_physical_features.py``.
+The engine model reads the same four features since 2026-12-10. It computes them
+with ``crosswalk_engine.physical``, not with this module; a parity test
+(``tests/engine/test_physical.py``) keeps the two equal. The lab's 83-feature
+model doesn't use them: they stay out of ``config.FEATURE_COLUMNS``, which
+``tests/unit/test_physical_features.py`` enforces.
 
-Graduation skew — the ablation numbers do NOT validate production wiring. The
-ablation harness (``scripts/physical_feature_experiment.py``) trains on
-``[*FEATURE_COLUMNS, *physical_features]`` through its own alignment-fraction
-sourcing and its own per-dataset ``target_flag_domains`` derivation. Production
-inference would instead route through ``features/compute.py``'s worker path and
-``crosswalk backfill``, where the linear-referenced physical-rule dicts these
-features consume are not present in ``worker_data`` today. Graduating any of
-these features therefore requires re-deriving the reported metrics through that
-shared compute path (per the backfill-parity rule), not reusing the standalone
-ablation JSON.
+This module is used by research and experiment code only:
+``research/physical_osm_2026-12/common.py``,
+``scripts/physical_feature_experiment.py`` (the July 2026 ablation, see
+``research/physical_feature_experiment_2026-07-15.md``) and
+``scripts/build_physical_stitch_wave.py``. The lab's own pipeline
+(``features/compute.py`` and ``crosswalk backfill``) doesn't compute these
+features: the physical-rule inputs aren't in its ``worker_data``. Adding them to
+the 83-feature model would mean re-deriving the ablation's numbers through that
+path, not reusing the ablation harness's own output.
 """
 
 from __future__ import annotations

@@ -20,7 +20,10 @@ class TestTrainingRegression:
     """Regression tests for ML model training."""
 
     def test_training_meets_quality_thresholds(self, labels_dir, tmp_path):
-        """Model trained on Boston data should meet accuracy and F1 thresholds.
+        """The 83-feature model trained on all development labels meets both thresholds.
+
+        It is the lab's model (``crosswalk train``), not the engine model, and the numbers are
+        on its seed-42 segment-grouped split, not across regions.
 
         Trains the model once and verifies both metrics to avoid redundant
         expensive training operations.

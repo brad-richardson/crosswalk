@@ -27,15 +27,18 @@ A published bridge table is **ID-only** (it carries no geometry). Columns, from
 | `gers_id` | string | Overture GERS segment id (the join key into the open map) |
 | `confidence` | float64 | Calibrated P(match) — pick your own precision/recall cutoff |
 | `match_type` | string | `1:1`, `1:N`, `N:1`, `M:N` |
-| `match_method` | string | `rule`, `xgboost`, `gnn` |
-| `match_decision` | string | `match`, `review`, or `no_match` |
-| `matched_at` | timestamp | Provenance |
-| `pipeline_version` | string | Provenance |
+| `match_method` | string | Always `xgboost` (the schema allows others; rule matching was removed) |
+| `match_decision` | string | `match` or `review`; `no_match` pairs are never written |
+| `matched_at` | timestamp | When the bridge was built |
+| `pipeline_version` | string | Always `0.1.0` today: no caller sets it. For provenance, use the release's `manifest.json` ([PUBLISHING.md](../PUBLISHING.md)) |
 | `gers_start_frac`, `gers_end_frac` | float64 | Where the match starts/ends **along the GERS segment** (0–1) |
 | `local_start_frac`, `local_end_frac` | float64 | Where the match starts/ends **along the local segment** (0–1) |
 
-Filter to `match_decision = 'match'` for the headline join; `review` rows are
-lower-confidence and shipped for completeness.
+Filter to `match_decision = 'match'` for the headline join. A row is `review` when
+its group's average confidence is under 0.5, or when the grouping step flagged the
+pair for review (a parallel stub beside a sibling, say), whatever its own
+confidence. The reason is in the stitch run's `*_groups.json` sidecar, not in the
+bridge.
 
 ## The join, in one query
 
