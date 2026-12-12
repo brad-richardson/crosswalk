@@ -67,8 +67,9 @@ correct, both easy to get wrong:
 > also measured in metres, while `ST_LineSubstring` on longitude and latitude
 > measures in degrees, so on a line that turns the clip points can shift a little.
 >
-> The bridge tables on this page were built on release 2026-01-21.0 with the
-> matcher of that time, before the December 2026 precision rules that the
+> The bridge tables on this page were built on 2026-07-05 against Overture release
+> 2026-01-21.0, at feature version 2026-07-04.2 (the Missoula bridge's
+> `manifest.json`). That is before the December 2026 precision rules that the
 > [README](../../README.md) describes. A table's `manifest.json` says what built it.
 
 ```sql

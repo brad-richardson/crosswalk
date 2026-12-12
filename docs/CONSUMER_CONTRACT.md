@@ -38,8 +38,8 @@ names, and the lab's with a different model:
 | Your road's id | `id` | `local_id` | `target_id` |
 | Overture segment id | `base_id` | `gers_id` | `ref_id` |
 | Score | `probability` | `confidence` | `confidence` (= `probability`) |
-| Overlap on your road | `start`, `end` | `local_start_frac`, `local_end_frac` | none |
-| Overlap on the segment | `base_start`, `base_end` | `gers_start_frac`, `gers_end_frac` | none |
+| Overlap on your road | `start`, `end` | `local_start_frac`, `local_end_frac` | only in `groups.json` |
+| Overlap on the segment | `base_start`, `base_end` | `gers_start_frac`, `gers_end_frac` | only in `groups.json` |
 | Direction | `is_reversed` | none | none |
 | Group | `group`, `component` | in the `*_groups.json` sidecar | in `groups.json` |
 | Versions | `engine_version`, `model_version`, `feature_version` on every row | the release's `manifest.json` | none |
@@ -87,10 +87,20 @@ cases to leave unlinked for which use.
 ## 0.5 is the operating point
 
 `pick_links` defaults to `min_probability=0.5`. Every published number for the engine model was
-measured there: the v1.0 test-set read, the stitch gate and the scale rehearsal's counts. The best
-per-city thresholds range from 0.05 to 0.92 (the 2026-12-06 ablation, [roadmap](ROADMAP.md)),
-so another floor may suit your area, but nothing published says how links behave at it. Set it
-from your own labels if you change it.
+measured at 0.5, but on two scales:
+
+- **Calibrated `probability` at 0.5,** what `pick_links` uses: the v1.0 test-set read, the stitch
+  gate and the scale rehearsal's counts.
+- **The raw score at 0.5:** the cross-region (LORO) numbers and the OSM readouts. The model card
+  gives its holdout F1 both ways.
+
+On the model the v1.0 read used, calibrated 0.5 sits close to raw 0.5
+([`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md), section 3).
+
+The best per-city thresholds ranged from 0.05 to 0.92 in the 2026-12-06 ablation
+([roadmap](ROADMAP.md)), which ran before the 38-feature model. So another floor may suit your
+area, but nothing published says how links behave at it. Set it from your own labels if you
+change it.
 
 Lowering the floor won't recover short overlaps at junctions, split points and road ends. The
 model was trained to score them low ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decisions 2

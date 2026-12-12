@@ -176,9 +176,10 @@ Things to know:
 - **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
   conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
   tunnels and levels").
-- **The floor is your policy.** The default, 0.5, is where every published number for the
-  engine model was measured. The 83-feature model's probabilities aren't on the same scale,
-  so its thresholds don't carry over. To use another floor, set it from your own labels.
+- **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
+  v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
+  numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
+  scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,
