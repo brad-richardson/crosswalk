@@ -216,7 +216,7 @@ found.
 `pick_links(..., keep_dropped=True)` returns every input row, in input order, with
 `drop_reason`: missing for a link, otherwise one of `links.DROP_REASONS`, in the order the
 rules apply: `unusable` (a line missing or unreadable, a segment that isn't a road, or an id
-not in its network), `no_probability`, `physical_conflict` (stacked ways, rule 0), `below_floor`, `repeated_pair` (another row of the
+missing or not in its network), `no_probability`, `physical_conflict` (stacked ways, rule 0), `below_floor`, `repeated_pair` (another row of the
 same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3), `conflict`
 (another link won this stretch of the road, rules 4 and 5) and `short_piece` (rule 6). The
 carriageway exception of rule 4 only ever lets a second link stand, so a candidate on the

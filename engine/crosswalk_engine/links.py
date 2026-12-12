@@ -128,8 +128,8 @@ NOT_A_STREET = FOOT_BIKE_CLASSES | {"service", "track"}  # these don't make a ju
 
 # Why a row isn't a link (``keep_dropped``), in the order the rules are applied.
 DROP_REASONS = {
-    "unusable": "a line is missing or unreadable, the segment isn't a road, or an id isn't in "
-    "its network",
+    "unusable": "a line is missing or unreadable, the segment isn't a road, or an id is "
+    "missing or isn't in its network",
     "no_probability": "the pair has no probability (it couldn't be scored)",
     "physical_conflict": "the two are stacked ways: bridge, tunnel or level disagree over "
     "most of the overlap (rule 0)",
@@ -272,8 +272,10 @@ def pick_links(
     road_network = Network(sides[0][0], road_lines, sides[0][2], junctions[0])
     segment_network = Network(sides[1][0], segment_lines, sides[1][2], junctions[1])
     usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
-    usable &= pairs["id"].isin(road_network.ids).to_numpy()
-    usable &= pairs["base_id"].isin(segment_network.ids).to_numpy()
+    # A missing id (None or NaN) names no line. Drop it here: pandas 2's isin matches None
+    # to None, and NaN never equals itself in the networks' lookup.
+    for column, network in (("id", road_network), ("base_id", segment_network)):
+        usable &= pairs[column].notna().to_numpy() & pairs[column].isin(network.ids).to_numpy()
     picked = pick_links_in_metres(
         pairs[usable],
         road_network,
@@ -358,6 +360,7 @@ def _is_other_subtype(subtypes: pd.Series) -> np.ndarray:
 
 def _check_ids_found(pair_ids: pd.Series, ids: pd.Series, name: str) -> None:
     """Refuse a network that has none of the pairs' ids, such as ints for strings."""
+    pair_ids = pair_ids[pair_ids.notna()]  # a missing id matches nothing, not even None
     if len(pair_ids) == 0 or pair_ids.isin(ids).any():
         return
     types = sorted({type(i).__name__ for i in pair_ids} | {type(i).__name__ for i in ids})
@@ -411,6 +414,9 @@ def pick_links_in_metres(
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
         every row, with ``drop_reason`` too.
 
+    A pair whose ``id`` or ``base_id`` is missing (None or NaN) is never chosen
+    (``unusable``), even if a network holds a missing id.
+
     Raises:
         ValueError: If a column is missing or already taken by the output, or a pair that
             could be chosen has an id that isn't in its network.
@@ -426,6 +432,9 @@ def pick_links_in_metres(
     with np.errstate(invalid="ignore"):
         reasons[probability < min_probability] = "below_floor"
     reasons[np.isnan(probability)] = "no_probability"
+    no_id = (pairs["id"].isna() | pairs["base_id"].isna()).to_numpy()
+    reasons[no_id] = "unusable"
+    probability = np.where(no_id, np.nan, probability)  # never a candidate
     if not allow_physical_conflict:
         # Rule 0: stacked ways are never links, and never a pair's best row either.
         stacked = _physical_conflicts(pairs) & ~np.isnan(probability)
