@@ -326,8 +326,11 @@ the features, the feature version and the XGBoost version. `crosswalk.spark`'s
 
 ## Copying it elsewhere
 
-Copy `crosswalk_engine/` (it holds the model, in `_model/`) and the two files in
-`examples/`.
+Copy `crosswalk_engine/` (it holds the model, in `_model/`), the two files in `examples/`,
+the engine's tests (`tests/engine/`, below), the parity script
+`research/scale_rehearsal_2026-12/check_parity.py` (`docs/RUNBOOK.md`, section 6) and the
+repository's MIT `LICENSE`. The script checks a deployed copy against the examples, on the
+driver and in a Spark task, and needs only the engine and its dependencies.
 
 The examples are 260 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,

@@ -29,17 +29,25 @@ once.
 
 ## 2. Install
 
-The engine is one folder, `engine/crosswalk_engine/`, with its model in `_model/`. It isn't on
-PyPI. Install it with `pip install "./engine[spark]"` from a checkout, build a wheel, or ship
-the folder as a zip ([`RUNBOOK.md`](RUNBOOK.md), section 2). To copy it into another
-repository, take the folder, `engine/examples/` and the parity script (section 5 below)
-([engine README, "Copying it elsewhere"](../engine/README.md#copying-it-elsewhere)), and keep
-the repository's MIT [`LICENSE`](../LICENSE) with them.
+The engine is one folder, `engine/crosswalk_engine/`, with its model in `_model/`. It isn't
+published on its own: the `crosswalk-py` wheel on PyPI includes it, with all of crosswalk.
+Install it with `pip install "./engine[spark]"` from a checkout, build a wheel, or ship the
+folder as a zip ([`RUNBOOK.md`](RUNBOOK.md), section 2). To copy it into another repository,
+take the folder, `engine/examples/`, the engine's tests `tests/engine/`, the parity script
+(section 5 below) and the repository's MIT [`LICENSE`](../LICENSE)
+([engine README, "Copying it elsewhere"](../engine/README.md#copying-it-elsewhere)).
+
+**Pin your Spark stack.** Unpinned, `pip install "./engine[spark]"` takes the newest pyspark
+(4.1) and Sedona (1.9.1) the extra allows. That works for Spark 4.1. For the platform's
+Spark 3.5, pin the cluster's pyspark, its Sedona (`apache-sedona==1.7.2` today) and
+`pyarrow<26`. pyspark 3.5's `sql` extra, which the engine's `spark` extra uses, keeps numpy
+below 2, but pip still picks pyarrow 26, which needs numpy 2; the Spark functions then fail
+with "PyArrow >= 4.0.0 must be installed".
 
 | Stack | Versions | Where |
 |---|---|---|
-| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2. The scale rehearsal ran on it. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
-| `OvertureMaps/matchers`' locked versions | Python 3.11, numpy 1.26, pandas 2.3, Spark 3.5, Sedona 1.9.1, XGBoost 3.2.0 (matchers locks `xgboost-cpu` 3.2.0). CI's `engine-compat (spark 3.5)` | [engine README, "Install and versions"](../engine/README.md#install-and-versions) |
+| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2, pyarrow below 26. The scale rehearsal ran on it. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `tests/engine/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
+| `OvertureMaps/matchers`' locked versions, plus the engine's other dependencies | Python 3.11, numpy 1.26, pandas 2.3, pyarrow 25, Spark 3.5, Sedona 1.9.1, XGBoost 3.2.0. CI's `engine-compat (spark 3.5)`. Not yet a working matchers install: see section 9, "Not yet packaged for matchers" | [engine README, "Install and versions"](../engine/README.md#install-and-versions) |
 | Spark 4.1 (AWS Glue 6.0's versions) | Python 3.13, numpy 2.3, Spark 4.1.1, Sedona 1.9.1's `4.1_2.13` jars, XGBoost 3.4.1. CI's `engine-compat (spark 4.1)` | same |
 
 Spark 4.2 and later aren't tested: Sedona has no jars for them yet. The model loads with
@@ -85,13 +93,18 @@ alone. Shipping a new model needs the repo owner's approval.
 
 ## 8. CI gates
 
+No check is required to merge into `main` (its ruleset only blocks deletion and force
+pushes), so these gates are advisory unless a branch rule requires them. A copied engine
+takes three of them along: `engine-compat`, the coverage floor and the parity check.
+
 | Gate | What fails it | Where |
 |---|---|---|
-| `test` | Any failing test in `tests/` on Python 3.14, the canary cases (`tests/critical/`) included. Runs on x86_64, which counts, and arm64, which shows divergence | `.github/workflows/ci.yml` |
+| `lint` | `ruff format --check` or `ruff check` on the whole repository | `.github/workflows/ci.yml` |
+| `test` | Any failing test in `tests/` on Python 3.14, the canary cases (`tests/critical/`) included. Runs on x86_64, which counts, and arm64, which shows divergence | same |
 | `spark` | The Spark and Sedona tests on Python 3.11 and Spark 3.5, on the same two machines | same |
 | `engine-compat (spark 3.5)`, `engine-compat (spark 4.1)` | The engine's tests, run from a copy of `engine/` and `tests/engine/` with only the engine installed, on the stacks in section 2 | same |
 | Coverage | Branch coverage of the engine under 90%, Spark workers included (in `engine-compat`) | same; engine README, "Install and versions" |
-| `accuracy-floor` | Cross-region (LORO) wrong matches above 197, or F1 below 0.8741, or a stale baseline | `.github/workflows/accuracy-floor.yml`; [`RETRAINING.md`](RETRAINING.md), section 2 |
+| `accuracy-floor` | Cross-region (LORO) wrong matches above 197, or F1 below the baseline's 0.88008 − 0.006 (about 0.8741), or a stale baseline | `.github/workflows/accuracy-floor.yml`; [`RETRAINING.md`](RETRAINING.md), section 2 |
 
 ## 9. Known limits
 
@@ -120,3 +133,14 @@ alone. Shipping a new model needs the repo owner's approval.
 - **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
   GraphFrames on Sedona 1.9; the scale rehearsal ran the older loop.
   [`RUNBOOK.md`](RUNBOOK.md), section 3.
+- **Not yet packaged for matchers.** Copying the engine into `OvertureMaps/matchers` as it is
+  doesn't work yet. The restructure that fixes it is the next step, in a separate PR:
+  - matchers finds packages only under `packages/`, each with its own `pyproject.toml`,
+    `tests/` and lock, and the engine's tests live outside `engine/`;
+  - the engine requires `xgboost`, while matchers locks `xgboost-cpu`, a separate
+    distribution of the same module;
+  - numba, jellyfish, pyproj and graphframes-py aren't in matchers' lock;
+  - the engine and its tests break some of matchers' ruff rules.
+
+  Crosswalk adds no per-file copyright lines; ported files take matchers' standard header.
+  [`ROADMAP.md`](ROADMAP.md), "Transfer-ready gate", item 5.
