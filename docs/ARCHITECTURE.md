@@ -70,9 +70,9 @@ The lab computes the 34 pair-local features with the engine's own functions
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
-and manifest out of the wheel and offers `apply_calibration` and `check_feature_columns`, for
-a job that computes the features itself. With it, calibration is the caller's choice. Prefer
-the engine.
+and manifest out of the wheel and offers `check_feature_columns`, for a job that computes the
+features itself. Such a job calibrates with `MatchModel.calibrate`, or the same `np.interp`
+over the manifest's `calibration` knots. Prefer the engine.
 
 ## The two models
 
