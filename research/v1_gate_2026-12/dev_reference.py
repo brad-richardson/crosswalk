@@ -149,8 +149,6 @@ def _sha256(path: Path) -> str:
 def build_twin(out: Path, seed: int = TWIN_SEED):
     """Train the twin through the shipping code path; write ``model.json`` and
     ``manifest.json`` (as ``export-spark-model`` would) under ``out``. Returns the matcher."""
-    from crosswalk_engine.model import MODEL_DIGEST_KEY, model_digest
-
     from crosswalk.evaluation.holdout import v1_read_holdout
     from crosswalk.matching.ml import MLMatcher
     from crosswalk.model_export import build_spark_model_manifest
@@ -178,7 +176,6 @@ def build_twin(out: Path, seed: int = TWIN_SEED):
     assert matcher.feature_names == feature_names()
     matcher.model.get_booster().save_model(str(out / "model.json"))
     manifest = build_spark_model_manifest(matcher)
-    manifest[MODEL_DIGEST_KEY] = model_digest((out / "model.json").read_bytes())
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     return matcher
 

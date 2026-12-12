@@ -138,6 +138,9 @@ def test_model_card_metrics_block_is_regenerated(labels_dir, tmp_path):
     matcher.train(labels_dir=str(labels_dir), refit_full=True, **FAST_XGB)
     manifest = build_spark_model_manifest(matcher)
     assert manifest["metrics"] == matcher.training_metadata["holdout_metrics"]
+    # The builder binds the booster, so no exporter can leave the digest out.
+    booster_json = bytes(matcher.model.get_booster().save_raw("json"))
+    assert manifest["model_sha256"] == model_digest(booster_json)
     json.dumps(manifest, allow_nan=False)  # strict JSON
 
     card = tmp_path / "card.md"
