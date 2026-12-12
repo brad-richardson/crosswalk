@@ -500,10 +500,11 @@ def _with_classes(
 
 
 def _exact_integers(values: "pd.Series") -> "pd.Series":
-    """Integers sent as text back as Python ints (None where missing), exactly."""
+    """Integers sent as text back as Python ints (None where missing), exactly. pandas
+    reads a missing text as None, NaN or NA, depending on its version."""
     import pandas as pd
 
-    ints = [None if v is None or v is pd.NA else int(v) for v in values.to_numpy(dtype=object)]
+    ints = [None if pd.isna(v) else int(v) for v in values.to_numpy(dtype=object)]
     return pd.Series(ints, index=values.index, dtype=object)
 
 
