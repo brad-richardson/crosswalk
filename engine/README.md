@@ -270,17 +270,30 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   candidate segments, widened by `halo_m` (250 m by default). It gets every pair of every
   road that touches the reach, and every network line and junction in it, so it sees its
   roads' neighbours, their candidates and junctions, even at the far end of a road that
-  runs well into the next tile. It keeps the rows of the roads it owns, so each input row
-  comes out once.
+  runs well into the next tile. Without a `segments` table, the pairs' segments are that
+  table (`tiles.inferred_segments`), so a tile also gets a segment whose only pairs are
+  with roads elsewhere. It keeps the rows of the roads it owns, so each input row comes out
+  once.
+- **Rule 2 looks no farther than the halo.** It counts two drawings of a junction only up
+  to `JUNCTION_GAP_MAX_M` (100 m) apart, so every junction it reads lies within
+  `links.RULE_2_REACH_M` (103 m) of a candidate's lines, and a junction there depends only
+  on lines within 0.6 m of it. A halo of at least that gives a tile every such line;
+  `halo_m` below it is a `ValueError`.
 - **Rules 4 to 6 run per connected component of candidates.** Candidates join roads to
   segments. A road's choice (rules 4 and 5) can hang on a segment's (rule 6), which hangs on
   another road's, and so on, past any halo: the external review found a link that a tile
   kept because a road 1 km away, outside its call, made a piece short. A candidate in one
   component never affects one in another, so deciding each component apart gives one call's
   answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
-  finds the components and each is decided in one task. Components are small: on six cities
-  the largest held 2,367 candidates (Toronto's roads, of 70,772), and 99 in 100 held 21 or
-  fewer.
+  finds the components and each is decided in one task, given only what rules 4 to 6 read.
+  Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
+  70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
+  segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a
+  component of more than 200,000 candidates (`max_component_candidates`) or a road or
+  segment with more than 1,000 (`max_line_candidates`), before any task holds it; pass
+  larger limits, or None, for workers that can hold more. Made-up worst cases: a corridor
+  of 500,000 candidates took 8 s and 600 MB; 1,000 candidates on one stretch of one road
+  took 12 s, and 3,000 took 7 minutes and 3.6 GB (rule 4's integer program).
 - **Groups lie within a component**, so they come out as in one call, a group that crosses
   a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
@@ -289,19 +302,25 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   given too: a row goes to every tile whose reach it touches, and a network row also to
   every tile whose pairs name it.
 
-How close it comes: the same links, reasons and groups as one call's, by construction
-except for one thing. Each tile projects its lines to its own UTM zone, so measurements in
-metres can differ in the last digits from one call's, which projects the whole area to one
-zone; a rule whose test lands right on such a difference could answer otherwise. On six
-cities (Helena, Boston's streets and sidewalks, Berlin, Toronto and São Paulo: 6.3 million
-candidate pairs, 415,262 links) every row's reason and group was the same as one call's,
-with tiles of 5 km and of 1 km. It was before the two steps too: the review's chain is
-rare, but nothing bounded it. Keep `halo_m` at least twice the distance within which pairs
-were found (`radius_m` of `find_nearby_pairs`): another road on one of a tile's segments can
-lie beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3
-need it. The tests check equality on the examples (with tiles of 200 m), on a grid of
-streets across tile edges, on a long road whose far end is in the next tile and on the
-review's chain, row for row. Each tile is one task, held in one Python worker: at 500
+How close it comes: the same links, reasons and groups as one call's, except where a
+rule measures in the call's projection. Each tile projects its lines to its own UTM zone,
+and one call to the zone of the area's middle. Positions along a line are fractions of its
+length on the ellipsoid, the same everywhere, so rules 0, 1, 3, 5 and 6 read the same
+numbers in a tile as in one call. Rule 4's 2 m test of how far a segment is to the side of
+the road works on the projected lines, scaled back by the road's projected over its
+ellipsoid length; what remains is the change in scale along the road, which moves a
+segment near the 2 m limit by under a tenth of a millimetre on a 1 km road. Rule 2 measures between line ends and junctions in the
+projection, with junction points rounded to 0.1 m there: a junction within about 0.1 m of
+one of its limits (0.7 m from a line's end, or as far as the other drawing of the junction)
+can count differently in a tile. On six cities (Helena, Boston's streets and sidewalks,
+Berlin, Toronto and São Paulo: 6.3 million candidate pairs, 415,264 links) every row's
+reason and group was the same as one call's, with tiles of 5 km and of 1 km, before and
+after these fixes; the review's cases are made up, and rare. Keep `halo_m` at least twice
+the distance within which pairs were found (`radius_m` of `find_nearby_pairs`) too:
+another road on one of a tile's segments can lie beside it, outside the boxes of the tile's
+own roads and segments, and rules 0 to 3 need it. The tests check equality on the examples
+(with tiles of 200 m), on a grid of streets across tile edges, on a long road whose far end
+is in the next tile and on each of the reviews' cases, row for row. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
 second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give

@@ -132,7 +132,9 @@ def test_an_oversized_component_is_refused(sedona, grid_pairs):
     """One task decides each connected component of candidates: a larger one than
     max_component_candidates is refused before any task holds it."""
     table = _to_spark(sedona, grid_pairs)
-    with pytest.raises(ValueError, match="one connected component of candidates holds"):
+    with pytest.raises(
+        ValueError, match="one connected component of candidates .* holds 17 candidates"
+    ):
         spark_functions.pick_links_by_tile(table, 0.5, max_component_candidates=3)
     with pytest.raises(ValueError, match="candidates, more than max_line_candidates"):
         spark_functions.pick_links_by_tile(table, 0.5, max_line_candidates=1)

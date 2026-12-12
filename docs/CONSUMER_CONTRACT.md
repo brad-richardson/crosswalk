@@ -10,9 +10,12 @@ promises and what it doesn't, and how accurate links are. The column-by-column r
 
 The links are the rows that `crosswalk_engine.links.pick_links` (or
 `spark.pick_links_by_tile`, which gives the same rows over a large area) returns. Since
-engine 0.6.0 that holds by construction: the rules that compare candidates run over every
-tile's candidates together. Each tile still measures lengths in its own UTM zone, so a metre
-threshold can tip differently on a centimetre (engine README, "Large areas, by tile"). With
+engine 0.6.0 the rules that compare candidates run over every tile's candidates together, a
+tile gets every road and segment within its halo, and positions along a line are measured
+on the ellipsoid, the same in every tile. One difference remains: rule 2 (one junction
+drawn in two places) measures in each tile's own projection, so a junction within about
+0.1 m of one of its limits can count differently (engine README, "Large areas, by tile").
+On six cities no row differed. With
 `keep_dropped=True` the output has every candidate; the links are the rows whose `drop_reason`
 is missing.
 

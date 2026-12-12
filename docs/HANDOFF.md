@@ -122,10 +122,13 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   and the public snapshot S1 isn't usable on its own for a feature recompute.
   [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
   [`RETRAINING.md`](RETRAINING.md), section 5.
-- **Tiled link picking measures in each tile's own projection.** Since 0.6.0,
-  `pick_links_by_tile` gives one `pick_links` call's links and groups by construction (an
-  external review had found a case where it kept a link that one call drops). Each tile
-  still projects to its own UTM zone, so a metre threshold can tip on a centimetre. Engine
+- **Tiled link picking can differ from one call at rule 2's limits.** Since 0.6.0,
+  `pick_links_by_tile` decides the rules that compare candidates over every tile together,
+  gives each tile every road and segment within its halo, and measures positions along
+  lines on the ellipsoid; two reviews' made-up cases now come out as in one call. Rule 2
+  still measures in each tile's own UTM zone, so a junction within about 0.1 m of one of
+  its limits can count differently. On Spark, a connected component of more than 200,000
+  candidates, or a line with more than 1,000, is refused (limits you can raise). Engine
   README, "Large areas, by tile".
 - **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.

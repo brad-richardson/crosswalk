@@ -15,8 +15,10 @@ column; its small-stage rerun checked the output, not the timing, and the change
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
 hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
-tile, then rules 4 to 6 per connected component of candidates, one task each. None of these
-was rehearsed at scale.
+tile, then rules 4 to 6 per connected component of candidates, one task each. It refuses a
+component of more than 200,000 candidates, or a road or segment with more than 1,000
+(`max_component_candidates`, `max_line_candidates`), and a `halo_m` under 103 m. None of
+these was rehearsed at scale.
 The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment
