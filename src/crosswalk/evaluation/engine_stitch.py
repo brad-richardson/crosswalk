@@ -8,9 +8,9 @@ the lab's matcher (83-feature model, grouping optimizer, prunes) takes part.
 :func:`to_groups` turns the picked links into the groups format the stitch metrics read
 (:mod:`crosswalk.evaluation.stitch_metrics`), the same shape as the lab's groups sidecar:
 
-- one group per ``pick_links`` group, with its ``group`` hash as ``group_id`` (the same
-  hash of segment and road ids the lab's sidecar uses, so a label's verbatim group id
-  still matches when the membership is the same);
+- one group per ``pick_links`` group, with the first 8 hex digits of its ``group`` hash as
+  ``group_id``. That is the hash of segment and road ids the lab's sidecar uses, so a
+  label's verbatim group id still matches when the membership is the same;
 - ``edges``: the group's links (``selected``) plus every other scored pair between its
   segments and roads with a probability of at least :data:`RECOVERY_MIN_PROBABILITY`
   (not selected). Predictions are only the links; the others are there so junction
@@ -44,6 +44,8 @@ from shapely.geometry import mapping
 #: Pairs at least this likely help map labels to groups (the lab's sidecar uses the same
 #: floor). They never count as predictions.
 RECOVERY_MIN_PROBABILITY = 0.1
+# Group ids in the lab's labels: crosswalk.matching.optimizer.compute_group_id's width.
+LAB_GROUP_ID_HEX_DIGITS = 8
 _CHUNK = 5_000
 _OPTIONAL = ("names", "class", "subclass")
 
@@ -274,7 +276,8 @@ def to_groups(run: EngineRun) -> tuple[pd.DataFrame, list[dict]]:
     used_ids: set[str] = set()
     for _, members in links.groupby("component", sort=True):
         # Hashes can collide in principle; the component number always tells groups apart.
-        group_id = str(members["group"].iloc[0])
+        # The engine's group id is 16 hex digits; the lab's labels keep the first 8.
+        group_id = str(members["group"].iloc[0])[:LAB_GROUP_ID_HEX_DIGITS]
         if group_id in used_ids:
             group_id = f"{group_id}:{members['component'].iloc[0]}"
         used_ids.add(group_id)
