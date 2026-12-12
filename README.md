@@ -398,7 +398,7 @@ src/crosswalk/
 ├── resolver/           # Experimental learned M:N edge selector (research only)
 ├── evaluation/         # Grouped evaluation harness (crosswalk eval --scheme)
 ├── factory/            # Batch, versioned stitching of many datasets (crosswalk factory)
-├── _model/             # Shipped models: 83-feature joblib, Spark model + manifest
+├── _model/             # Shipped 83-feature model (joblib); the engine model is in engine/crosswalk_engine/_model/
 ├── topology/           # Network topology reconstruction
 ├── labeling/           # Label, feature, and data stores
 ├── datasets/           # Dataset configuration & discovery
