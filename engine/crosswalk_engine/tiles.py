@@ -7,10 +7,13 @@ near the cuts. Here each road is **owned** by the tile that holds its midpoint. 
 **reach** is the box around its own roads and all their candidate segments, widened by
 ``halo_m``; its call gets every pair of every road that touches the reach, and every network
 line and junction in it. So a long road owned by one tile brings along the streets and
-junctions at its far end, however far into the next tile that is. The call keeps the rows
-of the roads it owns only, so each input row comes out of exactly one tile. Groups are then
-rebuilt over all tiles (``regroup``): a group that crosses a tile edge gets the same id as
-in one call.
+junctions at its far end, however far into the next tile that is. The call runs rules 0 to
+3 only (``links.screen_links``), which read one pair or one road's pairs with the lines
+around them, and keeps the rows of the roads it owns, so each input row comes out of exactly
+one tile. Rules 4 to 6 compare candidates that share a road or a segment; their choices
+chain from road to segment to road, past any halo, so they run over every tile's candidates
+together (``links.decide_links``), as in one call. Groups, which lie within those chains,
+come out as in one call too, a group that crosses a tile edge included.
 
 Each tile's call is projected to its own UTM zone (``links.pick_links``), so over a wide
 area lengths can differ from one call's by up to a few tenths of a percent; a metre
@@ -22,9 +25,7 @@ into equal columns at least ``tile_m`` wide (fewer columns towards the poles). I
 
 The halo must be at least twice the distance within which pairs were found
 (``spark.find_nearby_pairs``' ``radius_m``): another road on one of a tile's segments can
-lie beside it, outside every box of the tile's own. On two cities (Boston's streets and
-Helena, Montana, about 24,000 links) every link and group was the same as one call's, with
-5 km and 1 km tiles. The defaults are 5 km and 250 m. Pass every candidate pair, not only
+lie beside it, outside every box of the tile's own. The defaults are 5 km and 250 m. Pass every candidate pair, not only
 those above the floor: junctions are found among the pairs' lines, so dropping pairs
 changes the answers even in one call.
 """
@@ -39,6 +40,7 @@ import shapely
 from .ids import check_one_line_per_id
 from .links import (
     DROPPED_COLUMN,
+    MEASURED_COLUMNS,
     OUTPUT_COLUMNS,
     _check_columns,
     _check_ids_found,
@@ -48,7 +50,8 @@ from .links import (
     _group_ids,
     _read_lines,
     _read_wkb,
-    pick_links,
+    decide_links,
+    screen_links,
 )
 
 DEFAULT_TILE_M = 5_000.0
@@ -390,7 +393,8 @@ def pick_links_by_tile(
             _check_columns(table, ("id", "geometry"), name)
             _check_ids_found(ids, table["id"], name)
     if not len(work):
-        return regroup(_empty_output(work), keep_dropped=keep_dropped)
+        empty = _empty_output(work).drop(columns=list(MEASURED_COLUMNS))
+        return regroup(empty, keep_dropped=keep_dropped)
 
     owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
@@ -418,17 +422,16 @@ def pick_links_by_tile(
             for name, table in tables.items()
         }
         parts.append(
-            pick_in_tile(
+            screen_in_tile(
                 work.iloc[rows],
                 owned,
                 min_probability,
-                keep_dropped=True,
                 allow_physical_conflict=allow_physical_conflict,
                 **given,
             )
         )
     every = pd.concat(parts) if parts else _empty_output(work)
-    every = every.sort_index()
+    every = decide_links(every.sort_index(), min_probability, keep_dropped=True)
     every.index = pairs.index[every.index.to_numpy()]
     return regroup(every, keep_dropped=keep_dropped)
 
@@ -506,21 +509,22 @@ def _with_tiles(
     return table.iloc[unique[:, 0]].assign(_tile=unique[:, 1])
 
 
-def pick_in_tile(
+def screen_in_tile(
     pairs: pd.DataFrame,
     owned: np.ndarray,
     min_probability: float,
     *,
-    keep_dropped: bool,
     allow_physical_conflict: bool = False,
     roads: pd.DataFrame | None = None,
     segments: pd.DataFrame | None = None,
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """One tile's call: ``pick_links`` on its pairs, keeping the rows it owns (``owned``).
+    """One tile's call: ``links.screen_links`` on its pairs, keeping the rows it owns
+    (``owned``), every one, with ``drop_reason`` missing for candidates.
 
-    The groups are this tile's only; ``regroup`` rebuilds them over every tile.
+    Rules 4 to 6 are left to ``links.decide_links`` over the candidates of every tile: they
+    chain from road to segment to road, which can reach past any halo.
     """
     # pick_links refuses a network holding none of the pairs' ids. Over a whole area that
     # means ids of another type; in a tile it can just mean roads without a table row. A
@@ -532,25 +536,23 @@ def pick_in_tile(
     if unusable and len(pairs):
         every = pairs.assign(group=None, component=pd.NA, drop_reason="unusable")
         every = every.astype({"component": "Int64"})
+        every = every.assign(**dict.fromkeys(MEASURED_COLUMNS, np.nan))
     else:
-        every = pick_links(
+        every = screen_links(
             pairs,
             min_probability,
             roads,
             segments,
             road_junctions=road_junctions,
             segment_junctions=segment_junctions,
-            keep_dropped=True,
             allow_physical_conflict=allow_physical_conflict,
         )
-    every = every[np.asarray(owned, dtype=bool)]
-    return (
-        every if keep_dropped else every[every[DROPPED_COLUMN].isna()].drop(columns=DROPPED_COLUMN)
-    )
+    return every[np.asarray(owned, dtype=bool)]
 
 
 def _empty_output(pairs: pd.DataFrame) -> pd.DataFrame:
     empty = pairs.iloc[:0].assign(group=None, component=pd.NA, drop_reason=None)
+    empty = empty.assign(**dict.fromkeys(MEASURED_COLUMNS, np.nan))
     return empty.astype({"group": object, "component": "Int64", "drop_reason": object})
 
 
@@ -624,7 +626,7 @@ __all__: Sequence[Any] = (
     "NO_TILE",
     "assign_pair_tiles",
     "assign_tiles",
-    "pick_in_tile",
+    "screen_in_tile",
     "pick_links_by_tile",
     "regroup",
     "tile_bounds",

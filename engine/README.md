@@ -245,7 +245,10 @@ are what the rules compute anyway. Without the flag the output is as before.
 
 `tiles.pick_links_by_tile` (one process) and `spark.pick_links_by_tile` (one Spark task per
 tile) give what one `pick_links` call over the whole area would, without holding it all at
-once or projecting a continent to one UTM zone:
+once or projecting a continent to one UTM zone. They pick in two steps. Rules 0 to 3 read one
+pair, or one road's pairs, with the lines and junctions around them: those run per tile
+(`links.screen_links`). Rules 4 to 6 compare candidates that share a road or a segment, and
+need no lines: those run over the candidates of every tile (`links.decide_links`).
 
 - **Each road is owned by the tile of its midpoint.** Tiles are at least `tile_m` on each
   side (5 km by default), in rows of latitude cut into equal columns (`tiles.assign_tiles`
@@ -257,25 +260,34 @@ once or projecting a continent to one UTM zone:
   roads' neighbours, their candidates and junctions, even at the far end of a road that
   runs well into the next tile. It keeps the rows of the roads it owns, so each input row
   comes out once.
-- **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by GraphFrames' connected
-  components over the links), so a group that crosses a tile edge has the same `group` as in
-  one call. `component` numbers the groups over the whole run.
+- **Rules 4 to 6 run per connected component of candidates.** Candidates join roads to
+  segments. A road's choice (rules 4 and 5) can hang on a segment's (rule 6), which hangs on
+  another road's, and so on, past any halo: the external review found a link that a tile
+  kept because a road 1 km away, outside its call, made a piece short. A candidate in one
+  component never affects one in another, so deciding each component apart gives one call's
+  answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
+  finds the components and each is decided in one task. Components are small: the largest
+  in Toronto's roads held 2,367 of 70,772 candidates, and 99 in 100 held 8 or fewer.
+- **Groups lie within a component**, so they come out as in one call, a group that crosses
+  a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
   pairs' lines; with only the likely pairs, rule 2 sees fewer of them and keeps links it
   should drop (13 more and 3 fewer in Boston). Network tables and junction tables can be
   given too: a row goes to every tile whose reach it touches, and a network row also to
   every tile whose pairs name it.
 
-How close it comes: on two cities (Boston's streets and Helena, 371,781 and 110,458
-candidate pairs, 23,703 links) every link and group was the same as one call's, with tiles
-of 5 km and of 1 km and the 250 m halo. Only reaching around a tile's roads makes that so:
-a halo around the tile itself still left 1 to 4 links different with 1 km tiles. Keep
-`halo_m` at least twice the distance within which pairs were found (`radius_m` of
-`find_nearby_pairs`): another road on one of a tile's segments can lie beside it, outside
-the boxes of the tile's own roads and segments. The tests check equality on the examples (with tiles of 200 m), on a grid of
-streets across tile edges and on a long road whose far end is in the next tile, row for
-row. It isn't a proof (a chain of rules reaching beyond the halo would still differ), so
-keep the defaults. Each tile is one task, held in one Python worker: at 500
+How close it comes: the same links, reasons and groups as one call's, by construction
+except for one thing. Each tile projects its lines to its own UTM zone, so measurements in
+metres can differ in the last digits from one call's, which projects the whole area to one
+zone; a rule whose test lands right on such a difference could answer otherwise. On four
+cities (Helena, Boston's streets, Berlin and Toronto, CITY_PAIRS candidate pairs) every
+row's reason and group was the same as one call's, with tiles of 5 km and of 1 km. Before
+the two steps, CITY_BEFORE. Keep `halo_m` at least twice the distance within which pairs
+were found (`radius_m` of `find_nearby_pairs`): another road on one of a tile's segments can
+lie beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3
+need it. The tests check equality on the examples (with tiles of 200 m), on a grid of
+streets across tile edges, on a long road whose far end is in the next tile and on the
+review's chain, row for row. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
 second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give
@@ -403,10 +415,10 @@ pick the Sedona jars for your Spark and Scala versions (`tests/engine/helpers.py
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
 `ST_Intersects`, `ST_Distance` and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary`
 for network tables given as Sedona geometry). Sedona 1.7 has every one of them with the same
-meaning. `pick_links_by_tile` rebuilds its groups over all tiles in one of two ways, with the
-same groups, ids and numbers:
+meaning. `pick_links_by_tile` finds the connected components of candidates over all tiles in
+one of two ways, with the same links, groups, ids and numbers:
 
-| Sedona jars | Grouping | Runs on |
+| Sedona jars | Components | Runs on |
 |---|---|---|
 | 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12` for Spark 3.5, `graphframes-spark4_2.13` for 4.1) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
 | 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |

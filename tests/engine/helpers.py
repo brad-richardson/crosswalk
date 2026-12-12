@@ -289,6 +289,43 @@ def missing_road_in_another_tile(missing=None):
     return pairs, road_table, segment_table
 
 
+def chained_short_piece_pairs():
+    """The external review's case (at 02853f21): a decision in one tile that hangs on a road
+    the tile's call never sees.
+
+    On one east-west line, roads A [0, 6], B [0, 1049] and C [1040, 1070] metres and segments
+    S [0, 110], T [100, 1000], U [990, 1049] and V [1040, 1070]; a default tile's eastern
+    edge at 250 m, so A's tile (west) owns A, and B and C belong to the next one. Pairs
+    within 50 m of each other, AS .90, BS .58, BT .52, BU .70, BV .90 and CV .90, the rest
+    0.1 (whole lines). C's link to V makes B's 9 m on V a short piece (rule 6), so B keeps S
+    and U, and A's 6 m on S gives way to B's 110 m (rule 6 again): AS is a ``short_piece``.
+    A's tile reaches B but not C, 1 km on: without C, B links T and V, and A keeps S.
+    """
+    point = shapely.to_wkb(shapely.Point(3, 0))
+    edge = tile_bounds(int(assign_tiles(pd.Series([point]))["tile"].iloc[0]))[2]
+
+    def line(a, b):
+        return LineString([(edge + (x - 250) / 111_319.0, 0.0) for x in (a, b)])
+
+    roads = {"A": (0, 6), "B": (0, 1049), "C": (1040, 1070)}
+    segments = {"S": (0, 110), "T": (100, 1000), "U": (990, 1049), "V": (1040, 1070)}
+    likely = {"AS": 0.9, "BS": 0.58, "BT": 0.52, "BU": 0.7, "BV": 0.9, "CV": 0.9}
+    rows = []
+    for road, (a, b) in roads.items():
+        for segment, (c, d) in segments.items():
+            if max(a, c) - min(b, d) > 50:
+                continue
+            low, high = max(a, c), min(b, d)
+            if road + segment in likely:
+                spans = ((low - a) / (b - a), (high - a) / (b - a))
+                spans += ((low - c) / (d - c), (high - c) / (d - c))
+            else:
+                spans = (0.0, 1.0, 0.0, 1.0)
+            rows.append((road, segment, likely.get(road + segment, 0.1), *spans))
+    lines = {k: line(*v) for k, v in roads.items()}
+    return make_pairs(rows, lines, {k: line(*v) for k, v in segments.items()})
+
+
 # --- Spark -------------------------------------------------------------------------------
 # The Spark tests need the engine's spark extra (pyspark and apache-sedona) and a JDK.
 # Without them they skip; select them with ``-m spark``.

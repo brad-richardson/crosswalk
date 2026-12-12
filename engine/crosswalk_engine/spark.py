@@ -13,8 +13,9 @@ Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
 ``base_oneway``): ``"forward"`` or ``"backward"`` relative to the line, as ``links``
 describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
 
-``pick_links_by_tile`` picks links over any area on the workers (``tiles``), and rebuilds the
-groups with GraphFrames' connected components.
+``pick_links_by_tile`` picks links over any area on the workers (``tiles``): it screens the
+pairs one tile per task, then decides the candidates one connected component per task, found
+with GraphFrames' connected components.
 
 The Sedona SQL functions used are ``ST_AsBinary``, ``ST_Distance``, ``ST_Intersects``,
 ``ST_MakeEnvelope``, ``ST_XMax``, ``ST_XMin``, ``ST_YMax`` and ``ST_YMin``, all in Sedona
@@ -43,7 +44,7 @@ from pyspark.sql.types import (
 )
 
 from .contract import ROAD_SUBTYPE
-from .links import GROUP_ID_HEX_DIGITS
+from .links import MEASURED_COLUMNS, decide_links
 from .model import MatchModel
 from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
 from .tiles import (
@@ -54,7 +55,7 @@ from .tiles import (
     _cells,
     _halo_box,
     _near_tile,
-    pick_in_tile,
+    screen_in_tile,
 )
 
 if TYPE_CHECKING:
@@ -241,6 +242,8 @@ def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[st
 
 # Columns pick_links_by_tile adds while it works; the scored table must not have them.
 _KIND, _TILE, _OWNER = "__crosswalk_kind", "__crosswalk_tile", "__crosswalk_owner"
+_VERTEX, _LABEL, _GROUP_LABEL = "__crosswalk_vertex", "__crosswalk_label", "__crosswalk_group_label"
+_WORKING = (_KIND, _TILE, _OWNER, _VERTEX, _LABEL, _GROUP_LABEL)
 _TABLE_COLUMNS = {
     "roads": ("id", "geometry", "class"),
     "segments": ("id", "geometry", "class", "subtype"),
@@ -267,10 +270,13 @@ def pick_links_by_tile(
 
     Each road is owned by the tile of its midpoint. A tile's task gets every pair of every
     road that touches its reach (the box around its roads and their candidate segments,
-    widened by ``halo_m``), runs ``pick_links`` and keeps its own roads' rows; the groups
-    are then rebuilt over all tiles, so a group that crosses a tile edge has the
-    same ``group`` as in one call. ``component`` numbers the groups of the result 0, 1, ...
-    in an order of its own (not one call's): it tells groups apart, as in ``pick_links``.
+    widened by ``halo_m``), runs rules 0 to 3 (``links.screen_links``) and keeps its own
+    roads' rows. Rules 4 to 6 compare candidates that share a road or a segment, and can
+    chain past any halo, so they run over the candidates of every tile, one connected
+    component of roads and segments per task (``links.decide_links``). A link and its
+    ``group`` are as in one call, a group that crosses a tile edge included. ``component``
+    numbers the groups of the result 0, 1, ... in an order of its own (not one call's): it
+    tells groups apart, as in ``pick_links``.
 
     Args:
         scored: Every candidate pair, scored, not only those above the floor: the columns
@@ -290,7 +296,7 @@ def pick_links_by_tile(
         allow_physical_conflict: As for ``pick_links``: link stacked ways too.
         tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
             at least twice ``find_nearby_pairs``' ``radius_m``.
-        checkpoint_dir: Where to checkpoint while rebuilding the groups (below). With
+        checkpoint_dir: Where to checkpoint while finding the components (below). With
             classic PySpark it becomes the Spark context's checkpoint directory, as
             ``SparkContext.setCheckpointDir`` would make it. A Spark Connect session can't
             change the server's ``spark.checkpoint.dir``, so there it must be that
@@ -300,10 +306,10 @@ def pick_links_by_tile(
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
         ``drop_reason``.
 
-    The groups are rebuilt with GraphFrames' connected components (``graphframes-py``, and
+    The components are found with GraphFrames' connected components (``graphframes-py``, and
     GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles), or without them by
     the engine's own loop, on classic PySpark only, with a warning. It checkpoints its
-    steps, and the tiles' result is checkpointed once. Reliable checkpoints, which a job
+    steps, and the tiles' and the components' results are checkpointed once each. Reliable checkpoints, which a job
     that can lose executors needs, go to ``checkpoint_dir``, else to the Spark context's
     checkpoint directory, else to the session's ``spark.checkpoint.dir``. Without any of
     them the checkpoints are local, on the executors, and a lost executor fails the job;
@@ -312,7 +318,7 @@ def pick_links_by_tile(
     missing = [c for c in ("id", "base_id", "geometry", "base_geometry") if c not in scored.columns]
     if missing:
         raise ValueError(f"scored is missing the columns {', '.join(missing)}")
-    taken = [c for c in (_KIND, _TILE, _OWNER) if c in scored.columns]
+    taken = [c for c in (*_WORKING, *MEASURED_COLUMNS) if c in scored.columns]
     if taken:
         raise ValueError(f"scored has columns this function uses: {', '.join(taken)}")
     output = ["group", "component", "drop_reason"]
@@ -356,6 +362,7 @@ def pick_links_by_tile(
             StructField("component", LongType()),
             StructField("drop_reason", StringType()),
         ]
+        + [StructField(name, DoubleType()) for name in MEASURED_COLUMNS]
     )
     columns = [field.name for field in scored.schema.fields]
     tables = {name: [f"__{name}__{c}" for c in _columns_of(name, t)] for name, t in given.items()}
@@ -375,18 +382,17 @@ def pick_links_by_tile(
             )
             for name, names in tables.items()
         }
-        every = pick_in_tile(
+        every = screen_in_tile(
             pairs[columns].reset_index(drop=True),
             owned,
             min_probability,
-            keep_dropped=True,
             allow_physical_conflict=allow_physical_conflict,
             **found,
         )
         return _plain(every.reindex(columns=schema.fieldNames()))
 
-    picked = packed.groupBy(_TILE).applyInPandas(pick, schema)
-    return _regroup(picked, columns, keep_dropped, checkpoint_dir)
+    screened = packed.groupBy(_TILE).applyInPandas(pick, schema)
+    return _decide(screened, scored.schema, min_probability, keep_dropped, checkpoint_dir)
 
 
 def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
@@ -581,7 +587,7 @@ def _place_table(
 # "two_phase" ignores max_iter in GraphFrames 0.11. It is passed anyway, because
 # graphframes-py 0.11's default is written ``2 ^ 31 - 2``, which Python reads as 31.
 _MAX_ROUNDS = 2**31 - 2
-# Tests only: set to 1 to rebuild the groups without GraphFrames, as on Sedona 1.7.
+# Tests only: set to 1 to find the components without GraphFrames, as on Sedona 1.7.
 _FORCE_FALLBACK = "CROSSWALK_ENGINE_TEST_GROUPING_FALLBACK"
 # The parameters of graphframes-py 0.11's connectedComponents this module passes.
 _GRAPHFRAMES_PARAMETERS = {"algorithm", "use_local_checkpoints", "max_iter"}
@@ -641,7 +647,7 @@ def _check_spark_connect(session: "SparkSession") -> None:
 
 
 def _why_not_graphframes(session: "SparkSession") -> str | None:
-    """Why GraphFrames 0.11 can't rebuild the groups here, or None if it can.
+    """Why GraphFrames 0.11 can't find the components here, or None if it can.
 
     Checked before any work: the Python module's API, and with classic PySpark the JVM's
     classes. Sedona 1.7 and 1.8's jars carry an older GraphFrames (1.8.1's is 0.10), and
@@ -740,38 +746,34 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     )
 
 
-def _key_side(column: str):
-    """One side of ``links.group_key``: the distinct ids, sorted, each prefixed by its length.
-
-    Spark sorts strings by their UTF-8 bytes, which is the order of their code points, as
-    Python's; ``length`` counts characters, as ``len`` does.
-    """
-    return F.concat_ws(
-        "",
-        F.transform(
-            F.array_sort(F.collect_set(column)),
-            lambda i: F.concat(F.length(i).cast("string"), F.lit(":"), i),
-        ),
-    )
-
-
-def _regroup(
-    picked: "DataFrame", columns: list[str], keep_dropped: bool, checkpoint_dir: str | None
+def _decide(
+    screened: "DataFrame",
+    scored_schema: StructType,
+    min_probability: float,
+    keep_dropped: bool,
+    checkpoint_dir: str | None,
 ) -> "DataFrame":
-    """Groups over all tiles: the connected components of the links, by GraphFrames, or
-    without it by the engine's own loop (``_spark_fallback``)."""
-    session = picked.sparkSession
+    """Rules 4 to 6 over the tiles' candidates, then the groups and their numbers.
+
+    The candidates are split by the connected components of roads and segments that they
+    join, found by GraphFrames or without it by the engine's own loop (``_spark_fallback``).
+    Rules 4 to 6 only compare candidates that share a road or a segment, so each component
+    is decided in one task by ``links.decide_links``, as one call over the whole area would
+    decide it, and its links' groups lie within it. The groups are numbered in the order of
+    their smallest road id, as text.
+    """
+    session = screened.sparkSession
     _check_spark_connect(session)
     reliable = _checkpoint_dir(session, checkpoint_dir) is not None
     why_not = _why_not_graphframes(session)
     if why_not is not None and _context(session) is None:
         raise ValueError(f"pick_links_by_tile needs GraphFrames with Spark Connect: {why_not}")
-    # Computed once: the edges and the result both read it.
-    picked = _materialize(picked, reliable)
-    is_link = F.col("drop_reason").isNull()
-    links = picked.where(is_link)
+    # Computed once: the edges, the candidates and the dropped rows all read it.
+    screened = _materialize(screened, reliable)
+    is_candidate = F.col("drop_reason").isNull()
+    candidates = screened.where(is_candidate)
     road, segment = F.col("id").cast("string"), F.col("base_id").cast("string")
-    edges = links.select(
+    edges = candidates.select(
         F.concat(F.lit("r"), road).alias("src"), F.concat(F.lit("s"), segment).alias("dst")
     ).distinct()
     if why_not is None:
@@ -780,34 +782,51 @@ def _regroup(
         from ._spark_fallback import labels
 
         _LOG.warning(
-            "pick_links_by_tile: rebuilding the groups without GraphFrames, as %s. The same "
-            "groups, by a slower loop that needs classic PySpark; Sedona 1.9's jars and "
+            "pick_links_by_tile: finding the components without GraphFrames, as %s. The same "
+            "components, by a slower loop that needs classic PySpark; Sedona 1.9's jars and "
             "graphframes-py 0.11 give GraphFrames.",
             why_not,
         )
         label = labels(edges)
-    # Each group is labelled by its smallest vertex, which orders the groups' numbers.
-    member = links.select(
-        road.alias("_road"), segment.alias("_segment"), F.concat(F.lit("r"), road).alias("vertex")
-    ).join(label, on="vertex")
-    groups = member.groupBy("label").agg(
-        F.substring(
-            F.sha2(F.concat(_key_side("_segment"), F.lit("/"), _key_side("_road")), 256),
-            1,
-            GROUP_ID_HEX_DIGITS,
-        ).alias("group")
+    label = label.select(F.col("vertex").alias(_VERTEX), F.col("label").alias(_LABEL))
+    candidates = candidates.withColumn(_VERTEX, F.concat(F.lit("r"), road)).join(label, on=_VERTEX)
+
+    columns = scored_schema.fieldNames()
+    decided_schema = StructType(
+        [*scored_schema.fields]
+        + [
+            StructField("drop_reason", StringType()),
+            StructField("group", StringType()),
+            StructField(_GROUP_LABEL, StringType()),
+        ]
     )
-    numbered = _number_in_order(groups, "label", reliable)
-    by_road = (
-        label.where(F.col("vertex").startswith("r"))
-        .join(numbered, on="label")
-        .select(F.expr("substring(vertex, 2)").alias("_road"), "group", "component")
+
+    def decide(frame: "pd.DataFrame") -> "pd.DataFrame":
+        every = decide_links(
+            frame[[*columns, "drop_reason", *MEASURED_COLUMNS]].reset_index(drop=True),
+            min_probability,
+            keep_dropped=True,
+        )
+        # Each group's label: its smallest road id, as text, as numbering wants it.
+        linked = every["drop_reason"].isna()
+        roads = "r" + every["id"].astype(str)
+        every[_GROUP_LABEL] = roads[linked].groupby(every["component"][linked]).transform("min")
+        return _plain(every.reindex(columns=decided_schema.fieldNames()))
+
+    decided = _materialize(
+        candidates.groupBy(_LABEL).applyInPandas(decide, decided_schema), reliable
     )
-    result = picked.drop("group", "component").withColumn("_road", road)
-    result = result.join(by_road, on="_road", how="left").select(
+    groups = decided.where(F.col("group").isNotNull()).select(_GROUP_LABEL, "group").distinct()
+    numbered = _number_in_order(groups, _GROUP_LABEL, reliable).select(_GROUP_LABEL, "component")
+    output = [*columns, "group", "component", "drop_reason"]
+    decided = decided.join(numbered, on=_GROUP_LABEL, how="left").select(*output)
+    dropped = screened.where(~is_candidate).select(
         *columns,
-        F.when(is_link, F.col("group")).alias("group"),
-        F.when(is_link, F.col("component")).alias("component"),
+        F.lit(None).cast("string").alias("group"),
+        F.lit(None).cast("long").alias("component"),
         "drop_reason",
     )
-    return result if keep_dropped else result.where(is_link).drop("drop_reason")
+    result = decided.unionByName(dropped)
+    return (
+        result if keep_dropped else result.where(F.col("drop_reason").isNull()).drop("drop_reason")
+    )

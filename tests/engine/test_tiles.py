@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import pick_links
+from crosswalk_engine.links import MEASURED_COLUMNS, decide_links, pick_links, screen_links
 from crosswalk_engine.tiles import (
     DEFAULT_HALO_M,
     DEFAULT_TILE_M,
@@ -20,6 +20,7 @@ from shapely import LineString
 from .helpers import (
     AREAS,
     antimeridian_pairs,
+    chained_short_piece_pairs,
     derived_junctions,
     example_pairs,
     long_road_pairs,
@@ -232,3 +233,65 @@ def test_pairs_without_a_readable_road_tile_as_a_whole():
     tiled = pick_links_by_tile(pairs, 0.5, keep_dropped=True)
     pd.testing.assert_frame_equal(tiled, pick_links(pairs, 0.5, keep_dropped=True))
     assert (tiled["drop_reason"] == "unusable").all()
+
+
+def test_a_chain_of_rules_past_the_halo_comes_out_the_same():
+    """From the external review: rule 6 made B's choice hang on C, 1 km away, which A's tile
+    never saw, so A kept a link (AS) that one call drops. Rules 4 to 6 now run over the
+    candidates of every tile together."""
+    pairs = chained_short_piece_pairs()
+    tiles = assign_pair_tiles(pairs)
+    a_tile = tiles["tile"][pairs["id"] == "A"].iloc[0]
+    assert (tiles["tile"][pairs["id"] != "A"] != a_tile).all()
+    assert not tiles["tiles"][pairs["id"] == "C"].map(lambda t: a_tile in t).any()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    reasons = dict(zip(expected["id"] + expected["base_id"], expected["drop_reason"], strict=True))
+    assert reasons["AS"] == "short_piece" and reasons["BV"] == "short_piece"
+    assert reasons["BS"] is None and reasons["BU"] is None and reasons["CV"] is None
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5))
+    # A's tile alone, as every tile used to decide: it keeps AS.
+    alone = pick_links(pairs[pairs["id"] != "C"], 0.5, keep_dropped=True)
+    assert alone.loc[(alone["id"] == "A"), "drop_reason"].tolist() == [None]
+
+
+@pytest.mark.parametrize("area", AREAS, ids=lambda area: area["place"])
+def test_screening_then_deciding_is_picking(area):
+    pairs = example_pairs(area)
+    floor = area["min_probability"]
+    screened = screen_links(pairs, floor)
+    assert screened.columns.tolist()[-len(MEASURED_COLUMNS) :] == list(MEASURED_COLUMNS)
+    assert screened["group"].isna().all()
+    for keep_dropped in (False, True):
+        pd.testing.assert_frame_equal(
+            decide_links(screened, floor, keep_dropped=keep_dropped),
+            pick_links(pairs, floor, keep_dropped=keep_dropped),
+        )
+
+
+@pytest.mark.parametrize("area", AREAS, ids=lambda area: area["place"])
+def test_components_of_candidates_are_decided_apart(area):
+    """Candidates that share no road or segment don't affect each other: each connected
+    component, decided alone and in any row order, gets the answers of all of them."""
+    pairs = example_pairs(area)
+    floor = area["min_probability"]
+    screened = screen_links(pairs, floor)
+    whole = decide_links(screened, floor, keep_dropped=True)["drop_reason"]
+    candidates = screened[screened["drop_reason"].isna()]
+    links = regroup(candidates.drop(columns=list(MEASURED_COLUMNS)).assign(drop_reason=None))
+    component = links.set_index(["id", "base_id"])["component"]
+    parts = candidates.groupby(
+        [component[(r, s)] for r, s in zip(candidates["id"], candidates["base_id"], strict=True)]
+    )
+    assert parts.ngroups > 5
+    for _, part in parts:
+        alone = decide_links(part.sample(frac=1.0, random_state=1), floor, keep_dropped=True)
+        assert alone["drop_reason"].sort_index().tolist() == whole[part.index].tolist()
+
+
+def test_deciding_needs_the_screened_columns():
+    pairs = example_pairs(AREAS[0])
+    with pytest.raises(ValueError, match="missing the columns __crosswalk_road_start"):
+        decide_links(pick_links(pairs, keep_dropped=True))
+    with pytest.raises(ValueError, match="already has the columns __crosswalk_left"):
+        screen_links(pairs.assign(__crosswalk_left=1.0))

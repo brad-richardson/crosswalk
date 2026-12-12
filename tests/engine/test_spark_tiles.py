@@ -16,6 +16,7 @@ from .helpers import (
     AREAS,
     SPARK,
     antimeridian_pairs,
+    chained_short_piece_pairs,
     create_roads,
     derived_junctions,
     example_pairs,
@@ -95,6 +96,27 @@ def test_picks_the_grid_links_by_tile(sedona, grid_pairs):
     picked = spark_functions.pick_links_by_tile(table, 0.5, tile_m=500.0)
     assert picked.columns == [*table.columns, "group", "component"]
     _same_links(picked.collect(), pick_links(grid_pairs, 0.5))
+
+
+def test_a_chain_of_rules_past_the_halo_by_tile(sedona):
+    """From the external review: A's tile kept AS, which one call drops, because the rule-6
+    chain through B reached C, beyond the tile's call. Spark decides rules 4 to 6 per
+    connected component of candidates, over every tile."""
+    pairs = chained_short_piece_pairs()
+    table = _to_spark(sedona, pairs)
+    for keep_dropped in (False, True):
+        picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=keep_dropped)
+        expected = pick_links(pairs, 0.5, keep_dropped=keep_dropped)
+        _same_links(picked.collect(), expected, keep_dropped)
+    reasons = {(r["id"], r["base_id"]): r["drop_reason"] for r in picked.collect()}
+    assert reasons["A", "S"] == "short_piece"
+
+
+def test_working_columns_are_refused(sedona):
+    table = _to_spark(sedona, example_pairs(AREAS[0]))
+    for name in ("__crosswalk_label", "__crosswalk_road_start"):
+        with pytest.raises(ValueError, match=f"columns this function uses: {name}"):
+            spark_functions.pick_links_by_tile(table.selectExpr("*", f"1 AS {name}"))
 
 
 def test_stacked_pairs_by_tile(sedona, grid_pairs):
@@ -439,7 +461,7 @@ def test_the_fallback_gives_the_same_groups_and_ids(sedona, monkeypatch, caplog)
         with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
             by_loop = spark_functions.pick_links_by_tile(table, 0.5, **kwargs).collect()
         monkeypatch.delenv(spark_functions._FORCE_FALLBACK)
-        assert "rebuilding the groups without GraphFrames" in caplog.text
+        assert "finding the components without GraphFrames" in caplog.text
         caplog.clear()
         assert _rows(by_loop) == _rows(by_graphframes)
         assert any(row[2] for row in _rows(by_loop))
