@@ -94,7 +94,13 @@ def test_research_development_datasets_are_disjoint_from_the_holdout():
 
 
 def test_every_holdout_dataset_has_geography():
-    assert set(load_regions()) >= V1_READ_DATASETS
+    """Every v1.0 dataset still in the repo; Tokyo was removed for licence reasons."""
+    from crosswalk.factory.licenses import LicenseRegistry
+
+    removed = LicenseRegistry.load().excluded_datasets()
+    assert "jp_tokyo_emergency_roads" in removed
+    assert set(load_regions()) >= V1_READ_DATASETS - removed
+    assert not set(load_regions()) & removed
 
 
 # --- the harness ----------------------------------------------------------------

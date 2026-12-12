@@ -74,9 +74,11 @@ uv run crosswalk export-spark-model          # writes data/models/export/
   human labels plus the OSM rows of other regions, raw scores at 0.5. It writes
   `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
 - **The baseline to beat** is v1.0's recipe on today's development labels, recorded in the
-  [roadmap](ROADMAP.md)'s decisions log (2026-12-12): the first command above gives 210 wrong,
-  262 missed, F1 0.8933 on 4,037 human labels from 35 datasets, with the test tiles left out
-  and Sapporo in ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
+  [roadmap](ROADMAP.md)'s decisions log (2026-12-12): the first command above gives 187 wrong,
+  288 missed, F1 0.8801 (precision 0.903, recall 0.858, MCC 0.748) on 3,761 human labels from
+  33 datasets, with the test tiles left out, Sapporo in, and Tokyo and Mumbai removed for
+  licence reasons. The same run with Tokyo and Mumbai gave 210 / 262 / 0.8933 on 4,037
+  labels from 35 datasets ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
   Development numbers from before 2026-12-12 included the test tiles' pairs and left out
   Sapporo (and, before 2026-12-11, the v1.0 holdout's 9 datasets), so they don't compare.
 - Count wrong matches per dataset in `oof.parquet` (`label`, `p`), not only F1. Read MCC and
@@ -117,8 +119,8 @@ uv run crosswalk train -o data/models/candidate.joblib
 uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
 ```
 
-- **The reference** (2026-12-12): the seed-42 twin of v1.0's recipe, trained on 4,037
-  development labels, gives 37 wrong, 18 missed, F1 0.945 on 923 test-tile pairs (raw score
+- **The reference** (2026-12-12, before Tokyo and Mumbai were removed; not re-read since):
+  the seed-42 twin of v1.0's recipe, trained on 4,037 development labels, gives 37 wrong, 18 missed, F1 0.945 on 923 test-tile pairs (raw score
   at 0.5). Those are the 973 that pass the training checks less the 50 the December audits
   reviewed, which no test read scores (41 / 19 / 0.941 with them). It is in-region (the twin
   trained on the same cities' other tiles), so it doesn't compare with the out-of-region
@@ -130,16 +132,18 @@ uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
 - **The release gate reads the twin; the shipped model trains on every label**, test tiles
   included, as at v1.0 (Brad, 2026-12-12): small cities would lose a fifth of their few
   labels otherwise.
-- **The shipped v1.0 models trained on every current label but Sapporo**, test tiles
-  included. Their test-tile numbers are in-sample: the test tiles only judge models trained
-  from 2026-12-12 on.
+- **The shipped v1.0 models trained on every label but Sapporo**, test tiles included, and
+  Tokyo's and Mumbai's labels too. Their test-tile numbers are in-sample: the test tiles only
+  judge models trained from 2026-12-12 on.
 - Never use a test-tile number to choose features, parameters, thresholds or labels. Label
   audits that pick pairs by model score or disagreement never offer a test-tile pair (the
   audit rule, DEVELOPMENT.md).
 
 `dev_reference.py` rebuilds v1.0's twin: it loads labels inside `holdout.v1_read_holdout()`,
 which makes the v1.0 holdout current again, reserves Sapporo again and turns the tile split
-off, so the pinned hashes still reproduce.
+off. Since 2026-12-12 its pinned hashes no longer reproduce from the repo: v1.0 trained on
+Mumbai's labels and read Tokyo's, and both were removed for licence reasons. Only a local
+copy of the removed files rebuilds them; it is never committed.
 
 ```bash
 uv run python research/v1_gate_2026-12/dev_reference.py twin OUT        # model.json, manifest.json
@@ -197,7 +201,7 @@ flagged `physical_conflict` counts as no match.
 | Step | From the repo and the public snapshot | Needs inputs outside the repo |
 |---|---|---|
 | Retrain on the committed features (new labels, new parameters) | Yes | |
-| Recompute label features after a feature change | Only once the withheld city files and the files not yet uploaded are back in S1, or after moving to a new snapshot | The withheld S1 city files |
+| Recompute label features after a feature change | Only after moving to a new snapshot: S1's manifest still names Tokyo's and Mumbai's city files, which are withheld for good (licence), and the snapshot commands check every file. v1.1 publishes a self-contained snapshot without them | The withheld S1 city files |
 | Rebuild the OSM rows after a feature change | No | Planet-wide OSM highway parquet at 2026-07-06 and 2026-11-30, and Overture 2026-07-22.0 segments (`run_all.sh`) |
 | City labels, cross-region | Yes | |
 | The development twin | Yes | |
@@ -205,6 +209,7 @@ flagged `physical_conflict` counts as no match.
 | Canary cases | Yes | |
 | Stitch gate | Partly: `crosswalk data fetch all us_boston_streets` fetches the inputs, but always the latest Overture release, so the baseline may move | |
 | Ship | Yes, with the owner's approval | |
+| Rebuild v1.0 exactly (the twin, its read, the shipped model) | No | Tokyo's and Mumbai's labels and features, removed from the repo on 2026-12-12 for licence reasons |
 
 ## 6. Ship
 

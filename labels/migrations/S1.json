@@ -1,22 +1,22 @@
 {
   "by_reason": {
-    "pair_interval_changed": 4,
+    "pair_interval_changed": 1,
     "pair_orientation_changed": 2,
-    "ref_geometry_changed": 125,
+    "ref_geometry_changed": 94,
     "ref_geometry_changed; target_geometry_changed": 1,
     "ref_geometry_changed; target_missing": 1,
-    "ref_missing": 296,
+    "ref_missing": 221,
     "ref_missing; target_missing": 2,
     "target_geometry_changed": 13,
     "target_missing": 15
   },
   "by_status": {
-    "carry": 5196,
-    "park": 459,
-    "re_id": 3
+    "carry": 4849,
+    "park": 350,
+    "re_id": 2
   },
   "manifest_sha256": "fb2a5aed01c804587686e04823b0da4fca70f89019194782fafd43d4cfd47f6a",
-  "n_pairs": 5658,
+  "n_pairs": 5201,
   "pairs_sha256": {
     "au_melbourne_roads": "be72315725711e82a17be96c302e94a1c73aafe9cf0d83a1a50d8f3cd9de1830",
     "au_sydney_roads": "078c71ec6dc71f17f20b5b82c797f10686c8abc7d212e518824917eb74d0fca8",
@@ -30,10 +30,10 @@
     "fi_helsinki_roads": "05eb9b3777529c775f979bfa6813d74502c263b50ccb228c03ac483adb9beb87",
     "gb_london_roads": "10444a1c15defe6b941e1e07fc2704ecaac63113caab04a6add4ed32de1fef40",
     "hk_hongkong_roads": "0be9739818021b40134365280e934952bfe742add87fd70ca284931f7d7a8ec4",
-    "in_mumbai_streets": "5e734b4bfe1070b8a1ec24c74940f8687dd1c7d8a5710e90197567ab49232200",
+    "in_mumbai_streets": null,
     "in_thrissur_pmgsy_roads": "0577dff421779e8304aa9fa75d880d8a2a56f9501220f017cdadce4d0aa9142f",
     "jp_sapporo_roads": "1defd4443dafdba9857de9c6bdfd844356b3205c4dff76f5531e127caa69faa8",
-    "jp_tokyo_emergency_roads": "25b3126ce0bcbc7d353144fb6331d4090025bf4fba364fb91bcfe66334f635df",
+    "jp_tokyo_emergency_roads": null,
     "ke_kisumu_roads": "c637ca97d8d88065ff6bfaa3b253a8ab065269b78c24a728cb6d68bf6a3c69a2",
     "ke_nairobi_roads": "c8b5c457414695fb0e19a86c832a9b8d5e2d732c450bd4c3156735b6832bc548",
     "nl_amsterdam_roads": "bac3928d9ebaec46b7de84bd85898c80b178be519404a254f2a46e78fcf29057",
