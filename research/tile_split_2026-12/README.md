@@ -7,6 +7,11 @@ names, and few labels. A random split of pairs leaks, because pairs share segmen
 neighbourhoods. The split is `crosswalk.evaluation.tile_split`; how it is used is in
 [DEVELOPMENT.md](../../docs/DEVELOPMENT.md), "Train and evaluate".
 
+**Later the same day:** Tokyo and Mumbai were removed from the repo for licence reasons. The
+split became `tiles-z14-v2`, the same draw without those two cities, and the development
+baseline is now 187 / 288 / 0.8801 on 3,761 labels ([roadmap](../../docs/ROADMAP.md),
+2026-12-12). The numbers and JSON files below are as measured before, with them.
+
 ## The split (`tiles-z14-v1`)
 
 - **Point:** the midpoint of the pair's target line (the dataset's own line), as first stored

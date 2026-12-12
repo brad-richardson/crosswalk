@@ -8,6 +8,10 @@
 #   status = "pending_review"  -> dataset is EXCLUDED (excluded-pending-review)
 #                                 until a human verifies the source terms and
 #                                 flips it to "approved".
+#   status = "excluded"        -> dataset is EXCLUDED for good: its licence
+#                                 doesn't allow redistribution, and it was
+#                                 removed from the repo (`removed_on`,
+#                                 `removal_reason`).
 #   (no entry)                 -> treated as pending_review (excluded).
 #
 # Geometry-bearing artifacts (currently `targets/`) require the bridge gate
@@ -58,11 +62,14 @@ note = "Panel approve (see research/license_burndown_2026_07.md): The dossier ho
 
 [datasets.au_sydney_roads]
 display_name = "NSW Road Segments (Sydney)"
-status = "pending_review"
+status = "approved"
+geometry_status = "approved"
+license = "CC-BY-4.0"
+attribution = "Road Segment data © State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW) / Transport for NSW, licensed under CC BY 4.0. For current information go to spatial.nsw.gov.au."
+decision = "Owner decision 2026-12-12: approved as CC BY 4.0, geometry and ID bridge, with the attribution proposed in the 2026-12-10 licence review."
 likely_license = "CC-BY-4.0"
 license_url = "https://creativecommons.org/licenses/by/4.0/"
 source_url = "https://portal.spatial.nsw.gov.au/server/rest/services/NSW_Transport_Theme/FeatureServer/5"
-proposed_attribution = "Road Segment data © State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW) / Transport for NSW, licensed under CC BY 4.0. For current information go to spatial.nsw.gov.au."
 panel_recommendation = "needs_human"
 panel_confidence = 0.62
 panel_reviewed_at = "2026-07-06"
@@ -257,7 +264,9 @@ decision = "Owner decision 2026-12-10: geometry approved for publishing; Brad ac
 
 [datasets.in_mumbai_streets]
 display_name = "Mumbai BMC Streets"
-status = "pending_review"
+status = "excluded"
+removed_on = "2026-12-12"
+removal_reason = "No licence: the source states no terms of use, so there is no permission to redistribute it or anything copied from it. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. Not rewritten out of git history."
 likely_license = "unknown"
 source_url = "https://services8.arcgis.com/r6MmJtuWAzMawmJ8/ArcGIS/rest/services/Streets/FeatureServer/0"
 panel_recommendation = "needs_human"
@@ -296,7 +305,9 @@ review_note = "Approved by Brad 2026-12-10 for bridges and geometry, with CC BY 
 
 [datasets.jp_tokyo_emergency_roads]
 display_name = "Japan MLIT Tokyo Emergency Transport Roads"
-status = "pending_review"
+status = "excluded"
+removed_on = "2026-12-12"
+removal_reason = "MLIT KSJ terms for this tier: non-commercial use only, and redistribution of copies is excluded. Owner decision 2026-12-12: removed from the repo (labels, features, dataset and region config) and dropped from training and evaluation from v1.1. Not rewritten out of git history."
 likely_license = "Custom MLIT KSJ terms of use (国土情報利用約款 / 国土数値情報ダウンロードサービス利用約款); N10 tier = 非商用 (non-commercial, redistribution of copies excluded)"
 license_url = "https://nlftp.mlit.go.jp/ksj/other/agreement_02.html"
 source_url = "https://nlftp.mlit.go.jp/ksj/gml/data/N10/N10-24/N10-24_13_GML.zip"

@@ -226,6 +226,7 @@ bridges use the base decision:
 |---|---|
 | `approved` (with `license` + `attribution`) | **published** |
 | `pending_review` | **excluded** (excluded-pending-review) |
+| `excluded` | **excluded** for good: the licence doesn't allow redistribution, and the dataset was removed from the repo (`removed_on`, `removal_reason`) |
 | no entry | treated as `pending_review` (excluded) |
 
 Geometry-bearing artifacts are a separate redistribution exposure and require a
@@ -270,11 +271,14 @@ YAML block is what keeps the next sweep from shipping the defect.
 
 ### License review outcome
 
-**State today (2026-12-10):** `datasets/licenses.toml` has 47 entries: 38 `approved` and 9
-`pending_review` (`ae_abudhabi_roads`, `au_sydney_roads`, `ch_grand_geneva_cycle_schema`,
-`fr_france_winter_hiking_traces`, `in_mumbai_streets`, `jp_tokyo_emergency_roads`,
-`us_ada_county_roads`, `us_frisco_roads`, `us_gwinnett_roads`). The registry is the source
-of truth; the list below is the first review pass, kept as history.
+**State today (2026-12-12):** `datasets/licenses.toml` has 47 entries: 39 `approved`, 6
+`pending_review` (`ae_abudhabi_roads`, `ch_grand_geneva_cycle_schema`,
+`fr_france_winter_hiking_traces`, `us_ada_county_roads`, `us_frisco_roads`,
+`us_gwinnett_roads`) and 2 `excluded`. Sydney (`au_sydney_roads`) was approved under CC BY 4.0
+on 2026-12-12. Tokyo (`jp_tokyo_emergency_roads`: non-commercial only, no redistribution of
+copies) and Mumbai (`in_mumbai_streets`: no licence) are `excluded`: their labels, features
+and configs were removed from the repo on 2026-12-12 (they remain in git history). The
+registry is the source of truth; the list below is the first review pass, kept as history.
 
 Conservative first pass — only unambiguous **public-domain government** sources are
 approved; everything else is `pending_review` (excluded) with a `likely_license`

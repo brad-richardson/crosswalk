@@ -348,7 +348,9 @@ yours to set from your own labels. A per-city threshold from about 50 labelled p
 (`docs/ROADMAP.md`, item 2.7).
 
 **What it was trained on.** 4,975 human-labelled pairs from 34 datasets and 43,779 automatic
-OSM pairs, at feature version `2026-12-10.3`. Its training data, metrics and limits are in
+OSM pairs, at feature version `2026-12-10.3`. Those labels include Tokyo's and Mumbai's,
+which were removed from the repo on 2026-12-12 for licence reasons, so it can't be retrained
+exactly from the repo; v1.1 retrains without them. Its training data, metrics and limits are in
 `docs/SPARK_MODEL_CARD.md`; how to retrain it and judge the result is in
 `docs/RETRAINING.md`.
 

@@ -243,7 +243,8 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   `seg`, `spatial`, `lodo`, `locity`, `locountry` and `loro` are the schemes; regions come
   from `src/crosswalk/evaluation/regions.toml`.
 - **The v1.0 holdout rejoined development on 2026-12-11.** The feature-study holdout (7
-  regions, 9 datasets: Berlin, Tokyo, Bogotá, Seattle, Geneva, Frisco, Nairobi), frozen on
+  regions, 9 datasets: Berlin, Tokyo, Bogotá, Seattle, Geneva, Frisco, Nairobi; Tokyo was
+  removed from the repo on 2026-12-12, see "Where snapshots are kept"), frozen on
   2026-12-06, was read once that day for the v1.0 decision
   ([`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md)). A read spends a holdout, so
   its datasets are now development data: every scheme, `train`, `analyze errors`, the tuning
@@ -251,7 +252,8 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   `crosswalk.evaluation.holdout` keeps the record of what it was, and must match the frozen
   record `research/feature_study_2026-12/holdout.json`. `research/v1_gate_2026-12/` rebuilds
   the development side of that read with `v1_read_holdout()`, which makes the v1.0 set the
-  current holdout again for the duration. Harness runs from 2026-12-10 to 2026-12-11 left
+  current holdout again for the duration. Its pinned results no longer reproduce from the
+  repo alone, because Tokyo's and Mumbai's labels are gone. Harness runs from 2026-12-10 to 2026-12-11 left
   those datasets out, and runs before 2026-12-10 included them; their `labels_sha256` tells
   them apart. A model trained by default before 2026-12-11 left them out too, so
   `eval --model` no longer verifies its split: it warns, names that cause and says to
@@ -261,7 +263,8 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   from that list, so promoting the next holdout won't break it.
 - **The release test set is the test tiles** (Brad, 2026-12-12). About a fifth of the map
   tiles of every labelled dataset are held out of development, within every dataset rather
-  than as a held-out region (`crosswalk.evaluation.tile_split`, split `tiles-z14-v1`):
+  than as a held-out region (`crosswalk.evaluation.tile_split`, split `tiles-z14-v2`;
+  `tiles-z14-v1` was the same draw with Tokyo and Mumbai, removed on 2026-12-12):
   - A pair's tile is the zoom-14 Web Mercator tile (about 2.4 km across at the equator, 1.2 km
     at 60°) that holds the midpoint of its target line, as first stored in `labels/data`.
     All pairs of one target line are on the same side. A relabel rewrites the stored row
@@ -310,9 +313,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     and `us_usfs_lolo` (`us_montana_missoula` has none). Kisumu's 20 test pairs are all
     matches, so they can't show a wrong match. More blind labels in those cities' test tiles
     (random order, no model score shown) are optional future work.
-  - **No test read scores the 54 audited pairs** (Brad, 2026-12-12). Before the split, the
+  - **No test read scores the 51 audited pairs** (Brad, 2026-12-12). Before the split, the
     December audits picked 54 pairs now in test tiles for review by model or by rule (52
-    changed, 2 confirmed). They stay in their test tiles, so development never trains on
+    changed, 2 confirmed); Mumbai's 3 left with the dataset, leaving 51 (49 changed). They stay in their test tiles, so development never trains on
     them, and `eval --model --include-holdout`, `eval --scheme --include-holdout` and the
     research reads leave them out (`holdout.UNSCORED_TEST_PAIRS_PATH`, one row per pair
     with its ledger and the reason). `--ship` trains on them like every label.
@@ -474,13 +477,18 @@ README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` dow
   Sapporo and Thrissur, added to S1 on 2026-12-10, aren't uploaded yet, so
   `fetch_snapshot.py S1` lists their 10 files as not in the bucket.
 - City files are there only where `datasets/licenses.toml` approves publishing the geometry
-  (31 of 34 as of 2026-12-10). The other 3 stay on the machine that built the snapshot,
-  because their licences don't allow publishing or aren't settled; the bucket's README lists them.
-- **A downloaded snapshot isn't usable on its own yet.** `snapshot verify`, `snapshot migrate`
-  and `backfill --snapshot` check every file in the manifest, so they refuse the snapshot until
-  the 3 withheld city files are put back at the versions the manifest names. The script lists
-  them and exits with status 2. The bucket copy is a backup of everything that may be
-  published, not yet a complete replacement for the local one.
+  (`geometry_status = "approved"`); the bucket's README lists the ones withheld. Sydney's was
+  approved on 2026-12-12 (CC BY 4.0) and is uploaded after that approval.
+- **Tokyo's and Mumbai's city files are withheld for good.** Their licences don't allow
+  redistribution (Tokyo: non-commercial only, no redistribution of copies; Mumbai: no
+  licence), and both datasets were removed from the repo on 2026-12-12: labels, features,
+  migration rows, dataset and region config. S0's and S1's manifests still name their files,
+  because a manifest can't change without rebuilding the snapshot. v1.1 replaces S1 with a
+  self-contained snapshot without them.
+- **A downloaded snapshot isn't usable on its own.** `snapshot verify`, `snapshot migrate` and
+  `backfill --snapshot` check every file in the manifest, so they refuse S1 without the two
+  withheld city files. The script lists them and exits with status 2. The bucket copy is a
+  backup of everything that may be published, not a complete replacement for the local one.
 - Upload a new snapshot the same way: the Overture files always, a city file only when its
   `geometry_status` is `approved`, plus the manifest. Check the upload against the manifest
   hashes.

@@ -6,8 +6,6 @@ aff93736f794,au_sydney_roads,c3fac6cd-10bb-4efb-b067-ab7165a7e74f,au_sydney_2346
 6a7a004fad90,fi_helsinki_roads,6d0337f8-de2f-468b-8289-c5633089aa29,hel_road_7a445d7d-5a81-4971-9c40-7630c6bb2dc4:4_881126d1c1,no_match,owner decided no_match; already corrected by label-audit-2026-12-10-wide-batch
 07090f1ae09e,gb_london_roads,39b3e5ca-8478-4431-921c-72b36fedd167,gb_london_E2889CCC-E77B-4E90-8677-9954109A232D_88195da40d,match,owner confirmed the stored label
 3828c32f304b,hk_hongkong_roads,8cf62460-9dd8-47f8-b136-ac1f2a25713b,hk_hongkong_63079_88411cbb19,match,owner confirmed the stored label
-3df08df2fe60,in_mumbai_streets,2fa4cbb6-4765-474e-b44c-0ccf446944ab,mum_street_30588_88608b19b7,match,owner confirmed the stored label
-42dfd5466a94,in_mumbai_streets,be0184c3-ff0a-4b55-9f73-6c5d8dd47dd3,mum_street_7269_88608b0a59,no_match,owner decided no_match; already corrected by label-audit-2026-12-10-wide-batch
 2a80543077b9,nl_amsterdam_roads,6cd362c8-3a68-4b7a-821d-b7fd4d820c59,ams_road_252378071.0_881969c8ab,match,owner confirmed the stored label
 adede9c8b6a1,nl_amsterdam_roads,f1142a8c-fab3-4ff6-a7de-75daedd7fe73,ams_road_600478383.0_881969c9ab,match,owner confirmed the stored label
 7c3722694818,us_austin_sidewalks,cda56c94-c793-42b7-a84e-92447133f833,austin_sidewalk_3582_88489e3465,match,owner confirmed the stored label
