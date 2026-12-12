@@ -160,6 +160,43 @@ def drop_test_tile_rows(
     return df[sides != "test"]
 
 
+#: Test-tile pairs no test read scores (Brad, 2026-12-12): the 54 that the December 2026
+#: audits picked for review by model or by rule (52 changed, 2 confirmed), before the split
+#: existed. They stay in their test tiles, so development never trains on them; ``--ship``
+#: trains on them like every label. One row per pair, with its ledger and the reason.
+UNSCORED_TEST_PAIRS_PATH = Path(__file__).with_name("unscored_test_pairs.csv")
+
+
+def unscored_test_pairs() -> frozenset[tuple[str, str, str]]:
+    """``(dataset, gers_id, target_id)`` of the test-tile pairs no test read scores."""
+    rows = pd.read_csv(UNSCORED_TEST_PAIRS_PATH, dtype=str)
+    return frozenset(map(tuple, rows[["dataset", "gers_id", "target_id"]].to_numpy()))
+
+
+def drop_unscored_test_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """``df`` without the pairs of :data:`UNSCORED_TEST_PAIRS_PATH`, while a split is current.
+
+    For every read that scores test-tile pairs (``eval --model --include-holdout``,
+    ``eval --scheme --include-holdout``, ``research/tile_split_2026-12/measure.py test``).
+    """
+    if df.empty or CURRENT_TEST_SPLIT is None:
+        return df
+    keys = zip(
+        df["dataset"].astype(str),
+        df["gers_id"].astype(str),
+        df["target_id"].astype(str),
+        strict=True,
+    )
+    out = unscored_test_pairs()
+    keep = [k not in out for k in keys]
+    if not all(keep):
+        logger.info(
+            f"Leaving out {len(keep) - sum(keep)} test-tile pairs picked for review by a model or "
+            "a rule before the split (holdout.UNSCORED_TEST_PAIRS_PATH)"
+        )
+    return df[keep]
+
+
 #: The committed label tree, wherever the process runs from. Audit pickers read the stored
 #: target lines here, so a run from another directory can't silently skip nothing.
 REPO_LABELS_DIR = Path(__file__).resolve().parents[3] / "labels"

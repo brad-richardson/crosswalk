@@ -118,21 +118,24 @@ uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
 ```
 
 - **The reference** (2026-12-12): the seed-42 twin of v1.0's recipe, trained on 4,037
-  development labels, gives 41 wrong, 19 missed, F1 0.941 on the 973 test-tile pairs (raw
-  score at 0.5); 37 wrong, 18 missed, F1 0.945 on the 923 left when the pairs earlier audits
-  reviewed are taken out. It is in-region (the twin trained on the same cities' other
-  tiles), so it doesn't compare with the out-of-region LORO baseline. It is also
-  optimistic: v1.0's features, parameters and calibration were chosen while these pairs
-  were development data, and 54 test labels were picked for review by a model or a rule
-  before the split.
+  development labels, gives 37 wrong, 18 missed, F1 0.945 on 923 test-tile pairs (raw score
+  at 0.5). Those are the 973 that pass the training checks less the 50 the December audits
+  reviewed, which no test read scores (41 / 19 / 0.941 with them). It is in-region (the twin
+  trained on the same cities' other tiles), so it doesn't compare with the out-of-region
+  LORO baseline. It is also optimistic: v1.0's features, parameters and calibration were
+  chosen while these pairs were development data, and the December audits screened them by
+  model or rule.
+- **Read it pooled and by region, never by dataset.** 14 datasets have under 20 test pairs,
+  and Kisumu's are all matches, so they can't show a wrong match (DEVELOPMENT.md).
+- **The release gate reads the twin; the shipped model trains on every label**, test tiles
+  included, as at v1.0 (Brad, 2026-12-12): small cities would lose a fifth of their few
+  labels otherwise.
 - **The shipped v1.0 models trained on every current label but Sapporo**, test tiles
   included. Their test-tile numbers are in-sample: the test tiles only judge models trained
   from 2026-12-12 on.
 - Never use a test-tile number to choose features, parameters, thresholds or labels. Label
   audits that pick pairs by model score or disagreement never offer a test-tile pair (the
   audit rule, DEVELOPMENT.md).
-- 14 datasets have under 20 test pairs, and four have one class only; read the test tiles
-  pooled and by region, not per dataset (research note).
 
 `dev_reference.py` rebuilds v1.0's twin: it loads labels inside `holdout.v1_read_holdout()`,
 which makes the v1.0 holdout current again, reserves Sapporo again and turns the tile split

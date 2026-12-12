@@ -296,11 +296,29 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   and count no test rows.
   - `--include-holdout` brings them back, warns, and records `holdout_included: true`.
     `eval --model --include-holdout` scores a model that trained without them on every
-    test-tile pair as well as on its own split, and prints the test-tile metrics on their own
-    when the artifact records `training_options.test_split` (a model trained on the test
-    tiles gets no such block).
-    That is the release read for a candidate: read it after the candidate is chosen, never to
-    choose features, parameters, thresholds or labels.
+    test-tile pair as well as on its own split, and prints the test-tile metrics on their own,
+    pooled and by region, when the artifact records `training_options.test_split` (a model
+    trained on the test tiles gets no such block). With `--by-dataset`, its per-dataset lines
+    then cover the model's own split only. That is the release read for a candidate: read it
+    after the candidate is chosen, never to choose features, parameters, thresholds or
+    labels.
+  - **Test results are read pooled and by region, never by dataset** (Brad, 2026-12-12).
+    14 datasets have under 20 test pairs: `au_melbourne_roads`, `br_sao_paulo_roads`,
+    `ch_geneva_hiking_routes`, `ch_geneva_pedestrian_network`, `co_bogota_bike_network`,
+    `co_bogota_roads`, `fi_helsinki_roads`, `in_thrissur_pmgsy_roads`, `jp_sapporo_roads`,
+    `ke_nairobi_roads`, `sg_singapore_footpaths`, `us_austin_sidewalks`, `us_usfs_flathead`
+    and `us_usfs_lolo` (`us_montana_missoula` has none). Kisumu's 20 test pairs are all
+    matches, so they can't show a wrong match. More blind labels in those cities' test tiles
+    (random order, no model score shown) are optional future work.
+  - **No test read scores the 54 audited pairs** (Brad, 2026-12-12). Before the split, the
+    December audits picked 54 pairs now in test tiles for review by model or by rule (52
+    changed, 2 confirmed). They stay in their test tiles, so development never trains on
+    them, and `eval --model --include-holdout`, `eval --scheme --include-holdout` and the
+    research reads leave them out (`holdout.UNSCORED_TEST_PAIRS_PATH`, one row per pair
+    with its ledger and the reason). `--ship` trains on them like every label.
+  - **`--ship` trains on every label, the test tiles included** (Brad, 2026-12-12), as at
+    v1.0: small cities would lose a fifth of their few labels otherwise. The release gate
+    reads a development twin trained without the test tiles (RETRAINING.md, section 3).
   - A trained artifact records the split it left out (`training_options.test_split`, the
     definition with its version) and the reserved datasets by name
     (`training_options.reserved_datasets_excluded`). `eval --model` rebuilds the split on the
@@ -310,8 +328,8 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   - The shipped v1.0 models trained on every label but Sapporo, so their test-tile numbers are
     in-sample. The test tiles only judge models trained from 2026-12-12 on. Even then the
     first reads are optimistic: v1.0's features, parameters and calibration were chosen while
-    these pairs were development data, and 54 test labels were picked for review by a model
-    or a rule before the split (research note).
+    these pairs were development data, and the December audits screened them by model or
+    rule (research note).
 - **The audit rule** (Brad, 2026-12-12): a label tool that picks pairs by model score or model
   disagreement never offers a test-tile pair. This covers out-of-fold disagreement audits,
   rule-driven audit selection, agent batches and candidate pickers:
@@ -334,8 +352,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 
   Build an audit list from `eval`'s `oof.parquet` or the loaders' defaults, which have no
   test-tile pair. A person may still label or correct a test-tile pair by hand (the review
-  page, `apply_label_corrections.py`). Before 2026-12-12, model- and rule-picked audits
-  corrected some pairs that are now in test tiles; see the research note.
+  page, `apply_label_corrections.py`), without model scores. The pending rule-picked list
+  (`labels/corrections/pending/`) holds no test-tile pair: the 5 that were came off it on
+  2026-12-12, and a test checks it.
 - **Sapporo joined development** (Brad, 2026-12-12). `jp_sapporo_roads`, reserved on
   2026-12-10 as the next holdout, is development data like any other dataset, with test
   tiles of its own. `RESERVED_HOLDOUT_DATASETS` is empty; the mechanism stays for a dataset

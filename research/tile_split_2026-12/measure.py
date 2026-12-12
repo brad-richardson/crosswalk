@@ -11,7 +11,10 @@ See ``README.md`` beside this file. Two measurements, each run once:
     (``refit_full=True``, OSM rows, ``engine_physical=True``, ``SPARK_PORTABLE_XGB_PARAMS``,
     seed 42) on development labels only (``exclude_holdout=True``, so no test-tile pair and no
     OSM row in a test tile). Then score every test-tile pair once, raw probability at 0.5,
-    as the LORO baseline scores. The bundled model isn't touched.
+    as the LORO baseline scores, pooled and by region. Since 2026-12-12 the pairs in
+    ``holdout.UNSCORED_TEST_PAIRS_PATH`` are left out; the committed ``test.json`` was run
+    before and includes them (``audited.json`` has the read without them). The bundled model
+    isn't touched.
 ``counts OUT``
     Test-set size and verdict mix per dataset and region, on the labels training can use.
 ``audited OUT``

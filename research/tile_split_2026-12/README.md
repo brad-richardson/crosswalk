@@ -66,10 +66,11 @@ On the 5,073 human match / no-match labels that training can use (parked labels 
   Europe 137 (63 / 74), North America 590 (268 / 322), Oceania 47 (30 / 17), South America
   25 (15 / 10), South Asia 27 (16 / 11), Southeast Asia 41 (26 / 15).
 
-What to do about the small ones (no labels were added here): read the test tiles pooled and
-by region, not per dataset; label more pairs in the small datasets' test tiles blind
-(random order, no model score shown), which the audit rule allows; and add a match-free
-sample in Kisumu's test tiles so its test set has negatives.
+Decided (Brad, 2026-12-12): test results are read pooled and by region, never by dataset.
+Kisumu's 20 test pairs are all matches, so they can't show a wrong match. More blind labels
+in the small datasets' test tiles (random order, no model score shown, which the audit rule
+allows), and no-match pairs in Kisumu's, are optional future work. No labels were added
+here.
 
 ## Pairs in test tiles that earlier audits touched
 
@@ -79,8 +80,18 @@ Before the split existed, model- and rule-picked audits reviewed labels. Their l
 pass's 97 and 8 of the short-overlap review's 52) and 2 confirmed. Those test labels were
 chosen for review by a model or a rule, so the test set is not fully blind to the model. 5
 of the 44 rule-picked pairs still pending in `labels/corrections/pending/` are in test
-tiles, and the audit rule now keeps them out of a model- or rule-picked audit. Whether to
-keep the 54 in the test set is Brad's call.
+tiles.
+
+Decided (Brad, 2026-12-12):
+
+- The 54 stay in their test tiles, so development never trains on them, and no test read
+  scores them. They are listed, with their ledger and the reason "selected for correction by
+  model or rule", in `src/crosswalk/evaluation/unscored_test_pairs.csv`
+  (`holdout.UNSCORED_TEST_PAIRS_PATH`); `eval --model --include-holdout`,
+  `eval --scheme --include-holdout` and `measure.py test` leave them out. `--ship` trains on
+  them like every label.
+- The 5 pending pairs came off the pending list, which keeps 39. If Brad wants them
+  reviewed later, that is by hand, without model scores.
 
 ## Measurements (run once, `measure.py`, seed 42, 2 threads, `nice -n 10`)
 
@@ -103,14 +114,19 @@ of 40.
 
 **Without the 54 audited pairs** (`audited.json`, `measure.py audited`, the same scores): 50
 of them are among the 973 scored; on the other 923, wrong / missed / F1 **37 / 18 / 0.9452**
-(precision 0.928, recall 0.963). On the 50 alone: 4 wrong, 1 missed (5 matches).
+(precision 0.928, recall 0.963). On the 50 alone: 4 wrong, 1 missed (5 matches). `test.json`
+was run before the 54 were listed and includes them; the reference is the read without
+them, as every test read now scores.
 
-This is the reference for future candidates: a model trained from now on, on development
-labels only, read once on the test tiles. **It is optimistic**, for three reasons:
+The read without them, 37 / 18 / 0.9452 on 923 pairs, is the reference for future
+candidates: a model trained from now on, on development labels only, read once on the test
+tiles, pooled and by region. **It is optimistic**, for three reasons:
 
 - v1.0's features, XGBoost parameters, class weight and calibration were all chosen while
   these pairs were development data, and the twin reuses them.
-- 54 test labels were picked for review by a model or a rule before the split (above).
+- The December audits picked their lists by model or rule from every label, test tiles
+  included. The 54 they reviewed there are left out of scoring, but the other test pairs
+  passed the same screen unpicked, so the test verdicts are not fully blind to the model.
 - It is in-region: the twin trained on the same cities' other tiles, and 93 of the 985 test
   pairs have a same-city development pair within 250 m.
 
@@ -119,10 +135,15 @@ candidate tuned from now on should be read against it with that in mind. **The s
 tiles included, so their test-tile numbers are in-sample: the test tiles only judge models
 trained from 2026-12-12 on. The bundled models were not refit or reshipped.
 
+Decided (Brad, 2026-12-12): `--ship` keeps training on every label, the test tiles
+included, as at v1.0; the release gate reads a development twin trained without them. Small
+cities would otherwise lose a fifth of their few labels from the model that ships.
+
 ## Files
 
 - `measure.py`: the measurements.
 - `loro.json`, `test.json`: the development baseline and the test-tile read.
 - `audited.json`: the test-tile read with and without the audited pairs.
 - `keys.json`: the city key against the dataset key.
-- `split_report.json`: test-set counts per dataset and region, and the straddle counts.
+- `split_report.json`: test-set counts per dataset and region, and the straddle counts
+  (sizes only: results are read pooled and by region).

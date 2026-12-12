@@ -2987,8 +2987,11 @@ def model_holdout(
     )
     in_test_tiles = pairs_in_test_tiles(all_tiles, labels_dir, TILE_SPLIT)
     if recorded_split is not None:
+        from ..evaluation.holdout import drop_unscored_test_pairs
+
         labels = all_tiles[~in_test_tiles].reset_index(drop=True)
-        test_tile_labels = all_tiles[in_test_tiles].copy()
+        # Test-tile pairs an audit picked by model or rule are never scored.
+        test_tile_labels = drop_unscored_test_pairs(all_tiles[in_test_tiles]).copy()
     else:
         labels = all_tiles
         test_tile_labels = all_tiles.iloc[0:0]

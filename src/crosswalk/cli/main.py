@@ -645,17 +645,37 @@ def _eval_existing_model(
     console.print(f"  F1:        {overall_f1:.3f}")
     console.print(f"  Precision: {overall_precision:.3f}")
     console.print(f"  Recall:    {overall_recall:.3f}")
-    if include_holdout and left_out_tiles and holdout.test_tile_rows:
+    # Test-tile results are read pooled and by region, never by dataset (Brad, 2026-12-12):
+    # most datasets have too few test pairs to say anything alone.
+    reads_test_tiles = bool(include_holdout and left_out_tiles and holdout.test_tile_rows)
+    if reads_test_tiles:
+        import numpy as np
+
+        from ..evaluation.regions import load_regions
+
         tile_rows = test_df["test_tile"].astype(bool).to_numpy()
-        yt, pt = y_test[tile_rows], y_pred_production[tile_rows]
-        console.print(
-            f"\nTest tiles only ({int(tile_rows.sum())} rows; production path): "
-            f"F1 {f1_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
-            f"precision {precision_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
-            f"recall {recall_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
-            f"wrong matches {int(((pt == 1) & (yt == 0)).sum())}, "
-            f"missed matches {int(((pt == 0) & (yt == 1)).sum())}"
+        regions = load_regions()
+        tile_region = np.array(
+            [regions.get(d, {}).get("region", "?") for d in test_df["dataset"]], dtype=object
         )
+
+        def _tile_line(mask: np.ndarray) -> str:
+            yt, pt = y_test[mask], y_pred_production[mask]
+            return (
+                f"F1 {f1_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"precision {precision_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"recall {recall_score(yt, pt, average=METRIC_AVERAGE, zero_division=0):.3f}, "
+                f"wrong matches {int(((pt == 1) & (yt == 0)).sum())}, "
+                f"missed matches {int(((pt == 0) & (yt == 1)).sum())}"
+            )
+
+        console.print(
+            f"\nTest tiles only ({int(tile_rows.sum())} rows; production path; pooled and by "
+            f"region, never by dataset): {_tile_line(tile_rows)}"
+        )
+        for region in sorted(set(tile_region[tile_rows])):
+            mask = tile_rows & (tile_region == region)
+            console.print(f"  {region} ({int(mask.sum())} rows): {_tile_line(mask)}")
 
     # Feature importances (if available)
     top_features = []
@@ -669,9 +689,17 @@ def _eval_existing_model(
     # Per-dataset metrics
     results = {}
     if by_dataset:
-        console.print("\nPer-dataset results:")
-        for ds in sorted(test_df["dataset"].unique()):
-            ds_test = test_df[test_df["dataset"] == ds]
+        dataset_rows = test_df
+        if reads_test_tiles:
+            dataset_rows = test_df[~test_df["test_tile"].astype(bool)]
+            console.print(
+                "\nPer-dataset results (the model's own split only: test-tile rows are read "
+                "pooled and by region, above):"
+            )
+        else:
+            console.print("\nPer-dataset results:")
+        for ds in sorted(dataset_rows["dataset"].unique()):
+            ds_test = dataset_rows[dataset_rows["dataset"] == ds]
             X_ds, y_ds = matcher._extract_features_and_labels(ds_test, binary=True)
             X_ds = matcher._cap_infinities(X_ds)
             y_ds_pred = matcher.model.predict(X_ds)

@@ -144,6 +144,11 @@ def load_eval_frame(
     if df.empty or "label" not in df.columns:
         raise ValueError(f"No labels found under {labels_dir}")
     df = df[df["label"].isin({"match", "no_match"})].copy()
+    if include_holdout:
+        # The test-tile pairs an audit picked by model or rule are never scored.
+        from .holdout import drop_unscored_test_pairs
+
+        df = drop_unscored_test_pairs(df)
     if df.empty:
         raise ValueError(f"No match/no_match labels under {labels_dir}")
     matcher._check_feature_versions(df, allow_stale_features=allow_stale_features)

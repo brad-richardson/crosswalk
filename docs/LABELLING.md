@@ -21,7 +21,8 @@ can be corrected. So can a test-tile pair, by hand; but a list of pairs to audit
 model or a rule picked never includes one (the audit rule, DEVELOPMENT.md, "Train and
 evaluate"). Record confirmed labels, which change
 nothing, in a separate `*_confirmed.csv` beside the ledger. Proposed corrections that wait for
-an audit, and change nothing yet, are listed under `labels/corrections/pending/`. Features don't depend on the verdict, so no backfill is needed;
+an audit, and change nothing yet, are listed under `labels/corrections/pending/`; none is in
+a test tile (the 5 that were came off the list on 2026-12-12). Features don't depend on the verdict, so no backfill is needed;
 the shipped models are refit (needs Brad).
 
 This material moved here from `ARCHITECTURE.md` on 2026-12-10, unchanged apart from module

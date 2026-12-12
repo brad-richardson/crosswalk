@@ -532,11 +532,18 @@ def test_eval_model_include_holdout_reports_the_test_tiles_on_their_own(labels_d
     assert plain.exit_code == 0, plain.output
     assert "Test tiles only" not in plain.output
     assert "Left out the current holdout" in " ".join(plain.output.split())
-    read = CliRunner().invoke(app, [*base, "--include-holdout"])
+    read = CliRunner().invoke(app, [*base, "--include-holdout", "--by-dataset"])
     assert read.exit_code == 0, read.output
     out = " ".join(read.output.split())
     assert "WARNING: --include-holdout" in out
     assert f"Test tiles only ({2 * len(_expected_test_targets())} rows" in out
+    # Pooled and by region, never by dataset: the per-dataset lines leave the test tiles out.
+    assert f"north_america ({2 * len(_expected_test_targets())} rows)" in out
+    assert "test-tile rows are read pooled and by region" in out
+    from crosswalk.matching.ml import model_holdout
+
+    own = len(model_holdout(matcher, labels_dir).test_df)
+    assert f"(n={own}," in out.split("Per-dataset results")[1]
 
 
 # --- review fixes: a stable point, a fail-closed audit rule, pinned results --------------
@@ -758,3 +765,62 @@ def test_the_split_results_are_pinned():
         regions = load_regions()
         labelled = holdout.labelled_datasets(REPO_LABELS)
         assert labelled and not [d for d in labelled if d not in regions]
+
+
+# --- Brad's decisions of 2026-12-12 ------------------------------------------------------
+
+
+def test_the_unscored_test_pairs_are_recorded_with_their_reason():
+    rows = pd.read_csv(holdout.UNSCORED_TEST_PAIRS_PATH, dtype=str)
+    assert len(rows) == 54
+    assert rows["review"].value_counts().to_dict() == {"changed": 52, "confirmed": 2}
+    assert set(rows["reason"]) == {"selected for correction by model or rule"}
+    assert not rows.duplicated(["dataset", "gers_id", "target_id"]).any()
+    if (REPO_LABELS / "data").is_dir():
+        assert pairs_in_test_tiles(rows, REPO_LABELS).all()
+        for ledger, group in rows.groupby("ledger"):
+            stored = pd.read_csv(REPO_LABELS.parent / ledger, dtype=str)
+            keys = set(map(tuple, stored[["dataset", "gers_id", "target_id"]].to_numpy()))
+            assert set(map(tuple, group[["dataset", "gers_id", "target_id"]].to_numpy())) <= keys
+
+
+def test_no_test_read_scores_an_unscored_pair(labels_dir, tmp_path, monkeypatch):
+    pytest.importorskip("xgboost")
+    from crosswalk.matching.ml import MLMatcher, model_holdout
+
+    test_target = sorted(_expected_test_targets())[0]
+    human = LabelStore.load_human_labels(labels_dir / "human", include_holdout=True)
+    pick = human[human["target_id"] == test_target].iloc[:1]
+    listed = tmp_path / "unscored.csv"
+    pick.assign(reason="selected for correction by model or rule")[
+        ["dataset", "gers_id", "target_id", "reason"]
+    ].to_csv(listed, index=False)
+    monkeypatch.setattr(holdout, "UNSCORED_TEST_PAIRS_PATH", listed)
+    key = tuple(pick[["dataset", "gers_id", "target_id"]].iloc[0])
+
+    def keys(frame):
+        return set(map(tuple, frame[["dataset", "gers_id", "target_id"]].astype(str).to_numpy()))
+
+    frame = load_eval_frame(labels_dir, include_holdout=True)
+    assert key not in keys(frame.meta)
+    assert len(frame.y) == 2 * N_TARGETS - 1
+    matcher = MLMatcher()
+    matcher.train(labels_dir=str(labels_dir), n_estimators=5, max_depth=2)
+    read = model_holdout(matcher, labels_dir, include_holdout=True)
+    assert key not in keys(read.test_df)
+    assert read.test_tile_rows == 2 * len(_expected_test_targets()) - 1
+    # Shipping trains on every label, the listed pair included.
+    shipped = LabelStore.load_all(labels_dir, skip_errors=False, purpose="ship")
+    assert key in keys(shipped)
+    with holdout.v1_read_holdout():  # no split: nothing to leave out
+        assert len(holdout.drop_unscored_test_pairs(pick)) == 1
+
+
+def test_no_pending_audit_pair_is_in_a_test_tile():
+    """The 5 pending rule-picked pairs in test tiles came off the list (Brad, 2026-12-12)."""
+    pending = sorted((REPO_LABELS / "corrections" / "pending").glob("*.csv"))
+    if not pending or not (REPO_LABELS / "data").is_dir():
+        pytest.skip("no labels in this checkout")
+    for path in pending:
+        rows = pd.read_csv(path, dtype=str)
+        assert not pairs_in_test_tiles(rows, REPO_LABELS).any(), path.name
