@@ -21,6 +21,7 @@ The Sedona SQL functions used are ``ST_AsBinary``, ``ST_Distance``, ``ST_Interse
 1.7. Link picking needs no Sedona.
 """
 
+import contextlib
 import json
 import logging
 from collections.abc import Iterator, Sequence
@@ -672,17 +673,20 @@ def _graphframes_labels(edges: "DataFrame", reliable: bool) -> "DataFrame":
         named = found.join(names, on="id").select("vertex", "component")
         smallest = named.groupBy("component").agg(F.min("vertex").alias("label"))
         label = named.join(smallest, on="component").select("vertex", "label")
-        try:
-            return _materialize(label, reliable)
-        except Exception as error:
-            if "No handler found for extension" not in str(error):
-                raise
-            raise RuntimeError(
-                "pick_links_by_tile: this Spark Connect server has no GraphFrames plugin. "
-                "Load GraphFrames' Spark Connect plugin (graphframes-connect) on the server."
-            ) from error
-    finally:
-        found.unpersist()  # GraphFrames caches its result; the labels no longer need it
+        label = _materialize(label, reliable)
+    except Exception as error:
+        # Releasing GraphFrames' result can fail the same way (no plugin); this error is
+        # the one to report.
+        with contextlib.suppress(Exception):
+            found.unpersist()
+        if "No handler found for extension" not in str(error):
+            raise
+        raise RuntimeError(
+            "pick_links_by_tile: this Spark Connect server has no GraphFrames plugin. "
+            "Load GraphFrames' Spark Connect plugin (graphframes-connect) on the server."
+        ) from error
+    found.unpersist()  # GraphFrames caches its result; the labels no longer need it
+    return label
 
 
 def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFrame":
