@@ -210,3 +210,17 @@ def test_regroup_matches_one_call(grid_pairs):
 def test_no_tile_has_no_place():
     with pytest.raises(ValueError, match="NO_TILE has no place"):
         tile_bounds(NO_TILE)
+
+
+def test_junction_tables_with_nothing_in_any_tile_tile_as_a_whole():
+    """Empty, far away or unreadable: no tile gets a row, and tiling changes nothing."""
+    pairs = example_pairs(AREAS[0])
+    far = shapely.to_wkb(shapely.Point(-120, -40))
+    for geometry in ([], [far], [None]):
+        junctions = pd.DataFrame({"geometry": pd.Series(geometry, dtype=object)})
+        for name in ("road_junctions", "segment_junctions"):
+            given = {name: junctions}
+            pd.testing.assert_frame_equal(
+                pick_links_by_tile(pairs, 0.5, keep_dropped=True, **given),
+                pick_links(pairs, 0.5, keep_dropped=True, **given),
+            )
