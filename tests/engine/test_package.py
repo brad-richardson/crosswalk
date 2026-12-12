@@ -31,9 +31,13 @@ def test_contract_matches_the_shipped_model():
 def test_imports_only_declared_dependencies(path):
     project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
     dependencies = list(project["dependencies"])
-    if path.stem == "spark":
-        dependencies += project["optional-dependencies"]["spark"]
-    declared = {dependency.split(">")[0] for dependency in dependencies}
+    if path.stem in {"spark", "_spark_fallback"}:
+        # py4j is pyspark's own dependency, its bridge to the JVM.
+        dependencies += [*project["optional-dependencies"]["spark"], "py4j"]
+    # Distributions whose module has another name.
+    modules = {"graphframes-py": "graphframes", "typing-extensions": "typing_extensions"}
+    declared = {dependency.split(">")[0].split("[")[0] for dependency in dependencies}
+    declared = {modules.get(name, name) for name in declared}
     imported = set()
     for node in ast.walk(ast.parse(path.read_text())):
         if isinstance(node, ast.Import):
@@ -207,3 +211,19 @@ def test_every_compiled_function_uses_the_engines_decorator():
         text = path.read_text()
         assert "from numba" not in text and "import numba" not in text, path.name
         assert "cache=True" not in text, path.name
+
+
+def test_the_engine_uses_no_private_spark_api():
+    """``_jdf``, ``_jvm`` and ``_jsc`` reach into classic PySpark's JVM objects, which Spark
+    Connect (Databricks serverless and shared clusters) doesn't have.
+
+    The one exception is ``_spark_fallback.py``: pick_links_by_tile's grouping for Sedona
+    1.7 and 1.8, whose jars lack GraphFrames 0.11. It runs on classic PySpark only and goes
+    away once the platform moves to Sedona 1.9.
+    """
+    allowed = {ENGINE / "crosswalk_engine" / "_spark_fallback.py"}
+    for path in ENGINE.rglob("*"):
+        if path.is_file() and path.suffix in {".py", ".md", ".toml"} and path not in allowed:
+            text = path.read_text(encoding="utf-8")
+            for name in ("_jdf", "_jvm", "_jsc"):
+                assert name not in text, f"{path.relative_to(ENGINE)} uses {name}"
