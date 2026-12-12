@@ -5,13 +5,36 @@ from functools import lru_cache
 
 import numpy as np
 import shapely
-from pyproj import Transformer
+from pyproj import Geod, Transformer
 
 # UTM's x coordinate of the central meridian.
 UTM_FALSE_EASTING_M = 500_000.0
 # The farthest an area may reach east or west of its zone's central meridian. Lengths there
 # are 1.2% too long.
 MAX_AREA_EASTING_M = 1_000_000.0
+
+
+_WGS84 = Geod(ellps="WGS84")
+
+
+def geodesic_lengths(lines: np.ndarray) -> np.ndarray:
+    """Each longitude/latitude line's length in metres on the WGS84 ellipsoid, NaN for a
+    missing one.
+
+    Unlike a projected length, it is the same in every projection and every call, so link
+    picking measures positions along a line with it wherever different calls (tiles) must
+    agree. A UTM zone stretches lengths by up to 1.2% across an area (``project_area_to_metres``).
+    """
+    lines = np.asarray(lines, dtype=object)
+    lengths = np.full(len(lines), np.nan)
+    known = np.flatnonzero(~shapely.is_missing(lines))
+    if not len(known):
+        return lengths
+    xy, line = shapely.get_coordinates(lines[known], return_index=True)
+    step = np.flatnonzero(line[1:] == line[:-1])
+    _, _, metres = _WGS84.inv(xy[step, 0], xy[step, 1], xy[step + 1, 0], xy[step + 1, 1])
+    lengths[known] = np.bincount(line[step], weights=metres, minlength=len(known))
+    return lengths
 
 
 def project_pairs_to_metres(

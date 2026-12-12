@@ -95,7 +95,7 @@ from shapely import LineString
 
 from .contract import ROAD_SUBTYPE
 from .ids import check_one_line_per_id
-from .projection import project_area_to_metres
+from .projection import geodesic_lengths, project_area_to_metres
 
 # ``group`` is this many hex digits of a SHA-256 hash of the group's ids. At 64 bits, a
 # billion groups expect fewer than 0.03 pairs sharing an id; at 32 bits it was over 100
@@ -128,6 +128,11 @@ JUNCTION_OVERLAP_MAX_M = 10.0
 JUNCTION_OVERLAP_MAX_FRACTION = 0.5
 JUNCTION_MIN_ARMS = 3
 JUNCTION_SNAP_M = 0.6  # line ends this close meet
+# The two drawings of a junction are at most this far apart. It bounds how far from a
+# candidate's line ends rule 2 looks for junctions, so a tile that has every line within
+# ``RULE_2_REACH_M`` of its candidates' lines finds the junctions one call would: a junction
+# there depends only on the lines within JUNCTION_SNAP_M of it.
+JUNCTION_GAP_MAX_M = 100.0
 END_TOLERANCE_M = 1.5  # an overlap this close to a line's end reaches it
 
 # Rule 3 when the road's class doesn't say whether it is a street: how much less likely the
@@ -168,12 +173,19 @@ class Network:
     x and y (an array of shape (n, 2), in the lines' metres) of every point where at least
     three street arms meet (``find_junctions`` says what counts). Junctions are only looked
     for near the candidates' ends, so those within a few hundred metres of them are enough.
+
+    ``lengths`` gives each line's length as every call measures it, so that calls in
+    different projections (tiles) place a fraction of a line at the same metre.
     """
 
     ids: Sequence[Any]
     lines: Sequence[LineString | None]
     classes: Sequence[str | None] | None = None
     junctions: np.ndarray | None = None
+    # Each line's length in metres, measured the same way in every call (``pick_links``
+    # gives the geodesic length): positions along a line are its fractions of this.
+    # Without it, the lines' own (projected) lengths.
+    lengths: Sequence[float] | None = None
 
 
 def pick_links(
@@ -192,7 +204,9 @@ def pick_links(
     The lines are projected to one UTM zone for the whole call (see
     ``projection.project_area_to_metres``), because the rules compare ends of different
     lines. That limits a call to an area reaching up to 1,000 km either side of the zone's
-    central meridian; split larger ones into tiles.
+    central meridian; split larger ones into tiles. Positions along a line are its fractions
+    of its length on the WGS84 ellipsoid (``projection.geodesic_lengths``), the same in every
+    projection, so that tiles agree on them.
 
     Junctions (rule 2) are found among the networks' lines. By default those are the lines
     in ``pairs``, so pass every candidate pair of the area, not only the likely ones. A
@@ -230,8 +244,8 @@ def pick_links(
         ValueError: If a column is missing or already taken by the output, a geometry isn't
             WKB, a coordinate isn't a longitude and latitude in degrees, the area is too
             wide for one projection, one id has two different lines (in ``pairs``, in a
-            network, or between the two), or ``pairs`` isn't empty but none of its ids is
-            in ``roads`` or ``segments``.
+            network, or between the two) or two different classes, or ``pairs`` isn't empty
+            but none of its ids is in ``roads`` or ``segments``.
     """
 
     def pick(usable: pd.DataFrame, road_network: Network, segment_network: Network):
@@ -407,8 +421,13 @@ def _in_degrees(
     for (side, _), found in zip(given, points, strict=True):
         xy = shapely.get_coordinates(found[~shapely.is_missing(found)])
         junctions[side] = xy[near(xy)]
-    road_network = Network(sides[0][0], road_lines, sides[0][2], junctions[0])
-    segment_network = Network(sides[1][0], segment_lines, sides[1][2], junctions[1])
+    # Lengths on the ellipsoid, not in this call's projection: tiles must agree on them.
+    lengths = [
+        np.where(shapely.is_missing(projected), np.nan, geodesic_lengths(side[1]))
+        for side, projected in zip(sides, (road_lines, segment_lines), strict=True)
+    ]
+    road_network = Network(sides[0][0], road_lines, sides[0][2], junctions[0], lengths[0])
+    segment_network = Network(sides[1][0], segment_lines, sides[1][2], junctions[1], lengths[1])
     usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
     # A missing id (None or NaN) names no line. Drop it here: pandas 2's isin matches None
     # to None, and NaN never equals itself in the networks' lookup.
@@ -429,6 +448,12 @@ def _in_degrees(
 
 # Junctions farther than this from every line's box can't be the nearest to a line's end.
 JUNCTION_REACH_M = 1_000.0
+
+# How far from a candidate's lines rule 2 can look: junctions up to JUNCTION_GAP_MAX_M from
+# a line end, made by lines within JUNCTION_SNAP_M of them, coordinates rounded to 0.1 m;
+# with 2% to spare, since one call's projection can stretch metres by up to 1.2%
+# (``projection.project_area_to_metres``). A tile's halo must reach this far.
+RULE_2_REACH_M = (JUNCTION_GAP_MAX_M + JUNCTION_SNAP_M + 0.1) * 1.02
 
 
 def _near_area(*networks: np.ndarray):
@@ -502,21 +527,44 @@ def _check_ids_found(pair_ids: pd.Series, ids: pd.Series, name: str) -> None:
 
 
 def _classes_of(ids: pd.Series, pair_ids: pd.Series, pair_classes: pd.Series) -> pd.Series:
-    """Each id's first class given in the pairs, for a network without a ``class`` column."""
-    given = pd.Series(pair_classes.to_numpy(dtype=object), index=pair_ids.to_numpy(dtype=object))
-    given = given[given.notna()]
-    given = given[~given.index.duplicated()]
+    """Each id's class given in the pairs (``_class_of_each_id``), for a network without a
+    ``class`` column."""
+    given = _class_of_each_id(pair_ids, pair_classes)
     return pd.Series(ids.to_numpy(dtype=object)).map(given)
+
+
+def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
+    """Each id's class, the same whatever the rows' order: rows without one (missing or
+    blank) take their id's class from the others. Two different classes for one id (after
+    ``_normal_classes``) are a ValueError, as two different lines are.
+    """
+    found = pd.DataFrame(
+        {
+            "id": ids.to_numpy(dtype=object),
+            "class": _normal_classes(classes.to_numpy(dtype=object), len(classes)),
+        }
+    )
+    found = found[(found["class"] != "") & found["id"].notna()].drop_duplicates()
+    clash = found[found["id"].duplicated(keep=False)]
+    if len(clash):
+        first = clash[clash["id"] == clash["id"].iloc[0]]
+        raise ValueError(
+            f"id {first['id'].iloc[0]!r} has the classes {', '.join(sorted(first['class']))}: "
+            "give each id one class"
+        )
+    return pd.Series(found["class"].to_numpy(dtype=object), index=found["id"].to_numpy())
 
 
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
-    """Each id's first readable line, and its class."""
+    """Each id's first readable line, and its class (``_class_of_each_id``)."""
     ids = pd.Series(ids.to_numpy(dtype=object))
     readable = ~shapely.is_missing(lines)
     keep = readable & ~ids.where(readable).duplicated().to_numpy()
-    kept_classes = None if classes is None else classes.to_numpy(dtype=object)[keep]
+    kept_classes = None
+    if classes is not None:
+        kept_classes = ids[keep].map(_class_of_each_id(ids, classes)).to_numpy(dtype=object)
     return ids[keep].tolist(), lines[keep], kept_classes
 
 
@@ -801,7 +849,8 @@ class _Lines:
 
     lines: np.ndarray
     classes: np.ndarray
-    length: np.ndarray
+    length: np.ndarray  # as measured in every call (``Network.lengths``)
+    projected: np.ndarray  # in this call's projection, for working on the lines
     row_of: dict[Any, int]
 
     @classmethod
@@ -809,9 +858,10 @@ class _Lines:
         lines = np.empty(len(network.lines), dtype=object)
         lines[:] = list(network.lines)
         row_of = dict(zip(network.ids, range(len(lines)), strict=True))
-        return cls(
-            lines, _normal_classes(network.classes, len(lines)), shapely.length(lines), row_of
-        )
+        projected = shapely.length(lines)
+        length = projected if network.lengths is None else np.asarray(network.lengths, float)
+        classes = _normal_classes(network.classes, len(lines))
+        return cls(lines, classes, length, projected, row_of)
 
     def find(self, ids: np.ndarray, must: bool = True) -> np.ndarray:
         """Row of each id, or -1 where ``must`` is false and the id isn't there."""
@@ -900,6 +950,9 @@ class _Side:
     end: np.ndarray
     length: np.ndarray  # of the whole line
     oneway: np.ndarray  # 1 along the line, -1 against it, 0 neither
+    # The line's projected length over ``length``: turns metres along it into this call's
+    # projected metres, to work on the line itself.
+    scale: np.ndarray
 
     @property
     def overlap(self) -> np.ndarray:
@@ -910,21 +963,25 @@ class _Side:
         return self.overlap / np.maximum(self.length, 1e-9)
 
     def take(self, keep: np.ndarray) -> "_Side":
-        picked = (getattr(self, f)[keep] for f in ("row", "start", "end", "length", "oneway"))
-        return _Side(self.lines, self.classes, *picked)
+        names = ("row", "start", "end", "length", "oneway", "scale")
+        return _Side(self.lines, self.classes, *(getattr(self, f)[keep] for f in names))
 
     @classmethod
     def of(cls, row: np.ndarray, start: np.ndarray, end: np.ndarray, oneway: np.ndarray):
         """Stretches without their lines, for the rules that compare stretches only."""
-        none = np.empty(0, dtype=object)
-        return cls(none, none, row, start, end, np.full(len(row), np.nan), oneway)
+        none, unknown = np.empty(0, dtype=object), np.full(len(row), np.nan)
+        return cls(none, none, row, start, end, unknown, oneway, unknown)
 
 
 def _make_side(network: _Lines, row: np.ndarray, spans: np.ndarray, oneway: np.ndarray) -> _Side:
     length = network.length[row]
     spans = np.where(np.isnan(spans), [0.0, 1.0], spans)
     low, high = spans.min(axis=1), spans.max(axis=1)
-    return _Side(network.lines, network.classes, row, low * length, high * length, length, oneway)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        scale = np.where(length > 0, network.projected[row] / length, 1.0)
+    return _Side(
+        network.lines, network.classes, row, low * length, high * length, length, oneway, scale
+    )
 
 
 def _line_ends(lines: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -1006,6 +1063,8 @@ def _find_shifted_junctions(
 
     segment_end, road_end = end_points(segment, at_end[0]), end_points(road, at_end[1])
     gap = np.hypot(*(segment_end - road_end).T)
+    # Only junctions closer than the gap to an end decide (below), so this bounds the search.
+    found &= gap <= JUNCTION_GAP_MAX_M
     in_segments, in_roads = cKDTree(segment_junctions), cKDTree(road_junctions)
     slack = JUNCTION_SNAP_M + 0.1  # junction coordinates are rounded
     return (
@@ -1018,15 +1077,37 @@ def _find_shifted_junctions(
 
 
 def _pairs_on_one_line(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Candidate pairs that use the same line, and how many metres of it they share."""
+    """Candidate pairs whose stretches of the same line meet or overlap (share 0 m or more),
+    and how many metres of it they share, ordered by line, then first, then second candidate.
+
+    Pairs farther apart share less than nothing, which no rule counts; leaving them out
+    keeps the work to the pairs that meet, not every pair on a busy line.
+    """
     order = np.argsort(side.row, kind="stable")
     groups = np.split(order, np.flatnonzero(np.diff(side.row[order])) + 1)
-    pairs = [g[np.stack(np.triu_indices(len(g), 1))] for g in groups if len(g) > 1]
+    pairs = [_meeting(g, side.start[g], side.end[g]) for g in groups if len(g) > 1]
     if not pairs:
         none = np.empty(0, dtype=int)
         return none, none, np.empty(0)
     a, b = np.concatenate(pairs, axis=1)
     return a, b, np.minimum(side.end[a], side.end[b]) - np.maximum(side.start[a], side.start[b])
+
+
+def _meeting(rows: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """The pairs (a, b), a < b, of ``rows`` (ascending) whose stretches meet, sorted.
+
+    In order of start, a stretch meets each later one that starts before it ends.
+    """
+    by_start = np.argsort(start, kind="stable")
+    last = np.searchsorted(start[by_start], end[by_start], side="right")
+    first = np.arange(len(rows)) + 1
+    count = np.maximum(last - first, 0)
+    one = np.repeat(np.arange(len(rows)), count)
+    other = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + first[one]
+    x, y = rows[by_start[one]], rows[by_start[other]]
+    a, b = np.minimum(x, y), np.maximum(x, y)
+    keep = np.lexsort((b, a))
+    return np.stack([a[keep], b[keep]])
 
 
 def _share_a_stretch(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -1063,10 +1144,14 @@ def _compare_lines(segment: _Side, road: _Side) -> tuple[np.ndarray, np.ndarray]
     road; negative is to the right. NaN where the road has no direction there.
     """
     segment_lines, road_lines = segment.lines[segment.row], road.lines[road.row]
-    middle = (road.start + road.end) / 2
+    # The stretches are in the lines' common metres (``_Lines.length``); the lines are in
+    # this call's projection, so work on them in its metres and give the offset back in
+    # common ones.
+    middle = (road.start + road.end) / 2 * road.scale
     reach = np.maximum(road.overlap / 4, 1)
-    heading = _directions(road_lines, middle, reach)
-    segment_heading = _directions(segment_lines, (segment.start + segment.end) / 2, reach)
+    heading = _directions(road_lines, middle, reach * road.scale)
+    segment_middle = (segment.start + segment.end) / 2 * segment.scale
+    segment_heading = _directions(segment_lines, segment_middle, reach * segment.scale)
     point = shapely.line_interpolate_point(road_lines, middle)
     near = shapely.line_interpolate_point(
         segment_lines, shapely.line_locate_point(segment_lines, point)
@@ -1074,7 +1159,7 @@ def _compare_lines(segment: _Side, road: _Side) -> tuple[np.ndarray, np.ndarray]
     offset = shapely.get_coordinates(near) - shapely.get_coordinates(point)
     cross = heading[:, 0] * offset[:, 1] - heading[:, 1] * offset[:, 0]
     with np.errstate(invalid="ignore", divide="ignore"):
-        left = cross / np.hypot(heading[:, 0], heading[:, 1])
+        left = cross / np.hypot(heading[:, 0], heading[:, 1]) / road.scale
     return (heading * segment_heading).sum(axis=1) >= 0, left
 
 

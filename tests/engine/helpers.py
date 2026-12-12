@@ -326,6 +326,112 @@ def chained_short_piece_pairs():
     return make_pairs(rows, lines, {k: line(*v) for k, v in segments.items()})
 
 
+def _equator_line(edge, *xy):
+    """A line through points given in metres east of the tile edge ``edge`` (a longitude)
+    and north of the equator, at 111,319 m a degree."""
+    return LineString([(edge + x / 111_319.0, y / 111_319.0) for x, y in xy])
+
+
+def _tile_edge(longitude):
+    """The eastern edge of the default tile holding ``longitude`` on the equator."""
+    point = shapely.to_wkb(shapely.Point(longitude, 0))
+    return tile_bounds(int(assign_tiles(pd.Series([point]))["tile"].iloc[0]))[2]
+
+
+def junction_beyond_the_pairs_pairs():
+    """The review of #573's rule-2 case: a segment junction made by a segment whose only
+    pair belongs to a road 900 m away, in another tile.
+
+    Roads A, L and D meet at the origin, 250 m west of a tile edge; segment S ends 0.4 m from
+    segment T's middle, which makes a segment junction. AS overlaps 6 m at the two
+    junctions: one call drops it as a ``shifted_junction``. T's only pair is BT, and B lies
+    in the next tile, beyond A's reach, so A's tile never saw T among the pairs.
+    """
+    edge = _tile_edge(0.01)
+
+    def line(*xy):
+        return _equator_line(edge, *((x - 250, y) for x, y in xy))
+
+    roads = {
+        "A": line((0, 0), (100, 0)),
+        "L": line((-100, 0), (0, 0)),
+        "D": line((0, -100), (0, 0)),
+        "B": line((900, 5.2), (1000, 5.2)),
+    }
+    segments = {"S": line((-94, 4.8), (6, 4.8)), "T": line((-20, 5.2), (1000, 5.2))}
+    rows = [
+        ("A", "S", 0.9, 0.0, 0.06, 0.94, 1.0),
+        ("L", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+        ("D", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
+        ("B", "T", 0.9, 0.0, 1.0, 920 / 1020, 1.0),
+    ]
+    return make_pairs(rows, roads, segments)
+
+
+def segment_in_two_zones_pairs():
+    """The review of #573's rule-6 case: one segment measured in two UTM zones.
+
+    On the equator, x in metres east of the tile edge at 6.0195 degrees: roads A [-7, -1],
+    B [-8, 14] and C [1000, 1100]; segments S [-40000, 14] and T [50000, 1000] (drawn west).
+    A lies within B, so one call drops AS as a ``short_piece`` of BS. A's tile (west) projects
+    to UTM zone 31, B's tile (east, which C and T pull east) to zone 32, and 40 km along S
+    the two projections place A's stretch beside B's, not inside it.
+    """
+    edge = _tile_edge(5.99)
+    roads = {
+        "A": _equator_line(edge, (-7, 0), (-1, 0)),
+        "B": _equator_line(edge, (-8, 0), (14, 0)),
+        "C": _equator_line(edge, (1000, 0), (1100, 0)),
+    }
+    segments = {
+        "S": _equator_line(edge, (-40_000, 0.5), (14, 0.5)),
+        "T": _equator_line(edge, (50_000, 0.5), (1000, 0.5)),
+    }
+
+    def on_s(x):
+        return (x + 40_000) / 40_014
+
+    rows = [
+        ("A", "S", 0.9, 0.0, 1.0, on_s(-7), on_s(-1)),
+        ("B", "S", 0.9, 0.0, 1.0, on_s(-8), 1.0),
+        ("C", "T", 0.1, 0.0, 1.0, (50_000 - 1100) / 49_000, 1.0),
+    ]
+    return make_pairs(rows, roads, segments)
+
+
+def five_metre_overlap_pairs():
+    """The review of #573's threshold case: a 5 m overlap (rule 1's ``SLIVER_MAX_M``) at
+    3 degrees east, and a link at 10 degrees east, in other tiles.
+
+    UTM zone 31 (the near tile's) measures the overlap as 4.998 m, a sliver; zone 32 (one
+    call's, the middle being 6.5 degrees) 5.026 m. On the ellipsoid it is 5.00002 m.
+    """
+    near, far = _tile_edge(2.99), _tile_edge(9.99)
+    roads = {
+        "R": _equator_line(near, (-100, 0), (-80, 0)),
+        "F": _equator_line(far, (-200, 0), (-100, 0)),
+    }
+    segments = {
+        "S": _equator_line(near, (-85, 0.5), (-65, 0.5)),
+        "G": _equator_line(far, (-200, 0.5), (-100, 0.5)),
+    }
+    rows = [("R", "S", 0.9, 0.75, 1.0, 0.0, 0.25), ("F", "G", 0.9, 0.0, 1.0, 0.0, 1.0)]
+    return make_pairs(rows, roads, segments)
+
+
+def footway_class_in_one_row_pairs():
+    """The review of #573's order case: a footway road whose class is given in one of its
+    two rows. Road R and footway S overlap 4 m, a fifth of each: a sliver unless both are
+    foot or cycle ways (rule 1), so the answer hung on which row came first."""
+    roads = {"R": metric_line((0, 0), (20, 0))}
+    segments = {"S": metric_line((16, 0.5), (36, 0.5)), "U": metric_line((0, 9), (20, 9))}
+    rows = [("R", "S", 0.9, 0.8, 1.0, 0.0, 0.2), ("R", "U", 0.1, 0.0, 1.0, 0.0, 1.0)]
+    pairs = make_pairs(rows, roads, segments)
+    pairs["class"] = ["footway", None]
+    pairs["base_class"] = ["footway", "footway"]
+    return pairs
+
+
 # --- Spark -------------------------------------------------------------------------------
 # The Spark tests need the engine's spark extra (pyspark and apache-sedona) and a JDK.
 # Without them they skip; select them with ``-m spark``.

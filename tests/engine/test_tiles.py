@@ -11,6 +11,7 @@ from crosswalk_engine.tiles import (
     NO_TILE,
     assign_pair_tiles,
     assign_tiles,
+    inferred_segments,
     pick_links_by_tile,
     regroup,
     tile_bounds,
@@ -23,7 +24,10 @@ from .helpers import (
     chained_short_piece_pairs,
     derived_junctions,
     example_pairs,
+    five_metre_overlap_pairs,
+    junction_beyond_the_pairs_pairs,
     long_road_pairs,
+    segment_in_two_zones_pairs,
     wkb_series,
 )
 
@@ -295,3 +299,49 @@ def test_deciding_needs_the_screened_columns():
         decide_links(pick_links(pairs, keep_dropped=True))
     with pytest.raises(ValueError, match="already has the columns __crosswalk_left"):
         screen_links(pairs.assign(__crosswalk_left=1.0))
+
+
+def test_a_junction_made_by_another_tiles_segment_is_found():
+    """From the review of #573: S ends on T, which makes a segment junction, but T's only
+    pair is with B, 900 m east in the next tile, so A's tile never had T among its pairs and
+    kept AS. Tiles now get every segment near them (``inferred_segments``)."""
+    pairs = junction_beyond_the_pairs_pairs()
+    tiles = assign_pair_tiles(pairs)
+    a_tile = tiles["tile"][pairs["id"] == "A"].iloc[0]
+    assert not tiles["tiles"][pairs["base_id"] == "T"].map(lambda t: a_tile in t).any()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    reasons = ["shifted_junction", "below_floor", "below_floor", None]
+    assert expected["drop_reason"].tolist() == reasons
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+
+
+@pytest.mark.parametrize(
+    "case", [segment_in_two_zones_pairs, five_metre_overlap_pairs], ids=["rule 6", "rule 1"]
+)
+def test_lines_are_measured_alike_in_every_tile(case):
+    """From the review of #573: each tile projects to its own UTM zone. Positions along a
+    line were its fractions of the projected length, so one segment measured in zones 31
+    and 32 put A's stretch beside B's, not inside it (rule 6), and a 5 m overlap was 4.998 m
+    in one zone and 5.026 m in another (rule 1). They are fractions of the line's length on
+    the ellipsoid now, the same in every call."""
+    pairs = case()
+    expected = pick_links(pairs, 0.5, keep_dropped=True)
+    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    if case is segment_in_two_zones_pairs:
+        assert expected["drop_reason"].tolist() == ["short_piece", None, "below_floor"]
+
+
+def test_the_halo_must_reach_rule_2():
+    pairs = example_pairs(AREAS[0])
+    with pytest.raises(ValueError, match="halo_m must be at least 103 m"):
+        pick_links_by_tile(pairs, 0.5, halo_m=100.0)
+
+
+def test_inferred_segments_are_the_pairs_segments():
+    pairs = example_pairs(AREAS[0]).assign(base_class="primary")
+    pairs.loc[0, "base_geometry"] = None
+    table = inferred_segments(pairs)
+    assert table.columns.tolist() == ["id", "geometry", "class"]
+    assert table["id"].is_unique
+    readable = pairs.loc[pairs["base_geometry"].notna(), "base_id"]
+    assert set(table["id"]) == set(readable)

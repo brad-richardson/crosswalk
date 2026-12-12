@@ -201,7 +201,12 @@ Things to know:
 - **One projection per call.** The lines are projected to the UTM zone of the area's middle,
   because the junction rules compare ends of different lines. UTM stretches lengths away from
   its central meridian (0.27% at 500 km, 1.2% at 1,000 km), so an area reaching more than
-  1,000 km east or west of it is refused: split it into tiles.
+  1,000 km east or west of it is refused: split it into tiles. Positions along a line
+  (`start`, `end` and the others) are fractions of its length on the WGS84 ellipsoid, not of
+  its projected length, so they come out the same in every projection; since engine 0.6.0.
+- **One class per id.** A road or segment whose class is given in some rows and missing in
+  others takes the given one, whatever the rows' order; two different classes for one id
+  (after trimming and lower-casing) are a `ValueError`, like two different lines.
 - **Pass whole networks if you can.** Junctions are found among the lines in the table, so
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more

@@ -6,7 +6,15 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import Network, group_key, pick_links, pick_links_in_metres
+from crosswalk_engine import links
+from crosswalk_engine.links import (
+    MEASURED_COLUMNS,
+    Network,
+    decide_links,
+    group_key,
+    pick_links,
+    pick_links_in_metres,
+)
 from crosswalk_engine.model import MatchModel, bundled_model_files
 from crosswalk_engine.projection import project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
@@ -16,6 +24,8 @@ from shapely import LineString
 
 from .helpers import (
     AREAS,
+    five_metre_overlap_pairs,
+    footway_class_in_one_row_pairs,
     make_pairs,
     metric_line,
     missing_road_in_another_tile,
@@ -612,3 +622,112 @@ def test_pandas_nullable_columns(tiled):
     found = pick(nullable, keep_dropped=True)
     assert found["drop_reason"].tolist() == expected["drop_reason"].tolist() == [None, None]
     assert found["group"].tolist() == expected["group"].tolist()
+
+
+class TestMeasuredTheSameEverywhere:
+    """From the review of #573: what the rules read mustn't hang on the rows' order or on
+    the call's projection."""
+
+    def test_a_class_given_in_one_row_is_the_ids_class(self):
+        pairs = footway_class_in_one_row_pairs()
+        forward = pick_links(pairs, 0.5, keep_dropped=True)
+        backward = pick_links(pairs.iloc[::-1], 0.5, keep_dropped=True)
+        pd.testing.assert_frame_equal(backward.sort_index(), forward)
+        assert forward["drop_reason"].tolist() == [None, "below_floor"]  # both foot ways
+
+    def test_an_id_with_two_classes_is_refused(self):
+        pairs = footway_class_in_one_row_pairs().assign(**{"class": ["footway", "primary"]})
+        with pytest.raises(ValueError, match="'R' has the classes footway, primary"):
+            pick_links(pairs, 0.5)
+        roads = pd.DataFrame(
+            {"id": ["R", "R"], "geometry": [pairs["geometry"][0]] * 2, "class": ["A", "a"]}
+        )
+        # "A" and "a" are one class, after _normal_classes; a road class, so a sliver.
+        assert len(pick_links(pairs.drop(columns="class"), 0.5, roads=roads)) == 0
+
+    def test_lengths_are_the_ellipsoids(self):
+        """A 5 m overlap is 5.00002 m on the ellipsoid, wherever the call's zone is: UTM zone
+        31 makes it 4.998 m (a sliver), zone 32 5.026 m."""
+        pairs = five_metre_overlap_pairs()
+        alone = pick_links(pairs.iloc[:1], 0.5, keep_dropped=True)
+        together = pick_links(pairs, 0.5, keep_dropped=True)
+        assert alone["drop_reason"].tolist() == [None]
+        assert together["drop_reason"].tolist() == [None, None]
+
+    def test_metres_without_lengths_are_the_projections(self):
+        """pick_links_in_metres without ``Network.lengths`` measures as before."""
+        roads = {"t": LineString([(0, 0), (20, 0)])}
+        segments = {"a": LineString([(15, 1), (35, 1)])}
+        pairs = make_pairs([("t", "a", 0.9, 0.76, 1.0, 0.0, 0.24)], roads, segments)
+        road_net = Network(["t"], [roads["t"]])
+        segment_net = Network(["a"], [segments["a"]])
+        picked = pick_links_in_metres(pairs, road_net, segment_net, keep_dropped=True)
+        assert picked["drop_reason"].tolist() == ["sliver"]  # 4.8 m
+        longer = Network(["t"], [roads["t"]], lengths=[22.0])
+        picked = pick_links_in_metres(pairs, longer, segment_net, keep_dropped=True)
+        assert picked["drop_reason"].tolist() == [None]  # 5.28 m of the road
+
+
+def test_pairs_on_one_line_are_those_that_meet():
+    """The same pairs, in the same order, as every pair on a line kept where they share 0 m
+    or more: the rules only count those."""
+    rng = np.random.default_rng(5)
+    for trial in range(500):
+        n = int(rng.integers(0, 30))
+        row = rng.integers(0, 4, n)
+        if trial % 2:
+            start = rng.choice([0.0, 1.0, 2.0, 5.0], n)
+            end = start + rng.choice([0.0, 1.0, 3.0], n)
+        else:
+            start = rng.random(n) * 10
+            end = start + rng.random(n) * 4
+        side = links._Side.of(row, start, end, np.zeros(n, dtype=int))
+        expected = []
+        for line in np.unique(row):
+            at = np.flatnonzero(row == line)
+            for i, a in enumerate(at):
+                for b in at[i + 1 :]:
+                    shared = min(end[a], end[b]) - max(start[a], start[b])
+                    if shared >= 0:
+                        expected.append((a, b, shared))
+        a, b, shared = links._pairs_on_one_line(side)
+        assert list(zip(a.tolist(), b.tolist(), shared.tolist(), strict=True)) == expected
+
+
+def _chain(n: int, on_one_segment: bool = False) -> pd.DataFrame:
+    """Screened candidates of one connected component: road i on segments i and i + 1
+    (each 100 m, the road's halves), or every road on one long segment, side by side."""
+    rows = []
+    for i in range(n):
+        if on_one_segment:
+            rows.append((f"r{i}", "s", i * 100.0, i * 100.0 + 100.0))
+        else:
+            rows.append((f"r{i}", f"s{i}", 50.0, 100.0))
+            rows.append((f"r{i}", f"s{i + 1}", 0.0, 50.0))
+    frame = pd.DataFrame(rows, columns=["id", "base_id", "segment_start", "segment_end"])
+    half = frame["segment_end"] - frame["segment_start"]
+    road_start = np.where(frame["segment_start"] == 0.0, 50.0, 0.0) if not on_one_segment else 0
+    measured = {
+        "road_start": road_start,
+        "road_end": road_start + half,
+        "segment_start": frame["segment_start"],
+        "segment_end": frame["segment_end"],
+        "same_way": 1.0,
+        "left": 0.5,
+        "road_travel": 0.0,
+        "segment_travel": 0.0,
+        "confidence": 0.9,
+    }
+    screened = frame[["id", "base_id"]].assign(drop_reason=None)
+    for name, column in zip(MEASURED_COLUMNS, measured.values(), strict=True):
+        screened[name] = column
+    return screened
+
+
+@pytest.mark.parametrize("on_one_segment", [False, True])
+def test_a_large_component_is_decided(on_one_segment):
+    """A component of 20,000 candidates, a corridor of short links or 20,000 roads on one
+    segment, is decided at once (the second used to make 200 million pairs)."""
+    picked = decide_links(_chain(10_000) if not on_one_segment else _chain(20_000, True))
+    assert len(picked) == 20_000
+    assert picked["component"].nunique() == 1  # every link, in one group

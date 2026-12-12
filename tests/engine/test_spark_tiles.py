@@ -20,9 +20,12 @@ from .helpers import (
     create_roads,
     derived_junctions,
     example_pairs,
+    five_metre_overlap_pairs,
+    junction_beyond_the_pairs_pairs,
     long_road_pairs,
     make_grid_pairs,
     missing_road_in_another_tile,
+    segment_in_two_zones_pairs,
 )
 
 pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
@@ -110,6 +113,35 @@ def test_a_chain_of_rules_past_the_halo_by_tile(sedona):
         _same_links(picked.collect(), expected, keep_dropped)
     reasons = {(r["id"], r["base_id"]): r["drop_reason"] for r in picked.collect()}
     assert reasons["A", "S"] == "short_piece"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [junction_beyond_the_pairs_pairs, segment_in_two_zones_pairs, five_metre_overlap_pairs],
+    ids=["rule 2", "rule 6", "rule 1"],
+)
+def test_the_review_of_573s_cases_by_tile(sedona, case):
+    """A segment junction made by another tile's segment, a segment measured in two UTM
+    zones, and a 5 m overlap at a zone's edge: one call's answers by tile too."""
+    pairs = case()
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
+
+
+def test_an_oversized_component_is_refused(sedona, grid_pairs):
+    """One task decides each connected component of candidates: a larger one than
+    max_component_candidates is refused before any task holds it."""
+    table = _to_spark(sedona, grid_pairs)
+    with pytest.raises(ValueError, match="one connected component of candidates holds"):
+        spark_functions.pick_links_by_tile(table, 0.5, max_component_candidates=3)
+    with pytest.raises(ValueError, match="candidates, more than max_line_candidates"):
+        spark_functions.pick_links_by_tile(table, 0.5, max_line_candidates=1)
+    picked = spark_functions.pick_links_by_tile(
+        table, 0.5, max_component_candidates=None, max_line_candidates=None
+    )
+    _same_links(picked.collect(), pick_links(grid_pairs, 0.5), False)
+    with pytest.raises(ValueError, match="halo_m must be at least"):
+        spark_functions.pick_links_by_tile(table, 0.5, halo_m=100.0)
 
 
 def test_working_columns_are_refused(sedona):

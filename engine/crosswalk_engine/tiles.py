@@ -42,6 +42,7 @@ from .links import (
     DROPPED_COLUMN,
     MEASURED_COLUMNS,
     OUTPUT_COLUMNS,
+    RULE_2_REACH_M,
     _check_columns,
     _check_ids_found,
     _check_output_columns,
@@ -379,8 +380,11 @@ def pick_links_by_tile(
     Takes and returns what ``pick_links`` does, with the same rows in the same order where
     the tiles change nothing. ``spark.pick_links_by_tile`` does the same on Spark's workers.
     A network or junction table's row goes to every tile whose reach it touches, and a
-    network row also to every tile whose pairs name it.
+    network row also to every tile whose pairs name it. Without ``segments``, the pairs'
+    segments are that table (``inferred_segments``): a tile needs every segment near its
+    roads, those whose only pairs are with roads of other tiles included.
     """
+    _check_halo(halo_m)
     _check_columns(pairs, ("id", "base_id", "geometry", "base_geometry"), "pairs")
     # The tiles' calls always say why rows are dropped, so the column must be free.
     _check_output_columns(pairs, keep_dropped=True)
@@ -395,6 +399,8 @@ def pick_links_by_tile(
     if not len(work):
         empty = _empty_output(work).drop(columns=list(MEASURED_COLUMNS))
         return regroup(empty, keep_dropped=keep_dropped)
+    if segments is None:
+        segments = inferred_segments(work)
 
     owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
@@ -434,6 +440,31 @@ def pick_links_by_tile(
     every = decide_links(every.sort_index(), min_probability, keep_dropped=True)
     every.index = pairs.index[every.index.to_numpy()]
     return regroup(every, keep_dropped=keep_dropped)
+
+
+def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
+    """The segment network that ``pick_links`` finds in ``pairs`` without ``segments``: each
+    segment's id and line (WKB), and its ``class`` and ``subtype`` where the pairs have
+    them (``base_class``, ``base_subtype``). Ids whose line is unreadable are left out.
+
+    A tile gets the pairs of every road near it, not of every segment, so a segment whose
+    only pairs are with roads of other tiles would be missing from its call, and with it the
+    junctions it makes (rule 2). The tiled pickers give this table to the tiles instead.
+    """
+    names = {"base_id": "id", "base_geometry": "geometry", "base_class": "class"}
+    names |= {"base_subtype": "subtype"}
+    table = pairs[[c for c in names if c in pairs.columns]].rename(columns=names)
+    table = table[~shapely.is_missing(_read_lines(table["geometry"]))]
+    return table.drop_duplicates([c for c in ("id", "class", "subtype") if c in table.columns])
+
+
+def _check_halo(halo_m: float) -> None:
+    """Rule 2 looks up to ``links.RULE_2_REACH_M`` from a candidate's lines (``links``)."""
+    if not halo_m >= RULE_2_REACH_M:
+        raise ValueError(
+            f"halo_m must be at least {RULE_2_REACH_M:.0f} m, how far rule 2 looks for "
+            "junctions (and at least twice find_nearby_pairs' radius_m)"
+        )
 
 
 def _plan(
@@ -626,8 +657,9 @@ __all__: Sequence[Any] = (
     "NO_TILE",
     "assign_pair_tiles",
     "assign_tiles",
-    "screen_in_tile",
+    "inferred_segments",
     "pick_links_by_tile",
     "regroup",
+    "screen_in_tile",
     "tile_bounds",
 )

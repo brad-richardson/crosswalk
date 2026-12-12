@@ -53,6 +53,7 @@ from .tiles import (
     NO_TILE,
     _assign,
     _cells,
+    _check_halo,
     _halo_box,
     _near_tile,
     screen_in_tile,
@@ -253,6 +254,12 @@ def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[st
 _KIND, _TILE, _OWNER = "__crosswalk_kind", "__crosswalk_tile", "__crosswalk_owner"
 _VERTEX, _LABEL, _GROUP_LABEL = "__crosswalk_vertex", "__crosswalk_label", "__crosswalk_group_label"
 _WORKING = (_KIND, _TILE, _OWNER, _VERTEX, _LABEL, _GROUP_LABEL)
+# pick_links_by_tile's default limit on one connected component of candidates, which one
+# task decides in one Python worker (see the engine README, "Large areas, by tile").
+MAX_COMPONENT_CANDIDATES = 200_000
+# ... and on the candidates of one road or segment, which rules 4 and 6 compare pair by pair.
+MAX_LINE_CANDIDATES = 1_000
+
 _TABLE_COLUMNS = {
     "roads": ("id", "geometry", "class"),
     "segments": ("id", "geometry", "class", "subtype"),
@@ -274,6 +281,8 @@ def pick_links_by_tile(
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
     checkpoint_dir: str | None = None,
+    max_component_candidates: int | None = MAX_COMPONENT_CANDIDATES,
+    max_line_candidates: int | None = MAX_LINE_CANDIDATES,
 ) -> "DataFrame":
     """``links.pick_links`` over any area, one tile per task (``tiles``).
 
@@ -304,12 +313,21 @@ def pick_links_by_tile(
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
         allow_physical_conflict: As for ``pick_links``: link stacked ways too.
         tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
-            at least twice ``find_nearby_pairs``' ``radius_m``.
+            at least twice ``find_nearby_pairs``' ``radius_m``; under
+            ``links.RULE_2_REACH_M`` (103 m) it is a ValueError.
         checkpoint_dir: Where to checkpoint while finding the components (below). With
             classic PySpark it becomes the Spark context's checkpoint directory, as
             ``SparkContext.setCheckpointDir`` would make it. A Spark Connect session can't
             change the server's ``spark.checkpoint.dir``, so there it must be that
             directory or None.
+        max_component_candidates: The most candidates one connected component may hold
+            (``MAX_COMPONENT_CANDIDATES``, 200,000, by default). One task decides each
+            component, so a larger one is refused with a ValueError before any task holds
+            it. None skips the check.
+        max_line_candidates: The most candidates one road or segment may hold
+            (``MAX_LINE_CANDIDATES``, 1,000, by default), likewise: rule 4 solves an integer
+            program over the candidates of a road that share a stretch, whose time grows
+            faster than their square (12 s for 1,000 on one stretch).
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
@@ -324,6 +342,7 @@ def pick_links_by_tile(
     them the checkpoints are local, on the executors, and a lost executor fails the job;
     a warning says so.
     """
+    _check_halo(halo_m)
     missing = [c for c in ("id", "base_id", "geometry", "base_geometry") if c not in scored.columns]
     if missing:
         raise ValueError(f"scored is missing the columns {', '.join(missing)}")
@@ -352,6 +371,13 @@ def pick_links_by_tile(
         "road_junctions": road_junctions,
         "segment_junctions": segment_junctions,
     }
+    if segments is None:
+        # As tiles.inferred_segments: every segment near a tile, not only its roads' ones.
+        names = {"base_id": "id", "base_geometry": "geometry", "base_class": "class"}
+        names |= {"base_subtype": "subtype"}
+        given["segments"] = scored.select(
+            *(F.col(c).alias(n) for c, n in names.items() if c in scored.columns)
+        ).distinct()
     given = {name: table for name, table in given.items() if table is not None}
     for name, table in given.items():
         named = None
@@ -401,7 +427,15 @@ def pick_links_by_tile(
         return _plain(every.reindex(columns=schema.fieldNames()))
 
     screened = packed.groupBy(_TILE).applyInPandas(pick, schema)
-    return _decide(screened, scored.schema, min_probability, keep_dropped, checkpoint_dir)
+    return _decide(
+        screened,
+        scored.schema,
+        min_probability,
+        keep_dropped,
+        checkpoint_dir,
+        max_component_candidates,
+        max_line_candidates,
+    )
 
 
 def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
@@ -755,12 +789,42 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     )
 
 
+def _check_component_sizes(
+    labelled: "DataFrame", component_limit: int | None, line_limit: int | None
+) -> None:
+    """Refuse a component of more than ``component_limit`` candidates, or a road or segment
+    with more than ``line_limit``, before any task holds them."""
+    checks = []
+    if component_limit is not None:
+        checks.append((_LABEL, component_limit, "max_component_candidates"))
+    if line_limit is not None:
+        checks += [(column, line_limit, "max_line_candidates") for column in ("id", "base_id")]
+    for column, limit, argument in checks:
+        biggest = labelled.groupBy(column).count().orderBy(F.desc("count")).limit(1).collect()
+        if not biggest or biggest[0]["count"] <= limit:
+            continue
+        count, key = biggest[0]["count"], biggest[0][column]
+        where = {
+            _LABEL: f"one connected component of candidates (road {str(key)[1:]!r} is in it)",
+            "id": f"road {key!r}",
+            "base_id": f"segment {key!r}",
+        }[column]
+        raise ValueError(
+            f"{where} holds {count:,} candidates, more than {argument} ({limit:,}). One task "
+            "decides each connected component, in one Python worker, and the candidates of "
+            "one line are compared pair by pair: give the workers more memory and time and "
+            "raise the limit, or pass None to skip this check"
+        )
+
+
 def _decide(
     screened: "DataFrame",
     scored_schema: StructType,
     min_probability: float,
     keep_dropped: bool,
     checkpoint_dir: str | None,
+    max_component_candidates: int | None,
+    max_line_candidates: int | None,
 ) -> "DataFrame":
     """Rules 4 to 6 over the tiles' candidates, then the groups and their numbers.
 
@@ -798,11 +862,15 @@ def _decide(
         )
         label = labels(edges)
     label = label.select(F.col("vertex").alias(_VERTEX), F.col("label").alias(_LABEL))
-    candidates = candidates.withColumn(_VERTEX, F.concat(F.lit("r"), road)).join(label, on=_VERTEX)
+    labelled = candidates.withColumn(_VERTEX, F.concat(F.lit("r"), road)).join(label, on=_VERTEX)
+    _check_component_sizes(labelled, max_component_candidates, max_line_candidates)
 
+    # A component's task gets what rules 4 to 6 read, not the candidates' other columns
+    # (geometries among them); its answers are joined back by pair, which is one candidate.
     columns = scored_schema.fieldNames()
+    read = ["id", "base_id", *(["oneway"] if "oneway" in columns else []), "drop_reason"]
     decided_schema = StructType(
-        [*scored_schema.fields]
+        [scored_schema["id"], scored_schema["base_id"]]
         + [
             StructField("drop_reason", StringType()),
             StructField("group", StringType()),
@@ -812,7 +880,7 @@ def _decide(
 
     def decide(frame: "pd.DataFrame") -> "pd.DataFrame":
         every = decide_links(
-            frame[[*columns, "drop_reason", *MEASURED_COLUMNS]].reset_index(drop=True),
+            frame[[*read, *MEASURED_COLUMNS]].reset_index(drop=True),
             min_probability,
             keep_dropped=True,
         )
@@ -823,12 +891,20 @@ def _decide(
         return _plain(every.reindex(columns=decided_schema.fieldNames()))
 
     decided = _materialize(
-        candidates.groupBy(_LABEL).applyInPandas(decide, decided_schema), reliable
+        labelled.select(*read, *MEASURED_COLUMNS, _LABEL)
+        .groupBy(_LABEL)
+        .applyInPandas(decide, decided_schema),
+        reliable,
     )
     groups = decided.where(F.col("group").isNotNull()).select(_GROUP_LABEL, "group").distinct()
     numbered = _number_in_order(groups, _GROUP_LABEL, reliable).select(_GROUP_LABEL, "component")
     output = [*columns, "group", "component", "drop_reason"]
-    decided = decided.join(numbered, on=_GROUP_LABEL, how="left").select(*output)
+    decided = (
+        candidates.drop("group", "component", "drop_reason", *MEASURED_COLUMNS)
+        .join(decided, on=["id", "base_id"])
+        .join(numbered, on=_GROUP_LABEL, how="left")
+        .select(*output)
+    )
     dropped = screened.where(~is_candidate).select(
         *columns,
         F.lit(None).cast("string").alias("group"),
