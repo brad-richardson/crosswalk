@@ -29,6 +29,8 @@ class TestTopLevelCommands:
         assert result.exit_code == 0
         assert "stitch pipeline" in result.output.lower()
         assert "--model-path" in strip_ansi(result.output)
+        # XGBoost is the only matcher, so there is no --method to pick one.
+        assert "--method" not in strip_ansi(result.output)
 
     def test_stitch_missing_explicit_model_fails_before_pipeline(self, tmp_path):
         missing = tmp_path / "missing.joblib"

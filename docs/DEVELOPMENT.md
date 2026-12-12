@@ -433,12 +433,12 @@ When making changes to matching logic, feature computation, or optimization, run
 # Before changes (on main branch)
 git checkout main
 uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/before_us_boston_streets_bridge.parquet
+    -o data/output/before_us_boston_streets_bridge.parquet
 
 # After changes (on feature branch)
 git checkout feature-branch
 uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/after_us_boston_streets_bridge.parquet
+    -o data/output/after_us_boston_streets_bridge.parquet
 ```
 
 Always pass the **dataset name** (not raw `-r`/`-t` paths): since #350 the

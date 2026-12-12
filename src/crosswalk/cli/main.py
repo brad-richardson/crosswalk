@@ -843,12 +843,6 @@ def register_commands(app: typer.Typer) -> None:
             "<target stem>_bridge.parquet in the current directory; otherwise "
             "data/output/{dataset}_bridge.parquet in the project.",
         ),
-        method: str = typer.Option(
-            "xgboost",
-            "--method",
-            "-m",
-            help="Matching method: xgboost",
-        ),
         buffer_distance_m: float = typer.Option(
             50.0,
             "--buffer-m",
@@ -999,7 +993,6 @@ def register_commands(app: typer.Typer) -> None:
             console.print(f"\n[bold blue]Stitching {ds_name}...[/bold blue]")
             console.print(f"  Reference: {ref_path}")
             console.print(f"  Target: {tgt_path}")
-            console.print(f"  Method: {method}")
             console.print(f"  Model: {active_model_path}")
             console.print(f"  Buffer: {buffer_distance_m}m")
             br_conf = settings.bridge_min_confidence
@@ -1033,7 +1026,6 @@ def register_commands(app: typer.Typer) -> None:
                     reference_path=ref_path,
                     target_path=tgt_path,
                     output_path=out_path,
-                    method=method,
                     buffer_distance_m=buffer_distance_m,
                     n_jobs=workers,
                     model_path=active_model_path,

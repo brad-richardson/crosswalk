@@ -32,7 +32,7 @@ class ExperimentConfig:
     output_dir: str
     bbox: tuple[float, float, float, float]
     strategy: str  # "random", "bbox", "source", "class"
-    matcher_method: str = "rule"
+    matcher_method: str = "xgboost"  # the only matcher; kept in saved configs
     # Strategy-specific parameters
     fraction: float = 0.1  # For "random" strategy
     drop_bbox: tuple[float, float, float, float] | None = None  # For "bbox" strategy
@@ -63,7 +63,6 @@ def run_validation_experiment(
     output_dir: Path,
     bbox: tuple[float, float, float, float],
     strategy: str = "random",
-    matcher_method: str = "rule",
     fraction: float = 0.1,
     drop_bbox: tuple[float, float, float, float] | None = None,
     source_dataset: str = "OpenStreetMap",
@@ -86,7 +85,6 @@ def run_validation_experiment(
         output_dir: Directory for experiment outputs
         bbox: Bounding box for fresh OSM fetch (xmin, ymin, xmax, ymax)
         strategy: Drop strategy ("random", "bbox", "source", "class")
-        matcher_method: Matching method ("rule" or "xgboost")
         fraction: Fraction to drop for "random" strategy
         drop_bbox: Bounding box for "bbox" strategy (defaults to main bbox)
         source_dataset: Dataset to drop for "source" strategy
@@ -106,7 +104,6 @@ def run_validation_experiment(
         output_dir=str(output_dir),
         bbox=bbox,
         strategy=strategy,
-        matcher_method=matcher_method,
         fraction=fraction,
         drop_bbox=drop_bbox,
         source_dataset=source_dataset,
@@ -216,7 +213,6 @@ def run_validation_experiment(
         reference_path=reduced_ref_path,
         target_path=fresh_osm_path,
         output_path=bridge_path,
-        method=matcher_method,
         target_id_column="id",  # Fresh OSM uses "id" column
         target_class_column="class",  # Fresh OSM uses "class" not "road_class"
     )
