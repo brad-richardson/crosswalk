@@ -37,6 +37,7 @@ from pyspark.sql.types import (
 )
 
 from .contract import ROAD_SUBTYPE
+from .links import GROUP_ID_HEX_DIGITS
 from .model import MatchModel
 from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
 from .tiles import (
@@ -597,7 +598,7 @@ def _regroup(picked: "DataFrame", columns: list[str], keep_dropped: bool) -> "Da
                 256,
             ),
             1,
-            8,
+            GROUP_ID_HEX_DIGITS,
         ).alias("group")
     )
     numbered = (
