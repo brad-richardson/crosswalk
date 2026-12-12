@@ -25,7 +25,13 @@ def build_spark_model_manifest(matcher: Any) -> dict[str, Any]:
     Keeping this construction outside the CLI makes the serialized contract
     directly testable. In particular, native and Spark artifacts must carry the
     same ``training_metadata`` record, including source-commit provenance.
+
+    It also binds the manifest to the booster: ``model_sha256`` is the SHA-256 of the
+    booster's JSON, the bytes ``save_model`` writes, and ``MatchModel.load`` refuses any
+    other model file with this manifest.
     """
+    from crosswalk_engine.model import MODEL_DIGEST_KEY, model_digest
+
     xgb_params = matcher.model.get_params()
     hyperparams: dict[str, Any] = {}
     for key, value in xgb_params.items():
@@ -72,6 +78,7 @@ def build_spark_model_manifest(matcher: Any) -> dict[str, Any]:
         calibration = matcher.calibrator.to_knots()
         calibration["applied"] = False
         manifest["calibration"] = calibration
+    manifest[MODEL_DIGEST_KEY] = model_digest(bytes(matcher.model.get_booster().save_raw("json")))
     return manifest
 
 

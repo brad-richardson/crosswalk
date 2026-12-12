@@ -1673,6 +1673,12 @@ def register_commands(app: typer.Typer) -> None:
 
         matcher.model.get_booster().save_model(str(model_out))
         model_size_kb = os.path.getsize(model_out) / 1024
+        # The manifest's digest is of the booster's JSON; it must be this file's.
+        from crosswalk_engine.model import MODEL_DIGEST_KEY, model_digest
+
+        if manifest[MODEL_DIGEST_KEY] != model_digest(model_out.read_bytes()):
+            console.print(f"[red]{model_out} isn't the booster the manifest describes[/red]")
+            raise typer.Exit(1)
         with open(manifest_out, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
             f.write("\n")

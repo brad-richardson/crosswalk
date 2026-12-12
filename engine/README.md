@@ -306,7 +306,7 @@ Every score row (so every link row picked from it) has:
 | `probability` | The calibrated probability |
 | `raw_score` | The model's score before calibration |
 | `engine_version` | `crosswalk_engine.__version__`, raised with any change to what the engine returns or takes |
-| `model_version` | `MatchModel.version`: the first 12 hex digits of a SHA-256 of the model file and its manifest (canonical JSON), so the same model always has the same name |
+| `model_version` | `MatchModel.version`: the first 12 hex digits of a SHA-256 of the model file and its manifest (canonical JSON, without `model_sha256`), so the same model always has the same name |
 | `feature_version` | `contract.FEATURE_VERSION`, which the model must match to load |
 | `physical_conflict` | Stacked ways: the road declares a domain and the two lines disagree on bridge, tunnel or level over more than half of the overlap. Missing for unscored rows, false where the road declares nothing |
 
@@ -320,7 +320,8 @@ The model ships as package data in `crosswalk_engine/_model/` (`spark_model.json
 `spark_manifest.json`), read with `importlib.resources`, so the folder, a wheel or a zip on a
 Spark path carries it. `MatchModel.load_bundled()` loads it, with the same checks as
 `MatchModel.load(model_json, manifest)`, which still takes any model you read yourself:
-the features, the feature version and the XGBoost version. `crosswalk.spark`'s
+the model file's digest, the features, the feature version, the XGBoost version and the
+calibration (below, "What loading checks"). `crosswalk.spark`'s
 `spark_model_json()` and `spark_manifest()` read the same files. It is the canonical copy:
 `crosswalk export-spark-model --ship` writes it there.
 
@@ -457,9 +458,22 @@ and without the GraphFrames plugin; it isn't run in CI. This is what the code ne
   same directory), or let the checkpoints be local. A different `checkpoint_dir` is refused
   before any work, and a server without the GraphFrames plugin fails with an error naming it.
 
-**What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
-`contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from
-`contract.FEATURE_VERSION`, or that was saved by a newer XGBoost (or another major version).
+**What loading checks.** `MatchModel.load` refuses:
+
+- a model file other than the one its manifest was written for. The manifest's
+  `model_sha256` is the SHA-256 of the model file's bytes (`model.model_digest`), which
+  `crosswalk export-spark-model` writes. A manifest without it is refused too, since engine
+  0.6.0: add `model_digest(model_json)` to it. Without the check, any booster of 38
+  features would load and score with another model's calibration and name;
+- a model whose feature names differ from `contract.MODEL_FEATURE_NAMES`, or whose manifest
+  `feature_version` differs from `contract.FEATURE_VERSION`;
+- a model saved by a newer XGBoost (or another major version);
+- calibration knots that aren't a monotone map into [0, 1]: `x_thresholds` and
+  `y_thresholds` must be lists of one length, of finite numbers, the first increasing, the
+  second never decreasing and between 0 and 1. `np.interp` checks none of this.
+
+`model_version` hashes the manifest without `model_sha256`, which only repeats the model
+file, so the shipped model's name didn't change when the field was added.
 
 ## Rules for changes
 

@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from crosswalk_engine.model import model_digest
 from typer.testing import CliRunner
 
 import crosswalk.matching.ml as ml_module
@@ -137,6 +138,9 @@ def test_model_card_metrics_block_is_regenerated(labels_dir, tmp_path):
     matcher.train(labels_dir=str(labels_dir), refit_full=True, **FAST_XGB)
     manifest = build_spark_model_manifest(matcher)
     assert manifest["metrics"] == matcher.training_metadata["holdout_metrics"]
+    # The builder binds the booster, so no exporter can leave the digest out.
+    booster_json = bytes(matcher.model.get_booster().save_raw("json"))
+    assert manifest["model_sha256"] == model_digest(booster_json)
     json.dumps(manifest, allow_nan=False)  # strict JSON
 
     card = tmp_path / "card.md"
@@ -252,6 +256,8 @@ def test_export_spark_ship_writes_bundle_and_card(labels_dir, tmp_path, monkeypa
     assert data["training_metadata"]["refit"]["counts"]["osm_drift"] > 40_000
     assert data["metrics"]["n_test"] > 0
     assert model.exists()
+    # The manifest is bound to the model file written beside it (MatchModel.load checks it).
+    assert data["model_sha256"] == model_digest(model.read_bytes())
     text = card.read_text()
     assert "- old" not in text and "abc123" in text and text.endswith("Tail\n")
 

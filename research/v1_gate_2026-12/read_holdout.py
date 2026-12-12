@@ -199,7 +199,9 @@ def twin_files(
         raise ReadRefused(f"{twin}/manifest.json has other calibration knots than the twin")
     if manifest.get("feature_version") != FEATURE_VERSION:
         raise ReadRefused("the twin's feature_version isn't the registered one")
-    return model_json, manifest
+    # The registered twin predates manifests' model_sha256, which MatchModel.load requires
+    # since engine 0.6.0. Its model file was just checked against the registered hash.
+    return model_json, {**manifest, "model_sha256": hashlib.sha256(model_json).hexdigest()}
 
 
 def provenance(root: Path = REPO) -> dict:
