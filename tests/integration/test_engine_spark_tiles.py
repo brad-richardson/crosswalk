@@ -178,6 +178,26 @@ def test_networks_and_junctions_by_tile(sedona, grid_pairs):  # noqa: F811
     _same_links(picked.collect(), expected)
 
 
+def test_a_tile_whose_only_table_id_is_missing(sedona):  # noqa: F811
+    from tests.engine.test_links import missing_road_in_another_tile
+
+    pairs, roads, segments = missing_road_in_another_tile()
+    expected = pick_links(pairs, 0.5, roads=roads, segments=segments, keep_dropped=True)
+
+    def table(frame):
+        rows = [{"id": i, "geometry": bytearray(g)} for i, g in zip(frame["id"], frame["geometry"])]
+        return sedona.createDataFrame(rows, "id string, geometry binary")
+
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs),
+        0.5,
+        roads=table(roads),
+        segments=table(segments),
+        keep_dropped=True,
+    )
+    _same_links(picked.collect(), expected, keep_dropped=True)
+
+
 def test_tiles_need_wkb_and_free_columns(sedona):  # noqa: F811
     pairs = _example_pairs(AREAS[0])
     table = _to_spark(sedona, pairs)

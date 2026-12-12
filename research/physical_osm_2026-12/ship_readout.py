@@ -1,7 +1,8 @@
 """The shipping gate's OSM readouts, with the production training path (arm C, as shipped).
 
 For each region R, an engine model is trained the way ``crosswalk eval --scheme loro
---feature-set spark`` trains a fold (city development labels outside R, holdout excluded,
+--feature-set spark`` trains a fold (city development labels outside R, the v1.0 holdout
+excluded as at the time: ``v1_read_holdout()``,
 plus the engine's OSM rows outside R: ``labeling.osm_physical``, weighted, physical hidden
 on half) and scores, inside R: the city labels, every drift pair (committed examples and the
 study's), the source-linked pairs and the ref chains, all with their physical values. Mean
@@ -32,6 +33,7 @@ from crosswalk.config import (
     SPARK_PORTABLE_XGB_PARAMS,
 )
 from crosswalk.evaluation.harness import _xgb_params, load_eval_frame
+from crosswalk.evaluation.holdout import v1_read_holdout
 from crosswalk.labeling.osm_physical import load_engine_osm_examples, osm_weights
 
 SEEDS = (0, 1, 2)
@@ -40,7 +42,9 @@ FEATURES = list(ENGINE_MODEL_FEATURES)
 
 def frames(data: Path, labels: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(training rows, readout rows), each with FEATURES, y, region and set."""
-    city = load_eval_frame(labels, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
+    # The v1.0 holdout rejoined development on 2026-12-11; leave it out as the readout did.
+    with v1_read_holdout():
+        city = load_eval_frame(labels, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
     c = pd.DataFrame(city.X[:, city.columns(FEATURES)], columns=FEATURES)
     c["y"], c["region"], c["set"], c["group"] = city.y, city.meta["region"].to_numpy(), "city", ""
     train_osm = load_engine_osm_examples(labels)  # physical hidden on half

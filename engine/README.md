@@ -88,15 +88,12 @@ declaration a missing tag means "unknown", and the feature stays missing: a city
 table that never records bridges must not look like ground level everywhere. `layer`
 declares the two level features. Without Overture's columns too, all four are missing.
 
-**Declare domains for OSM ways only** (decided 2026-12-10). The model learned the four
-features from OSM pairs. Given to city road tables that do record bridges or levels, they
-cost recall through their mere presence: with values for Helsinki, Utah and Sydney, missed
-matches there rose from 44 to 85, and 40 of the 43 newly missed pairs had all four deltas at
-exactly 0. Without them, across the cities, the model made 241 wrong matches and missed 303
-(F1 0.8862), against 219 and 315 with them. So leave `physical_domains` empty for any road
-that isn't an OSM way, even where its source records the domain.
+**Declare domains for OSM ways only.** The model learned the four features from OSM pairs.
+Given to city road tables that do record bridges or levels, they cost recall through their
+mere presence (`docs/SPARK_MODEL_CARD.md`, "Why OSM only"). So leave `physical_domains` empty
+for any road that isn't an OSM way, even where its source records the domain.
 
-**Stacked ways: `physical_conflict`** (engine 0.3.0). Where the road declares a domain and the
+**Stacked ways: `physical_conflict`.** Where the road declares a domain and the
 two lines disagree on it over more than half the aligned stretch
 (`contract.PHYSICAL_CONFLICT_SHARE`): one on a bridge, in a tunnel or off level 0 and the
 other not, or the two on opposite sides of level 0, `score_pairs` sets `physical_conflict`.
@@ -332,93 +329,40 @@ unusable input, and bridge and level inputs with and without each declared domai
 
 **numba's disk cache is off by default**, so the engine needs no writable folder: it runs from a
 read-only install, with a read-only home, and from a zip shipped with `addPyFile` or
-`--py-files` (tested). Every compiled function uses one decorator, `crosswalk_engine._jit.njit`.
-
-Without the cache, each Python process compiles the functions the first time it scores.
-Measured on one core (x86_64, Python 3.14, numba 0.68):
-
-| | Cache off | Disk cache, warm |
-|---|---|---|
-| Importing `crosswalk_engine.scoring` | 0.7 s | 0.7 s |
-| First `score_pairs` call, 1 pair | 2.8 s | 0.09 s |
-| Further compiling on the first larger batch | 0.3 s | 0.1 s |
-| Steady state | 0.48 ms per pair | 0.48 ms per pair |
-
-So the cost is about 3 s per Python worker process, not per task or batch: Spark reuses its
-Python workers by default (`spark.python.worker.reuse`), so each executor's workers compile
-once and keep the code for later tasks and jobs. With reuse turned off, every task pays it. No
-single function dominates: the longest are `compute_heading_consistency_numba` (1.1 s with
-`dedupe_coords_numba`, which it calls) and `_get_score_numba` (0.7 s).
-
-- **Opting in:** set `CROSSWALK_ENGINE_NUMBA_CACHE=1` to cache compiled code on disk, for local
-  development and CI (crosswalk's test suite does). numba writes to `NUMBA_CACHE_DIR`, else
-  next to the code, else to the user's cache folder (`~/.cache/numba`); for a zip it ignores
-  `NUMBA_CACHE_DIR`. Where it can write none of them, the engine warns and compiles in memory.
-  The variable is read when the engine is imported, so on Spark set it on the executors
-  (`spark.executorEnv.CROSSWALK_ENGINE_NUMBA_CACHE`), not only on the driver.
-- **Caching changes no result:** features and scores are bit-identical with and without it.
+`--py-files`. Every compiled function uses one decorator, `crosswalk_engine._jit.njit`. Each
+Python process compiles the functions the first time it scores, about 3 s, and Spark's worker
+reuse keeps them for later tasks. `CROSSWALK_ENGINE_NUMBA_CACHE=1` caches compiled code on
+disk instead; it is read when the engine is imported, so on Spark set it on the executors.
+Caching changes no result. Timings and details: `docs/RUNBOOK.md`, section 2.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
 `tests/engine/test_link_examples.py`.
 
-## For whoever inherits this
+## The model
 
 **What `probability` is.** The model's raw score passed through one isotonic map (the
 `calibration` knots in `spark_manifest.json`), fitted on out-of-fold scores of all human
 labels. `score_pairs` always applies it; the manifest's `calibration.applied: false` only
-says the booster's own output is uncalibrated. It is one global map. The 2026-12-06 ablation
-found that a global isotonic map barely helps when whole datasets are held out
-(leave-one-dataset-out), and that the best per-city thresholds ranged from 0.05 to 0.92
-(`docs/ROADMAP.md`, evidence). Treat any cutoff as yours to set from your
-own labels (roadmap 2.7 plans a per-city threshold from about 50 labelled pairs).
+says the booster's own output is uncalibrated. It is one global map, and the best cutoff
+differs by city (`docs/SPARK_MODEL_CARD.md`, "Known Limitations"), so treat any cutoff as
+yours to set from your own labels. A per-city threshold from about 50 labelled pairs is planned
+(`docs/ROADMAP.md`, item 2.7).
 
-**Stacked ways are a policy, not a probability** (since engine 0.3.0, 2026-12-10). The
-model's `probability` is left as it is; `physical_conflict` flags pairs whose declared
-bridge, tunnel or level disagree over most of the overlap, and `pick_links` drops them by
-default (rule 0, `allow_physical_conflict=True` to opt out). It was added because the label
-corrections of 2026-12-10 made the model let more stacked pairs through (source-linked
-stacked wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind
-fell). It costs some true matches where OSM was retagged after the Overture release (a
-tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout. Only OSM ways
-declare domains, so city tables are unaffected. If you change the threshold, change
-`contract.PHYSICAL_CONFLICT_SHARE` and rebuild the examples.
+**What it was trained on.** 4,975 human-labelled pairs from 34 datasets and 43,779 automatic
+OSM pairs, at feature version `2026-12-10.3`. Its training data, metrics and limits are in
+`docs/SPARK_MODEL_CARD.md`; how to retrain it and judge the result is in
+`docs/RETRAINING.md`.
 
-**What the model was trained on** (since 2026-12-10). 4,984 human-labelled pairs from 34
-datasets (road, sidewalk, cycleway and trail layers from 6 continents) against Overture
-segments, plus 43,779 automatic OSM pairs from 17 areas that weigh as much as the human rows
-together: crosswalk's 1,264 OSM-drift examples and 42,515 pairs of the December 2026
-physical-feature study (`labels/auto/osm_physical`). The OSM rows declare bridge, tunnel and
-layer; their physical values are hidden on half of them, so the model also learns to judge
-a pair without them. Human (city) rows have no physical values. The calibration map is fitted on human rows only. No OSM row within 10 km
-of a canary case or 50 km of a holdout city is trained on. Feature version `2026-12-10.3`,
-features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). Details:
-`docs/SPARK_MODEL_CARD.md`.
+## Install and versions
 
-**How to retrain** (from a crosswalk checkout; reshipping needs the repo owner's approval):
-
-1. Only after a feature change: recompute the label features. The committed
-   `labels/features/` are already at the current `FEATURE_VERSION`, so a retrain on the same
-   labels can skip this. Recomputing needs the snapshot's data in `data/snapshots/S1`, which
-   isn't in git, and `data fetch` can't rebuild it: it always fetches the latest Overture
-   release, and S1 is 2026-11-18.0. `scripts/fetch_snapshot.py S1` downloads it from the
-   public bucket (`docs/DEVELOPMENT.md`, "Where snapshots are kept"), but 3 city files are
-   withheld for licence reasons and the snapshot isn't usable until they're put back. Without
-   them, move the labels to a new snapshot instead
-   (`docs/DEVELOPMENT.md`, "Each new Overture release": `snapshot build`, `snapshot migrate`,
-   `backfill --snapshot`).
-2. `crosswalk export-spark-model --ship`: refits on all labels and the OSM rows, writes `spark_model.json` and
-   `spark_manifest.json` into `engine/crosswalk_engine/_model/`, and regenerates the model card's
-   metrics. It refuses a tree with tracked changes.
-3. `uv run python scripts/build_engine_examples.py`, so `examples/scored_pairs.json` matches
-   the new model. `scripts/build_engine_link_examples.py` doesn't read the model; rerun it
-   after a change to `links.py`.
-
-**Versions.**
+`pip install ./engine` from a crosswalk checkout installs it as `crosswalk-engine`, which isn't
+published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark
+and Sedona. Or copy the folder (above).
 
 | | Requirement | Where |
 |---|---|---|
-| Python | 3.11 or newer; CI runs the Spark tests on 3.11 | `pyproject.toml` |
+| Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
 | Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
 | Sedona | `>=1.7` here; crosswalk allows 1.7–1.9 and CI tests 1.9.0 | `spark` extra |
@@ -453,5 +397,7 @@ runs 1.9.0 only: adding a 1.7.2 leg is a workflow change.
   them.
 - After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
   lab's interval assignment calls `links.py` too, and needs no retrain.
+- To change when stacked ways conflict, change `contract.PHYSICAL_CONFLICT_SHARE` and rebuild
+  the examples.
 - Raise `__version__` in `crosswalk_engine/__init__.py` with any change to what the engine
   returns or takes; `engine/pyproject.toml` reads it from there.

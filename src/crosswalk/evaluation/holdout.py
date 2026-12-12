@@ -1,32 +1,39 @@
-"""The feature-study holdout: 7 regions, 9 datasets kept out of development numbers.
+"""The holdout: datasets kept out of development numbers until their one read.
 
-``docs/FEATURE_STUDY.md`` froze these datasets on 2026-12-06 for its stage-4 read. Their
-labels are never used for selection, tuning, calibration or screening, so
-``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
-``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave them
-out unless ``--include-holdout`` (``include_holdout=True``) is passed, and say which way
-each run went. ``crosswalk eval --stitch`` refuses them, and datasets in a holdout city.
+There are two kinds, and one mechanism for both:
 
-This module is the single source of truth for the dataset list in ``src/``. The
-study's frozen record, ``research/feature_study_2026-12/holdout.json`` (with the hash
-of the frozen key list), stays as it was; a unit test checks that the two lists agree.
+- ``HOLDOUT_REGIONS`` is the *current* holdout: datasets that development leaves out, and that
+  ``--include-holdout`` (``include_holdout=True``) brings back for a read. **It is empty
+  since 2026-12-11.** The v1.0 holdout below was read once that day and is spent, so its
+  datasets rejoined development. With no current holdout, ``--include-holdout`` has nothing to
+  bring back, and the commands that offer it refuse it (:func:`require_current_holdout`).
+- ``RESERVED_HOLDOUT_DATASETS`` are set aside for the NEXT holdout (Sapporo, 2026-12-10). It
+  needs more blind labels before it can be read. Every reader leaves them out,
+  ``--include-holdout`` never brings them back, and ``train --ship`` / ``export-spark-model``
+  never train on them. They stay out until they are promoted into ``HOLDOUT_REGIONS`` (and
+  ``docs/FEATURE_STUDY.md``) by hand; there is no flag for them.
 
-``RESERVED_HOLDOUT_DATASETS`` are datasets set aside for the NEXT holdout (Sapporo, 2026-12-10).
-Sapporo has 40 blind hand labels (2026-12-10) in ``labels/human``, like any other dataset, but
-it is not in the frozen study record, so it is a separate set.
-Every path that leaves out the holdout also leaves them out, ``--include-holdout`` does not
-bring them back, and ``train --ship`` / ``export-spark-model`` do not train on them (the
-current holdout is shipped after it is measured; a reserved dataset has not been). They stay
-out until they are promoted into ``HOLDOUT_REGIONS`` (and ``docs/FEATURE_STUDY.md``) by
-hand; there is no flag for them.
+``V1_READ_REGIONS`` keeps the record of the spent holdout: the 7 regions and 9 datasets that
+``docs/FEATURE_STUDY.md`` froze on 2026-12-06, read once for v1.0 on 2026-12-11
+(``docs/V1_HOLDOUT_REGISTRATION.md``). The study's frozen record,
+``research/feature_study_2026-12/holdout.json`` (with the hash of the frozen key list), stays as
+it was; a unit test checks that the two lists agree. Research scripts that reproduce results
+from before 2026-12-11 use it: ``research/v1_gate_2026-12/`` through :func:`v1_read_holdout`,
+to rebuild the development side of that read.
+
+This module is the single source of truth for these lists in ``src/``. While a holdout is
+current, ``crosswalk eval``, ``crosswalk train`` (not ``--ship``), ``crosswalk analyze errors``,
+``eval_utils.run_loo_by_type_cv`` and the tuning and physical-feature scripts leave it out unless
+``--include-holdout`` is passed, and say which way each run went. ``crosswalk eval --stitch``
+refuses it, and datasets in a holdout or reserved city.
 
 Label readers enforce this by default. The bulk loaders (``LabelStore.load_all``,
 ``load_human_labels``, ``load_agent_labels``, ``FeatureStore.load_all``,
 ``StitchingLabelStore.load_all``) and :func:`label_partitions` take a ``purpose``
 (:data:`LabelPurpose`) and leave out :func:`label_exclusions` for it: ``"development"`` (the
-default) drops the holdout and the reserved datasets, ``include_holdout=True`` brings the
-holdout back, ``"ship"`` drops only the reserved datasets, and only the whole-set mechanics
-(``"backfill"``, ``"snapshot"``, ``"label_maintenance"``) read every partition.
+default) drops the current holdout and the reserved datasets, ``include_holdout=True`` brings the
+current holdout back, ``"ship"`` drops only the reserved datasets, and only the whole-set
+mechanics (``"backfill"``, ``"snapshot"``, ``"label_maintenance"``) read every partition.
 ``tests/unit/test_holdout_readers.py`` fails on any other way of reading ``labels/`` and on
 any opt-in that isn't in its reviewed allowlist.
 
@@ -36,12 +43,14 @@ datasets only, and count no rows.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-#: Holdout region (a city or natural area) -> its datasets, as frozen on 2026-12-06.
-HOLDOUT_REGIONS: dict[str, tuple[str, ...]] = {
+#: The v1.0 read's holdout: region (a city or natural area) -> its datasets, as frozen on
+#: 2026-12-06 and read once on 2026-12-11. Development data since then; kept as the record.
+V1_READ_REGIONS: dict[str, tuple[str, ...]] = {
     "berlin": ("de_berlin_roads",),
     "tokyo": ("jp_tokyo_emergency_roads",),
     "bogota": ("co_bogota_roads", "co_bogota_bike_network"),
@@ -50,6 +59,15 @@ HOLDOUT_REGIONS: dict[str, tuple[str, ...]] = {
     "frisco": ("us_frisco_trails",),
     "nairobi": ("ke_nairobi_roads",),
 }
+V1_READ_DATASETS: frozenset[str] = frozenset(
+    d for datasets in V1_READ_REGIONS.values() for d in datasets
+)
+#: When the v1.0 read ran and its holdout rejoined development.
+V1_READ_DATE = "2026-12-11"
+
+#: The current holdout: region -> datasets left out of development, with an
+#: ``--include-holdout`` opt-in. Empty since the v1.0 read (2026-12-11).
+HOLDOUT_REGIONS: dict[str, tuple[str, ...]] = {}
 HOLDOUT_DATASETS: frozenset[str] = frozenset(
     d for datasets in HOLDOUT_REGIONS.values() for d in datasets
 )
@@ -59,11 +77,49 @@ HOLDOUT_DATASETS: frozenset[str] = frozenset(
 RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset({"jp_sapporo_roads"})
 
 
+def require_current_holdout() -> None:
+    """Raise ``ValueError`` when there is no current holdout for ``--include-holdout``.
+
+    The flag only ever brings back :data:`HOLDOUT_REGIONS`, never the reserved datasets, so
+    with no current holdout it would change nothing. Refusing it keeps a run from looking as if
+    it included the next holdout.
+    """
+    if HOLDOUT_DATASETS:
+        return
+    raise ValueError(
+        "--include-holdout: there is no current holdout. The v1.0 holdout was read on "
+        f"{V1_READ_DATE} and rejoined development, so its datasets are already in every run. "
+        "The datasets reserved for the next holdout (RESERVED_HOLDOUT_DATASETS) have no "
+        "opt-in; promote them into crosswalk.evaluation.holdout.HOLDOUT_REGIONS by hand for "
+        "their read."
+    )
+
+
+@contextmanager
+def v1_read_holdout() -> Iterator[None]:
+    """Make the v1.0 read's datasets the current holdout again, inside the ``with`` block.
+
+    For ``research/v1_gate_2026-12/``, which rebuilds the development side of that read (the
+    development twin and its folds) exactly as it ran, and for tests of the holdout mechanism.
+    Every reader looks the current holdout up in this module when it runs, so the whole
+    mechanism applies in this process: loaders, ``exclude_holdout`` and ``include_holdout``.
+    Worker processes don't see it, so load labels inside the block, not in workers. Not for
+    development work, and not thread-safe.
+    """
+    global HOLDOUT_REGIONS, HOLDOUT_DATASETS
+    saved = HOLDOUT_REGIONS, HOLDOUT_DATASETS
+    HOLDOUT_REGIONS, HOLDOUT_DATASETS = dict(V1_READ_REGIONS), V1_READ_DATASETS
+    try:
+        yield
+    finally:
+        HOLDOUT_REGIONS, HOLDOUT_DATASETS = saved
+
+
 def excluded_datasets(include_holdout: bool = False) -> frozenset[str]:
     """Datasets a development or evaluation run leaves out.
 
-    The reserved datasets are always out; the feature-study holdout is out unless
-    ``include_holdout``.
+    The reserved datasets are always out; the current holdout (empty since 2026-12-11) is
+    out unless ``include_holdout``.
     """
     if include_holdout:
         return RESERVED_HOLDOUT_DATASETS
@@ -130,7 +186,7 @@ def refuse_excluded(
             if purpose == "development"
             else ""
         )
-        parts.append(f"{held} belong to the feature-study holdout{hint}")
+        parts.append(f"{held} belong to the current holdout{hint}")
     raise ValueError(". ".join(parts) + ".")
 
 
@@ -223,7 +279,8 @@ def holdout_city_overlap(datasets: Iterable[str]) -> dict[str, str]:
 
 
 def check_no_holdout_city_overlap(labels_dir: Path) -> None:
-    """Refuse a development run when a non-holdout labelled dataset is in a holdout city."""
+    """Refuse a development run when a non-holdout labelled dataset is in a holdout or
+    reserved city."""
     refuse_holdout_city_overlap(labelled_datasets(labels_dir))
 
 
@@ -231,11 +288,12 @@ def refuse_holdout_city_overlap(datasets: Iterable[str]) -> None:
     """:func:`check_no_holdout_city_overlap` for datasets already in hand."""
     overlap = holdout_city_overlap(datasets)
     if overlap:
+        hint = ", or pass --include-holdout" if HOLDOUT_DATASETS else ""
         raise ValueError(
-            f"Labelled datasets share a city with the feature-study holdout: {overlap}. "
-            "Decide whether they join the holdout (crosswalk.evaluation.holdout, and "
-            "docs/FEATURE_STUDY.md) before running development evaluation, or pass "
-            "--include-holdout."
+            "Labelled datasets share a city with the current holdout or a dataset reserved "
+            f"for the next one: {overlap}. Decide whether they join it "
+            "(crosswalk.evaluation.holdout, and docs/FEATURE_STUDY.md) before running "
+            f"development evaluation{hint}."
         )
 
 
@@ -252,11 +310,15 @@ def holdout_record(labels_dir: Path, include: bool) -> dict[str, Any]:
 
 
 def holdout_warning() -> str:
-    """The console warning for ``--include-holdout``."""
+    """The console warning for ``--include-holdout``.
+
+    Raises ``ValueError`` when there is no current holdout (:func:`require_current_holdout`),
+    so every command that warns before using the holdout refuses the flag instead.
+    """
+    require_current_holdout()
     regions = ", ".join(HOLDOUT_REGIONS)
     return (
-        f"--include-holdout: this run uses the feature-study holdout ({len(HOLDOUT_REGIONS)} "
-        f"regions, {len(HOLDOUT_DATASETS)} datasets: {regions}). Those labels are reserved "
-        "for the stage-4 read (docs/FEATURE_STUDY.md); numbers from this run spend them and "
-        "are not development numbers."
+        f"--include-holdout: this run uses the current holdout ({len(HOLDOUT_REGIONS)} "
+        f"regions, {len(HOLDOUT_DATASETS)} datasets: {regions}). Those labels are kept "
+        "for its one read; numbers from this run spend them and are not development numbers."
     )

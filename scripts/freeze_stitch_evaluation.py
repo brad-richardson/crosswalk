@@ -53,7 +53,7 @@ def main():
         if args.sources
         else _discover_specs(args.root, args.root / "labels/stitching")
     )
-    # _discover_specs leaves the feature-study holdout and the reserved datasets out;
+    # _discover_specs leaves the current holdout and the reserved datasets out;
     # explicit --sources may not bring them in.
     refuse_excluded(dataset for dataset, _, _ in specs)
     tables, audit, sources = [], [], []

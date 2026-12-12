@@ -94,13 +94,14 @@ class SchemeResult:
     manifest_version: int | None
     oof: pd.DataFrame
     n_seeds: int = 1
+    first_seed: int = 0
     k: int | None = None
     manifest_file: str | None = None
     manifest_coverage: dict[str, float] | None = None
     labels_sha256: str = ""
     params_name: str = "DEFAULT_XGB_PARAMS"
     xgb_params: dict[str, Any] = field(default_factory=dict)
-    #: What the run did with the feature-study holdout (see ``holdout.holdout_record``).
+    #: What the run did with the current holdout (see ``holdout.holdout_record``).
     holdout: dict[str, Any] = field(default_factory=dict)
 
 
@@ -118,6 +119,7 @@ def run_scheme_eval(
     *,
     feature_set: str = "full",
     n_seeds: int = 1,
+    first_seed: int = 0,
     k: int = 5,
     manifest_dir: Path = DEFAULT_MANIFEST_DIR,
     n_boot: int = 1000,
@@ -125,7 +127,7 @@ def run_scheme_eval(
 ) -> SchemeResult:
     """Out-of-fold scoring of one feature set under one scheme, with summary metrics.
 
-    The feature-study holdout is left out unless ``include_holdout``; the result's
+    The current holdout is left out unless ``include_holdout``; the result's
     ``holdout`` records which.
     """
     if feature_set not in FEATURE_SETS:
@@ -156,7 +158,7 @@ def run_scheme_eval(
     manifest = load_manifest(mpath) if kfold else None
     # Left-out datasets' frozen pairs are absent on purpose, not "no longer labelled".
     manifest = without_datasets(manifest, excluded_datasets(include_holdout))
-    seeds = tuple(range(n_seeds))
+    seeds = tuple(range(first_seed, first_seed + n_seeds))
     params_name, params = FEATURE_SET_PARAMS[feature_set]
     probs = run_oof(
         frame,
@@ -186,6 +188,7 @@ def run_scheme_eval(
         manifest_version=(manifest or {}).get("version"),
         oof=oof,
         n_seeds=n_seeds,
+        first_seed=first_seed,
         k=k if kfold else None,
         manifest_file=str(mpath) if manifest is not None else None,
         manifest_coverage=manifest_coverage(frame.meta, manifest),
@@ -221,6 +224,7 @@ def write_result(result: SchemeResult, output_dir: Path) -> Path:
             else ""
         ),
         "n_seeds": result.n_seeds,
+        "first_seed": result.first_seed,
         "k": result.k,
         "threshold": 0.5,
         "probabilities": "raw (uncalibrated) out-of-fold",

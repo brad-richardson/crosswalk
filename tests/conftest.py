@@ -12,6 +12,25 @@ import pytest
 from shapely import LineString
 
 # =============================================================================
+# Holdout Fixtures
+# =============================================================================
+
+
+@pytest.fixture
+def v1_holdout_current():
+    """Make the v1.0 read's datasets the current holdout again for one test.
+
+    There is no current holdout since 2026-12-11 (``crosswalk.evaluation.holdout``). Tests of
+    the holdout mechanism (left out by default, ``--include-holdout``, refusals, city overlap)
+    use the v1.0 set as a stand-in for the next holdout, on synthetic label trees.
+    """
+    from crosswalk.evaluation.holdout import v1_read_holdout
+
+    with v1_read_holdout():
+        yield
+
+
+# =============================================================================
 # Label Data Fixtures
 # =============================================================================
 

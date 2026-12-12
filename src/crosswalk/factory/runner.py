@@ -19,7 +19,7 @@ from typing import Any
 from loguru import logger
 
 from ..config import settings
-from ..filenames import candidates_sidecar_path, groups_sidecar_path
+from ..filenames import candidates_sidecar_path, groups_sidecar_path, unmatched_sidecar_path
 from . import manifest as manifest_mod
 from .discovery import DatasetPair, resolve_release
 from .manifest import Manifest
@@ -137,12 +137,17 @@ def is_up_to_date(manifest_path: Path, bridge_path: Path, full_key: str) -> bool
 
 
 def _normalize_outputs(dataset_dir: Path, bridge_path: Path) -> None:
-    """Rename the pipeline's groups/candidates sidecars to factory names.
+    """Rename the pipeline's sidecars to factory names.
 
-    ``optimize_and_export`` writes the sidecar at ``groups_sidecar_path(bridge)``
-    and typed candidates at ``candidates_sidecar_path(bridge)``. Normalize those
-    to ``groups.json`` and ``candidates.parquet``; unmatched already matches.
+    ``optimize_and_export`` writes the sidecar at ``groups_sidecar_path(bridge)``,
+    typed candidates at ``candidates_sidecar_path(bridge)`` and the unmatched
+    report at ``unmatched_sidecar_path(bridge)``. Normalize those to
+    ``groups.json``, ``candidates.parquet`` and ``unmatched.parquet``.
     """
+    unmatched = unmatched_sidecar_path(bridge_path)
+    if unmatched.exists():
+        unmatched.replace(dataset_dir / UNMATCHED_FILENAME)
+
     sidecar = groups_sidecar_path(bridge_path)
     groups_target = dataset_dir / GROUPS_FILENAME
     if sidecar.exists():

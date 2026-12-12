@@ -310,6 +310,25 @@ def candidates_sidecar_path(bridge_path: Path) -> Path:
     return bridge_path.parent / f"{stem}.parquet"
 
 
+def unmatched_sidecar_path(bridge_path: Path) -> Path:
+    """Get the unmatched report alongside a bridge file.
+
+    Named after the bridge, like the groups and candidates sidecars, so two runs
+    into one folder don't overwrite each other's report.
+
+    Example:
+        data/output/us_boston_streets_bridge.parquet
+        -> data/output/us_boston_streets_unmatched.parquet
+        bridge.parquet -> bridge_unmatched.parquet
+    """
+    stem = bridge_path.stem
+    if stem.endswith("_bridge"):
+        stem = stem[: -len("_bridge")] + "_unmatched"
+    else:
+        stem = stem + "_unmatched"
+    return bridge_path.parent / f"{stem}.parquet"
+
+
 # Sentinel "dataset" id for the combined cross-dataset stitching review queue
 # (crosswalk data stitch-batch-all). It is not a real dataset — its batch file
 # aggregates every per-dataset queue, and each group inside carries its own

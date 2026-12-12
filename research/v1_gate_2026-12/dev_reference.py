@@ -1,9 +1,14 @@
 """Development reference numbers for the v1.0 holdout registration.
 
 See ``docs/V1_HOLDOUT_REGISTRATION.md``. Everything here reads **development labels only**:
-``load_eval_frame`` and ``MLMatcher.train`` with their defaults, which leave out the
-feature-study holdout and the reserved datasets (``crosswalk.evaluation.holdout``). Nothing
-here takes ``include_holdout`` or a non-development ``purpose``.
+``load_eval_frame`` and ``MLMatcher.train`` with their defaults, which leave out the current
+holdout and the reserved datasets (``crosswalk.evaluation.holdout``). Nothing here takes
+``include_holdout`` or a non-development ``purpose``.
+
+The v1.0 holdout rejoined development after its read (2026-12-11), so the current holdout is
+empty. Every label load here runs inside ``holdout.v1_read_holdout()``, which makes the v1.0
+holdout (``V1_READ_REGIONS``) current again, so the twin and its folds are rebuilt on the
+development labels of the read.
 
 The model is the *development twin* of the shipped engine model: the recipe of
 ``crosswalk export-spark-model --ship`` (``MLMatcher.train`` with ``refit_full=True``,
@@ -88,10 +93,12 @@ def twin_params(seed: int, n_jobs: int = 1) -> dict:
 def load_frames():
     """(development eval frame, OSM rows in ``train()``'s canonical order)."""
     from crosswalk.evaluation.harness import load_eval_frame
+    from crosswalk.evaluation.holdout import v1_read_holdout
     from crosswalk.labeling.osm_physical import load_engine_osm_examples
     from crosswalk.matching.ml import _canonicalize_training_frame
 
-    frame = load_eval_frame(LABELS, feature_names())  # development: holdout left out
+    with v1_read_holdout():
+        frame = load_eval_frame(LABELS, feature_names())  # development: holdout left out
     phys = frame.columns(list(ENGINE_PHYSICAL_FEATURES))
     assert np.isnan(frame.X[:, phys]).all(), "city rows must carry no physical values"
     osm = _canonicalize_training_frame(load_engine_osm_examples(LABELS), source="OSM-drift")
@@ -139,6 +146,7 @@ def _sha256(path: Path) -> str:
 def build_twin(out: Path, seed: int = TWIN_SEED):
     """Train the twin through the shipping code path; write ``model.json`` and
     ``manifest.json`` (as ``export-spark-model`` would) under ``out``. Returns the matcher."""
+    from crosswalk.evaluation.holdout import v1_read_holdout
     from crosswalk.matching.ml import MLMatcher
     from crosswalk.model_export import build_spark_model_manifest
 
@@ -147,19 +155,21 @@ def build_twin(out: Path, seed: int = TWIN_SEED):
     matcher = MLMatcher()
     # export-spark-model --ship's call, except exclude_holdout=True (the development
     # default) and n_jobs capped for a shared machine (the model bytes don't depend on it).
-    matcher.train(
-        labels_dir=str(LABELS),
-        test_size=0.2,
-        binary=True,
-        exclude_features=exclude,
-        seed=seed,
-        refit_full=True,
-        osm_examples=True,
-        engine_physical=True,
-        exclude_holdout=True,
-        n_jobs=4,
-        **SPARK_PORTABLE_XGB_PARAMS,
-    )
+    # The v1.0 holdout is made current again, as it was when the twin was pinned.
+    with v1_read_holdout():
+        matcher.train(
+            labels_dir=str(LABELS),
+            test_size=0.2,
+            binary=True,
+            exclude_features=exclude,
+            seed=seed,
+            refit_full=True,
+            osm_examples=True,
+            engine_physical=True,
+            exclude_holdout=True,
+            n_jobs=4,
+            **SPARK_PORTABLE_XGB_PARAMS,
+        )
     assert matcher.feature_names == feature_names()
     matcher.model.get_booster().save_model(str(out / "model.json"))
     manifest = build_spark_model_manifest(matcher)
@@ -275,10 +285,12 @@ def cmd_folds(out: Path, workers: int) -> None:
 def cmd_harness(out: Path, workers: int) -> None:
     """``crosswalk eval --feature-set spark --seeds 5`` scores for loro and locity."""
     from crosswalk.evaluation.harness import engine_osm_rows, load_eval_frame, run_oof
+    from crosswalk.evaluation.holdout import v1_read_holdout
     from crosswalk.evaluation.report import FEATURE_SET_PARAMS
 
     out.mkdir(parents=True, exist_ok=True)
-    frame = load_eval_frame(LABELS, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
+    with v1_read_holdout():
+        frame = load_eval_frame(LABELS, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
     extra = engine_osm_rows(LABELS, frame.feature_names)
     _, params = FEATURE_SET_PARAMS["spark"]
     result = frame.meta[["dataset", "city", "region"]].copy()
