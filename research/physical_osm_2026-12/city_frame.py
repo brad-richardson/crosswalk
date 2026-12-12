@@ -16,7 +16,7 @@ from common import PHYS_ALL
 from crosswalk_engine.contract import FEATURE_NAMES
 
 from crosswalk.evaluation.harness import load_eval_frame
-from crosswalk.evaluation.holdout import V1_READ_DATASETS
+from crosswalk.evaluation.holdout import V1_READ_DATASETS, v1_read_holdout
 from crosswalk.labeling.label_store import LabelStore
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts"))
@@ -25,7 +25,9 @@ from physical_feature_experiment import add_physical_features  # noqa: E402
 
 def main():
     snap, out = Path(sys.argv[1]), sys.argv[2]
-    fr = load_eval_frame("labels", list(FEATURE_NAMES))
+    # The v1.0 holdout rejoined development on 2026-12-11; leave it out as this frame did.
+    with v1_read_holdout():
+        fr = load_eval_frame("labels", list(FEATURE_NAMES))
     meta = fr.meta.copy()
     meta[list(FEATURE_NAMES)] = fr.X
     lab = LabelStore.load_all("labels", skip_errors=False, exclude_datasets=V1_READ_DATASETS)

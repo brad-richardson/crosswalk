@@ -441,6 +441,7 @@ def _eval_existing_model(
     from ..matching.ml import (
         MLMatcher,
         model_holdout,
+        unverified_split_hint,
     )
 
     if not model.exists():
@@ -549,6 +550,9 @@ def _eval_existing_model(
             f"training{hint}, so some test rows may be training rows and metrics may be "
             "optimistic.[/yellow]"
         )
+        cause = unverified_split_hint(matcher)
+        if cause:
+            console.print(f"  [yellow]{cause}[/yellow]")
     else:
         console.print(
             "  [yellow]Holdout unverifiable: the model records no split fingerprint.[/yellow]"
@@ -1625,7 +1629,9 @@ def register_commands(app: typer.Typer) -> None:
             "--seed",
             "-s",
             help="With --model: holdout split seed, used only if the artifact records no "
-            "split. With --scheme: the first seed (seeds run from it; 0 if not given).",
+            "split (default 42). With --scheme: the first seed, from which --seeds count up; "
+            "--scheme without --seed starts at 0, not 42.",
+            show_default=False,
         ),
         skip_save: bool = typer.Option(
             False,

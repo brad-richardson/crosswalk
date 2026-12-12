@@ -169,3 +169,57 @@ def test_repo_development_labels_include_v1_and_never_reserved():
     assert "in_thrissur_pmgsy_roads" in datasets
     with pytest.raises(ValueError, match="reserved for the next holdout"):
         LabelStore.load_human_labels(labels / "human", required_datasets=[RESERVED])
+
+
+# --- models trained while a holdout was current -----------------------------------------
+
+
+def _train_with_v1_current(labels_dir):
+    pytest.importorskip("xgboost")
+    from crosswalk.matching.ml import MLMatcher
+
+    matcher = MLMatcher()
+    with v1_read_holdout():
+        matcher.train(labels_dir=str(labels_dir), n_estimators=5, max_depth=2)
+    return matcher
+
+
+def test_a_model_records_the_holdout_it_left_out_and_its_split_still_verifies(labels_dir):
+    from crosswalk.matching.ml import model_holdout, unverified_split_hint
+
+    matcher = _train_with_v1_current(labels_dir)
+    options = matcher.training_metadata["training_options"]
+    assert options["exclude_holdout"] is True
+    assert options["holdout_datasets_excluded"] == sorted(V1_READ_DATASETS)
+    # The current holdout is empty again, but the split is rebuilt on the recorded names.
+    holdout = model_holdout(matcher, labels_dir)
+    assert holdout.verified is True
+    assert HELD not in set(holdout.test_df["dataset"])
+    assert unverified_split_hint(matcher) == ""
+
+
+def test_an_older_model_without_the_names_is_flagged_with_its_cause(labels_dir, tmp_path):
+    from crosswalk.matching.ml import model_holdout, unverified_split_hint
+
+    matcher = _train_with_v1_current(labels_dir)
+    del matcher.training_metadata["training_options"]["holdout_datasets_excluded"]
+    assert model_holdout(matcher, labels_dir).verified is False
+    assert "before 2026-12-11" in unverified_split_hint(matcher)
+    model = tmp_path / "old.joblib"
+    matcher.save_model(str(model))
+    result = CliRunner().invoke(
+        app, ["eval", "--model", str(model), "--labels", str(labels_dir), "--skip-save"]
+    )
+    assert result.exit_code == 0, result.output  # warns, as for any unverified split
+    out = " ".join(result.output.split())
+    assert "Holdout NOT verified" in out and "retrain it" in out
+
+
+def test_a_model_trained_now_records_no_holdout(labels_dir):
+    pytest.importorskip("xgboost")
+    from crosswalk.matching.ml import MLMatcher, model_holdout
+
+    matcher = MLMatcher()
+    matcher.train(labels_dir=str(labels_dir), n_estimators=5, max_depth=2)
+    assert matcher.training_metadata["training_options"]["holdout_datasets_excluded"] == []
+    assert model_holdout(matcher, labels_dir).verified is True

@@ -251,7 +251,11 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   current holdout again for the duration. Harness runs from 2026-12-10 to 2026-12-11 left
   those datasets out, and runs before 2026-12-10 included them; their `labels_sha256` tells
   them apart. A model trained by default before 2026-12-11 left them out too, so
-  `eval --model` no longer verifies its split.
+  `eval --model` no longer verifies its split: it warns, names that cause and says to
+  retrain the model (it still exits 0, as for any split that no longer verifies). Models
+  trained since record the holdout datasets they left out by name
+  (`training_options.holdout_datasets_excluded`), and `eval --model` rebuilds their split
+  from that list, so promoting the next holdout won't break it.
 - **The next holdout is reserved.** `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside
   on 2026-12-10 and labelled blind) is left out of every development, evaluation and shipping
   path. `--include-holdout` does not bring it back, `train --ship` and `export-spark-model` do
@@ -289,8 +293,11 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
     cities (the stitch gate, below).
   - Research scripts read through the label loaders, so they now see the v1.0 datasets.
     Their committed results from 2026-12-10 to 2026-12-11 left those datasets out.
-    `research/physical_osm_2026-12/city_frame.py` and `research/network_alignment_2026-12/build.py`
-    leave `V1_READ_DATASETS` out explicitly, so they reproduce their committed results.
+    Three scripts still leave them out, as they did when their results were committed:
+    `research/physical_osm_2026-12/city_frame.py` and `ship_readout.py` load labels inside
+    `v1_read_holdout()`, and `research/network_alignment_2026-12/build.py` checks that
+    `city_frame.py`'s output has none of `V1_READ_DATASETS`. Their other inputs (snapshots,
+    OSM extracts) are not in the repo, so this was not rerun here.
 - **The label loaders enforce it** (2026-12-10). `LabelStore.load_all`, `load_human_labels`,
   `load_agent_labels`, `FeatureStore.load_all`, `StitchingLabelStore.load_all` and
   `crosswalk.evaluation.holdout.label_partitions` take `purpose=` (default `"development"`)

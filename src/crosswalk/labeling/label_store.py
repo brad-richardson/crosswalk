@@ -618,7 +618,7 @@ class LabelStore:
             exclude_datasets: Datasets to omit before strict partition loading
                         and the human-feature join.
             purpose: Why the labels are read (``crosswalk.evaluation.holdout.LabelPurpose``).
-                        The default, ``"development"``, leaves out the feature-study
+                        The default, ``"development"``, leaves out the current
                         holdout and the reserved datasets; see ``label_exclusions``.
             include_holdout: With ``"development"``, keep the current holdout
                         (an explicit ``--include-holdout`` run).

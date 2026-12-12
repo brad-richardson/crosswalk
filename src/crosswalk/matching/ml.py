@@ -875,6 +875,41 @@ def _holdout_datasets(exclude_holdout: bool) -> frozenset[str]:
     return excluded_datasets(include_holdout=not exclude_holdout)
 
 
+#: ``training_options`` key: the current-holdout datasets a training run left out, by name.
+HOLDOUT_EXCLUDED_KEY = "holdout_datasets_excluded"
+
+
+def _recorded_holdout_exclusions(options: dict[str, Any]) -> frozenset[str]:
+    """The holdout and reserved datasets an artifact's training left out.
+
+    Uses the names recorded in ``training_options`` when present, so a later change to the
+    current holdout doesn't change the frame a model's split is rebuilt on. Older artifacts
+    record only ``exclude_holdout``; for them it is today's current holdout.
+    """
+    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
+
+    recorded = options.get(HOLDOUT_EXCLUDED_KEY)
+    if recorded is not None:
+        return frozenset(recorded) | RESERVED_HOLDOUT_DATASETS
+    return _holdout_datasets(bool(options.get("exclude_holdout")))
+
+
+def unverified_split_hint(matcher: "MLMatcher") -> str:
+    """The likely cause when an artifact's split doesn't verify, or ``""``.
+
+    A default ``crosswalk train`` model from before 2026-12-11 left out the v1.0 holdout,
+    which has since rejoined development; its artifact records no dataset names.
+    """
+    options = (matcher.training_metadata or {}).get("training_options") or {}
+    if options.get("exclude_holdout") and HOLDOUT_EXCLUDED_KEY not in options:
+        return (
+            "This model left the holdout out of training but doesn't record which datasets. "
+            "A default model trained before 2026-12-11 left out the v1.0 holdout, which has "
+            "since rejoined development, so its split can't be rebuilt: retrain it."
+        )
+    return ""
+
+
 def _canonicalize_training_frame(df: pd.DataFrame, *, source: str) -> pd.DataFrame:
     """Validate unique pair keys and impose a canonical training row order."""
     missing = [column for column in _TRAINING_ROW_KEY if column not in df.columns]
@@ -1701,6 +1736,11 @@ class MLMatcher:
                 "allow_stale_features": allow_stale_features,
                 **({"osm_examples": True} if osm_examples else {}),
                 **({"exclude_holdout": True} if exclude_holdout else {}),
+                # By name, so model_holdout rebuilds the same frame after the current
+                # holdout changes (v1.0's rejoined development on 2026-12-11).
+                HOLDOUT_EXCLUDED_KEY: sorted(_holdout_datasets(True) - _holdout_datasets(False))
+                if exclude_holdout
+                else [],
                 **({"engine_physical": True} if engine_physical else {}),
             },
             "model_params": _json_safe(params),
@@ -2837,8 +2877,7 @@ def model_holdout(
     options = metadata.get("training_options") or {}
     max_hausdorff_m = float(options.get("max_hausdorff_m", 1000.0))
     excluded = sorted(
-        set(options.get("exclude_datasets") or [])
-        | _holdout_datasets(bool(options.get("exclude_holdout")))
+        set(options.get("exclude_datasets") or []) | _recorded_holdout_exclusions(options)
     )
 
     if metadata.get("refit") and not (datasets and set(datasets) <= set(excluded)):
