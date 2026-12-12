@@ -165,7 +165,7 @@ def test_loader_excludes_countries_and_rejects_bad_files(labels_dir):
 
 def test_checked_in_examples():
     """The checked-in file fits the feature contract and stays apart from human labels."""
-    df = load_osm_drift_examples(REPO_LABELS)
+    df = load_osm_drift_examples(REPO_LABELS, exclude_test_tiles=False)
     assert len(df) == 1287
     assert not df.duplicated(["gers_id", "target_id"]).any()
     assert (df.loc[df["kind"] == "new_id_nonmatch", "label"] == "no_match").all()

@@ -17,8 +17,8 @@ they are missing and the model uses the other 34.
 
 **Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,975 human labels
 from 34 datasets (the feature-study holdout's 9 datasets included, after the reporting model
-was measured; the reserved `jp_sapporo_roads` excluded, as `RESERVED_HOLDOUT_DATASETS`
-always is), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
+was measured; `jp_sapporo_roads` excluded, as it was reserved then. It joined development on
+2026-12-12, and this model trained on what are now the test tiles: see "Limitations"), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
 (`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
 physical-feature study (`labels/auto/osm_physical`). Together the OSM rows weigh as much as
 the human rows (half drift, half source-linked), and their physical values are hidden on
@@ -88,6 +88,17 @@ fewer wrong matches on every OSM set (drift recall drops from 0.972 to 0.958), a
 more canaries. The drift and chain numbers come from
 `research/physical_osm_2026-12/ship_readout.py`; the chains use the study's per-member
 values (at feature version 2026-12-06.1), which the engine's whole-road inputs can't express.
+**Why stacked ways are a flag, not a probability** (engine 0.3.0, 2026-12-10): the label
+corrections of 2026-12-10 made the model let more stacked pairs through (source-linked stacked
+wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind fell). So
+`score_pairs` flags them `physical_conflict` and `pick_links` drops them by default, leaving
+`probability` as it is. It costs some true matches where OSM was retagged after the Overture
+release (a tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout.
+**Where the human labels come from:** road, sidewalk, cycleway and trail layers of 34
+datasets on 6 continents, against Overture segments. The OSM rows come from 17 areas
+(`labels/auto/osm_physical`), and no OSM row within 10 km of a canary case or 50 km of a
+holdout city is trained on. Features are computed from the pinned snapshot S1 (Overture
+release 2026-11-18.0).
 
 ## Model Details
 
@@ -430,25 +441,9 @@ magnitude. Only quote throughput measured on an idle machine.
 
 ## How to Reproduce
 
-```bash
-# Train and export to data/models/export/ (model.json + manifest.json)
-uv run crosswalk export-spark-model
-
-# Build the shipped model: refit on all labels, write engine/crosswalk_engine/_model/spark_*.json,
-# regenerate the metrics block above. Refuses a tree with tracked changes. Needs Brad.
-uv run crosswalk export-spark-model --ship
-uv run python scripts/build_engine_examples.py
-```
-
-The label features must be at the current `FEATURE_VERSION`, computed from the pinned
-snapshot (`crosswalk snapshot migrate` and `crosswalk backfill --snapshot`; see
-[DEVELOPMENT.md](DEVELOPMENT.md)). `SPARK_PORTABLE_FEATURES` in `config.py` is
-`crosswalk_engine.contract.FEATURE_NAMES`, the 34 features in model order.
-
-Note: The Optuna hyperparameters above were used for the shipped model. To retune, run
-`uv run python scripts/tune_model.py --feature-set spark`. The default hyperparams in
-`ml.py` (`DEFAULT_XGB_PARAMS`) are for the full 83-feature model; both param sets are
-now tuned with the same leakage-free protocol.
+[RETRAINING.md](RETRAINING.md) has the commands to retrain the model, the development twin,
+the checks that judged v1.0 and which of them run from the repo alone. The shipped model uses
+the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
 
 ## Known Limitations
 
@@ -462,11 +457,21 @@ now tuned with the same leakage-free protocol.
   0.876 and precision 0.910 (a diagnostic, not a gate:
   [`zone_split.py`](../research/v1_gate_2026-12/zone_split.py)). Choices and trade-offs:
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md).
-- **No independent test set until Sapporo is read.** The read spent the feature-study holdout,
-  so its 9 datasets rejoined development on 2026-12-11. The next test set is the reserved
-  `jp_sapporo_roads`, which needs more blind labels first; until then every number on this
-  card's labels is a development number. The new development baseline is in the
-  [roadmap](ROADMAP.md#decisions-log) (2026-12-11).
+- **No independent number for this model.** The read spent the feature-study holdout, so its
+  9 datasets rejoined development on 2026-12-11. Since 2026-12-12 the release test set is the
+  test tiles: about a fifth of the map tiles of every dataset (zoom 14, about 1–2.5 km),
+  drawn by a fixed hash and left out of development ([DEVELOPMENT.md](DEVELOPMENT.md), "Train
+  and evaluate"). This model trained on every label but Sapporo, test tiles included, so its
+  numbers on them are in-sample: the test tiles judge models trained from 2026-12-12 on. The
+  reference for them, a development twin trained without the test tiles and read once on
+  them, pooled: wrong / missed / F1 37 / 18 / 0.945 on 923 pairs (raw score at 0.5,
+  in-region, without the 50 scored pairs the December audits reviewed, and optimistic: this
+  model's features, parameters and calibration were chosen with those pairs in
+  development). Test results are read pooled and by region, never by dataset. The
+  development baseline, out of region with the test tiles left out: 210 / 262 / 0.893 on
+  4,037 labels ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
+  [roadmap](ROADMAP.md#decisions-log), 2026-12-12). Label audits that pick pairs by model
+  score or disagreement never touch the test tiles.
 - **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there as read, and 0.65
   outside the short-overlap zone.
 - **Short overlaps score low by training, not only by policy.** The December labels make most

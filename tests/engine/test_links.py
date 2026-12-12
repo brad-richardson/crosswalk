@@ -1,5 +1,7 @@
 """Picking links from scored pairs, in longitude and latitude."""
 
+import hashlib
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -8,6 +10,7 @@ from crosswalk_engine.links import Network, pick_links, pick_links_in_metres
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
+from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
 from shapely import LineString
 
@@ -43,7 +46,18 @@ def test_a_road_links_to_every_segment_along_it():
     assert list(links.columns) == [*pairs.columns, "group", "component"]
     assert links["component"].tolist() == [0, 0]
     assert links["group"].nunique() == 1
-    assert len(links["group"].iloc[0]) == 8
+    assert len(links["group"].iloc[0]) == 16
+
+
+def test_the_group_id_is_a_hash_of_its_members():
+    """16 hex digits of SHA-256 over the sorted segment ids, then the sorted road ids."""
+    roads = {"t": _line((0, 0), (100, 0))}
+    segments = {"a": _line((0, 1), (60, 1)), "b": _line((60, 1), (100, 1))}
+    pairs = _pairs([("t", "b", 0.6, 0.6, 1, 0, 1), ("t", "a", 0.9, 0, 0.6, 0, 1)], roads, segments)
+    expected = hashlib.sha256(b"a|b||t").hexdigest()[:16]
+    assert pick_links(pairs)["group"].tolist() == [expected, expected]
+    alone = pick_links(pairs.iloc[[1]])["group"].tolist()
+    assert alone == [hashlib.sha256(b"a||t").hexdigest()[:16]]  # other members, other id
 
 
 def test_only_the_best_segment_gets_a_stretch():
@@ -384,6 +398,80 @@ def test_one_id_with_two_lines_is_an_error():
     moved = road_table.assign(geometry=road_table["geometry"].iloc[::-1].to_numpy())
     with pytest.raises(ValueError, match="pairs and roads give the id 'w' two different"):
         pick_links(pairs, roads=moved, segments=segment_table)
+
+
+@pytest.mark.parametrize("column", ["id", "base_id"])
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_pair_with_a_missing_id_is_never_a_link(column, missing):
+    """From the engineer review: under pandas 2, ``isin`` matched a None id to itself."""
+    roads = {"w": _line((0, 0.5), (60, 0.5)), "w2": _line((60, 0.5), (600, 0.5))}
+    segments = {"a": _line((0, 0), (60, 0)), "b": _line((60, 0), (600, 0))}
+    pairs = _pairs([("w", "a", 1.0, 0, 1, 0, 1), ("w2", "b", 1.0, 0, 1, 0, 1)], roads, segments)
+    pairs = pd.concat([pairs, pairs.iloc[[0]].assign(**{column: missing})], ignore_index=True)
+    road_table, segment_table = _network_tables(pairs)  # one of them holds the missing id
+    for networks in ({}, {"roads": road_table, "segments": segment_table}):
+        every = pick_links(pairs, keep_dropped=True, **networks)
+        assert every["drop_reason"].tolist() == [None, None, "unusable"]
+        assert pick_links(pairs, **networks).index.tolist() == [0, 1]
+        by_tile = pick_links_by_tile(pairs, keep_dropped=True, **networks)
+        assert by_tile["drop_reason"].tolist() == [None, None, "unusable"]
+
+
+@pytest.mark.parametrize("column", ["id", "base_id"])
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_in_metres_a_pair_with_a_missing_id_is_never_a_link(column, missing):
+    """Even when a network the caller built holds the missing id."""
+    line = LineString([(0, 0), (60, 0)])
+    ids = {"id": ["w", missing], "base_id": ["a", missing]}
+    networks = {
+        name: Network(ids[name], [line] * 2) if name == column else Network([ids[name][0]], [line])
+        for name in ("id", "base_id")
+    }
+    pairs = pd.DataFrame(
+        {"id": ["w", "w"], "base_id": ["a", "a"], "probability": [0.9, 1.0]}
+        | dict.fromkeys(["start", "base_start"], 0.0)
+        | dict.fromkeys(["end", "base_end"], 1.0)
+    )
+    pairs.loc[1, column] = missing
+    every = pick_links_in_metres(pairs, networks["id"], networks["base_id"], keep_dropped=True)
+    assert every["drop_reason"].tolist() == [None, "unusable"]
+
+
+def missing_road_in_another_tile(missing=None):
+    """A link near the origin; 20 km east, a pair whose road id is missing and one whose road
+    isn't in the roads table, which does hold a row with the missing id."""
+    east = 20_000
+    roads = {
+        "w": _line((0, 0.5), (60, 0.5)),
+        "far": _line((east, 0.5), (east + 60, 0.5)),
+        "v": _line((east + 200, 0.5), (east + 260, 0.5)),
+    }
+    segments = {
+        "a": _line((0, 0), (60, 0)),
+        "b": _line((east, 0), (east + 60, 0)),
+        "c": _line((east + 200, 0), (east + 260, 0)),
+    }
+    rows = [(road, segment, 0.9, 0.0, 1.0, 0.0, 1.0) for road, segment in zip(roads, segments)]
+    pairs = _pairs(rows, roads, segments)
+    pairs.loc[1, "id"] = missing
+    road_table = pd.DataFrame(
+        {"id": ["w", missing], "geometry": [shapely.to_wkb(roads[r]) for r in ("w", "far")]}
+    )
+    segment_table = _network_tables(pairs)[1]
+    return pairs, road_table, segment_table
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_tile_whose_only_table_id_is_missing(missing):
+    """From the PR review: the far tile's pairs name no road in the table but the missing id."""
+    pairs, roads, segments = missing_road_in_another_tile(missing)
+    every = pick_links(pairs, keep_dropped=True, roads=roads, segments=segments)
+    assert every["drop_reason"].tolist() == [None, "unusable", "unusable"]
+    by_tile = pick_links_by_tile(pairs, keep_dropped=True, roads=roads, segments=segments)
+    pd.testing.assert_frame_equal(by_tile, every)
+    assert pick_links_by_tile(pairs, 0.5, tile_m=500.0, roads=roads, segments=segments)[
+        "id"
+    ].tolist() == ["w"]
 
 
 def test_geometry_may_be_hex_wkb():

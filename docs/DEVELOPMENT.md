@@ -225,6 +225,9 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 
 ## Train and evaluate
 
+To retrain the engine model and judge a candidate against v1.0, follow
+[RETRAINING.md](RETRAINING.md). This section is the harness and holdout reference it uses.
+
 ```bash
 uv run crosswalk eval --scheme loro                        # leave one region out: the headline
 uv run crosswalk eval --scheme lodo --feature-set spark    # the engine's 38 features
@@ -256,41 +259,131 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   trained since record the holdout datasets they left out by name
   (`training_options.holdout_datasets_excluded`), and `eval --model` rebuilds their split
   from that list, so promoting the next holdout won't break it.
-- **The next holdout is reserved.** `RESERVED_HOLDOUT_DATASETS` (`jp_sapporo_roads`, set aside
-  on 2026-12-10 and labelled blind) is left out of every development, evaluation and shipping
-  path. `--include-holdout` does not bring it back, `train --ship` and `export-spark-model` do
-  not train on it, `eval --model` and `analyze errors` refuse it in `--dataset`, and
-  `eval --stitch` refuses it. A labelled dataset in its city is refused too. Sapporo needs
-  more blind labels before it can be read; the minimum size of the next test set is not
-  decided yet. It stays out until it is promoted into `HOLDOUT_REGIONS` and `FEATURE_STUDY.md`
-  by hand for its read.
-- **There is no current holdout, so `--include-holdout` is refused.** The mechanism stays for
-  the next read. `HOLDOUT_REGIONS` is the current holdout, empty since 2026-12-11. While it
-  holds datasets, the development paths below leave them out by default and say how many
-  datasets they left out (by name: run records and console lines count no holdout rows), and
-  `--include-holdout` brings them back, warns, and records `holdout_included: true` in
-  `summary.json` (`eval --model` notes it in the results CSV). That spends the holdout, so it
-  is for its one read only. With no current holdout, `eval`, `train`, `export-spark-model`,
-  `analyze errors` and `blocking-recall` exit 1 on `--include-holdout`, and
-  `holdout_warning()` raises for the scripts and `run_loo_by_type_cv`: the flag would change
-  nothing, and must not look as if it brought back the reserved datasets.
+- **The release test set is the test tiles** (Brad, 2026-12-12). About a fifth of the map
+  tiles of every labelled dataset are held out of development, within every dataset rather
+  than as a held-out region (`crosswalk.evaluation.tile_split`, split `tiles-z14-v1`):
+  - A pair's tile is the zoom-14 Web Mercator tile (about 2.4 km across at the equator, 1.2 km
+    at 60°) that holds the midpoint of its target line, as first stored in `labels/data`.
+    All pairs of one target line are on the same side. A relabel rewrites the stored row
+    with the line's current geometry, so `DataStore.add` keeps the line's first point in
+    `split_anchor_lon` / `split_anchor_lat` and carries it to every later row: a relabel
+    after a source refresh doesn't move the line.
+  - A tile is a test tile when the first 8 bytes of `sha256("<salt>|<city>|<z>/<x>/<y>")`, as
+    a fraction, are below 0.18. `city` comes from `regions.toml`, so the datasets of one city
+    (Boston's streets, sidewalks and bike network) share their test tiles and don't leak
+    into each other through shared Overture segments.
+  - The split reads only the dataset, ids and stored geometry, never a verdict. Correcting a
+    label, or adding one elsewhere, moves no pair. Changing the zoom, point, salt, fraction
+    or key is a new split: bump `TEST_SPLIT_VERSION`. So is changing a labelled dataset's
+    city in `regions.toml`: `tests/unit/tile_split_pin.json` pins the dataset-to-city map
+    and the test tiles drawn on 2026-12-12, and a test checks them against two digests in
+    `tile_split.py` (`PINNED_CITY_MAP_SHA256`, `PINNED_TEST_TILES_SHA256`). Every labelled
+    dataset must be in `regions.toml`.
+  - `uv run python -m crosswalk.evaluation.tile_split` prints the test set per dataset and
+    region. The first counts and the reasons for these choices are in
+    [`research/tile_split_2026-12/`](../research/tile_split_2026-12/README.md).
+  - A pair whose target line has no stored geometry has no tile and stays in development,
+    with a warning. `tests/unit/test_tile_split.py` checks that every committed pair label
+    has one.
+  - Stitching labels are group labels with no stored geometry, so they have no test tiles:
+    the stitch gate and the resolver read every group, and `eval --stitch` refuses
+    `--include-holdout`.
+- **The test tiles are the current holdout,** through the same mechanism as the v1.0 holdout
+  before them. The development paths below leave their pairs out by default, row by row:
+  human and agent labels and their features, and the automatic OSM rows whose way lies in a
+  test tile (3 of the 1,287 drift rows on 2026-12-12). Run records name the split
+  (`summary.json` and `feature_study_holdout` carry `test_split` and `test_tiles_excluded`)
+  and count no test rows.
+  - `--include-holdout` brings them back, warns, and records `holdout_included: true`.
+    `eval --model --include-holdout` scores a model that trained without them on every
+    test-tile pair as well as on its own split, and prints the test-tile metrics on their own,
+    pooled and by region, when the artifact records `training_options.test_split` (a model
+    trained on the test tiles gets no such block). With `--by-dataset`, its per-dataset lines
+    then cover the model's own split only. That is the release read for a candidate: read it
+    after the candidate is chosen, never to choose features, parameters, thresholds or
+    labels.
+  - **Test results are read pooled and by region, never by dataset** (Brad, 2026-12-12).
+    14 datasets have under 20 test pairs: `au_melbourne_roads`, `br_sao_paulo_roads`,
+    `ch_geneva_hiking_routes`, `ch_geneva_pedestrian_network`, `co_bogota_bike_network`,
+    `co_bogota_roads`, `fi_helsinki_roads`, `in_thrissur_pmgsy_roads`, `jp_sapporo_roads`,
+    `ke_nairobi_roads`, `sg_singapore_footpaths`, `us_austin_sidewalks`, `us_usfs_flathead`
+    and `us_usfs_lolo` (`us_montana_missoula` has none). Kisumu's 20 test pairs are all
+    matches, so they can't show a wrong match. More blind labels in those cities' test tiles
+    (random order, no model score shown) are optional future work.
+  - **No test read scores the 54 audited pairs** (Brad, 2026-12-12). Before the split, the
+    December audits picked 54 pairs now in test tiles for review by model or by rule (52
+    changed, 2 confirmed). They stay in their test tiles, so development never trains on
+    them, and `eval --model --include-holdout`, `eval --scheme --include-holdout` and the
+    research reads leave them out (`holdout.UNSCORED_TEST_PAIRS_PATH`, one row per pair
+    with its ledger and the reason). `--ship` trains on them like every label.
+  - **`--ship` trains on every label, the test tiles included** (Brad, 2026-12-12), as at
+    v1.0: small cities would lose a fifth of their few labels otherwise. The release gate
+    reads a development twin trained without the test tiles (RETRAINING.md, section 3).
+  - A trained artifact records the split it left out (`training_options.test_split`, the
+    definition with its version) and the reserved datasets by name
+    (`training_options.reserved_datasets_excluded`). `eval --model` rebuilds the split on the
+    same frame, refuses a split version this code doesn't define, and without
+    `--include-holdout` drops test-tile rows from what it scores, whatever the model trained
+    on.
+  - The shipped v1.0 models trained on every label but Sapporo, so their test-tile numbers are
+    in-sample. The test tiles only judge models trained from 2026-12-12 on. Even then the
+    first reads are optimistic: v1.0's features, parameters and calibration were chosen while
+    these pairs were development data, and the December audits screened them by model or
+    rule (research note).
+- **The audit rule** (Brad, 2026-12-12): a label tool that picks pairs by model score or model
+  disagreement never offers a test-tile pair. This covers out-of-fold disagreement audits,
+  rule-driven audit selection, agent batches and candidate pickers:
+  - `analyze errors` never lists a test-tile pair, even with `--include-holdout`;
+  - the labelling queue (`get_unlabeled_candidates`), model-scored `/labeling` batches
+    (`generate_batch`) and the agent sampler (`agent_labeling.sampler`) skip candidates whose
+    target line is in a test tile, or whose labelled line's stored point is
+    (`holdout.candidate_lines_in_test_tiles`);
+  - audit batches (`POST /labeling/audit-batch`) drop test-tile pairs from the list they are
+    given, and say how many;
+  - `agent consensus --disagreements` leaves out disagreements on test-tile pairs, which
+    batches made before 2026-12-12 can hold;
+  - agent test batches and sweeps read through the loaders, which leave the test tiles out,
+    and few-shot examples skip test-tile pairs.
+
+  The rule fails closed (`holdout.audit_excluded`): a pair or candidate whose tile isn't
+  known (no stored target line, no geometry, no dataset) is left out too, the tools read the
+  repo's `labels/data` wherever they run from, and they refuse to run when it is missing
+  (`git lfs pull`).
+
+  Build an audit list from `eval`'s `oof.parquet` or the loaders' defaults, which have no
+  test-tile pair. A person may still label or correct a test-tile pair by hand (the review
+  page, `apply_label_corrections.py`), without model scores. The pending rule-picked list
+  (`labels/corrections/pending/`) holds no test-tile pair: the 5 that were came off it on
+  2026-12-12, and a test checks it.
+- **Sapporo joined development** (Brad, 2026-12-12). `jp_sapporo_roads`, reserved on
+  2026-12-10 as the next holdout, is development data like any other dataset, with test
+  tiles of its own. `RESERVED_HOLDOUT_DATASETS` is empty; the mechanism stays for a dataset
+  set aside whole later (left out of every path, ship included, with no opt-in). The v1.0
+  read left Sapporo out: `V1_READ_RESERVED` keeps that record, and `v1_read_holdout()`
+  restores it with the v1.0 holdout and no test tiles. Artifacts from before 2026-12-12
+  record no reserved datasets; `eval --model` rebuilds their split without Sapporo.
+- **No whole dataset is held out.** `HOLDOUT_REGIONS` is empty since 2026-12-11, and the
+  mechanism stays: while it holds datasets, the paths below leave them out by default and
+  `--include-holdout` brings them back. With neither test tiles nor held-out datasets,
+  `--include-holdout` is refused.
   - `crosswalk train` (without `--ship`) leaves the current holdout out of training, the 20%
-    test split, the CV and `--refit-full`, records `training_options.exclude_holdout` and a
-    `feature_study_holdout` block in the artifact's `training_metadata`, and `eval --model`
-    rebuilds that split. OSM-drift examples from holdout countries still train.
+    test split, the CV and `--refit-full`, records `training_options.exclude_holdout`,
+    `test_split` and a `feature_study_holdout` block in the artifact's `training_metadata`,
+    and `eval --model` rebuilds that split. OSM-drift examples from held-out countries still
+    train; those in a test tile don't.
     `train --ship` and `export-spark-model --ship` train on every label except the reserved
-    datasets, any current holdout included, after measuring their split, and both refuse
-    `--include-holdout`. `export-spark-model` without `--ship` leaves the current holdout out
-    like `train`. `MLMatcher.train()` itself defaults to `exclude_holdout=True`; the ship
-    commands pass `False`. With no current holdout, a default `crosswalk train` and the
-    shipped models split the same labels again. While a holdout is current they differ, and
-    `tests/regression/test_model_evaluation.py` gates CI's artifact on its own split and
-    compares the bundled model with the shipped recipe trained in the test.
+    datasets, the current holdout (test tiles) included, after measuring their split, and
+    both refuse `--include-holdout`. `export-spark-model` without `--ship` leaves the current
+    holdout out like `train`. `MLMatcher.train()` itself defaults to `exclude_holdout=True`;
+    the ship commands pass `False`. So a default `crosswalk train` and the shipped models
+    split different labels, and `tests/regression/test_model_evaluation.py` gates CI's
+    artifact on its own split and compares the bundled model with the shipped recipe trained
+    in the test.
   - `crosswalk analyze errors`, `scripts/tune_model.py`, `scripts/physical_feature_experiment.py`
     and `eval_utils.run_loo_by_type_cv` (`include_holdout=True` to opt in). Tuning's split is
     the default `crosswalk train` split.
-  - `crosswalk eval --stitch` refuses a current-holdout or reserved dataset, or one in their
-    cities (the stitch gate, below).
+  - `crosswalk eval --stitch` refuses a held-out or reserved dataset, or one in their
+    cities (the stitch gate, below). It has no test tiles.
   - Research scripts read through the label loaders, so they now see the v1.0 datasets.
     Their committed results from 2026-12-10 to 2026-12-11 left those datasets out.
     Three scripts still leave them out, as they did when their results were committed:
@@ -302,8 +395,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   `load_agent_labels`, `FeatureStore.load_all`, `StitchingLabelStore.load_all` and
   `crosswalk.evaluation.holdout.label_partitions` take `purpose=` (default `"development"`)
   and `include_holdout=`; see `label_exclusions`. `"development"` drops the current holdout
-  and the reserved datasets, `include_holdout=True` keeps the current holdout, `"ship"` drops
-  only the reserved, and `"backfill"`, `"snapshot"` and `"label_maintenance"` (label import,
+  (the pair loaders drop test-tile rows, `holdout.drop_test_tile_rows`) and the reserved
+  datasets, `include_holdout=True` keeps the current holdout, `"ship"` drops only the
+  reserved, and `"backfill"`, `"snapshot"` and `"label_maintenance"` (label import,
   corrections, rekeys, schema migrations) read everything. Naming an excluded dataset in
   `required_datasets` raises. The review and audit pages, agent batches (`agent sweep`,
   `test-batch`, `stitch-batch`), `blocking-recall`, `class update-mappings` and the stitching
@@ -328,10 +422,9 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 ## Each new Overture release
 
 Labels are tied to the release their features were computed from (snapshot S1 is release
-2026-11-18.0). S1 holds every labelled dataset, including the feature-study holdout and the
-reserved `jp_sapporo_roads` (`RESERVED_HOLDOUT_DATASETS`): snapshots, migrations and backfill
-are whole-set mechanics, and S1's manifest doesn't mark which datasets are reserved. To move
-to a new release:
+2026-11-18.0). S1 holds every labelled dataset and every pair, test tiles included:
+snapshots, migrations and backfill are whole-set mechanics, and S1's manifest doesn't mark
+which pairs are held out. To move to a new release:
 
 1. **Fetch** the new release's Overture segments and connectors for every labelled dataset, in
    a directory of their own. `crosswalk data fetch reference <dataset> --force -o <dir>`
@@ -354,8 +447,8 @@ Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored g
 get no features and are left out of training and evaluation until someone re-verifies them;
 there is no review queue for that yet.
 
-**Adding a dataset to an existing snapshot** (how Sapporo, a reserved dataset, and Thrissur
-joined S1 on 2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
+**Adding a dataset to an existing snapshot** (how Sapporo, then a reserved dataset, and
+Thrissur joined S1 on 2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
 into a fresh one from its own files plus the new dataset's, all in one directory (symlinks are
 fine), at the same Overture release:
 
@@ -430,12 +523,12 @@ When making changes to matching logic, feature computation, or optimization, run
 # Before changes (on main branch)
 git checkout main
 uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/before_us_boston_streets_bridge.parquet
+    -o data/output/before_us_boston_streets_bridge.parquet
 
 # After changes (on feature branch)
 git checkout feature-branch
 uv run crosswalk stitch us_boston_streets \
-    -m xgboost -o data/output/after_us_boston_streets_bridge.parquet
+    -o data/output/after_us_boston_streets_bridge.parquet
 ```
 
 Always pass the **dataset name** (not raw `-r`/`-t` paths): since #350 the
@@ -472,8 +565,9 @@ uv run crosswalk eval --stitch us_boston_streets --picker lab   # lab pipeline, 
 ```
 
 Boston takes about a minute on 8 processes (`--workers`); `--save-run DIR` keeps the links
-and groups. It refuses a reserved dataset, and a current-holdout dataset unless
-`--include-holdout` is passed (there is no current holdout since 2026-12-11).
+and groups. It refuses a reserved dataset, and a held-out dataset unless `--include-holdout`
+is passed (none is reserved or held out since 2026-12-12). Stitching labels have no test
+tiles, so the gate scores every group.
 
 - **Where things live:** `crosswalk/evaluation/engine_stitch.py` (the run and the conversion
   into groups), `stitch_metrics.py` (label mapping and scores), `stitch_gate.py` (floors)

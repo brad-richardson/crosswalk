@@ -13,7 +13,7 @@ from crosswalk_engine.scoring import score_pairs
 from pyproj import Geod
 from shapely import LineString
 
-from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
+from crosswalk.spark import spark_manifest, spark_model_json
 
 ROAD = LineString([(0, 0), (0.001, 0)])
 # Filled in on every row, scored or not.
@@ -40,11 +40,6 @@ def _pairs(roads, segments, **columns):
 
 
 class TestModel:
-    def test_calibration_matches_the_published_accessor(self, model):
-        raw = np.linspace(0, 1, 500)
-        expected = apply_calibration(raw, spark_manifest()["calibration"])
-        np.testing.assert_array_equal(model.calibrate(raw), expected)
-
     def test_rows_without_features_are_not_scored(self, model):
         matrix = np.zeros((3, len(MODEL_FEATURE_NAMES)))
         matrix[1] = np.nan

@@ -290,9 +290,10 @@ def analyze_errors(
     include_holdout: bool = typer.Option(
         False,
         "--include-holdout",
-        help="Also analyze the current holdout (crosswalk.evaluation.holdout), which is "
-        "left out by default. Spends it: the run warns. There is none since 2026-12-11, so "
-        "the flag is refused.",
+        help="Also analyze held-out datasets (crosswalk.evaluation.holdout), left out by "
+        "default; the run warns. Test-tile pairs are never analyzed here, with or without "
+        "the flag: a list of the model's errors picks pairs by model disagreement (the "
+        "audit rule).",
     ),
 ):
     """Analyze prediction errors to diagnose model performance issues.
@@ -308,7 +309,8 @@ def analyze_errors(
     are model failures or potential label quality problems.
 
     The current holdout (crosswalk.evaluation.holdout) is left out unless
-    --include-holdout is passed.
+    --include-holdout is passed, except the test tiles, which are always left out:
+    a label tool that picks pairs by model disagreement never shows a test-tile pair.
 
     Examples:
         # Analyze errors on all labeled datasets
@@ -382,6 +384,21 @@ def analyze_errors(
             f"  Left out the current holdout: {len(held)} dataset(s) "
             "(--include-holdout to use them)"
         )
+    # The audit rule (2026-12-12): a list of the model's errors picks pairs by model
+    # disagreement, so it never shows a test-tile pair, --include-holdout or not, nor one
+    # whose tile isn't known.
+    from ..evaluation.holdout import audit_excluded
+
+    try:
+        in_test_tiles = audit_excluded(all_labels, labels_dir)
+    except FileNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    if in_test_tiles.any():
+        all_labels = all_labels[~in_test_tiles].copy()
+    console.print(
+        "  Test-tile pairs, and pairs with no known tile, are never listed here (the audit rule)"
+    )
 
     # Filter to valid labels only
     valid_labels = {"match", "no_match"}
@@ -963,12 +980,6 @@ def analyze_validate(
         "-s",
         help="Drop strategy: random, bbox, source, class",
     ),
-    method: str = typer.Option(
-        "xgboost",
-        "--method",
-        "-m",
-        help="Matching method: xgboost",
-    ),
     fraction: float = typer.Option(
         0.1,
         "--fraction",
@@ -1058,7 +1069,6 @@ def analyze_validate(
     console.print("[blue]Starting validation experiment...[/blue]")
     console.print(f"  Overture: {overture}")
     console.print(f"  Strategy: {strategy}")
-    console.print(f"  Matcher: {method}")
     console.print(f"  Output: {output}")
 
     try:
@@ -1067,7 +1077,6 @@ def analyze_validate(
             output_dir=output,
             bbox=bbox_tuple,
             strategy=strategy,
-            matcher_method=method,
             fraction=fraction,
             source_dataset=source_dataset,
             road_class=road_class,

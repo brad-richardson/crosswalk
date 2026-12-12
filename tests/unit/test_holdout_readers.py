@@ -2,8 +2,8 @@
 
 The label loaders (``LabelStore.load_all``/``load_human_labels``/``load_agent_labels``,
 ``FeatureStore.load_all``, ``StitchingLabelStore.load_all``) and
-``crosswalk.evaluation.holdout.label_partitions`` leave out the feature-study holdout and the
-reserved datasets by default. This test walks ``src/``, ``scripts/`` and ``research/`` and
+``crosswalk.evaluation.holdout.label_partitions`` leave out the current holdout (the test
+tiles' pairs, and any held-out datasets) and the reserved datasets by default. This test walks ``src/``, ``scripts/`` and ``research/`` and
 fails on:
 
 - a function that reads ``labels/`` another way: a ``labels/{human,agent,features,
@@ -12,7 +12,8 @@ fails on:
   per-dataset store (``LabelStore(...)``, ``FeatureStore(...)``,
   ``StitchingLabelStore(...)``), unless the function is in ``[readers]``;
 - an opt-in (``include_holdout=`` anything but ``False``, ``purpose=`` anything but
-  ``"development"``) that isn't in ``[opt_ins]``, or, for the whole-set purposes that read
+  ``"development"``, ``exclude_test_tiles=`` anything but ``True``) that isn't in
+  ``[opt_ins]``, or, for the whole-set purposes that read
   the reserved datasets (backfill, snapshot, label maintenance), in ``[whole_set_opt_ins]``;
 - an allowlist entry that no longer matches anything (so the list stays reviewed).
 
@@ -106,6 +107,10 @@ def scan(path: Path, root: Path = REPO) -> Iterator[tuple[str, str, str]]:
                         isinstance(kw.value, ast.Constant) and kw.value.value is False
                     ):
                         yield where, "opt_in", f"include_holdout={ast.unparse(kw.value)}"
+                    if kw.arg == "exclude_test_tiles" and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value is True
+                    ):
+                        yield where, "opt_in", f"exclude_test_tiles={ast.unparse(kw.value)}"
                     if kw.arg == "purpose" and not (
                         isinstance(kw.value, ast.Constant) and kw.value.value == "development"
                     ):

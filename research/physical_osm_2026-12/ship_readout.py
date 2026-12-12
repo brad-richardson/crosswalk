@@ -47,8 +47,11 @@ def frames(data: Path, labels: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
         city = load_eval_frame(labels, [*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
     c = pd.DataFrame(city.X[:, city.columns(FEATURES)], columns=FEATURES)
     c["y"], c["region"], c["set"], c["group"] = city.y, city.meta["region"].to_numpy(), "city", ""
-    train_osm = load_engine_osm_examples(labels)  # physical hidden on half
-    shown = load_engine_osm_examples(labels, mask=False)
+    # As the committed results ran: before the test tiles (2026-12-12), every OSM row.
+    train_osm = load_engine_osm_examples(
+        labels, exclude_test_tiles=False
+    )  # physical hidden on half
+    shown = load_engine_osm_examples(labels, mask=False, exclude_test_tiles=False)
     t = (
         train_osm[FEATURES]
         .astype(float)

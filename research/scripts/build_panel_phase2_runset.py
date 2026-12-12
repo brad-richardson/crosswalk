@@ -49,8 +49,7 @@ def main() -> None:
         raise SystemExit(
             f"Groups sidecar not found: {sidecar_path}\n"
             f"Run the pipeline first, e.g.:\n"
-            f"  uv run crosswalk stitch <reference.parquet> <target.parquet> "
-            f"-m xgboost -o {bridge}"
+            f"  uv run crosswalk stitch {args.dataset}"
         )
     sidecar = json.loads(sidecar_path.read_text())
     groups = sidecar.get("groups", [])
