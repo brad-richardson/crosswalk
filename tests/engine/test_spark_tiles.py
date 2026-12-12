@@ -9,16 +9,19 @@ from crosswalk_engine.links import pick_links
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.scoring import score_pairs
 
-from tests.engine.test_link_examples import AREAS
-from tests.engine.test_link_inputs import _derived_junctions
-from tests.engine.test_tiles import (  # noqa: F401
-    _example_pairs,
+from .helpers import (
+    AREAS,
+    SPARK,
     antimeridian_pairs,
-    grid_pairs,
+    create_roads,
+    derived_junctions,
+    example_pairs,
     long_road_pairs,
 )
-from tests.integration.test_engine_spark import _create_roads, model_files  # noqa: F401
-from tests.integration.test_spark_sedona_e2e import pytestmark, sedona  # noqa: F401
+
+pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
+pytest.importorskip("sedona", reason="apache-sedona not installed (the engine's spark extra)")
+pytestmark = SPARK
 
 spark_functions = pytest.importorskip("crosswalk_engine.spark")
 
@@ -70,8 +73,8 @@ def _same_links(spark_rows, expected, keep_dropped=False):
 
 
 @pytest.mark.parametrize("area", AREAS, ids=lambda area: area["place"])
-def test_picks_the_example_links_by_tile(sedona, area):  # noqa: F811
-    pairs = _example_pairs(area)
+def test_picks_the_example_links_by_tile(sedona, area):
+    pairs = example_pairs(area)
     floor = area["min_probability"]
     table = _to_spark(sedona, pairs)
     for keep_dropped in (False, True):
@@ -82,14 +85,14 @@ def test_picks_the_example_links_by_tile(sedona, area):  # noqa: F811
         _same_links(picked.collect(), expected, keep_dropped)
 
 
-def test_picks_the_grid_links_by_tile(sedona, grid_pairs):  # noqa: F811
+def test_picks_the_grid_links_by_tile(sedona, grid_pairs):
     table = _to_spark(sedona, grid_pairs)
     picked = spark_functions.pick_links_by_tile(table, 0.5, tile_m=500.0)
     assert picked.columns == [*table.columns, "group", "component"]
     _same_links(picked.collect(), pick_links(grid_pairs, 0.5))
 
 
-def test_stacked_pairs_by_tile(sedona, grid_pairs):  # noqa: F811
+def test_stacked_pairs_by_tile(sedona, grid_pairs):
     """Rule 0 on Spark: a flagged pair is dropped unless allowed, and a null flag is no flag."""
     pairs = grid_pairs.copy()
     linked = pick_links(pairs, 0.5).index
@@ -107,9 +110,9 @@ def test_stacked_pairs_by_tile(sedona, grid_pairs):  # noqa: F811
         _same_links(picked.collect(), expected, keep_dropped=True)
 
 
-def test_a_long_road_brings_its_far_end_by_tile(sedona):  # noqa: F811
+def test_a_long_road_brings_its_far_end_by_tile(sedona):
     pairs = long_road_pairs()
-    road_junctions, segment_junctions = _derived_junctions(pairs)
+    road_junctions, segment_junctions = derived_junctions(pairs)
     schema = "geometry binary"
     given = {
         "road_junctions": road_junctions,
@@ -138,13 +141,13 @@ def test_a_long_road_brings_its_far_end_by_tile(sedona):  # noqa: F811
     _same_links(picked.collect(), expected, keep_dropped=True)
 
 
-def test_a_tile_by_the_antimeridian_reaches_across_it(sedona):  # noqa: F811
+def test_a_tile_by_the_antimeridian_reaches_across_it(sedona):
     pairs = antimeridian_pairs()
     picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
     _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), keep_dropped=True)
 
 
-def test_networks_and_junctions_by_tile(sedona, grid_pairs):  # noqa: F811
+def test_networks_and_junctions_by_tile(sedona, grid_pairs):
     roads = grid_pairs[["id", "geometry"]].drop_duplicates("id")
     segments = grid_pairs[["base_id", "base_geometry", "base_class"]].drop_duplicates("base_id")
     segments = segments.set_axis(["id", "geometry", "class"], axis=1)
@@ -178,8 +181,8 @@ def test_networks_and_junctions_by_tile(sedona, grid_pairs):  # noqa: F811
     _same_links(picked.collect(), expected)
 
 
-def test_tiles_need_wkb_and_free_columns(sedona):  # noqa: F811
-    pairs = _example_pairs(AREAS[0])
+def test_tiles_need_wkb_and_free_columns(sedona):
+    pairs = example_pairs(AREAS[0])
     table = _to_spark(sedona, pairs)
     with pytest.raises(ValueError, match="group"):
         spark_functions.pick_links_by_tile(table.selectExpr("*", "'x' AS group"))
@@ -191,10 +194,10 @@ def test_tiles_need_wkb_and_free_columns(sedona):  # noqa: F811
         spark_functions.pick_links_by_tile(table.drop("base_geometry"))
 
 
-def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):  # noqa: F811
+def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):
     road = "LINESTRING (25 70.00001, 25.003 70.00001)"
-    roads = _create_roads(sedona, [("road", road, None, None, "primary", None)])
-    segments = _create_roads(
+    roads = create_roads(sedona, [("road", road, None, None, "primary", None)])
+    segments = create_roads(
         sedona, [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
     ).selectExpr("*", "'yes' AS bridge", "1 AS layer")
     pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).selectExpr(
@@ -229,7 +232,7 @@ def test_the_score_schema_is_score_pairs_output():
 
 
 @pytest.mark.parametrize("reliable", [False, True], ids=["local", "reliable"])
-def test_kept_frames_do_not_carry_a_growing_size_estimate(sedona, tmp_path, reliable):  # noqa: F811
+def test_kept_frames_do_not_carry_a_growing_size_estimate(sedona, tmp_path, reliable):
     """Spark gives a checkpoint its plan's size estimate and a join multiplies its sides',
     so a self-join kept round after round squared it until planning ran out of memory
     (``_regroup`` on 12 million scored pairs). Each kept frame must start afresh."""

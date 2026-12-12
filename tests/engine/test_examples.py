@@ -1,7 +1,6 @@
 """The engine must reproduce the example pairs that other implementations check against."""
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,7 +12,7 @@ from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
 
-from crosswalk.spark import spark_manifest, spark_model_json
+from .helpers import EXAMPLES
 
 REGENERATE = "if this change is intended, run scripts/build_engine_examples.py"
 OVERLAP = ["start", "end", "base_start", "base_end"]
@@ -21,8 +20,7 @@ OVERLAP = ["start", "end", "base_start", "base_end"]
 
 @pytest.fixture(scope="module")
 def examples():
-    path = Path(__file__).parents[2] / "engine" / "examples" / "scored_pairs.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads((EXAMPLES / "scored_pairs.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +35,7 @@ def pairs(examples):
 
 @pytest.fixture(scope="module")
 def model():
-    return MatchModel.load(spark_model_json().encode(), spark_manifest())
+    return MatchModel.load_bundled()
 
 
 def test_outputs(examples, pairs, model):

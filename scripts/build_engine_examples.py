@@ -24,8 +24,6 @@ from shapely import LineString
 from shapely.affinity import rotate, translate
 from shapely.ops import substring
 
-from crosswalk.spark import spark_manifest, spark_model_json
-
 DRAWS = 600
 OUTPUT = Path(__file__).parents[1] / "engine" / "examples" / "scored_pairs.json"
 
@@ -269,7 +267,7 @@ def find_stable(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame, model:
 
 def main() -> None:
     """Score the pairs and write them with every intermediate value."""
-    model = MatchModel.load(spark_model_json().encode(), spark_manifest())
+    model = MatchModel.load_bundled()
     inputs = build_pairs()
     lines = (shapely.from_wkt(inputs[c].to_numpy(object)) for c in ("base_geometry", "geometry"))
     ref, target = project_pairs_to_metres(*lines)

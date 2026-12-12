@@ -328,6 +328,13 @@ The examples are 260 made-up pairs with the expected output, features and raw sc
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
 
+The engine's tests, `tests/engine/`, need only this folder and its dependencies: copy them
+beside it (`engine/` and `tests/engine/` in one folder) and run `pytest tests/engine`. Their
+helpers are in `tests/engine/helpers.py` and a golden file in `tests/engine/fixtures/`. The
+Spark tests among them (`-m spark`) also need the `spark` extra and a JDK; without them they
+skip. Tests that compare the engine with crosswalk's own code are in
+`tests/unit/test_engine_lab_parity.py`.
+
 ### Deploying on Spark workers
 
 **numba's disk cache is off by default**, so the engine needs no writable folder: it runs from a
@@ -428,7 +435,7 @@ features computed from the pinned snapshot S1 (Overture release 2026-11-18.0). D
 and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary` for network tables given as
 Sedona geometry). Sedona 1.7 has every one of them with the same meaning, so the extra takes
 1.7 and later. The Spark tests pass with Sedona 1.7.2's jars on Spark 3.5
-(`CROSSWALK_SEDONA_PACKAGES` in `tests/integration/test_spark_sedona_e2e.py` selects them),
+(`CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects them),
 and scores, pairs and links were bit-for-bit the same as with 1.9.0 on two real areas. CI
 runs 1.9.0 only: adding a 1.7.2 leg is a workflow change.
 

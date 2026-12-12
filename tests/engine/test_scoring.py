@@ -7,13 +7,11 @@ import pandas as pd
 import pytest
 import shapely
 from crosswalk_engine.contract import FEATURE_NAMES, MODEL_FEATURE_NAMES
-from crosswalk_engine.model import MatchModel
+from crosswalk_engine.model import MatchModel, bundled_model_files
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
 from pyproj import Geod
 from shapely import LineString
-
-from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
 
 ROAD = LineString([(0, 0), (0.001, 0)])
 # Filled in on every row, scored or not.
@@ -23,7 +21,7 @@ OSM_ALL = "bridge,tunnel,layer"
 
 @pytest.fixture(scope="module")
 def model():
-    return MatchModel.load(spark_model_json().encode(), spark_manifest())
+    return MatchModel.load_bundled()
 
 
 def _lines(*lines):
@@ -40,11 +38,6 @@ def _pairs(roads, segments, **columns):
 
 
 class TestModel:
-    def test_calibration_matches_the_published_accessor(self, model):
-        raw = np.linspace(0, 1, 500)
-        expected = apply_calibration(raw, spark_manifest()["calibration"])
-        np.testing.assert_array_equal(model.calibrate(raw), expected)
-
     def test_rows_without_features_are_not_scored(self, model):
         matrix = np.zeros((3, len(MODEL_FEATURE_NAMES)))
         matrix[1] = np.nan
@@ -53,21 +46,21 @@ class TestModel:
         assert np.isnan(model.predict_raw_scores(matrix[1:2])).all()
 
     def test_rejects_other_features(self):
-        manifest = spark_manifest()
+        manifest = bundled_model_files()[1]
         manifest["features"] = manifest["features"][::-1]
         with pytest.raises(ValueError, match="don't match"):
-            MatchModel.load(spark_model_json().encode(), manifest)
+            MatchModel.load(bundled_model_files()[0], manifest)
 
     @pytest.mark.parametrize("version", [[99, 0, 0], [3, 99, 0], [2, 1, 0]])
     def test_rejects_unreadable_xgboost_versions(self, version):
-        model_json = json.loads(spark_model_json()) | {"version": version}
+        model_json = json.loads(bundled_model_files()[0]) | {"version": version}
         with pytest.raises(ValueError, match="can't safely read"):
-            MatchModel.load(json.dumps(model_json).encode(), spark_manifest())
+            MatchModel.load(json.dumps(model_json).encode(), bundled_model_files()[1])
 
     def test_rejects_another_feature_version(self):
-        manifest = spark_manifest() | {"feature_version": "2000-01-01.1"}
+        manifest = bundled_model_files()[1] | {"feature_version": "2000-01-01.1"}
         with pytest.raises(ValueError, match="feature version"):
-            MatchModel.load(spark_model_json().encode(), manifest)
+            MatchModel.load(bundled_model_files()[0], manifest)
 
 
 class _Row(tuple):

@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 
-ENGINE = Path(__file__).parents[2] / "engine"
+from .helpers import ENGINE
+
 MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
 
 
@@ -71,15 +72,8 @@ assert not {"crosswalk", "crosswalk_engine"} & set(sys.modules)
     subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
 
 
-def test_wheels_carry_the_model():
-    """Both wheels that hold the engine must take its model files along."""
-    root = tomllib.loads((ENGINE.parent / "pyproject.toml").read_text())
-    wheel = root["tool"]["hatch"]["build"]["targets"]["wheel"]
-    assert "engine/crosswalk_engine" in wheel["packages"]
-    assert "engine/crosswalk_engine/_model/*.json" in wheel["artifacts"]
-    assert (
-        "/engine/crosswalk_engine" in root["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
-    )
+def test_the_wheel_carries_the_model():
+    """The engine's wheel must take its model files along (crosswalk's: tests/unit)."""
     engine = tomllib.loads((ENGINE / "pyproject.toml").read_text())
     assert engine["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == ["crosswalk_engine"]
     assert sorted(p.name for p in (ENGINE / "crosswalk_engine" / "_model").iterdir()) == [

@@ -12,7 +12,7 @@ from crosswalk_engine.model import MatchModel, bundled_model_files, model_versio
 from crosswalk_engine.scoring import OUTPUT_COLUMNS, pair_features, score_pairs
 from shapely import LineString
 
-from crosswalk.spark import spark_manifest, spark_model_json
+from .helpers import ENGINE
 
 ROAD = LineString([(25.0, 70.0), (25.003, 70.0)])
 SEGMENT = LineString([(25.0, 70.00001), (25.003, 70.00001)])
@@ -57,20 +57,19 @@ class TestProvenance:
         )
 
     def test_the_model_version_names_its_contents(self):
-        manifest = spark_manifest()
-        version = model_version(spark_model_json().encode(), manifest)
+        model_json, manifest = bundled_model_files()
+        version = model_version(model_json, manifest)
         assert len(version) == 12
-        assert MatchModel.load(spark_model_json().encode(), manifest).version == version
+        assert MatchModel.load(model_json, manifest).version == version
         reordered = json.loads(json.dumps(manifest, sort_keys=True))
-        assert model_version(spark_model_json().encode(), reordered) == version
+        assert model_version(model_json, reordered) == version
         manifest["calibration"]["y_thresholds"][-1] = 0.5
-        assert model_version(spark_model_json().encode(), manifest) != version
+        assert model_version(model_json, manifest) != version
 
     def test_the_engine_version_is_the_packages(self):
         import tomllib
-        from pathlib import Path
 
-        project = Path(crosswalk_engine.__file__).parents[1] / "pyproject.toml"
+        project = ENGINE / "pyproject.toml"
         config = tomllib.loads(project.read_text())
         assert config["project"]["dynamic"] == ["version"]
         assert config["tool"]["hatch"]["version"]["path"] == "crosswalk_engine/__init__.py"
@@ -78,10 +77,8 @@ class TestProvenance:
 
 
 class TestBundledModel:
-    def test_it_is_the_shipped_one(self, model):
+    def test_its_version_names_its_files(self, model):
         model_json, manifest = bundled_model_files()
-        assert model_json == spark_model_json().encode()
-        assert manifest == spark_manifest()
         assert model.version == model_version(model_json, manifest)
 
     def test_it_is_checked_like_any_other(self, monkeypatch):
