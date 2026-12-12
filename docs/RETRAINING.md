@@ -22,8 +22,8 @@ worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decisio
 
 | Input | Where | Notes |
 |---|---|---|
-| Human pair labels | `labels/human` | Git LFS. Read through the label loaders, which leave out the holdout and reserved datasets by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
-| Their features | `labels/features` | At the current `FEATURE_VERSION`, computed from snapshot S1 |
+| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the holdout and reserved datasets by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
+| Their features | `labels/features` | Parquet in Git LFS, like `labels/data` and the OSM rows. At the current `FEATURE_VERSION`, computed from snapshot S1 |
 | Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | Training rows of the engine model only ([README](../labels/auto/osm_physical/README.md)) |
 | Canary cases | `tests/critical/` | Stored geometry; never used for training or tuning |
 | Stitching labels | `labels/stitching/` | For the stitch gate |
@@ -75,8 +75,9 @@ uv run crosswalk export-spark-model          # writes data/models/export/
 - Compare runs only on one label set and split manifest (`labels_sha256` and
   `manifest_version` in `summary.json`). Use `paired_cluster_bootstrap` for an A/B on the same
   out-of-fold rows.
-- **Seed noise:** the 2026-12-10 refits compared five single-seed fits of each recipe (mean
-  and range). A difference inside the ranges is noise.
+- **Seed noise:** the 2026-12-10 refits compared single-seed fits of each recipe (six for the
+  earlier refits, five for the last two), by mean and range. A difference inside the ranges is
+  noise.
 - To try other hyperparameters, call `crosswalk.evaluation.harness.run_oof(..., params=...)`
   from Python. To retune, run `uv run python scripts/tune_model.py --feature-set spark`. The
   default parameters in `ml.py` (`DEFAULT_XGB_PARAMS`) are for the 83-feature model; both sets

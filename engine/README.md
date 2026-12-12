@@ -344,7 +344,8 @@ antimeridian) of scored pairs with the links `pick_links` picks, checked by
 labels. `score_pairs` always applies it; the manifest's `calibration.applied: false` only
 says the booster's own output is uncalibrated. It is one global map, and the best cutoff
 differs by city (`docs/SPARK_MODEL_CARD.md`, "Known Limitations"), so treat any cutoff as
-yours to set from your own labels.
+yours to set from your own labels. A per-city threshold from about 50 labelled pairs is planned
+(`docs/ROADMAP.md`, item 2.7).
 
 **What it was trained on.** 4,975 human-labelled pairs from 34 datasets and 43,779 automatic
 OSM pairs, at feature version `2026-12-10.3`. Its training data, metrics and limits are in

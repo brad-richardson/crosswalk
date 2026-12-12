@@ -195,8 +195,7 @@ score high. `pick_links` never links it by default (rule 0, `drop_reason =
 to the scores, apply the flag too, and keep the column when you pass the scores on.
 
 **The floor is policy.** The rehearsal used 0.5. The probability is one global calibration,
-so set your floor from your own labelled sample (engine README, "For whoever inherits
-this").
+so set your floor from your own labelled sample (engine README, "The model").
 
 **The radius is the main cost lever.** Cost is per pair, and nearly every pair is far from a
 match (about 92% score under 0.05). On the Swiss area, 25 m instead of 50 m gave 34% fewer

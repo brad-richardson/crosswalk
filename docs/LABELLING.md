@@ -37,27 +37,30 @@ people. The LLM panel studies (for example `research/agent_stitching_panel_eval.
 how often a model agrees with these labels, which is a different thing.
 
 The table counts the rows in `labels/human` on 2026-12-11, with the reserved dataset left out
-and parked pairs included. Dates are `labeled_at` in UTC; a rule's date is when its PR merged.
+and parked pairs included. All dates and times are UTC: `labeled_at` as stored, and a rule's date is when its PR merged
+into `main`.
 
 | `labeled_at` | Rules in force | Rows (match / no match / unsure) |
 |---|---|---|
-| 2026-01-12 to 2026-02-10 | **No written rule set.** The README defined a match as the part of a segment that *best* represents part of the local segment, so a pair could be `no_match` because another candidate fitted better, not only because it was another road | 2,927 (1,688 / 1,224 / 15) |
-| 2026-02-11 to 2026-02-19 | **First canonical rules** (#167, 2026-02-10): a match needs the same network role (ALONG, ACROSS, TURN, INTERNAL), and a colinear overlap under 10 m near a node, where the lines then diverge, is no match | 1,354 (909 / 443 / 2) |
-| 2026-02-20 to 2026-02-27 | **Recall-leaning** (#202, 2026-02-19): the 10 m rule is removed, and short overlaps at intersections are matches with low confidence, for the stitch step to prune. #204 (2026-02-20) audited the `no_match` labels under this policy | 885 (380 / 492 / 13) |
-| 2026-03 to 2026-11 | Still recall-leaning. #430 (2026-07-14) unified the rubric across the agent workflows, and #453 (2026-07-17) added the MI-4 cycleway rules. No human pair label is dated in this period | 0 |
-| 2026-12-01 to 2026-12-10 | **December rules**, in steps (below). The current version is `2026-12-10+9add384b1a7a` ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
+| 2026-01-12 to 2026-02-11 03:21 | **No written rule set.** The README defined a match as the part of a segment that *best* represents part of the local segment, so a pair could be `no_match` because another candidate fitted better, not only because it was another road | 2,927 (1,688 / 1,224 / 15) |
+| 2026-02-11 03:21 to 2026-02-19 (the first rows are dated 02-12) | **First canonical rules** (#167, 2026-02-11 03:21): a match needs the same network role (ALONG, ACROSS, TURN, INTERNAL), and a colinear overlap under 10 m near a node, where the lines then diverge, is no match | 1,354 (909 / 443 / 2) |
+| 2026-02-20 03:55 to 2026-02-27 | **Recall-leaning** (#202, 2026-02-20 03:55): the 10 m rule is removed, and short overlaps at intersections are matches with low confidence, for the stitch step to prune. #204 (2026-02-20) audited the `no_match` labels under this policy | 885 (380 / 492 / 13) |
+| 2026-03 to 2026-11 | Still recall-leaning. #430 (2026-07-14) unified the rubric across the agent workflows; commit 3f9b4881 (2026-07-17) added the MI-4 cycleway gate, and #453 (2026-07-17) softened it. No human pair label is dated in this period | 0 |
+| 2026-12-07 to 2026-12-10 | **December rules**, in steps (below). The current version is `2026-12-10+9add384b1a7a` ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
 
 The December steps, and the rows made under each (by `session_id`):
 
-- **#510 (2026-12-08):** an overlap caused only by a shifted junction isn't a match. The 52
-  reviewed short overlaps (`short-overlap-2026-12`, all match → no match) were decided while
-  it was being written, and keep their review times of 2026-12-01 to 2026-12-08.
-- **#520 (2026-12-09):** pair labels are no longer recall-leaning; a doubtful pair is unsure.
+- **#510 (2026-12-08 23:17):** an overlap caused only by a shifted junction isn't a match. The
+  52 reviewed short overlaps (`short-overlap-2026-12`, all match → no match) were decided while
+  it was being written: they keep their review times, 2026-12-07 22:48 to 22:55, and landed
+  in #543.
+- **#520 (2026-12-10 02:12):** pair labels are no longer recall-leaning; a doubtful pair is unsure.
   The 40 blind labels of `in_thrissur_pmgsy_roads` (session `20790511`) were made under it.
-- **#537 (2026-12-10):** MI-1 to MI-4 clarified, with the first audit's corrections
+- **#537 (2026-12-10 17:33):** MI-1 to MI-4 clarified, with the first audit's corrections
   (`label-audit-2026-12-10-pass1` and `-pass2`, 87 rows). The wide audit's batch
-  (`label-audit-2026-12-10-wide-batch`, 85 rows, all match → no match) followed.
-- **#546 (2026-12-10):** MI-3's counterpart test for shift overlaps. The wide audit's
+  (`label-audit-2026-12-10-wide-batch`, 85 rows dated 18:22 to 18:23, all match → no match)
+  followed, and landed in #543 (19:45) with the 52 short overlaps.
+- **#546 (2026-12-10 22:45):** MI-3's counterpart test for shift overlaps. The wide audit's
   individual decisions (`label-audit-2026-12-10-wide-individual`, 97 rows) were made with it.
 
 So 5,166 of the 5,527 rows predate the December rules, and 885 were made under the
