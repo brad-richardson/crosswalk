@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import Network, pick_links, pick_links_in_metres
+from crosswalk_engine.links import Network, group_key, pick_links, pick_links_in_metres
 from crosswalk_engine.model import MatchModel, bundled_model_files
 from crosswalk_engine.projection import project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
@@ -40,16 +40,33 @@ def test_a_road_links_to_every_segment_along_it():
 
 
 def test_the_group_id_is_a_hash_of_its_members():
-    """16 hex digits of SHA-256 over the sorted segment ids, then the sorted road ids."""
+    """16 hex digits of SHA-256 over the sorted segment ids, then the sorted road ids, each
+    prefixed by its length."""
     roads = {"t": metric_line((0, 0), (100, 0))}
     segments = {"a": metric_line((0, 1), (60, 1)), "b": metric_line((60, 1), (100, 1))}
     pairs = make_pairs(
         [("t", "b", 0.6, 0.6, 1, 0, 1), ("t", "a", 0.9, 0, 0.6, 0, 1)], roads, segments
     )
-    expected = hashlib.sha256(b"a|b||t").hexdigest()[:16]
+    expected = hashlib.sha256(b"1:a1:b/1:t").hexdigest()[:16]
     assert pick_links(pairs)["group"].tolist() == [expected, expected]
     alone = pick_links(pairs.iloc[[1]])["group"].tolist()
-    assert alone == [hashlib.sha256(b"a||t").hexdigest()[:16]]  # other members, other id
+    assert alone == [hashlib.sha256(b"1:a/1:t").hexdigest()[:16]]  # other members, other id
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ((["x"], ["a|b"]), (["x"], ["a", "b"])),  # the separator of the old key
+        ((["x||a"], ["b"]), (["x"], ["a||b"])),  # its segment/road separator
+        ((["x/1:a"], ["b"]), (["x"], ["a/1:b"])),  # this key's own characters
+        ((["1"], ["2"]), (["12"], [])),
+    ],
+)
+def test_group_keys_never_mix_up_members(one, other):
+    """From the external review: {"a|b"} and {"a", "b"} gave the same group id."""
+    assert group_key(*one) != group_key(*other)
+    assert group_key(["é", "b"], ["10", "9"]) == "1:b1:é/2:101:9"
+    assert group_key([1, "1"], []) == "1:1/"  # ids as text, each once
 
 
 def test_only_the_best_segment_gets_a_stretch():
@@ -517,3 +534,81 @@ class TestStackedWays:
         assert pick_links_by_tile(pairs)["base_id"].tolist() == ["deck"]
         allowed = pick_links_by_tile(pairs, allow_physical_conflict=True)
         assert allowed["base_id"].tolist() == ["street"]
+
+
+class TestRepeatedPairs:
+    """From the external review: rows of one pair with the same probability were chosen by
+    their order, so reversing two rows turned one link into none."""
+
+    roads = {"t": metric_line((0, 0), (100, 0))}
+    segments = {"s": metric_line((0, 1), (100, 1))}
+
+    def _pairs(self, rows):
+        return make_pairs(rows, self.roads, self.segments)
+
+    def test_ties_dont_depend_on_the_rows_order(self):
+        rows = [("t", "s", 0.9, 0, 1, 0, 1), ("t", "s", 0.9, 0, 0.03, 0, 0.03)]
+        for order in (rows, rows[::-1]):
+            found = pick_links(self._pairs(order), keep_dropped=True)
+            # The smaller spans come first: here the sliver, so no link either way.
+            by_end = dict(zip(found["end"], found["drop_reason"], strict=True))
+            assert by_end == {1: "repeated_pair", 0.03: "sliver"}
+
+    def test_ties_are_broken_by_each_span_then_direction(self):
+        rows = [("t", "s", 0.9, 0, 1, 0, 1), ("t", "s", 0.9, 0, 1, 0, 0.95)]
+        rows += [("t", "s", 0.9, np.nan, 1, 0, 0.9)]  # a missing value comes last
+        for order in (rows, rows[::-1]):
+            links = pick_links(self._pairs(order))
+            assert links["base_end"].tolist() == [0.95]
+        pairs = self._pairs([("t", "s", 0.9, 0, 1, 0, 1)] * 2).assign(
+            oneway=["forward", "backward"]
+        )
+        for order in (pairs, pairs.iloc[::-1]):
+            assert pick_links(order)["oneway"].tolist() == ["backward"]  # -1 before 1
+
+    def test_the_more_likely_row_still_wins(self):
+        rows = [("t", "s", 0.8, 0, 0.5, 0, 0.5), ("t", "s", 0.9, 0.5, 1, 0.5, 1)]
+        assert pick_links(self._pairs(rows))["start"].tolist() == [0.5]
+
+    def test_the_tiled_picker_breaks_ties_the_same_way(self):
+        rows = [("t", "s", 0.9, 0, 1, 0, 1), ("t", "s", 0.9, 0, 0.03, 0, 0.03)]
+        for order in (rows, rows[::-1]):
+            pairs = self._pairs(order)
+            expected = pick_links(pairs, keep_dropped=True)
+            found = pick_links_by_tile(pairs, keep_dropped=True)
+            assert found["drop_reason"].tolist() == expected["drop_reason"].tolist()
+
+
+@pytest.mark.parametrize("tiled", [False, True])
+def test_pandas_nullable_columns(tiled):
+    """From the external review: a nullable one-way column holding pd.NA raised "boolean value
+    of NA is ambiguous". Missing values in every optional column read as missing."""
+    roads = {"t": metric_line((0, 0), (100, 0)), "u": metric_line((0, 30), (100, 30))}
+    segments = {"s": metric_line((0, 1), (100, 1)), "v": metric_line((0, 31), (100, 31))}
+    plain = make_pairs([("t", "s", 0.9, 0, 1, 0, 1), ("u", "v", 0.9, 0, 1, 0, 1)], roads, segments)
+    plain = plain.assign(
+        oneway=[None, "forward"],
+        base_oneway=[None, "forward"],
+        **{"class": [None, "residential"], "base_class": [None, "residential"]},
+        base_subtype=[None, "road"],
+        physical_conflict=[None, False],
+    )
+    nullable = plain.astype(
+        {
+            "id": "string",
+            "base_id": "string",
+            "oneway": "string",
+            "base_oneway": "string",
+            "class": "string",
+            "base_class": "string",
+            "base_subtype": "string",
+            "physical_conflict": "boolean",
+            **{c: "Float64" for c in ("probability", "start", "end", "base_start", "base_end")},
+        }
+    )
+    assert nullable["oneway"].isna().iloc[0] and nullable["oneway"].iloc[0] is pd.NA
+    pick = pick_links_by_tile if tiled else pick_links
+    expected = pick(plain, keep_dropped=True)
+    found = pick(nullable, keep_dropped=True)
+    assert found["drop_reason"].tolist() == expected["drop_reason"].tolist() == [None, None]
+    assert found["group"].tolist() == expected["group"].tolist()

@@ -1,6 +1,7 @@
 """The engine's Spark functions: pass-through columns, provenance, whole-segment tags, and
 link picking by tile, against the same functions called directly."""
 
+import functools
 import logging
 
 import numpy as np
@@ -201,6 +202,87 @@ def test_a_tile_whose_only_table_id_is_missing(sedona):
         keep_dropped=True,
     )
     _same_links(picked.collect(), expected, keep_dropped=True)
+
+
+def test_network_ids_are_made_like_the_pairs_ids(sedona):
+    """From the external review: find_nearby_pairs makes ids strings, but a network table
+    kept its own type, so "42" never found 42 and every pair was ``unusable``."""
+    pairs = make_grid_pairs()
+    codes = {i: n for n, i in enumerate(sorted(set(pairs["id"])), start=100)}
+    pairs["id"] = pairs["id"].map(lambda i: str(codes[i]))
+    roads = pairs[["id", "geometry"]].drop_duplicates("id")
+    expected = pick_links(pairs, 0.5, roads=roads, keep_dropped=True)
+    assert expected["drop_reason"].isna().any()
+
+    def table(schema, cast=lambda i: i):
+        rows = [{"id": cast(i), "geometry": bytearray(g)} for i, g in roads.to_numpy()]
+        return sedona.createDataFrame(rows, schema)
+
+    scored = _to_spark(sedona, pairs)
+    for schema in ("id long", "id int"):
+        picked = spark_functions.pick_links_by_tile(
+            scored, 0.5, roads=table(f"{schema}, geometry binary", int), keep_dropped=True
+        )
+        _same_links(picked.collect(), expected, keep_dropped=True)
+    # Ids that aren't strings must have one type, or be integers.
+    numeric = scored.withColumn("id", scored["id"].cast("long"))
+    with pytest.raises(ValueError, match="roads' id is string but scored's id is bigint"):
+        spark_functions.pick_links_by_tile(numeric, 0.5, roads=table("id string, geometry binary"))
+    with pytest.raises(ValueError, match="roads' id is double but scored's id is bigint"):
+        spark_functions.pick_links_by_tile(
+            numeric, 0.5, roads=table("id double, geometry binary", float)
+        )
+    picked = spark_functions.pick_links_by_tile(
+        numeric, 0.5, roads=table("id int, geometry binary", int), keep_dropped=True
+    )
+    assert [r["drop_reason"] for r in picked.collect()].count(None) == expected[
+        "drop_reason"
+    ].isna().sum()
+    # From the review of #571: a wider network id isn't cast down to the scored ids' type,
+    # where Spark 3.5 would wrap it silently.
+    narrow = scored.withColumn("id", scored["id"].cast("int"))
+    with pytest.raises(ValueError, match="roads' id is bigint, wider than scored's id"):
+        spark_functions.pick_links_by_tile(
+            narrow, 0.5, roads=table("id long, geometry binary", int)
+        )
+
+
+def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):
+    """Spark's group key is ``links.group_key``: ids with its own characters, the old key's
+    separator and letters outside ASCII give the same ``group`` as pick_links."""
+    pairs = make_grid_pairs()
+    pairs["id"] = pairs["id"].map(lambda i: f"{i}|é/1:")
+    pairs["base_id"] = pairs["base_id"].map(lambda i: f"ß{i}||")
+    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, tile_m=500.0)
+    _same_links(picked.collect(), pick_links(pairs, 0.5))
+
+
+def test_repeated_pairs_tie_as_in_pandas(sedona):
+    """Rows of one pair with one probability are chosen by their spans, not their order,
+    which Spark doesn't keep."""
+    pairs = make_grid_pairs()
+    linked = pick_links(pairs, 0.5)
+    first = pairs.loc[[linked.index[0]]]
+    sliver = first.assign(end=first["start"] + 0.001, base_end=first["base_start"] + 0.001)
+    sliver = sliver.assign(start=first["start"], base_start=first["base_start"])
+    rest = pairs.drop(index=first.index)
+    answers = []
+    for extra in (pd.concat([first, sliver]), pd.concat([sliver, first])):
+        both = pd.concat([rest, extra], ignore_index=True)
+        expected = pick_links(both, 0.5, keep_dropped=True)
+        answers.append(
+            expected.sort_values(["id", "base_id", "start", "end"])["drop_reason"].tolist()
+        )
+        picked = spark_functions.pick_links_by_tile(
+            _to_spark(sedona, both), 0.5, tile_m=500.0, keep_dropped=True
+        )
+        actual = pd.DataFrame([r.asDict() for r in picked.collect()])
+        key = ["id", "base_id", "start", "end"]
+        assert (
+            actual.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
+            == expected.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
+        )
+    assert answers[0] == answers[1]
 
 
 def test_tiles_need_wkb_and_free_columns(sedona):
@@ -411,16 +493,33 @@ def test_spark_connect_needs_graphframes_and_spark_4(monkeypatch):
     assert spark_functions._why_not_graphframes(session) == "graphframes-py isn't installed"
 
 
-def test_graphframes_result_is_unpersisted(sedona, tmp_path, no_checkpoint_dir):
-    """From the stack review: GraphFrames persists its components; the engine releases them."""
-    pairs = example_pairs(AREAS[0])
-    table = _to_spark(sedona, pairs)
-    context = sedona.sparkContext
+def test_graphframes_result_is_unpersisted(sedona, tmp_path, monkeypatch, no_checkpoint_dir):
+    """From the stack review: GraphFrames persists its components; the engine releases them.
+
+    Checked on GraphFrames' own result, not by counting the context's persisted RDDs: that
+    count also moves with whatever Spark's cleaner releases from earlier tests, at its own
+    time, and failed CI once (19 against 20)."""
+    from graphframes import GraphFrame
+    from pyspark import StorageLevel
+
+    found = []
+    connected_components = GraphFrame.connectedComponents
+
+    @functools.wraps(connected_components)  # its signature is how the engine probes 0.11
+    def record(self, *args, **kwargs):
+        result = connected_components(self, *args, **kwargs)
+        found.append((result, result.storageLevel))
+        return result
+
+    monkeypatch.setattr(GraphFrame, "connectedComponents", record)
+    table = _to_spark(sedona, example_pairs(AREAS[0]))
     folder = str(tmp_path / "checkpoints")
     spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
-    before = context._jsc.getPersistentRDDs().size()
-    spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
-    assert context._jsc.getPersistentRDDs().size() == before
+    assert len(found) == 1
+    result, returned_as = found[0]
+    nothing = StorageLevel(False, False, False, False)
+    assert returned_as != nothing  # GraphFrames hands it back persisted...
+    assert result.storageLevel == nothing  # ...and the engine has released it
 
 
 def test_the_probe_looks_for_two_phase():
