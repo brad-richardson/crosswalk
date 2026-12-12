@@ -121,6 +121,8 @@ def generate_unmatched_report(
     output_path: Path,
     id_column: str = "id",
     review_ids: set | None = None,
+    names_column: str = NAMES_COLUMN,
+    class_column: str = CLASS_COLUMN,
 ) -> Path:
     """Generate report of unmatched target features.
 
@@ -134,6 +136,8 @@ def generate_unmatched_report(
         output_path: Path for output file
         id_column: Column name for target IDs
         review_ids: Set of target IDs with REVIEW decision (low confidence, needs labeling)
+        names_column: The target's name column, kept as the caller supplied it
+        class_column: The target's road class column
 
     Returns:
         Path to generated file
@@ -164,7 +168,7 @@ def generate_unmatched_report(
     # Select relevant columns: the target's own ID first, so the report joins
     # back to the input file.
     columns_to_keep = []
-    for col in [id_column, NAMES_COLUMN, CLASS_COLUMN, "unmatched_reason"]:
+    for col in [id_column, names_column, class_column, "unmatched_reason"]:
         if col in unmatched.columns and col not in columns_to_keep:
             columns_to_keep.append(col)
     columns_to_keep.append(unmatched.geometry.name)

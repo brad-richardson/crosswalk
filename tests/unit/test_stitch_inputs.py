@@ -7,9 +7,11 @@ the bridge's ``pipeline_version`` and the CLI's default log level.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
 import pyarrow.parquet as pq
 import pytest
 from loguru import logger
@@ -19,7 +21,7 @@ from typer.testing import CliRunner
 from crosswalk import __version__
 from crosswalk.cli import app
 from crosswalk.filenames import PROJECT_ROOT, unmatched_sidecar_path
-from crosswalk.pipeline import runner
+from crosswalk.pipeline import inputs, runner
 from crosswalk.pipeline.inputs import (
     InputFileError,
     check_crs,
@@ -167,6 +169,55 @@ def test_struct_names_are_left_alone():
 # --------------------------------------------------------------------------
 
 
+def test_string_and_struct_names_give_identical_name_features():
+    """Scoring wraps plain-string names on both sides, so they score as structs do."""
+    reference = _reference()
+    target = _roads(
+        id=["seg-1", "seg-2"],
+        names=[{"primary": "Main Street"}, {"primary": "High St"}],
+        **{"class": ["residential", "primary"]},
+    )
+    as_strings = {"names": lambda frame: [n["primary"] for n in frame["names"]]}
+
+    def _name_features(ref, tgt):
+        results, projection = runner.score_candidates_from_geodataframes(ref, tgt, n_jobs=1)
+        assert results
+        features = {
+            (r.ref_id, r.target_id): {k: v for k, v in r.features.items() if k.startswith("name")}
+            for r in results
+        }
+        return features, projection
+
+    struct_features, _ = _name_features(reference, target)
+    string_features, projection = _name_features(
+        reference.assign(**as_strings), target.assign(**as_strings)
+    )
+
+    np.testing.assert_equal(string_features, struct_features)  # NaN-aware
+    assert any(f.get("name_token_sort") == 1.0 for f in struct_features.values())
+    # The frames handed back keep the caller's strings.
+    assert list(projection.target["names"]) == ["Main Street", "High St"]
+
+
+def test_a_filegdb_directory_goes_to_gdal_and_a_parquet_directory_does_not(tmp_path):
+    gdb = tmp_path / "roads.gdb"
+    try:
+        _roads(id=["a", "b"]).to_file(gdb, driver="OpenFileGDB", layer="roads")
+    except Exception as exc:  # GDAL builds without the OpenFileGDB writer
+        pytest.skip(f"can't write a FileGDB here: {exc}")
+    dataset = tmp_path / "partitioned"
+    (dataset / "part=1").mkdir(parents=True)
+    _roads(id=["a", "b"]).to_parquet(dataset / "part=1" / "data.parquet")
+    empty = tmp_path / "empty_dir"
+    empty.mkdir()
+
+    assert not inputs.is_parquet(gdb)
+    assert list(read_vector_file(gdb)["id"]) == ["a", "b"]
+    assert inputs.is_parquet(dataset)
+    assert list(read_vector_file(dataset)["id"]) == ["a", "b"]
+    assert not inputs.is_parquet(empty)
+
+
 def _write_inputs(tmp_path: Path, target: gpd.GeoDataFrame, target_name: str) -> tuple[Path, Path]:
     reference_path = tmp_path / "ref.parquet"
     _reference().to_parquet(reference_path)
@@ -194,7 +245,8 @@ def test_run_pipeline_rejects_missing_id_before_scoring(tmp_path, monkeypatch):
 
 def test_run_pipeline_reads_a_geopackage_and_writes_named_outputs(tmp_path, monkeypatch):
     """A GeoPackage with ``id`` and string names, and a MultiLineString, gets through
-    to scoring; the unmatched report is named after the bridge and keeps the id."""
+    to scoring; the unmatched report is named after the bridge, keeps the id and
+    gives the names back as the user wrote them."""
     target = _roads(id=["seg-1", "seg-2"], names=["Main Street", "High Street"])
     target.loc[1, "geometry"] = MultiLineString([target.geometry[1]])
     reference_path, target_path = _write_inputs(tmp_path, target, "roads.gpkg")
@@ -206,22 +258,28 @@ def test_run_pipeline_reads_a_geopackage_and_writes_named_outputs(tmp_path, monk
         return [], ProjectionResult(ref, tgt, None, ref.crs, False)
 
     monkeypatch.setattr(runner, "score_candidates_from_geodataframes", _score)
+    written = {}
+    real_generate_bridge_file = runner.generate_bridge_file
+
+    def _generate_bridge_file(**kwargs):
+        written.update(kwargs)
+        return real_generate_bridge_file(**kwargs)
+
+    monkeypatch.setattr(runner, "generate_bridge_file", _generate_bridge_file)
     output = tmp_path / "out" / "boston.parquet"
 
     result = runner.run_pipeline(reference_path, target_path, output)
 
-    scored_target = seen["target"]
-    assert list(scored_target.geom_type) == ["LineString", "LineString"]  # flattened
-    assert list(scored_target["names"]) == [{"primary": "Main Street"}, {"primary": "High Street"}]
+    assert list(seen["target"].geom_type) == ["LineString", "LineString"]  # flattened
 
     assert result.unmatched_file == tmp_path / "out" / "boston_unmatched.parquet"
     unmatched = gpd.read_parquet(result.unmatched_file)
     assert list(unmatched["id"]) == ["seg-1", "seg-2"]
     assert list(unmatched.columns) == ["id", "names", "unmatched_reason", "geometry"]
+    assert list(unmatched["names"]) == ["Main Street", "High Street"]
 
-    bridge = pq.read_table(output)
-    assert bridge.num_rows == 0
-    assert bridge.schema.field("pipeline_version") is not None
+    assert pq.read_table(output).num_rows == 0
+    assert written["pipeline_version"] == runner.bridge_pipeline_version()
 
 
 def test_two_runs_into_one_folder_keep_separate_unmatched_reports(tmp_path):
@@ -254,9 +312,9 @@ def test_unmatched_report_keeps_target_id_names_and_class(tmp_path):
 def test_bridge_pipeline_version_is_package_version_plus_model_hash():
     version = runner.bridge_pipeline_version()
 
-    package, model = version.split("+model.")
-    assert package == __version__
-    assert model == runner._active_model_hash()[:12]
+    assert re.fullmatch(r"\d+\.\d+\.\d+\+model\.[0-9a-f]{12}", version), version
+    assert version == f"{__version__}+model.{runner._active_model_hash()[:12]}"
+    assert version != "0.1.0"
 
 
 # --------------------------------------------------------------------------
@@ -392,6 +450,24 @@ def test_cli_logs_info_by_default_and_debug_with_verbose(capfd, monkeypatch, res
     err = capfd.readouterr().err
     assert "shown-debug" in err
     assert err.count("shown-debug") == 1  # the earlier handler was replaced
+
+
+def test_verbose_flag_through_the_cli(capfd, monkeypatch, restore_loguru):
+    monkeypatch.delenv("LOGURU_LEVEL", raising=False)
+    _capture_run_pipeline(monkeypatch)
+
+    def _debug_shown(args) -> bool:
+        assert cli.invoke(app, args).exit_code == 0
+        capfd.readouterr()
+        logger.debug("probe-debug")
+        return "probe-debug" in capfd.readouterr().err
+
+    assert not _debug_shown(["version"])
+    assert _debug_shown(["--verbose", "version"])
+    assert not _debug_shown(["stitch", "-r", "r.parquet", "-t", "t.parquet", "-o", "b.parquet"])
+    assert _debug_shown(
+        ["stitch", "-r", "r.parquet", "-t", "t.parquet", "-o", "b.parquet", "--verbose"]
+    )
 
 
 def test_crs_log_label_is_short_for_a_crs_read_from_geoparquet(tmp_path):

@@ -87,7 +87,7 @@ below are from each artifact's `training_metadata`.
 |---|---|---|
 | File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
 | Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
-| Trained on | 4,984 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,271 rows) | the same 4,984 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
+| Trained on | 4,975 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,262 rows) | the same 4,975 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
 | Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of human rows only |
 | Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
 | Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
