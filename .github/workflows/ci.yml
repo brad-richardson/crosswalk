@@ -182,9 +182,10 @@ jobs:
         # and xgboost 3.2.0 is the same code with GPU support built in.
         run: |
           uv venv --python 3.11 .venv
-          uv pip install --python .venv/bin/python ./engine \
+          uv pip install --python .venv/bin/python "./engine[spark]" \
             "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0" \
-            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "xgboost==3.2.0" pytest pytest-cov
+            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "graphframes-py==0.11.0" \
+            "xgboost==3.2.0" pytest pytest-cov
       - name: Restore Sedona/Ivy jar cache
         id: ivy-cache
         uses: actions/cache/restore@v6

@@ -242,9 +242,9 @@ once or projecting a continent to one UTM zone:
   roads' neighbours, their candidates and junctions, even at the far end of a road that
   runs well into the next tile. It keeps the rows of the roads it owns, so each input row
   comes out once.
-- **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by connected components
-  over the links), so a group that crosses a tile edge has the same `group` as in one call.
-  `component` numbers the groups over the whole run.
+- **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by GraphFrames' connected
+  components over the links), so a group that crosses a tile edge has the same `group` as in
+  one call. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
   pairs' lines; with only the likely pairs, rule 2 sees fewer of them and keeps links it
   should drop (13 more and 3 fewer in Boston). Network tables and junction tables can be
@@ -364,24 +364,49 @@ OSM pairs, at feature version `2026-12-10.3`. Its training data, metrics and lim
 ## Install and versions
 
 `pip install ./engine` from a crosswalk checkout installs it as `crosswalk-engine`, which isn't
-published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark
-and Sedona. Or copy the folder (above).
+published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark,
+Sedona and graphframes-py. Or copy the folder (above).
 
 | | Requirement | Where |
 |---|---|---|
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
 | Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.7` here; crosswalk allows 1.7–1.9 and CI tests 1.9.0 | `spark` extra |
+| Sedona | `>=1.9` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 | `spark` extra |
+| GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar) | `spark` extra |
 
-**Sedona.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in `find_nearby_pairs`:
-`ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`, `ST_Intersects`, `ST_Distance`
-and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary` for network tables given as
-Sedona geometry). Sedona 1.7 has every one of them with the same meaning, so the extra takes
-1.7 and later. The Spark tests pass with Sedona 1.7.2's jars on Spark 3.5
-(`CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects them),
-and scores, pairs and links were bit-for-bit the same as with 1.9.0 on two real areas. CI
-runs 1.9.0 only: adding a 1.7.2 leg is a workflow change.
+**Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
+`find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
+`ST_Intersects`, `ST_Distance` and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary`
+for network tables given as Sedona geometry). Sedona 1.7 has every one of them with the same
+meaning. `pick_links_by_tile` also rebuilds its groups with GraphFrames' connected components,
+through graphframes-py's public API. It needs GraphFrames 0.11 on the JVM: Sedona 1.9.0 and
+1.9.1's shaded jars bundle it (`graphframes-spark3_2.12` 0.11.0), so the extra takes Sedona
+1.9. Sedona 1.7.2's jar bundles an older GraphFrames, without local checkpoints, and its
+Python module, which Spark puts ahead of graphframes-py: `pick_links_by_tile` fails there,
+even with GraphFrames 0.11's jar listed first; `find_nearby_pairs` and `score_nearby_pairs` don't need
+GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the jars the Spark
+tests use.
+
+**Checkpoints.** Rebuilding the groups checkpoints its steps. Pass `checkpoint_dir` (a path
+every executor can reach, such as S3 or DBFS), or set the Spark context's checkpoint directory
+or the session's `spark.checkpoint.dir`, for reliable checkpoints. Without any, they are local
+to the executors and a lost executor fails the job; the engine logs a warning saying so.
+
+**Running on Databricks.** Nothing here has been tested on Databricks; this is what the code
+needs.
+
+- Install the `spark` extra's packages and the Sedona 1.9 jars as cluster libraries, as
+  Sedona's Databricks guide describes. The GraphFrames classes come with Sedona's shaded jar.
+- The engine uses only public PySpark and graphframes-py APIs, no `SparkContext` or RDDs, apart
+  from two places: `checkpoint_dir` is set with `SparkContext.setCheckpointDir` when there is a
+  context, and the local or reliable checkpoint of the tiles' result reads the context's
+  directory.
+- Serverless and shared-access clusters run Spark Connect. There, graphframes-py talks to
+  GraphFrames' Spark Connect server plugin (`graphframes-connect`), which the cluster must load.
+  With Spark Connect, `checkpoint_dir` is set as the session's `spark.checkpoint.dir`, which a
+  Spark 4 server refuses to change per session: set it on the cluster instead, or let the
+  checkpoints be local.
 
 **What loading checks.** `MatchModel.load` refuses a model whose feature names differ from
 `contract.MODEL_FEATURE_NAMES`, whose manifest `feature_version` differs from

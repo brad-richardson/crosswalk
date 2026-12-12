@@ -1,6 +1,8 @@
 """The engine's Spark functions: pass-through columns, provenance, whole-segment tags, and
 link picking by tile, against the same functions called directly."""
 
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -233,33 +235,52 @@ def test_the_score_schema_is_score_pairs_output():
     assert names == list(OUTPUT_COLUMNS) == list(spark_functions._SCORE_TYPES)
 
 
-@pytest.mark.parametrize("reliable", [False, True], ids=["local", "reliable"])
-def test_kept_frames_do_not_carry_a_growing_size_estimate(sedona, tmp_path, reliable):
-    """Spark gives a checkpoint its plan's size estimate and a join multiplies its sides',
-    so a self-join kept round after round squared it until planning ran out of memory
-    (``_regroup`` on 12 million scored pairs). Each kept frame must start afresh."""
-    from pyspark.sql import functions as F
+class _Conf(dict):
+    def get(self, key, default=None):
+        return super().get(key, default)
 
-    context = sedona.sparkContext
-    previous = context.getCheckpointDir()
+    def set(self, key, value):
+        self[key] = value
 
-    def checkpoint_dir(path):  # PySpark can set the directory but not unset it
-        getattr(context._jsc.sc(), "checkpointDir_$eq")(context._jvm.scala.Option.apply(path))
 
-    checkpoint_dir(str(tmp_path) if reliable else None)
-    try:
-        assert bool(context.getCheckpointDir()) == reliable
-        frame = sedona.range(50).select(
-            F.col("id").alias("vertex"), (F.col("id") % 7).alias("label")
-        )
-        for _ in range(8):
-            frame = spark_functions._keep(
-                frame.alias("x")
-                .join(frame.alias("y"), F.col("x.label") == F.col("y.vertex"))
-                .select(F.col("x.vertex").alias("vertex"), F.col("y.label").alias("label"))
-            )
-        size = int(str(frame._jdf.queryExecution().optimizedPlan().stats().sizeInBytes()))
-        assert size < 2**63
-        assert sorted(frame.collect()) == sorted((v, v % 7) for v in range(50))
-    finally:
-        checkpoint_dir(previous)
+class _ConnectSession:
+    """What the checkpoint lookup sees of a Spark Connect session: a conf, no context."""
+
+    def __init__(self, conf):
+        self.conf = _Conf(conf)
+
+    @property
+    def sparkContext(self):
+        raise NotImplementedError("Spark Connect has no SparkContext")
+
+
+def test_with_spark_connect_checkpoints_follow_the_sessions_conf(caplog):
+    lookup = spark_functions._checkpoint_dir
+    with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+        assert lookup(_ConnectSession({}), None) is None
+    assert "checkpoints are local" in caplog.text
+    assert lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), None) == "s3://a"
+    given = _ConnectSession({"spark.checkpoint.dir": "s3://a"})
+    assert lookup(given, "s3://b") == "s3://b"
+    assert given.conf["spark.checkpoint.dir"] == "s3://b"
+
+
+def test_checkpoints_are_local_unless_a_directory_is_given(sedona, tmp_path, caplog):
+    """Last in this module: the directory stays set on the session's context."""
+    assert not sedona.sparkContext.getCheckpointDir()
+    pairs = example_pairs(AREAS[0])
+    expected = pick_links(pairs, 0.5)
+    table = _to_spark(sedona, pairs)
+    with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+        local = spark_functions.pick_links_by_tile(table, 0.5).collect()
+    assert "checkpoints are local" in caplog.text
+    caplog.clear()
+    folder = tmp_path / "checkpoints"
+    with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
+        reliable = spark_functions.pick_links_by_tile(
+            table, 0.5, checkpoint_dir=str(folder)
+        ).collect()
+    assert "checkpoints are local" not in caplog.text
+    assert any(path.is_file() for path in folder.rglob("*")), "nothing was checkpointed there"
+    _same_links(local, expected)
+    _same_links(reliable, expected)

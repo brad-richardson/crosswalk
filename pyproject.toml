@@ -76,10 +76,11 @@ spark = [
     # Requires a JDK (Temurin 17) at runtime; the Sedona jars are pulled at
     # session start via spark.jars.packages, so no jar files are vendored here.
     # pyspark 3.5.x is what the Overture platform's Glue 5.0 jobs run (Spark 3.5,
-    # Python 3.11). CI tests Sedona 1.9.0; the platform's transportation jobs still
-    # use Sedona 1.7.2 (other themes 1.9.0), so the extra accepts 1.7-1.9.
+    # Python 3.11). The engine's pick_links_by_tile needs GraphFrames 0.11 on the JVM,
+    # which Sedona 1.9's shaded jar bundles, and graphframes-py of the same version.
     "pyspark>=3.5,<3.6",
-    "apache-sedona>=1.7,<1.10",
+    "apache-sedona>=1.9,<1.10",
+    "graphframes-py>=0.11,<0.12",
     "shapely>=2.0",  # Sedona Python <-> Shapely geometry bridge
 ]
 dev = [

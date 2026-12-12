@@ -33,7 +33,10 @@ def test_imports_only_declared_dependencies(path):
     dependencies = list(project["dependencies"])
     if path.stem == "spark":
         dependencies += project["optional-dependencies"]["spark"]
+    # Distributions whose module has another name.
+    modules = {"graphframes-py": "graphframes", "typing-extensions": "typing_extensions"}
     declared = {dependency.split(">")[0] for dependency in dependencies}
+    declared = {modules.get(name, name) for name in declared}
     imported = set()
     for node in ast.walk(ast.parse(path.read_text())):
         if isinstance(node, ast.Import):
@@ -207,3 +210,13 @@ def test_every_compiled_function_uses_the_engines_decorator():
         text = path.read_text()
         assert "from numba" not in text and "import numba" not in text, path.name
         assert "cache=True" not in text, path.name
+
+
+def test_the_engine_uses_no_private_spark_api():
+    """``_jdf``, ``_jvm`` and ``_jsc`` reach into classic PySpark's JVM objects, which Spark
+    Connect (Databricks serverless and shared clusters) doesn't have."""
+    for path in ENGINE.rglob("*"):
+        if path.is_file() and path.suffix in {".py", ".md", ".toml"}:
+            text = path.read_text(encoding="utf-8")
+            for name in ("_jdf", "_jvm", "_jsc"):
+                assert name not in text, f"{path.relative_to(ENGINE)} uses {name}"
