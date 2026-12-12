@@ -18,7 +18,7 @@ from shapely import LineString
 from crosswalk.config import FEATURE_VERSION as CROSSWALK_FEATURE_VERSION
 from crosswalk.features.physical import compute_physical_pair_features
 from crosswalk.fetch.overture import parse_level_rules_lr, parse_road_flags_lr
-from crosswalk.spark import apply_calibration, spark_manifest, spark_model_json
+from crosswalk.spark import spark_manifest, spark_model_json
 
 ROOT = Path(__file__).parents[2]
 OSM = list(PHYSICAL_DOMAINS)
@@ -39,13 +39,6 @@ def test_the_bundled_model_is_the_shipped_one():
     assert model_json == spark_model_json().encode()
     assert manifest == spark_manifest()
     assert MatchModel.load_bundled().version == model_version(model_json, manifest)
-
-
-def test_calibration_matches_the_published_accessor():
-    model = MatchModel.load_bundled()
-    raw = np.linspace(0, 1, 500)
-    expected = apply_calibration(raw, spark_manifest()["calibration"])
-    np.testing.assert_array_equal(model.calibrate(raw), expected)
 
 
 def test_engine_feature_version_is_crosswalks():

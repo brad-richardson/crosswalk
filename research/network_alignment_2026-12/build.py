@@ -35,7 +35,7 @@ from joblib import Parallel, delayed
 from netalign import Params, align_to_network, compute_features_with, to_alignment
 from pyproj import Transformer
 
-from crosswalk.evaluation.holdout import HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS
+from crosswalk.evaluation.holdout import RESERVED_HOLDOUT_DATASETS, V1_READ_DATASETS
 
 BLOCK_M = 50.0
 FEATS = list(FEATURE_NAMES)
@@ -169,7 +169,7 @@ def _lonlat_area(target_file, seg_file, labels, area):
 def city_areas():
     data = Path(os.environ["CROSSWALK_DATA"]) / "snapshots" / "S1"
     C = pd.read_parquet(Path(os.environ["PHYS_DATA"]) / "city.parquet")
-    excluded = HOLDOUT_DATASETS | RESERVED_HOLDOUT_DATASETS
+    excluded = V1_READ_DATASETS | RESERVED_HOLDOUT_DATASETS  # the city frame of city_frame.py
     assert not set(C.dataset) & excluded
     C = C.rename(columns={"target_id": "tkey", "gers_id": "sid"})
     keep = ["tkey", "sid", "y", "label", "dataset", "region", "seg_group", "type_group"]

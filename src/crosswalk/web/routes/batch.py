@@ -513,7 +513,7 @@ async def generate_audit_batch(request: Request):
     datasets = list_datasets()
     if dataset not in datasets:
         return HTMLResponse(status_code=404, content=f"Unknown dataset: {dataset}")
-    # An audit batch shows labelled pairs: never for the feature-study holdout or the
+    # An audit batch shows labelled pairs: never for the current holdout or the
     # reserved datasets (crosswalk.evaluation.holdout).
     try:
         refuse_excluded([dataset])

@@ -476,17 +476,21 @@ def test_factory_paths_layout(tmp_path):
     assert paths.manifest("r", "d").name == "manifest.json"
 
 
-def test_factory_normalizes_groups_and_candidates_sidecars(tmp_path):
+def test_factory_normalizes_groups_candidates_and_unmatched_sidecars(tmp_path):
     dataset_dir = tmp_path / "dataset=d"
     dataset_dir.mkdir()
     bridge = dataset_dir / "bridge.parquet"
     (dataset_dir / "bridge_groups.json").write_text("{}")
     (dataset_dir / "bridge_candidates.parquet").write_bytes(b"typed")
+    (dataset_dir / "bridge_unmatched.parquet").write_bytes(b"unmatched")
 
     _normalize_outputs(dataset_dir, bridge)
 
     assert (dataset_dir / "groups.json").read_text() == "{}"
     assert (dataset_dir / "candidates.parquet").read_bytes() == b"typed"
+    # The factory layout keeps its fixed name (docs/FACTORY.md).
+    assert (dataset_dir / "unmatched.parquet").read_bytes() == b"unmatched"
+    assert not (dataset_dir / "bridge_unmatched.parquet").exists()
 
 
 def test_file_fingerprint(tmp_path):

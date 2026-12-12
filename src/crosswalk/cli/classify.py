@@ -248,7 +248,7 @@ def update_class_mappings(
         return False
 
     # Find datasets with labels. Class mappings are production config derived from
-    # match labels, so the feature-study holdout and the reserved datasets are left out
+    # match labels, so the current holdout and the reserved datasets are left out
     # (crosswalk.evaluation.holdout); naming one is an error.
     if datasets:
         try:

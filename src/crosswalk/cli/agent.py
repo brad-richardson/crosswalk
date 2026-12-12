@@ -245,7 +245,7 @@ def generate_agent_test_batch(
     from ..evaluation.holdout import refuse_excluded
     from ..labeling.label_store import LabelStore
 
-    # The feature-study holdout and the datasets reserved for the next holdout never
+    # The current holdout and the datasets reserved for the next holdout never
     # feed LLM-labeler calibration: asking for one is an error, and the default (every
     # dataset) leaves them out.
     try:
@@ -510,7 +510,7 @@ def generate_basemap_sweep(
     from ..labeling.feature_store import FeatureStore
     from ..labeling.label_store import LabelStore
 
-    # Sweep batches carry ground truth, so the feature-study holdout and the reserved
+    # Sweep batches carry ground truth, so the current holdout and the reserved
     # datasets are refused (crosswalk.evaluation.holdout).
     try:
         refuse_excluded(datasets)
@@ -997,7 +997,7 @@ def generate_stitch_batch(
         # Split monster groups into panel-sized sub-problems
         crosswalk agent stitch-batch us_boston_streets --group-ids 3c3e6853 --decompose
 
-    The feature-study holdout and the reserved datasets are refused
+    The current holdout and the reserved datasets are refused
     (crosswalk.evaluation.holdout).
     """
     import json

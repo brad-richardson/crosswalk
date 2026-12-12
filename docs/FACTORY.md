@@ -111,7 +111,7 @@ data/factory/
       bridge.parquet              # local_id ↔ gers_id bridge (same schema as crosswalk stitch)
       groups.json                 # M:N/1:N/N:1 stitching groups sidecar (identical to the stitch sidecar)
       manifest.json               # provenance + staleness keys + counts/group stats
-      unmatched.parquet           # unmatched + review-band target features
+      unmatched.parquet           # unmatched + review-band target features, with the target id
       scored_candidates.parquet   # cached MatchResults for reoptimize (validity-keyed by score_key)
       run.log                     # per-dataset structured log
 ```
