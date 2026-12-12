@@ -1,6 +1,7 @@
 """The engine's Spark functions: pass-through columns, provenance, whole-segment tags, and
 link picking by tile, against the same functions called directly."""
 
+import functools
 import logging
 
 import numpy as np
@@ -479,16 +480,33 @@ def test_spark_connect_needs_graphframes_and_spark_4(monkeypatch):
     assert spark_functions._why_not_graphframes(session) == "graphframes-py isn't installed"
 
 
-def test_graphframes_result_is_unpersisted(sedona, tmp_path, no_checkpoint_dir):
-    """From the stack review: GraphFrames persists its components; the engine releases them."""
-    pairs = example_pairs(AREAS[0])
-    table = _to_spark(sedona, pairs)
-    context = sedona.sparkContext
+def test_graphframes_result_is_unpersisted(sedona, tmp_path, monkeypatch, no_checkpoint_dir):
+    """From the stack review: GraphFrames persists its components; the engine releases them.
+
+    Checked on GraphFrames' own result, not by counting the context's persisted RDDs: that
+    count also moves with whatever Spark's cleaner releases from earlier tests, at its own
+    time, and failed CI once (19 against 20)."""
+    from graphframes import GraphFrame
+    from pyspark import StorageLevel
+
+    found = []
+    connected_components = GraphFrame.connectedComponents
+
+    @functools.wraps(connected_components)  # its signature is how the engine probes 0.11
+    def record(self, *args, **kwargs):
+        result = connected_components(self, *args, **kwargs)
+        found.append((result, result.storageLevel))
+        return result
+
+    monkeypatch.setattr(GraphFrame, "connectedComponents", record)
+    table = _to_spark(sedona, example_pairs(AREAS[0]))
     folder = str(tmp_path / "checkpoints")
     spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
-    before = context._jsc.getPersistentRDDs().size()
-    spark_functions.pick_links_by_tile(table, 0.5, checkpoint_dir=folder).collect()
-    assert context._jsc.getPersistentRDDs().size() == before
+    assert len(found) == 1
+    result, returned_as = found[0]
+    nothing = StorageLevel(False, False, False, False)
+    assert returned_as != nothing  # GraphFrames hands it back persisted...
+    assert result.storageLevel == nothing  # ...and the engine has released it
 
 
 def test_the_probe_looks_for_two_phase():
