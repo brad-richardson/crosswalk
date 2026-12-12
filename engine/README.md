@@ -422,8 +422,9 @@ directory found is made the context's, where GraphFrames and `DataFrame.checkpoi
 Without any, they are local to the executors and a lost executor fails the job; the engine logs
 a warning saying so.
 
-**Running on Databricks.** Nothing here has been tested on Databricks or with Spark Connect;
-this is what the code needs.
+**Running on Databricks.** Nothing here has been tested on Databricks. Spark Connect was
+checked by hand once during review (2026-12-12), on a local Spark 4.1.1 Connect server with
+and without the GraphFrames plugin; it isn't run in CI. This is what the code needs.
 
 - Install the `spark` extra's packages and the Sedona 1.9 jars as cluster libraries, as
   Sedona's Databricks guide describes. The GraphFrames classes come with Sedona's shaded jar.

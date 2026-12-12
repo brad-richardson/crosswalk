@@ -113,9 +113,10 @@ alone. Shipping a new model needs the repo owner's approval.
   found where `pick_links_by_tile` keeps a link that one `pick_links` call over the whole area
   drops. [`ROADMAP.md`](ROADMAP.md), "Transfer-ready gate", item 5; engine README, "Large
   areas, by tile".
-- **Spark Connect isn't tested against a real server.** The tests check its code paths with a
-  stand-in session; no Spark Connect server or Databricks cluster has run the engine. Engine
-  README, "Install and versions" ("Running on Databricks").
+- **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
+  engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
+  CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
+  has run the engine. Engine README, "Install and versions" ("Running on Databricks").
 - **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
   GraphFrames on Sedona 1.9; the scale rehearsal ran the older loop.
   [`RUNBOOK.md`](RUNBOOK.md), section 3.
