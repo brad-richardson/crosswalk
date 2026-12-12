@@ -122,16 +122,18 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   and the public snapshot S1 isn't usable on its own for a feature recompute.
   [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
   [`RETRAINING.md`](RETRAINING.md), section 5.
-- **Tiled versus whole-area link picking is under investigation.** A made-up case has been
-  found where `pick_links_by_tile` keeps a link that one `pick_links` call over the whole area
-  drops. [`ROADMAP.md`](ROADMAP.md), "Transfer-ready gate", item 5; engine README, "Large
-  areas, by tile".
+- **Tiled link picking measures in each tile's own projection.** Since 0.6.0,
+  `pick_links_by_tile` gives one `pick_links` call's links and groups by construction (an
+  external review had found a case where it kept a link that one call drops). Each tile
+  still projects to its own UTM zone, so a metre threshold can tip on a centimetre. Engine
+  README, "Large areas, by tile".
 - **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
   has run the engine. Engine README, "Install and versions" ("Running on Databricks").
 - **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
-  GraphFrames on Sedona 1.9; the scale rehearsal ran the older loop.
+  GraphFrames on Sedona 1.9, and since 0.6.0 it decides rules 4 to 6 per connected component
+  of candidates; the scale rehearsal ran the older loop on links.
   [`RUNBOOK.md`](RUNBOOK.md), section 3.
 - **Not yet packaged for matchers.** Copying the engine into `OvertureMaps/matchers` as it is
   doesn't work yet. The restructure that fixes it is the next step, in a separate PR:

@@ -269,8 +269,9 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   kept because a road 1 km away, outside its call, made a piece short. A candidate in one
   component never affects one in another, so deciding each component apart gives one call's
   answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
-  finds the components and each is decided in one task. Components are small: the largest
-  in Toronto's roads held 2,367 of 70,772 candidates, and 99 in 100 held 8 or fewer.
+  finds the components and each is decided in one task. Components are small: on six cities
+  the largest held 2,367 candidates (Toronto's roads, of 70,772), and 99 in 100 held 21 or
+  fewer.
 - **Groups lie within a component**, so they come out as in one call, a group that crosses
   a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
@@ -282,10 +283,11 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
 How close it comes: the same links, reasons and groups as one call's, by construction
 except for one thing. Each tile projects its lines to its own UTM zone, so measurements in
 metres can differ in the last digits from one call's, which projects the whole area to one
-zone; a rule whose test lands right on such a difference could answer otherwise. On four
-cities (Helena, Boston's streets, Berlin and Toronto, CITY_PAIRS candidate pairs) every
-row's reason and group was the same as one call's, with tiles of 5 km and of 1 km. Before
-the two steps, CITY_BEFORE. Keep `halo_m` at least twice the distance within which pairs
+zone; a rule whose test lands right on such a difference could answer otherwise. On six
+cities (Helena, Boston's streets and sidewalks, Berlin, Toronto and São Paulo: 6.3 million
+candidate pairs, 415,262 links) every row's reason and group was the same as one call's,
+with tiles of 5 km and of 1 km. It was before the two steps too: the review's chain is
+rare, but nothing bounded it. Keep `halo_m` at least twice the distance within which pairs
 were found (`radius_m` of `find_nearby_pairs`): another road on one of a tile's segments can
 lie beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3
 need it. The tests check equality on the examples (with tiles of 200 m), on a grid of

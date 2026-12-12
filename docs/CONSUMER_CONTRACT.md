@@ -9,7 +9,10 @@ promises and what it doesn't, and how accurate links are. The column-by-column r
 ## The links are `pick_links` output
 
 The links are the rows that `crosswalk_engine.links.pick_links` (or
-`spark.pick_links_by_tile`, which gives the same rows over a large area) returns. With
+`spark.pick_links_by_tile`, which gives the same rows over a large area) returns. Since
+engine 0.6.0 that holds by construction: the rules that compare candidates run over every
+tile's candidates together. Each tile still measures lengths in its own UTM zone, so a metre
+threshold can tip differently on a centimetre (engine README, "Large areas, by tile"). With
 `keep_dropped=True` the output has every candidate; the links are the rows whose `drop_reason`
 is missing.
 

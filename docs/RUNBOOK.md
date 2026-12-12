@@ -14,7 +14,9 @@ were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physica
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
-hashed and checks the inputs more strictly. None of these was rehearsed at scale.
+hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
+tile, then rules 4 to 6 per connected component of candidates, one task each. None of these
+was rehearsed at scale.
 The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment
@@ -123,14 +125,17 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
 - **Use an engine with the rehearsal's fix** (this repository's main after it, or a later
   release). Before it, `pick_links_by_tile` ran the driver out of heap in query planning once
   its cross-tile grouping needed about 20 rounds, at 12 million pairs (section 7).
-- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints its cross-tile grouping:
+- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints its cross-tile components:
   reliably with a checkpoint directory (its `checkpoint_dir` argument, the context's, or
   `spark.checkpoint.dir`), otherwise on the executors' local disks, where a lost executor
   fails the job. In the rehearsal its own loop ran 24 rounds on the 10 areas (12 million
   pairs) and 15 on the Netherlands (51 million). Since engine 0.5.0 the grouping is
   GraphFrames' connected components with Sedona 1.9's jars, and that loop with 1.7's (table
   above). Both give the same groups on the examples and a street grid; GraphFrames hasn't
-  been rehearsed at this scale.
+  been rehearsed at this scale. Since 0.6.0 the components join candidates (rows that rules
+  0 to 3 keep), not links, so they are larger and may take more rounds: on Toronto's roads
+  the largest held 2,367 of 70,772 candidates. Candidates were 3 to 11% of the pairs on six
+  cities.
 - **Repartition the pairs before scoring**, to about 50,000 pairs a partition, by road:
   `pairs.repartition(n, "id").sortWithinPartitions("id", "base_id")`. `find_nearby_pairs`
   leaves a few large partitions (the spatial join's), so cores sit idle without it. Keeping a
