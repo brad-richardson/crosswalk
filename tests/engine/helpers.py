@@ -526,6 +526,10 @@ def sedona_session(warehouse: Path, app_name: str = "crosswalk-engine-tests"):
         .config("spark.kryo.registrator", "org.apache.sedona.core.serde.SedonaKryoRegistrator")
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.ui.enabled", "false")
+        # Small memory pages. One JVM runs every Spark test, and by default each broadcast
+        # join, even of a few hundred rows, takes a 32 MB page, kept until Spark cleans the
+        # broadcast up. Late in the run, building one more broadcast ran out of heap.
+        .config("spark.buffer.pageSize", "1m")
         .config("spark.sql.warehouse.dir", str(warehouse))
         .getOrCreate()
     )
