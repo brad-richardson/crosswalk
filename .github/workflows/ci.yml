@@ -149,16 +149,46 @@ jobs:
           key: ivy2-${{ matrix.runner }}-sedona-1.9.0-spark-3.5
 
   engine-compat:
-    # The engine's tests on the stack that OvertureMaps/matchers and the platform
-    # run, which the jobs above don't: Python 3.11, numpy 1.x, pandas 2.3, Spark
-    # 3.5 and Sedona 1.9.1 (matchers' locked versions). Only the engine and these
-    # pins are installed, not crosswalk, and the tests run from a copy of
-    # engine/ and tests/engine/, so this also checks that they need nothing else.
+    # The engine's tests on the stacks it is deployed on, which the jobs above
+    # don't run. Only the engine and these pins are installed, not crosswalk,
+    # and the tests run from a copy of engine/ and tests/engine/, so this also
+    # checks that they need nothing else.
+    name: engine-compat (spark ${{ matrix.spark }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # OvertureMaps/matchers' locked versions: Python 3.11, numpy 1.x,
+          # pandas 2.3, Spark 3.5 and Sedona 1.9.1.
+          - spark: "3.5"
+            python: "3.11"
+            pins: >-
+              "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0"
+              "pyspark[sql]==3.5.4"
+            # Matchers locks xgboost-cpu 3.2.0 for Python 3.11; xgboost 3.2.0 is the
+            # same code with GPU support built in.
+            xgboost: "3.2.0"
+            sedona-packages: "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+            # Where spark.jars.packages keeps its jars (Spark 3.5's Ivy 2.5.1).
+            ivy-dir: "~/.ivy2"
+          # Matches AWS Glue 6.0's published versions (Spark 4.1.1, Python 3.13,
+          # Java 17), with numpy 2 and Sedona 1.9.1's Scala 2.13 build (it bundles
+          # GraphFrames 0.11 for Spark 4).
+          - spark: "4.1"
+            python: "3.13"
+            pins: >-
+              "numpy==2.3.5" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0"
+              "pyspark[sql]==4.1.1"
+            # Matchers locks xgboost 3.4.1 for Python 3.12 and later.
+            xgboost: "3.4.1"
+            sedona-packages: "org.apache.sedona:sedona-spark-shaded-4.1_2.13:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+            # Spark 4.1's Ivy 2.5.2 keeps them in ~/.ivy2.5.2.
+            ivy-dir: "~/.ivy2.5.2"
     env:
-      UV_PYTHON: "3.11"
-      # Sedona 1.9.1's jars for Spark 3.5 (tests/engine/helpers.py reads this).
-      CROSSWALK_SEDONA_PACKAGES: "org.apache.sedona:sedona-spark-shaded-3.5_2.12:1.9.1,org.datasyslab:geotools-wrapper:1.9.1-33.5"
+      UV_PYTHON: ${{ matrix.python }}
+      # tests/engine/helpers.py reads this.
+      CROSSWALK_SEDONA_PACKAGES: ${{ matrix.sedona-packages }}
     steps:
       - uses: actions/checkout@v7
       - name: Set up JDK 17
@@ -169,29 +199,25 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - name: Set up Python 3.11
-        run: uv python install 3.11
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
       - name: Copy the engine and its tests
         run: |
           mkdir -p "$RUNNER_TEMP/engine-copy/tests"
           cp -r engine "$RUNNER_TEMP/engine-copy/engine"
           cp -r tests/engine "$RUNNER_TEMP/engine-copy/tests/engine"
-      - name: Install the engine on matchers' pins
+      - name: Install the engine on the pinned stack
         working-directory: ${{ runner.temp }}/engine-copy
-        # Matchers installs xgboost-cpu 3.2.0. The engine depends on `xgboost`,
-        # and xgboost 3.2.0 is the same code with GPU support built in.
         run: |
-          uv venv --python 3.11 .venv
-          uv pip install --python .venv/bin/python "./engine[spark]" \
-            "numpy==1.26.4" "pandas==2.3.3" "pyarrow==25.0.1" "shapely==2.2.0" \
-            "pyspark[sql]==3.5.4" "apache-sedona==1.9.1" "graphframes-py==0.11.0" \
-            "xgboost==3.2.0" pytest pytest-cov
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python "./engine[spark]" ${{ matrix.pins }} \
+            "apache-sedona==1.9.1" "graphframes-py==0.11.0" "xgboost==${{ matrix.xgboost }}" pytest pytest-cov
       - name: Restore Sedona/Ivy jar cache
         id: ivy-cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.ivy2
-          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-3.5
+          path: ${{ matrix.ivy-dir }}
+          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
       - name: Run the engine tests
         working-directory: ${{ runner.temp }}/engine-copy
         run: .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
@@ -235,8 +261,8 @@ jobs:
         if: success() && steps.ivy-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ~/.ivy2
-          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-3.5
+          path: ${{ matrix.ivy-dir }}
+          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
 
   publish:
     # PyPI Trusted Publishing (OIDC): the PyPI project `crosswalk-py` trusts this

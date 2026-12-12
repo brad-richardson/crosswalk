@@ -29,7 +29,7 @@ dependencies = [
 spark = [
     "apache-sedona>=1.7",
     "graphframes-py>=0.11,<0.12",
-    "pyspark[sql]>=3.5,<4",
+    "pyspark[sql]>=3.5,<4.2",
     "typing-extensions>=4.4",
 ]
 

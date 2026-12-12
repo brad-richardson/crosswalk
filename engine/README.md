@@ -374,11 +374,18 @@ published; the `crosswalk-py` wheel includes the package too. The `spark` extra 
 
 | | Requirement | Where |
 |---|---|---|
-| Python | 3.11 or newer; CI runs the Spark tests on 3.11, with numpy 2 and pandas 3 (`uv.lock`) | `pyproject.toml` |
-| Spark | 3.5 (`pyspark>=3.5,<4` here, `<3.6` in crosswalk) | `spark` extra |
+| Python | 3.11 or newer; CI runs the Spark tests on 3.11 (with numpy 2 and pandas 3 from `uv.lock`, and with numpy 1.26 and pandas 2.3) and on 3.13 | `pyproject.toml` |
+| Spark | 3.5 and 4.1 (`pyspark>=3.5,<4.2` here, `<3.6` in crosswalk) | `spark` extra |
 | XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
-| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1; the grouping fallback is tested by forcing it on 1.9's jars | `spark` extra |
+| Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 (Spark 3.5) and 1.9.1 (Spark 4.1); the grouping fallback is tested by forcing it on 1.9's jars | `spark` extra |
 | GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar); without them `pick_links_by_tile` falls back to its own loop | `spark` extra |
+
+**Spark versions.** CI's `engine-compat` job runs the engine's tests on Spark 3.5 (Python 3.11,
+numpy 1.26, pandas 2.3, Sedona 1.9.1's `3.5_2.12` jars) and on Spark 4.1 (Python 3.13, numpy
+2.3, pandas 2.3, Sedona 1.9.1's `4.1_2.13` jars), with the same tests and the same links on the
+examples. Spark 4.2 and 4.3 aren't tested yet: Sedona hasn't released jars for them (1.9.1 has
+none, and its Python package caps pyspark below 4.2). The engine names no Maven coordinates;
+pick the Sedona jars for your Spark and Scala versions (`tests/engine/helpers.py` shows both).
 
 **Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
@@ -389,7 +396,7 @@ same groups, ids and numbers:
 
 | Sedona jars | Grouping | Runs on |
 |---|---|---|
-| 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12`) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
+| 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12` for Spark 3.5, `graphframes-spark4_2.13` for 4.1) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
 | 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |
 
 Sedona 1.7 and 1.8's jars bundle an older GraphFrames without the `two_phase` algorithm (1.8.1's
