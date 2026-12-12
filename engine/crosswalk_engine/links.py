@@ -414,6 +414,9 @@ def pick_links_in_metres(
         The chosen rows, with ``group`` and ``component`` columns; with ``keep_dropped``,
         every row, with ``drop_reason`` too.
 
+    A pair whose ``id`` or ``base_id`` is missing (None or NaN) is never chosen
+    (``unusable``), even if a network holds a missing id.
+
     Raises:
         ValueError: If a column is missing or already taken by the output, or a pair that
             could be chosen has an id that isn't in its network.
@@ -429,6 +432,9 @@ def pick_links_in_metres(
     with np.errstate(invalid="ignore"):
         reasons[probability < min_probability] = "below_floor"
     reasons[np.isnan(probability)] = "no_probability"
+    no_id = (pairs["id"].isna() | pairs["base_id"].isna()).to_numpy()
+    reasons[no_id] = "unusable"
+    probability = np.where(no_id, np.nan, probability)  # never a candidate
     if not allow_physical_conflict:
         # Rule 0: stacked ways are never links, and never a pair's best row either.
         stacked = _physical_conflicts(pairs) & ~np.isnan(probability)
