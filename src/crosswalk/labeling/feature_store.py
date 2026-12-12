@@ -296,9 +296,9 @@ class FeatureStore:
                 unrelated archival/orphan directories are ignored.
             exclude_datasets: Dataset partitions to ignore.
             purpose: Why the features are read; the default, ``"development"``, leaves
-                out the feature-study holdout and the reserved datasets (see
+                out the current holdout and the reserved datasets (see
                 ``crosswalk.evaluation.holdout.label_exclusions``).
-            include_holdout: With ``"development"``, keep the feature-study holdout.
+            include_holdout: With ``"development"``, keep the current holdout.
 
         Returns:
             DataFrame with all features and 'dataset' column

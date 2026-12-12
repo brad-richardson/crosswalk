@@ -30,7 +30,7 @@ A published bridge table is **ID-only** (it carries no geometry). Columns, from
 | `match_method` | string | Always `xgboost` (the schema allows others; rule matching was removed) |
 | `match_decision` | string | `match` or `review`; `no_match` pairs are never written |
 | `matched_at` | timestamp | When the bridge was built |
-| `pipeline_version` | string | Always `0.1.0` today: no caller sets it. For provenance, use the release's `manifest.json` ([PUBLISHING.md](../PUBLISHING.md)) |
+| `pipeline_version` | string | crosswalk's version and the first 12 hex digits of the model file's SHA-256, e.g. `0.2.0+model.97050299034d`. Bridges built before this was filled in say `0.1.0`. A published release's `manifest.json` has the full provenance ([PUBLISHING.md](../PUBLISHING.md)) |
 | `gers_start_frac`, `gers_end_frac` | float64 | Where the match starts/ends **along the GERS segment** (0–1) |
 | `local_start_frac`, `local_end_frac` | float64 | Where the match starts/ends **along the local segment** (0–1) |
 
@@ -39,6 +39,15 @@ its group's average confidence is under 0.5, or when the grouping step flagged t
 pair for review (a parallel stub beside a sibling, say), whatever its own
 confidence. The reason is in the stitch run's `*_groups.json` sidecar, not in the
 bridge.
+
+When you run `crosswalk stitch` yourself, it writes an unmatched report next to
+the bridge, named after it: `-o bridge.parquet` gives
+`bridge_unmatched.parquet`. It has one row per road of yours without a
+confident match: your `id`, `names` and `class` columns, the geometry (in the
+run's local UTM CRS) and `unmatched_reason` (`no_match_found` or
+`low_confidence_review`). Join it to your data on `id`. The input columns
+`stitch` expects are in the README's
+[Your input file](../../README.md#your-input-file).
 
 ## The join, in one query
 

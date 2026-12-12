@@ -48,7 +48,7 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         include_holdout: bool = typer.Option(
             False,
             "--include-holdout",
-            help="Allow a feature-study holdout dataset (crosswalk.evaluation.holdout). "
+            help="Allow a current-holdout dataset (crosswalk.evaluation.holdout). "
             "Reports aggregate counts only: no pair ids. Reserved datasets are always refused.",
         ),
     ):
@@ -59,7 +59,7 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         appear in the candidate set. Any true match lost at blocking never
         reaches the ML scorer and is invisible to downstream metrics.
 
-        The feature-study holdout and the reserved datasets are refused; with
+        The current holdout and the reserved datasets are refused; with
         --include-holdout a holdout dataset reports aggregate counts only.
 
         Example:
@@ -71,10 +71,13 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         import geopandas as gpd
         from rich.table import Table
 
-        from ..evaluation.holdout import HOLDOUT_DATASETS, holdout_warning, refuse_excluded
+        from ..evaluation.holdout import HOLDOUT_DATASETS, refuse_excluded
         from ..labeling.label_store import LabelStore
         from ..quality.blocking_recall import compute_blocking_recall
+        from .utils import holdout_warning_or_exit
 
+        if include_holdout:
+            holdout_warning_or_exit()  # exits when there is no current holdout
         try:
             refuse_excluded([dataset], include_holdout=include_holdout)
         except ValueError as exc:
@@ -83,7 +86,7 @@ def register_blocking_recall_commands(app: typer.Typer) -> None:
         # A holdout dataset (only with --include-holdout) prints no pair ids.
         aggregate_only = dataset in HOLDOUT_DATASETS
         if aggregate_only:
-            console.print(f"[bold red]WARNING: {holdout_warning()}[/bold red]")
+            console.print(f"[bold red]WARNING: {holdout_warning_or_exit()}[/bold red]")
 
         for path in (reference_file, target_file):
             if not path.exists():

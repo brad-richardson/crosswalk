@@ -15,7 +15,8 @@ the time of a review decided before the ledger is applied), then run
 `LabelStore.update_label`, so only `label`, `labeler`, `labeled_at` and `session_id` change;
 ids, the aligned stretch and the stored geometry and features don't. It refuses a pair that
 doesn't resolve to exactly one row, a stored verdict that isn't the ledger's old one, and the
-holdout and reserved datasets and holdout cities. Record confirmed labels, which change
+current holdout (none since 2026-12-11), the reserved datasets and their cities. The v1.0
+holdout's datasets are development data, so their labels can be corrected. Record confirmed labels, which change
 nothing, in a separate `*_confirmed.csv` beside the ledger. Proposed corrections that wait for
 an audit, and change nothing yet, are listed under `labels/corrections/pending/`. Features don't depend on the verdict, so no backfill is needed;
 the shipped models are refit (needs Brad).

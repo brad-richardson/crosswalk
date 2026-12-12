@@ -34,7 +34,7 @@ async def review_page(
         filter: Filter by label type (all, match, no_match, unsure)
         page: Zero-based page number
     """
-    # The feature-study holdout and the reserved datasets are never offered or shown.
+    # The current holdout and the reserved datasets are never offered or shown.
     datasets = reviewable_datasets()
     labels = []
     total = 0

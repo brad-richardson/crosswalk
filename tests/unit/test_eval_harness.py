@@ -344,8 +344,8 @@ def test_cli_rejects_unknown_scheme_and_conflicts(tmp_path):
     assert bad.exit_code == 1 and "Unknown scheme" in bad.output
     both = runner.invoke(app, ["eval", "--scheme", "loro", "-d", "x", "--labels", str(tmp_path)])
     assert both.exit_code == 1 and "can't be combined" in both.output
-    seed = runner.invoke(app, ["eval", "--scheme", "loro", "--seed", "3"])
-    assert seed.exit_code == 1 and "--seeds" in seed.output
+    overall = runner.invoke(app, ["eval", "--scheme", "loro", "--overall"])
+    assert overall.exit_code == 1 and "doesn't use" in overall.output
     orphan = runner.invoke(app, ["eval", "--seeds", "3", "--labels", str(tmp_path)])
     assert orphan.exit_code == 1 and "need --scheme" in orphan.output
     folds = runner.invoke(app, ["eval", "--scheme", "loro", "-k", "3"])
@@ -365,11 +365,13 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(report, "FEATURE_SETS", {"full": ["signal", "noise"]})
     # Keep it fast: small boosters, few bootstrap draws.
     real_oof, real_summarize = report.run_oof, report.summarize
-    monkeypatch.setattr(
-        report,
-        "run_oof",
-        lambda *a, **kw: real_oof(*a, **{**kw, "params": {"n_estimators": 10, "max_depth": 2}}),
-    )
+    seeds_run = []
+
+    def small_oof(*a, **kw):
+        seeds_run.append(kw["seeds"])
+        return real_oof(*a, **{**kw, "params": {"n_estimators": 10, "max_depth": 2}})
+
+    monkeypatch.setattr(report, "run_oof", small_oof)
     monkeypatch.setattr(
         report, "summarize", lambda *a, **kw: real_summarize(*a, **{**kw, "n_boot": 20})
     )
@@ -386,6 +388,7 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
 
     summary = json.loads((runs[0] / "summary.json").read_text())
     assert summary["manifest_version"] == 1 and summary["k"] == 5 and summary["n_seeds"] == 1
+    assert summary["first_seed"] == 0 and seeds_run[-1] == (0,)
     assert summary["manifest_coverage"]["pairs_in_manifest"] == 1.0
     assert len(summary["labels_sha256"]) == 64
     assert summary["xgb_params_name"] == "DEFAULT_XGB_PARAMS"
@@ -394,6 +397,12 @@ def test_cli_scheme_end_to_end(tmp_path, monkeypatch):
     ten = CliRunner().invoke(app, ["eval", "--scheme", "seg", "-k", "3", "--skip-save"])
     assert ten.exit_code == 0, ten.output
     assert "3 folds" in ten.output and "No frozen manifest" in ten.output
+    # --seed sets the harness's first seed (0 when not given).
+    seeded = CliRunner().invoke(
+        app, ["eval", "--scheme", "seg", "--seed", "42", "--seeds", "2", "--skip-save"]
+    )
+    assert seeded.exit_code == 0, seeded.output
+    assert seeds_run[-1] == (42, 43) and "2 seed(s) from 42" in seeded.output
 
 
 # --- real labels -----------------------------------------------------------

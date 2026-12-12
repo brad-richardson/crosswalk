@@ -213,6 +213,7 @@ Milestones: M1 plan; M2a snapshots and the S0 reproduction check; M2 migration, 
 - After migration, 5,003 human match/no-match labels are retained over 33 datasets. The 454 parked human labels (of 459 parked pairs) are reported separately (Brad: they stay parked for now).
 - **Development:** 20 regions (24 datasets), 4,050 labels. A region is a city or a natural area; datasets that share one (Boston, Singapore, Fort Collins) are held out together.
 - **Holdout:** 7 regions (9 datasets), 953 labels: Berlin, Tokyo, Bogotá, Seattle, Geneva, Frisco and Nairobi.
+  - **Spent 2026-12-11.** It was read once for the v1.0 decision ([`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md)), not for this study's stage 4, and its datasets then rejoined development. `V1_READ_REGIONS` in `crosswalk.evaluation.holdout` keeps the list; `HOLDOUT_REGIONS` is empty until the next holdout, the reserved Sapporo, is promoted.
   - Frozen on 2026-12-06, before stage 1. The frozen rows are the key list [`holdout_keys.csv`](../research/feature_study_2026-12/holdout_keys.csv): all 1,011 human match/no-match labels in these datasets. `holdout.json` records its hash and the S1 manifest hash. The per-file hashes there are informational only, because backfill rewrites `labels/data`.
   - Of those, 954 were retained by the migration at the freeze; the audit's 25%-of-length carry rule parked one more, so 953 are read.
   - Holdout labels are never used for selection, tuning, calibration or screening. Stage 0 may read holdout features, never holdout labels.

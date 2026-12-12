@@ -3,8 +3,9 @@
 # scores). Do not use its labels for selection, tuning, calibration or screening.
 # It is listed in crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS, which every
 # eval, train (including --ship), tuning and analysis path leaves out, with or without
-# --include-holdout. Promote it into HOLDOUT_REGIONS (and docs/FEATURE_STUDY.md) when
-# its labels land.
+# --include-holdout. It is the next test set, after the v1.0 holdout was read and
+# rejoined development (2026-12-11). It needs more blind labels first; then promote it
+# into HOLDOUT_REGIONS (and docs/FEATURE_STUDY.md) for its read.
 name: jp_sapporo_roads
 display_name: Sapporo City Certified Road Network
 type: road

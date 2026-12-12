@@ -64,7 +64,7 @@ def _discover_specs(
     data_root = Path(data_root)
     stitching_root = Path(stitching_root)
 
-    # Resolver training is development: the feature-study holdout and the reserved
+    # Resolver training is development: the current holdout and the reserved
     # datasets are left out (crosswalk.evaluation.holdout).
     from crosswalk.evaluation.holdout import label_partitions
 
