@@ -141,6 +141,19 @@ jobs:
           echo "WORK=$RUNNER_TEMP/bridge" >> "$GITHUB_ENV"
           # GNU time reports each stage's peak RSS.
           if [ ! -x /usr/bin/time ]; then sudo apt-get update -qq && sudo apt-get install -y -qq time; fi
+      - name: Add swap
+        # The runner has 16 GB of RAM and is shut down, without an error from the job, when
+        # it runs out. The largest datasets (London roads) need more than that while scoring,
+        # so give them 16 GB of swap: slower, but the job finishes. Skipped without the disk.
+        run: |
+          free -m; swapon --show || true
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -gt 40 ]; then
+            sudo fallocate -l 16G /bridges.swap && sudo chmod 600 /bridges.swap
+            sudo mkswap -q /bridges.swap && sudo swapon /bridges.swap
+          else
+            echo "::warning::Not enough free disk for swap; large datasets may run out of memory"
+          fi
+          free -m
       - name: Refuse held or reserved datasets
         run: uv run --no-sync python scripts/ci_bridges.py check "$DATASET"
 
