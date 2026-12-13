@@ -33,7 +33,7 @@ The plan is to tag unclear links with a reason, such as "next block" or "short p
 Both lines are on the same street, but they are neighbouring blocks. They overlap only because the two networks draw the junction a few metres apart.
 
 - **Why it's hard:** name, class and direction all agree, and the lines do touch. It looks like a match until you ask whether the two *pieces* cover the same stretch.
-- **Now:** labels say no match when each line has another line in the other network that carries it on past the overlap; under 10 m and under half of both lines only raises the question (MI-3, rewritten 2026-12-10 after the wide audit). Interval still drops these by the numbers; grouping only under 5 m.
+- **Now:** labels say no match when each line has another line in the other network that carries it on past the overlap; under 10 m and under half of both lines only raises the question (MI-3, rewritten 2026-12-10 after the wide audit). The exception is a one-way carriageway leg at the end of a single line that runs between the two carriageways, where the leg has no city line of its own: a match (MI-3(d), 2026-12-13; case 7). Interval still drops these by the numbers; grouping only under 5 m.
 - **Example:** Gascoigne Road, Sydney, 7 m.
 
 ### 2. A larger shift
@@ -77,6 +77,7 @@ The city draws two carriageways that merge into one short line at each junction.
 - **Why it's hard:** one centreline may match both carriageways (MI-2), but these pieces are only a few metres long and lie between them.
 - **Now:** interval drops links under 10 m when a longer city line covers the same stretch. Brad also questioned these links, so dropping them fits.
 - **Labels (2026-12-10):** MI-2 now says that where one network draws a single line and the other two carriageways, the single line matches both, including the short pieces inside a junction. Whether to link such a piece is still the link step's call.
+- **Labels (2026-12-13, Brad):** a one-way carriageway leg that overlaps only the end of the single line at a junction is a match too (MI-3(d)), whatever the shares, instead of a shift overlap: it is the leg's best available match. It holds only where the single line runs between the two carriageways and the leg's own stretch has no city line of its own between them. Where it has one, that line is the leg's match, and an end overlap with the next block's line stays a shift overlap; so does a single line against a single line. Existing labels haven't been changed. Link picking's rule 2 still drops these links.
 - **Examples:** To Kwa Wan Road and Oi Shun Road, Hong Kong.
 
 ### 8. A roundabout
@@ -107,6 +108,14 @@ A flyover runs above a street, so on a flat map the two lines lie side by side o
 - **Now:** different roads, so no match (MI-1). When reviewing, check the level, the bridge flag and whether both networks have both roads.
 - **Example:** Chatham Road North and the East Kowloon Corridor above it, Hong Kong. Overture has the corridor as a bridge on level 2. The city has both roads too, but puts them on the same level.
 
+### 12. A single centreline the whole way (not in the picture)
+The city draws one centreline down the middle of a divided road, through its junctions, and Overture draws the two carriageways. This is the main case for city networks that draw their arterials as single lines, and the one Christchurch's held-out data tests; case 7 is the variant where the city's carriageways merge into a short piece at each junction.
+
+- **Why it's hard:** along the middle, MI-2 says the centreline matches both carriageways. At each junction the centreline is split, and a carriageway leg can overlap the end of the next centreline piece by a few metres.
+- **Labels (2026-12-13, Brad):** a leg that overlaps only the end of a centreline piece matches it when the leg has no centreline piece of its own between the carriageways (MI-3(d)); a leg that does have one is a next-block shift, no match (MI-3(a)). A leg straddling the node between two pieces is decided by its larger share (MI-3(c)).
+- **Now:** link picking links a single line to both carriageways (rule 4's exception), but rule 2 drops the short junction-end links.
+- **Examples:** none labelled yet.
+
 ### Short overlaps between footpaths
 Brad kept two overlaps under 5 m as matches, both between footpaths. One reason was that "there's nothing else here it would possibly match to". Making that a general rule for roads didn't work: it mostly kept roundabout spokes and pieces between carriageways. Instead, pairs of foot or cycle ways have a lower coverage limit. See [the study](../research/sliver_span_2026-12/README.md).
 
@@ -123,6 +132,7 @@ Brad kept two overlaps under 5 m as matches, both between footpaths. One reason 
 | 2026-12-10 | 85 pairs a wide, rule-driven LLM audit put in a batch, approved by rule: 81 shift overlaps at a junction, split point or road end (MI-3), 4 crosswalk–sidewalk corners (MI-1) | All match | All no match |
 | 2026-12-10 | What answers the shift question (cases 1 and 4) | Under 10 m and under half of both lines | The counterpart and larger-share tests (MI-3); the numbers only raise the question |
 | 2026-12-10 | 112 more pairs from the wide audit, decided by Brad one by one or by the counterpart test | 109 match, 3 no match | 87 match → no match, 9 match → unsure, 1 no match → match, 13 confirmed, 2 already no match from the batch |
+| 2026-12-13 | A one-way carriageway leg that overlaps only the end of a single city line between the two carriageways, at a junction (case 7; MI-2 against MI-3(a)) | No match (shift overlap, MI-3(a)) | Match, whatever the shares, unless the leg's own stretch has a city line between the carriageways (then a next-block shift, no match) (MI-3(d)); labels not yet changed |
 
 Most changes went from match to no match. The original labels followed a rule that any shared stretch is a match, however short. The 2026-12-10 audit's changes are in `labels/corrections/2026-12-10_audit.csv` (confirmations in `2026-12-10_audit_confirmed.csv`), applied and retrained on the same day. Of the 2026-12-07 review's 59 no matches, 52 were applied on 2026-12-10 through `labels/corrections/2026-12-07_short_overlap.csv`; the other 7 were already corrected by the audit (`2026-12-07_short_overlap_confirmed.csv`). Of the 140 labels the same-junction rule picked on 2026-12-08 and 2026-12-09 (draft #507, not merged), 60 were decided in the wide audit's batch (`labels/corrections/2026-12-10_wide_batch.csv`); 36 more were decided with the wide audit's other pairs (`labels/corrections/2026-12-10_wide_individual.csv`, confirmations in `2026-12-10_wide_individual_confirmed.csv`); the other 44 keep their labels until a later audit, listed in `labels/corrections/pending/short_overlap_rule_2026-12-08.csv`.
 
