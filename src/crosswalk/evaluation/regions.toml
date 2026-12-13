@@ -127,6 +127,12 @@ city = "nl_amsterdam"
 country = "nl"
 region = "europe"
 
+# Reserved held-out region for link-level tests (2026-12-13): never in a development frame.
+[datasets.nz_christchurch_streets]
+city = "nz_christchurch"
+country = "nz"
+region = "oceania"
+
 [datasets.sg_singapore_footpaths]
 city = "sg_singapore"
 country = "sg"

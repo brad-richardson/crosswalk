@@ -14,9 +14,11 @@ every kind of holdout:
   rejoined development.
 - ``RESERVED_HOLDOUT_DATASETS`` are datasets set aside for a later holdout: every reader
   leaves them out, ``--include-holdout`` never brings them back, and ``train --ship`` /
-  ``export-spark-model --ship`` never train on them. **It is empty since 2026-12-12**, when
-  Sapporo (``jp_sapporo_roads``, reserved 2026-12-10) joined development and got test tiles
-  like any other dataset.
+  ``export-spark-model --ship`` never train on them, and no candidate picker offers their
+  pairs (:func:`candidate_lines_in_test_tiles`). Sapporo (``jp_sapporo_roads``, reserved
+  2026-12-10) joined development on 2026-12-12 and got test tiles like any other dataset.
+  **Since 2026-12-13 it holds Christchurch** (``nz_christchurch_streets``, Brad): the
+  held-out region for link-level tests, to be labelled blind, whole road by whole road.
 
 **The audit rule** (Brad, 2026-12-12): a label tool that picks pairs by model score or model
 disagreement never offers a test-tile pair: out-of-fold disagreement audits, rule-driven
@@ -93,9 +95,11 @@ HOLDOUT_DATASETS: frozenset[str] = frozenset(
 )
 
 #: Datasets reserved for a later holdout. Always excluded from development, evaluation and
-#: shipping until promoted into :data:`HOLDOUT_REGIONS`. Empty since 2026-12-12, when Sapporo
-#: joined development; kept for the next dataset set aside whole.
-RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset()
+#: shipping until promoted into :data:`HOLDOUT_REGIONS`. Sapporo left it for development on
+#: 2026-12-12. Christchurch (Brad, 2026-12-13) is the held-out region for link-level tests:
+#: an unseen country whose council draws divided arterials as one centreline where Overture
+#: splits them. ``tests/unit/test_christchurch_reserved.py`` checks it stays out.
+RESERVED_HOLDOUT_DATASETS: frozenset[str] = frozenset({"nz_christchurch_streets"})
 #: What was reserved when the v1.0 holdout was read (2026-12-11): that read left it out.
 V1_READ_RESERVED: frozenset[str] = frozenset({"jp_sapporo_roads"})
 
@@ -228,12 +232,16 @@ def candidate_lines_in_test_tiles(
     (a GeoSeries, or shapely geometries in ``crs``, lon/lat when ``None``). A candidate is out
     when its line lies in a test tile, when it has no geometry (fails closed), or, with
     ``target_ids``, when its line is labelled and its stored point is in a test tile (a source
-    refresh may have moved the line since). All ``False`` while no split is current.
+    refresh may have moved the line since). Every candidate of a reserved or held-out dataset
+    is out, split or no split: its pairs are labelled blind, never picked by a model.
+    Otherwise all ``False`` while no split is current.
     """
     import numpy as np
 
     from .tile_split import is_test_tile, line_tiles, pair_tiles
 
+    if dataset in excluded_datasets():
+        return np.ones(len(geometries), dtype=bool)
     if CURRENT_TEST_SPLIT is None:
         return np.zeros(len(geometries), dtype=bool)
     import geopandas as gpd

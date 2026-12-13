@@ -360,8 +360,21 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
   2026-12-12, and a test checks it.
 - **Sapporo joined development** (Brad, 2026-12-12). `jp_sapporo_roads`, reserved on
   2026-12-10 as the next holdout, is development data like any other dataset, with test
-  tiles of its own. `RESERVED_HOLDOUT_DATASETS` is empty; the mechanism stays for a dataset
-  set aside whole later (left out of every path, ship included, with no opt-in). The v1.0
+  tiles of its own. The reserved mechanism stays for a dataset set aside whole (left out of
+  every path, ship included, with no opt-in).
+- **Christchurch is reserved** (Brad, 2026-12-13). `nz_christchurch_streets` is the held-out
+  region for link-level tests: about 100 roads to be labelled blind, every link of each, to
+  compare `pick_links` with the grouping optimizer. `RESERVED_HOLDOUT_DATASETS` lists it, so
+  the loaders, `eval` (LORO and the CI accuracy floor included), `train` and `--ship`,
+  tuning, the LOO tools and the agent tools leave it out, and its city is refused for any
+  other dataset. No candidate picker offers its pairs: `candidate_lines_in_test_tiles`
+  returns every candidate of a reserved or held-out dataset, so the labelling queue,
+  model-scored `/labeling` batches and the agent sampler come back empty for it. Its labels
+  will need a blind labelling path of their own. `tests/unit/test_christchurch_reserved.py`
+  fails if it reaches an eval, training or ship frame, a model-picked candidate list, or an
+  automatic OSM row. `v1_read_holdout()` still restores the v1.0 read exactly (Sapporo
+  reserved only); Christchurch had no labels then. Snapshot and Overture coverage:
+  `research/christchurch_heldout_2026-12/`. The v1.0
   read left Sapporo out: `V1_READ_RESERVED` keeps that record, and `v1_read_holdout()`
   restores it with the v1.0 holdout and no test tiles. Artifacts from before 2026-12-12
   record no reserved datasets; `eval --model` rebuilds their split without Sapporo.
