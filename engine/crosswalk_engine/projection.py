@@ -169,13 +169,21 @@ def _utm_zones(longitude: np.ndarray, latitude: np.ndarray) -> np.ndarray:
     return np.where(latitude < 0, -zones, zones)
 
 
-def _check_lines(lines: np.ndarray) -> np.ndarray:
-    """Return the lines, with None for those that have NaN or infinite coordinates."""
-    coords, line_of_point = shapely.get_coordinates(lines, return_index=True)
+def check_degrees(geometries: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Refuse a finite point that isn't a longitude and latitude in degrees, in any
+    geometry, one with a NaN or infinite coordinate elsewhere included. Returns each point's
+    finiteness and geometry, as ``shapely.get_coordinates`` numbers them."""
+    coords, geometry_of_point = shapely.get_coordinates(geometries, return_index=True)
     finite = np.isfinite(coords).all(axis=1)
     # Rounding can push a point at the antimeridian or a pole just past the limit.
     if (np.abs(coords[finite]) > (180 + 1e-6, 90 + 1e-6)).any():
         raise ValueError("coordinates must be longitude and latitude in degrees")
+    return finite, geometry_of_point
+
+
+def _check_lines(lines: np.ndarray) -> np.ndarray:
+    """Return the lines, with None for those that have NaN or infinite coordinates."""
+    finite, line_of_point = check_degrees(lines)
     lines = lines.copy()
     lines[line_of_point[~finite]] = None
     return lines

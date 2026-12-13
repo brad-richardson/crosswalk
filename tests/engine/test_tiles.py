@@ -37,6 +37,7 @@ from .helpers import (
     opposite_meridian_pairs,
     segment_in_two_zones_pairs,
     with_a_broken_line,
+    without_ids_cases,
     wkb_series,
 )
 
@@ -521,21 +522,18 @@ def test_a_line_with_a_nan_coordinate_is_never_a_link(column, line_id):
         pd.testing.assert_frame_equal(tiles, whole)
 
 
-def test_a_line_without_an_id_makes_no_junction():
-    """From the review of f28bc926: with BT's segment id missing, one call still found T's
-    line among the segments, and with it the junction that drops AS (rule 2); the tiles
-    left it out. No call finds junctions on a line without an id now, from the pairs or
-    from a network table."""
-    pairs = junction_beyond_the_pairs_pairs()
-    pairs.loc[3, "base_id"] = None
-    whole = pick_links(pairs, 0.5, keep_dropped=True)
-    assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", "unusable"]
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole)
-    segments = pd.DataFrame({"id": [None, "S"], "geometry": pairs["base_geometry"].iloc[[3, 0]]})
-    whole = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
-    assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", "unusable"]
-    tiles = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
-    pd.testing.assert_frame_equal(tiles, whole)
+@pytest.mark.parametrize("case", range(5))
+def test_a_line_without_an_id_still_makes_junctions(case):
+    """From the review of a2948617: a2948617 left lines without an id out of the junction
+    search, so with D's id missing nothing dropped AS, where main drops it (rule 2). A line
+    without an id now takes part in every call and tile, placed by its geometry; it is never
+    a link."""
+    pairs, tables, reasons = without_ids_cases()[case]
+    whole = pick_links(pairs, 0.5, keep_dropped=True, **tables)
+    assert whole["drop_reason"].tolist() == reasons
+    for sizes in ({}, {"tile_m": 100.0, "halo_m": 103.0}):
+        tiles = pick_links_by_tile(pairs, 0.5, keep_dropped=True, **tables, **sizes)
+        pd.testing.assert_frame_equal(tiles, whole)
 
 
 def test_a_line_opposite_a_zones_meridian_is_left_out_of_it():
@@ -546,6 +544,38 @@ def test_a_line_opposite_a_zones_meridian_is_left_out_of_it():
     whole = pick_links(pairs, 0.5, keep_dropped=True)
     assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", None]
     pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole)
+
+
+def faulty_inputs():
+    """From the review of a2948617: inputs one call and the tiles refused with different
+    errors. Road A and segment S have two classes each: one call names A, as it checks the
+    roads first; the tiles named S. A segments table line with a NaN point and one past 180
+    degrees: one call refused it; the tiles, finding no box for it, left it out."""
+    clash = junction_beyond_the_pairs_pairs()
+    clash["class"] = ["primary", "primary", "residential", "primary"]
+    clash["base_class"] = ["primary", "primary", "footway", "primary"]
+    clash = pd.concat(
+        [clash, clash.iloc[[0]].assign(**{"class": "service", "probability": 0.2})],
+        ignore_index=True,
+    )
+    pairs = junction_beyond_the_pairs_pairs()
+    bad = LineString([(179.9, 10), (np.nan, np.nan), (180.0002, 10)])
+    segments = pd.DataFrame(
+        {"id": ["S", "T", "X"], "geometry": [*pairs["base_geometry"].iloc[[0, 3]], bad.wkb]}
+    )
+    return [
+        (clash, {}, "id 'A' has the classes primary, service"),
+        (pairs, {"segments": segments}, "coordinates must be longitude and latitude"),
+    ]
+
+
+@pytest.mark.parametrize("case", range(2))
+def test_a_fault_raises_the_same_error_by_tile(case):
+    pairs, tables, error = faulty_inputs()[case]
+    with pytest.raises(ValueError, match=error):
+        pick_links(pairs, 0.5, **tables)
+    with pytest.raises(ValueError, match=error):
+        pick_links_by_tile(pairs, 0.5, **tables)
 
 
 def test_the_halo_must_reach_rule_2():

@@ -219,9 +219,12 @@ Things to know:
 - **A broken line is never linked.** A road or segment with a NaN or infinite coordinate
   can't be measured. Its pairs read `no_probability` if they have no probability, as
   `score_pairs` gives them, and `unusable` if they have one. They don't stop the call.
-- **A line without an id makes no junction.** A road or segment whose id is missing (None
-  or NaN), in the pairs or in a network table, is left out of the networks, in one call
-  and in every tile alike. Its own pairs are `unusable`.
+- **A line without an id still makes junctions.** A road or segment whose id is missing
+  (None or NaN), in the pairs or in a network table, names no pair: its own pairs are
+  `unusable`, never links. Its ends still count in rule 2's junctions, like any other
+  line's, once for each shape (copies of one line without an id count once). The tiles
+  place it by its geometry, as a network table's row: one call and every tile see it
+  alike, in pandas and Spark.
 - **One class per id.** A road or segment whose class is given in some rows and missing in
   others takes the given one, whatever the rows' order, a row without a line included; two
   different classes for one id (after trimming and lower-casing) are a `ValueError`, like
@@ -331,9 +334,14 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   time, not memory.
 - **Integer ids stay exact.** Every time Spark hands rows to pandas and back (scoring, the
   tiles' boxes, the classes, screening and deciding; `spark.py` lists them), each 64-bit
-  integer goes as text, at the top of a column or inside an array, map or struct, so ids
-  past 2^53 (9007199254740993, say) come back as they went in. Arrow gives pandas a
-  64-bit integer column with a missing value as floats, which round such ids.
+  integer goes as text, at the top of a column or inside an array, a map's values or a
+  struct, so ids past 2^53 (9007199254740993, say) come back as they went in. Arrow gives
+  pandas a 64-bit integer column with a missing value as floats, which round such ids.
+  Map keys cross as they are: Spark can't cast them back from text, and a key is never
+  missing. A column keeps its metadata. It may come back more nullable: a 64-bit field,
+  and every field, element and map value inside a column that holds one, is nullable in
+  the output, whatever the input said (Spark 3.5 won't cast text into a non-nullable
+  nested integer). The values are the same.
 - **Groups lie within a component**, so they come out as in one call, a group that crosses
   a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
@@ -366,7 +374,19 @@ but which row is kept follows the input order, in a tile as in one call. On six 
 candidate pairs, 415,264 links) every row's reason and group was the same as one call's,
 with tiles of 5 km and of 1 km; the reviews' cases are made up, and rare. The tests check equality on the examples
 (with tiles of 200 m), on a grid of streets across tile edges, on a long road whose far end
-is in the next tile and on each of the reviews' cases, row for row. Each tile is one task, held in one Python worker: at 500
+is in the next tile and on each of the reviews' cases, row for row. A seeded test
+(`tests/engine/test_differential.py`, 120 seeds in CI, three of them also through Spark)
+builds random areas and asks one call and `tiles.pick_links_by_tile` for the same rows or
+the same error: street clusters and rule 2's junction cases (the junction that decides
+lies just outside the pairs' boxes, or on a segment whose only pair is in another tile),
+across zones, the antimeridian and the poles, with network and junction tables, huge and
+missing ids, lines without ids, NaN coordinates, partial and clashing classes, rail and
+physical conflicts. It checks only the areas it makes. To show it has some power, it
+plants faults in the tiles (a 20 m halo, no halo, no class resolution, no inferred
+segments table, lines without ids left out) and checks that some of its seeds catch each
+one. The tiles run one call's input checks over the whole area first, so a faulty input
+raises one call's error. Spark checks classes on the driver and lines in its tasks: where
+an input has several faults, its error may name another one. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
 second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give

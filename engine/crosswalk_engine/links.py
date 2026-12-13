@@ -414,18 +414,19 @@ def decide_links(
     return _output(rows, order, components, groups, reasons if keep_dropped else None)
 
 
-def _in_degrees(
+def read_inputs(
     pairs: pd.DataFrame,
     roads: pd.DataFrame | None,
     segments: pd.DataFrame | None,
     road_junctions: pd.DataFrame | None,
     segment_junctions: pd.DataFrame | None,
     keep_dropped: bool,
-    min_probability: float,
-    in_metres,
-) -> pd.DataFrame:
-    """Read and project the lines, then ``in_metres(usable_pairs, roads, segments, frames)``;
-    with ``keep_dropped``, add the unusable rows back in input order."""
+):
+    """Check and read ``pick_links``' inputs: the pairs' own lines (roads, segments), each
+    network's (ids, lines, classes) as ``_first_lines`` gives them, with None for lines that
+    have NaN or infinite coordinates, and the junction tables' points. Every error about the
+    inputs comes from here, in one order, so the tiled pickers check with it too.
+    """
     _check_columns(pairs, PAIR_COLUMNS, "pairs")
     _check_output_columns(pairs, keep_dropped)
     for name, table in (("roads", roads), ("segments", segments)):
@@ -468,10 +469,29 @@ def _in_degrees(
         sides.append(_first_lines(ids, lines, classes))
     given = [(i, t) for i, t in enumerate((road_junctions, segment_junctions)) if t is not None]
     points = [(side, _check_lines(_read_points(t["geometry"]))) for side, t in given]
+    sides = [(ids, _check_lines(lines), classes) for ids, lines, classes in sides]
+    return own, sides, points
+
+
+def _in_degrees(
+    pairs: pd.DataFrame,
+    roads: pd.DataFrame | None,
+    segments: pd.DataFrame | None,
+    road_junctions: pd.DataFrame | None,
+    segment_junctions: pd.DataFrame | None,
+    keep_dropped: bool,
+    min_probability: float,
+    in_metres,
+) -> pd.DataFrame:
+    """Read and project the lines, then ``in_metres(usable_pairs, roads, segments, frames)``;
+    with ``keep_dropped``, add the unusable rows back in input order."""
+    own, sides, points = read_inputs(
+        pairs, roads, segments, road_junctions, segment_junctions, keep_dropped
+    )
     # Lengths on the ellipsoid, not in a projection: every call (tile) must agree on them.
     road_network, segment_network = (
         Network(ids, checked, classes, None, geodesic_lengths(checked))
-        for ids, checked, classes in ((i, _check_lines(lines), c) for i, lines, c in sides)
+        for ids, checked, classes in sides
     )
     usable = ~shapely.is_missing(own[0]) & ~shapely.is_missing(own[1])
     # A missing id (None or NaN) names no line. Drop it here: pandas 2's isin matches None
@@ -506,8 +526,9 @@ def _in_degrees(
 
 
 def _rows_of(ids: Sequence[Any], wanted: pd.Series) -> np.ndarray:
-    """Each wanted id's position in ``ids`` (unique), or -1."""
+    """Each wanted id's position in ``ids`` (unique but for None), or -1."""
     rows = pd.Series(np.arange(len(ids)), index=pd.Index(ids, dtype=object))
+    rows = rows[rows.index.notna()]
     found = rows.reindex(wanted.to_numpy(dtype=object))
     return found.fillna(-1).to_numpy(dtype=np.int64)
 
@@ -713,15 +734,23 @@ def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
-    """Each id's first readable line, and its class (``_class_of_each_id``). A line without
-    an id (None or NaN) is left out, so it makes no junction, in any call or tile."""
+    """Each id's first readable line, and its class (``_class_of_each_id``), then each
+    readable line without an id (None or NaN), once per shape, with the id None. A line
+    without an id names no pair, so it is never a link, but its ends make junctions like any
+    other line's, in every call and tile: the tiles place it by its geometry."""
     ids = pd.Series(ids.to_numpy(dtype=object))
-    readable = ~shapely.is_missing(lines) & ids.notna().to_numpy()
-    keep = readable & ~ids.where(readable).duplicated().to_numpy()
+    readable = ~shapely.is_missing(lines)
+    named = ids.notna().to_numpy()
+    keep = readable & named & ~ids.where(readable & named).duplicated().to_numpy()
+    anonymous = np.flatnonzero(readable & ~named)
+    if len(anonymous):
+        shapes = pd.Series(shapely.to_wkb(lines[anonymous]), dtype=object)
+        keep[anonymous[~shapes.duplicated().to_numpy()]] = True
     kept_classes = None
     if classes is not None:
         kept_classes = ids[keep].map(_class_of_each_id(ids, classes)).to_numpy(dtype=object)
-    return ids[keep].tolist(), lines[keep], kept_classes
+    kept_ids = [i if n else None for i, n in zip(ids[keep], named[keep], strict=True)]
+    return kept_ids, lines[keep], kept_classes
 
 
 def pick_links_in_metres(
@@ -1061,7 +1090,7 @@ class _Lines:
     def build(cls, network: Network) -> "_Lines":
         lines = np.empty(len(network.lines), dtype=object)
         lines[:] = list(network.lines)
-        row_of = dict(zip(network.ids, range(len(lines)), strict=True))
+        row_of = {i: row for row, i in enumerate(network.ids) if i is not None}
         projected = shapely.length(lines)
         length = projected if network.lengths is None else np.asarray(network.lengths, float)
         classes = _normal_classes(network.classes, len(lines))

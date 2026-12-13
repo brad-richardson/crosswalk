@@ -373,7 +373,17 @@ def pick_links_by_tile(
         .withColumn(_OWNER, F.coalesce(F.col(_OWNER), F.lit(NO_TILE)))
         .withColumn(_KIND, F.lit("pairs"))
     )
-    parts = [pairs]
+    # As tiles._plan: a pair whose road has no id is owned by no tile (NO_TILE above), but
+    # goes to every tile whose reach its road's line touches, where the line makes junctions.
+    anonymous = scored.where(F.col("id").isNull() & F.col("geometry").isNotNull())
+    lines = _boxes(anonymous.select("geometry").distinct(), tile_m)
+    placed = _reached(_with_cells(lines, tile_m), reach_cells, ["geometry"])
+    near = (
+        anonymous.join(placed, on="geometry")
+        .withColumn(_OWNER, F.lit(NO_TILE).cast("long"))
+        .withColumn(_KIND, F.lit("pairs"))
+    )
+    parts = [pairs.unionByName(near)]
     given = {
         "roads": roads,
         "segments": segments,
@@ -381,8 +391,9 @@ def pick_links_by_tile(
         "segment_junctions": segment_junctions,
     }
     if segments is None:
-        # As tiles.inferred_segments: every segment near a tile, not only its roads' ones.
-        inferred = scored.where(F.col("base_id").isNotNull() & F.col("base_geometry").isNotNull())
+        # As tiles.inferred_segments: every segment near a tile, not only its roads' ones,
+        # lines without an id included.
+        inferred = scored.where(F.col("base_geometry").isNotNull())
         if "base_subtype" in scored.columns:
             subtype = F.col("base_subtype")
             inferred = inferred.where(subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE)))
@@ -390,6 +401,9 @@ def pick_links_by_tile(
             F.col("base_id").alias("id"), F.col("base_geometry").alias("geometry")
         ).distinct()
     given = {name: table for name, table in given.items() if table is not None}
+    if roads is None and "class" in scored.columns:
+        # As one call: the roads' classes are checked first, then the segments'.
+        _with_classes(scored.select("id").distinct(), scored, "id", "class")
     for name, table in list(given.items()):
         named = None
         if name in ("roads", "segments"):
@@ -498,7 +512,10 @@ def _with_classes(
 # 9007199254740993 would come back as 9007199254740992, a different id, and within an array
 # or a struct even without a missing value at the top. So every column whose type holds a
 # LongType anywhere travels as text (StringType in its place), the function sees exact
-# Python ints, and Spark casts the text back. The crossings: scoring (score_nearby_pairs),
+# Python ints, and Spark casts the text back, keeping the column's metadata. Map keys are
+# the exception: Spark won't cast a map's keys from text back to integers, and a key is
+# never missing, so keys cross as they are. Only nullability changes: the 64-bit parts of a
+# column come back nullable (see _nullable). The crossings: scoring (score_nearby_pairs),
 # the tiles' boxes (_measure, _plan's near_tile and widen, _with_cells, _place_table), the
 # classes (_with_classes), screening (pick_links_by_tile's pick) and deciding (_decide).
 
@@ -516,13 +533,13 @@ def _has_long(kind: DataType) -> bool:
 
 
 def _as_text(kind: DataType) -> DataType:
-    """``kind`` with StringType in place of every LongType."""
+    """``kind`` with StringType in place of every LongType but those in map keys."""
     if isinstance(kind, LongType):
         return StringType()
     if isinstance(kind, ArrayType):
         return ArrayType(_as_text(kind.elementType), kind.containsNull)
     if isinstance(kind, MapType):
-        return MapType(_as_text(kind.keyType), _as_text(kind.valueType), kind.valueContainsNull)
+        return MapType(kind.keyType, _as_text(kind.valueType), kind.valueContainsNull)
     if isinstance(kind, StructType):
         return StructType(
             [StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata) for f in kind]
@@ -561,7 +578,8 @@ def _convert(value, kind: DataType, leaf):
     """``value``, as pandas holds a value of type ``kind``, with ``leaf`` applied to each
     64-bit integer in it. pyspark gives an array as a list or NumPy array, a map as a dict
     or (key, value) pairs and a struct as a dict or Row; the result has lists, the same
-    kind of map and dicts."""
+    kind of map and dicts. Map keys keep their type (see _as_text): their integers become
+    Python ints either way."""
     if not _has_long(kind):
         return value
     if isinstance(kind, LongType):
@@ -572,24 +590,24 @@ def _convert(value, kind: DataType, leaf):
         return [_convert(v, kind.elementType, leaf) for v in value]
     if isinstance(kind, MapType):
         items = [
-            (_convert(k, kind.keyType, leaf), _convert(v, kind.valueType, leaf))
+            (_convert(k, kind.keyType, _int_of), _convert(v, kind.valueType, leaf))
             for k, v in (value.items() if isinstance(value, dict) else value)
         ]
         return dict(items) if isinstance(value, dict) else items
     return {f.name: _convert(value[f.name], f.dataType, leaf) for f in kind.fields}
 
 
-def _exactly(frame: "pd.DataFrame", columns: dict[str, DataType], leaf) -> "pd.DataFrame":
+def _exactly(frame: "pd.DataFrame", columns: dict[str, StructField], leaf) -> "pd.DataFrame":
     """``frame`` with ``leaf`` applied to every 64-bit integer of ``columns``."""
     import pandas as pd
 
     found = {
         name: pd.Series(
-            [_convert(v, kind, leaf) for v in frame[name].to_numpy(dtype=object)],
+            [_convert(v, field.dataType, leaf) for v in frame[name].to_numpy(dtype=object)],
             index=frame.index,
             dtype=object,
         )
-        for name, kind in columns.items()
+        for name, field in columns.items()
         if name in frame.columns
     }
     return frame.assign(**found) if found else frame
@@ -598,8 +616,8 @@ def _exactly(frame: "pd.DataFrame", columns: dict[str, DataType], leaf) -> "pd.D
 def _exact_plan(given: StructType, schema: StructType, small: Sequence[str]):
     """The columns of ``given`` and ``schema`` (but ``small``) that travel as text, and the
     schema with them as text."""
-    inputs = {f.name: f.dataType for f in given if _has_long(f.dataType) and f.name not in small}
-    outputs = {f.name: f.dataType for f in schema if _has_long(f.dataType) and f.name not in small}
+    inputs = {f.name: f for f in given if _has_long(f.dataType) and f.name not in small}
+    outputs = {f.name: f for f in schema if _has_long(f.dataType) and f.name not in small}
     text_schema = StructType(
         [
             StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata)
@@ -611,17 +629,16 @@ def _exact_plan(given: StructType, schema: StructType, small: Sequence[str]):
     return inputs, outputs, text_schema
 
 
-def _cast(frame: "DataFrame", columns: dict[str, DataType], text: bool) -> "DataFrame":
+def _cast(frame: "DataFrame", columns: dict[str, StructField], text: bool) -> "DataFrame":
+    """``frame`` with ``columns`` cast to text, or back from it, keeping their metadata."""
     if not columns:
         return frame
-    return frame.select(
-        *(
-            F.col(c).cast(_as_text(columns[c]) if text else _nullable(columns[c])).alias(c)
-            if c in columns
-            else F.col(c)
-            for c in frame.columns
-        )
-    )
+
+    def cast(field: StructField):
+        kind = _as_text(field.dataType) if text else _nullable(field.dataType)
+        return F.col(field.name).cast(kind).alias(field.name, metadata=field.metadata)
+
+    return frame.select(*(cast(columns[c]) if c in columns else F.col(c) for c in frame.columns))
 
 
 def _map_in_pandas(
@@ -806,6 +823,23 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
     return tiles.join(roads.select("id", _OWNER), on="id"), reach_cells
 
 
+def _boxes(table: "DataFrame", tile_m: float) -> "DataFrame":
+    """``table`` with the box (``x0`` ... ``y1``) of each row's ``geometry`` (WKB)."""
+    from .links import _read_wkb
+
+    schema = StructType([*table.schema.fields, *_BOX_FIELDS])
+
+    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        import pandas as pd
+
+        for batch in batches:
+            bounds = _assign(_read_wkb(batch["geometry"], None), tile_m, 0.0)[3]
+            box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
+            yield _plain(pd.concat([batch, box], axis=1))
+
+    return _map_in_pandas(table, measure, schema)
+
+
 def _place_table(
     name: str,
     table: "DataFrame",
@@ -818,21 +852,8 @@ def _place_table(
     A row goes to every tile whose reach its geometry touches, and to every tile whose
     pairs name its id (``named``).
     """
-    from .links import _read_wkb
-
     table = _as_wkb(table).select(*_columns_of(name, table))
-    schema = StructType([*table.schema.fields, *_BOX_FIELDS])
-
-    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
-        import pandas as pd
-
-        for batch in batches:
-            bounds = _assign(_read_wkb(batch["geometry"], None), tile_m, 0.0)[3]
-            box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
-            yield _plain(pd.concat([batch, box], axis=1))
-
-    measured = _with_cells(_map_in_pandas(table, measure, schema), tile_m)
-    placed = _reached(measured, reach_cells, table.columns)
+    placed = _reached(_with_cells(_boxes(table, tile_m), tile_m), reach_cells, table.columns)
     if named is not None:
         placed = placed.unionByName(table.join(named, on="id")).dropDuplicates(
             [*table.columns, _TILE]

@@ -38,15 +38,12 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from .ids import check_one_line_per_id
 from .links import (
     DROPPED_COLUMN,
     MEASURED_COLUMNS,
     MILP_TIME_LIMIT_S,
     OUTPUT_COLUMNS,
     RULE_2_REACH_M,
-    _check_columns,
-    _check_ids_found,
     _check_output_columns,
     _classes_of,
     _components,
@@ -56,9 +53,17 @@ from .links import (
     _read_lines,
     _read_wkb,
     decide_links,
+    read_inputs,
     screen_links,
 )
-from .projection import _HALO_M_PER_DEGREE, _halo_box, _unwrap, chord_pad_m, is_finite
+from .projection import (
+    _HALO_M_PER_DEGREE,
+    _halo_box,
+    _unwrap,
+    check_degrees,
+    chord_pad_m,
+    is_finite,
+)
 
 DEFAULT_TILE_M = 5_000.0
 DEFAULT_HALO_M = 250.0
@@ -144,9 +149,8 @@ def _assign(
     n = len(geometries)
     usable = is_finite(geometries)
     bounds = shapely.bounds(geometries)
-    limit = (180 + 1e-6, 90 + 1e-6, 180 + 1e-6, 90 + 1e-6)
-    if check and (np.abs(bounds[usable]) > limit).any():
-        raise ValueError("coordinates must be longitude and latitude in degrees")
+    if check:
+        check_degrees(geometries)  # as one call checks: a line with a NaN too
     owner = np.full(n, NO_TILE, dtype=np.int64)
     geometries = geometries.copy()
     if unwrap:
@@ -351,17 +355,11 @@ def pick_links_by_tile(
     roads, those whose only pairs are with roads of other tiles included.
     """
     _check_halo(halo_m)
-    _check_columns(pairs, ("id", "base_id", "geometry", "base_geometry"), "pairs")
+    # One call's checks over the whole area, so the tiles raise what it raises.
+    read_inputs(pairs, roads, segments, road_junctions, segment_junctions, keep_dropped)
     # The tiles' calls always say why rows are dropped, so the column must be free.
     _check_output_columns(pairs, keep_dropped=True)
     work = pairs.reset_index(drop=True)
-    for prefix in ("", "base_"):
-        lines = _read_lines(work[f"{prefix}geometry"])
-        check_one_line_per_id(work[f"{prefix}id"], lines, "pairs")
-    for name, table, ids in (("roads", roads, work["id"]), ("segments", segments, work["base_id"])):
-        if table is not None:
-            _check_columns(table, ("id", "geometry"), name)
-            _check_ids_found(ids, table["id"], name)
     if not len(work):
         empty = _empty_output(work).drop(columns=list(MEASURED_COLUMNS))
         return regroup(empty, keep_dropped=keep_dropped)
@@ -422,13 +420,14 @@ def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
     A tile gets the pairs of every road near it, not of every segment, so a segment whose
     only pairs are with roads of other tiles would be missing from its call, and with it the
     junctions it makes (rule 2). The tiled pickers give this table to the tiles instead.
-    It has one row for each id and line of the pairs, leaving out lines whose
-    ``base_subtype`` is given and isn't a road (``pick_links`` leaves those out); a class is
-    the id's own over every row (``with_classes``), a row without a line included.
+    It has one row for each id and line of the pairs, lines without an id included (they
+    still make junctions), leaving out lines whose ``base_subtype`` is given and isn't a road
+    (``pick_links`` leaves those out); a class is the id's own over every row
+    (``with_classes``), a row without a line included.
     """
     names = {"base_id": "id", "base_geometry": "geometry"}
     table = pairs[list(names)].rename(columns=names)
-    keep = table["id"].notna() & table["geometry"].notna()
+    keep = table["geometry"].notna()
     if "base_subtype" in pairs:
         keep &= ~_is_other_subtype(pairs["base_subtype"])
     table = table[keep.to_numpy()]
@@ -474,7 +473,9 @@ def _plan(
     """The owner of each pair, (row, tile) for every tile whose call gets it, and the reaches.
 
     A pair goes where its road does. A road is placed by its first readable line, a segment
-    measured by its first readable line.
+    measured by its first readable line. A pair whose road has no id is owned by no tile, but
+    goes to every tile whose reach its road's line touches, as a network table's row does:
+    the line still makes junctions there (``links._first_lines``).
     """
     ids = pairs["id"]
     first_ids, first_lines, _ = _first_lines(ids, _read_lines(pairs["geometry"]), None)
@@ -503,14 +504,19 @@ def _plan(
     ).drop_duplicates()
     rows = pd.DataFrame({"row": np.flatnonzero(known), "road": road[known]})
     long = rows.merge(by_road, on="road")
-    pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known)]
-    pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE)]
+    anonymous = np.flatnonzero(ids.isna().to_numpy())
+    at, near = _reached(
+        _assign(_read_lines(pairs["geometry"].iloc[anonymous]), tile_m, 0.0)[3], reach, tile_m
+    )
+    pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known), anonymous[at]]
+    pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE), near]
     return owner, pair_row, pair_tile.astype(np.int64), reach
 
 
 def _positions(ids: pd.Series, first_ids: list) -> np.ndarray:
-    """Each id's position in ``first_ids``, or -1."""
+    """Each id's position in ``first_ids``, or -1. None is no id."""
     key = pd.Series(np.arange(len(first_ids)), index=pd.Index(first_ids, dtype=object))
+    key = key[key.index.notna()]
     found = pd.Series(ids.to_numpy(dtype=object)).map(key)
     return found.fillna(-1).to_numpy(dtype=np.int64)
 
@@ -532,6 +538,7 @@ def _with_tiles(
         # Every row of a named id, as Spark's join gives.
         rows = pd.DataFrame({"id": table["id"].to_numpy(dtype=object), "at": np.arange(len(table))})
         named = pd.DataFrame({"id": named_in[0], "tile": named_in[1]}).drop_duplicates()
+        named = named[named["id"].notna()]  # pandas' merge matches None to None
         found = rows.merge(named, on="id")
         at = np.r_[at, found["at"].to_numpy(dtype=np.int64)]
         tile = np.r_[tile, found["tile"].to_numpy(dtype=np.int64)]
