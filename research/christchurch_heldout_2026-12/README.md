@@ -25,8 +25,10 @@ labels, features or model scores exist for it. The labelling design is still to 
 (sha256 of the sorted raw GeoJSON), conformed through the repo's ArcGIS path to 12,356 lines
 in service (2,771.8 km), plus the Overture 2026-11-18.0 reference (snapshot S1's release) and
 blocking-only candidate pairs. The files live under the gitignored `data/`. Brad approved
-publishing the city file under CC BY 4.0 on 2026-12-13 (`datasets/licenses.toml`); it goes
-into the R2 bucket after that change lands.
+publishing the city file under CC BY 4.0 on 2026-12-13 (`datasets/licenses.toml`), and it was
+uploaded the same day to the bucket's `targets/` prefix
+(`targets/dataset=nz_christchurch_streets/snapshot=2026-12-13/`), byte-identical to the pinned
+conformed file. Its ID bridge stays held (`quality_hold`, `scope: bridges`).
 
 - `snapshot.py raw <dir>` pages the FeatureServer once; `snapshot.py conform <dir> <out>`
   runs `crosswalk.fetch.target.fetch_dataset` on the saved features.
