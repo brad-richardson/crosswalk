@@ -84,3 +84,30 @@ def test_no_pairs_is_an_error():
     segments = gpd.GeoDataFrame({"id": ["seg-far"]}, geometry=[_line(0, 100, 900)], crs=4326)
     with pytest.raises(ValueError, match="No pairs to score"):
         run_on_networks(roads, segments, radius_m=50.0, min_probability=0.5, workers=1)
+
+
+def test_the_dataset_declares_the_network_kind(monkeypatch):
+    """``run_engine`` passes the dataset YAML's network_kind on to ``pick_links``."""
+    from crosswalk.evaluation import engine_stitch
+
+    seen = {}
+    monkeypatch.setattr(engine_stitch, "load_networks", lambda dataset: ("r", "s"))
+    monkeypatch.setattr(
+        engine_stitch,
+        "run_on_networks",
+        lambda *args, network_kind, **kwargs: seen.setdefault("kind", network_kind),
+    )
+    engine_stitch.run_engine("us_seattle_sidewalks", 50.0, 0.5, 1)
+    assert seen["kind"] == "sidewalks"
+
+
+def test_a_sidewalk_line_never_links_to_the_street():
+    roads = gpd.GeoDataFrame(
+        {"id": ["walk"], "class": ["footway"]}, geometry=[_line(0, 100, 0)], crs=4326
+    )
+    segments = gpd.GeoDataFrame(
+        {"id": ["street"], "class": ["residential"]}, geometry=[_line(0, 100, 3)], crs=4326
+    )
+    kwargs = {"radius_m": 50.0, "min_probability": 0.0, "workers": 1}
+    assert len(run_on_networks(roads, segments, **kwargs).links) == 1
+    assert run_on_networks(roads, segments, network_kind="sidewalks", **kwargs).links.empty

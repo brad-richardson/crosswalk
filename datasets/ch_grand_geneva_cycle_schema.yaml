@@ -1,6 +1,7 @@
 name: ch_grand_geneva_cycle_schema
 display_name: Grand Geneva Cycle Schema
 type: bike
+network_kind: routes
 description: Strategic cycling network for Greater Geneva (liaisons, mesh links, and
   greenways).
 source:

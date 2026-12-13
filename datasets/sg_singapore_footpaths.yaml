@@ -1,6 +1,7 @@
 name: sg_singapore_footpaths
 display_name: LTA Singapore Footpaths
 type: sidewalk
+network_kind: sidewalks
 description: Footpaths from Singapore LTA DataMall
 source:
   type: download

@@ -621,3 +621,25 @@ def test_run_dataset_wires_prune_dataset_key(tmp_path, monkeypatch):
     assert result["status"] == "failed"
     assert captured["prune_dataset_key"] == "us_boston_streets"
     assert captured["model_path"] == bundled_model_path()
+
+
+def test_the_interval_picker_keys_on_the_declared_network_kind(tmp_path, monkeypatch):
+    """The engine's rule 3b reads the dataset's network_kind; the grouping optimizer doesn't."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    pair = _make_triple(raw, "xx_test_roads")
+    from crosswalk.config import settings
+    from crosswalk.datasets import schema
+
+    kind = {"value": "roads"}
+    monkeypatch.setattr(schema, "network_kind_of", lambda name: kind["value"])
+    monkeypatch.setattr(settings, "link_assignment", "grouping")
+    grouping = build_keys(pair, 75.0)
+    assert "network_kind" not in grouping["snapshot"]
+    monkeypatch.setattr(settings, "link_assignment", "interval")
+    roads = build_keys(pair, 75.0)
+    assert roads["snapshot"]["network_kind"] == "roads"
+    kind["value"] = "sidewalks"
+    sidewalks = build_keys(pair, 75.0)
+    assert sidewalks["optimize_key"] != roads["optimize_key"]
+    assert sidewalks["score_key"] == roads["score_key"]

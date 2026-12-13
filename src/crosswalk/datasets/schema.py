@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from crosswalk_engine.contract import DEFAULT_NETWORK_KIND, NETWORK_KINDS
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,11 @@ class DatasetConfig(BaseModel):
     name: str  # Dataset identifier (e.g., "boston_streets")
     display_name: str | None = None  # Human-readable name
     type: str = "road"  # road, bike, sidewalk, trail, transit
+    # What the lines are, for the engine's link picking (rule 3b): roads, sidewalks (a
+    # sidewalk inventory: its lines never link to a street), routes (walking or cycling
+    # routes and lanes, which may be drawn on a street) or mixed.
+    # ``crosswalk_engine.contract.NETWORK_KINDS``; unset means roads.
+    network_kind: str = DEFAULT_NETWORK_KIND
     description: str | None = None
 
     # Source & fetch configuration
@@ -272,6 +278,13 @@ class DatasetConfig(BaseModel):
 
     # Additional metadata
     notes: str | None = None
+
+    @field_validator("network_kind")
+    @classmethod
+    def _known_network_kind(cls, value: str) -> str:
+        if value not in NETWORK_KINDS:
+            raise ValueError(f"network_kind must be one of {', '.join(NETWORK_KINDS)}")
+        return value
 
 
 def _convert_tuples_to_lists(data: dict) -> dict:
@@ -570,6 +583,15 @@ def get_dataset_config(name: str) -> DatasetConfig | None:
     if not config_path.exists():
         return None
     return load_dataset_config(config_path)
+
+
+def network_kind_of(name: str | None) -> str:
+    """The dataset's declared ``network_kind`` for link picking; roads if none is declared.
+
+    A name without a YAML (or None, for files given by path) is roads too.
+    """
+    config = get_dataset_config(name) if name else None
+    return config.network_kind if config is not None else DEFAULT_NETWORK_KIND
 
 
 def dataset_panel_hold(name: str, datasets_dir: Path | None = None) -> dict[str, Any] | None:

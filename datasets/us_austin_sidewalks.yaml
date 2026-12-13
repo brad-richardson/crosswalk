@@ -1,6 +1,7 @@
 name: us_austin_sidewalks
 display_name: Austin Sidewalks
 type: sidewalk
+network_kind: sidewalks
 description: Sidewalk infrastructure inventory from City of Austin (2006/2007 master
   plan)
 source:

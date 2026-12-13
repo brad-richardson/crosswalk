@@ -1,6 +1,7 @@
 name: co_bogota_bike_network
 display_name: IDECA Bogotá Ciclorutas
 type: bike
+network_kind: routes
 description: Bike paths (ciclorutas) from Bogotá cadastre GIS
 source:
   type: arcgis

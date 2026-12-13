@@ -86,3 +86,16 @@ ROAD_SUBTYPE = "road"
 # 50 times the rounding, 4 times below the closest choice that differs in probability, and
 # 0.5 mm per 100 m, far below the 1 cm that coordinates are given to.
 RULE_5_TIE_TOLERANCE = 5e-6
+
+# Link picking, rule 3b (``links``): what kind of lines the roads' network holds, as the
+# caller declares it (``pick_links``' ``network_kind``). A line's class can't say it: city
+# files map classes unreliably, and a route drawn on a street is a street's line.
+# - ``roads`` (the default): streets, perhaps with paths among them, told apart by class.
+# - ``sidewalks``: a sidewalk inventory, physical sidewalk and crossing lines. Its lines
+#   never link to a road segment, and none counts as a street (rule 3).
+# - ``routes``: walking or cycling routes and lanes, which may be drawn on a street.
+# - ``mixed``: streets and paths together.
+# Link picking treats ``routes`` and ``mixed`` as ``roads`` today; they are declared so a
+# dataset says what it holds.
+NETWORK_KINDS = ("roads", "sidewalks", "routes", "mixed")
+DEFAULT_NETWORK_KIND = "roads"

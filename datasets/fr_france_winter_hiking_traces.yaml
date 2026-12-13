@@ -1,6 +1,7 @@
 name: fr_france_winter_hiking_traces
 display_name: France Winter Hiking Traces (IGN GeoPlateforme)
 type: trail
+network_kind: routes
 description: National-scale winter hiking traces (ski and snowshoe) served via France
   GeoPlateforme WFS.
 source:

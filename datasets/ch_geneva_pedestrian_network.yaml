@@ -1,6 +1,7 @@
 name: ch_geneva_pedestrian_network
 display_name: Geneva Pedestrian Network (SPD)
 type: sidewalk
+network_kind: routes
 description: Inventory of municipal pedestrian links in Geneva, including existing
   and planned segments.
 source:

@@ -1,6 +1,7 @@
 name: co_bogota_sidewalks
 display_name: IDECA Bogotá Andenes
 type: sidewalk
+network_kind: sidewalks
 description: Sidewalks (andenes) from Bogotá cadastre GIS
 source:
   type: arcgis

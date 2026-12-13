@@ -1,6 +1,7 @@
 name: us_frisco_trails
 display_name: Frisco Trails
 type: trail
+network_kind: routes
 description: Trail network including pedestrian paths and bike routes
 source:
   type: arcgis

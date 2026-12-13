@@ -21,6 +21,7 @@ from helpers import (
     derived_junctions,
     example_pairs,
     five_metre_overlap_pairs,
+    foot_cycle_area,
     junction_beyond_the_pairs_pairs,
     long_road_pairs,
     make_grid_pairs,
@@ -286,10 +287,15 @@ def same_random_area_outcome(session, seed, area=random_area):
     """``test_differential``'s check through Spark: the rows of one ``pick_links`` call,
     with their groups and drop reasons (components numbering the same groups), or an error
     that says what its error says. ``area`` makes the area (``helpers.random_area`` or
-    ``helpers.tied_area``)."""
+    ``helpers.tied_area``, or ``helpers.foot_cycle_area``, whose tables name a network
+    kind too)."""
     pairs, floor, tile_m, halo_m, tables = area(seed)
+    tables = dict(tables)
+    kind = (
+        {"network_kind": tables.pop("network_kind")} if "network_kind" in tables else {}
+    )
     try:
-        expected = pick_links(pairs, floor, keep_dropped=True, **tables)
+        expected = pick_links(pairs, floor, keep_dropped=True, **tables, **kind)
     except ValueError as error:
         expected = error
     schema = PAIR_SCHEMA
@@ -298,17 +304,26 @@ def same_random_area_outcome(session, seed, area=random_area):
         schema = PAIR_SCHEMA.replace(
             "id string, base_id string", "id long, base_id long"
         )
-    for column, kind in (("base_subtype", "string"), ("physical_conflict", "boolean")):
+    for column, type_ in (
+        ("base_subtype", "string"),
+        ("physical_conflict", "boolean"),
+    ):
         if column in pairs:
-            schema += f", {column} {kind}"
+            schema += f", {column} {type_}"
     table = _to_spark(session, pairs, schema)
-    kind = "long" if big else "string"
+    id_kind = "long" if big else "string"
     given = {
-        name: _table_to_spark(session, frame, kind) for name, frame in tables.items()
+        name: _table_to_spark(session, frame, id_kind) for name, frame in tables.items()
     }
     try:
         rows = spark_functions.pick_links_by_tile(
-            table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **given
+            table,
+            floor,
+            tile_m=tile_m,
+            halo_m=halo_m,
+            keep_dropped=True,
+            **given,
+            **kind,
         ).collect()
     except Exception as error:  # noqa: BLE001 - Spark wraps the workers' errors
         assert isinstance(expected, Exception), error
@@ -339,6 +354,16 @@ def test_a_random_area_comes_out_the_same_by_tile(sedona, seed):
     junction tables and huge ids (29, 32), rail, physical conflicts, lines without ids and
     rule 2's junction cases."""
     same_random_area_outcome(sedona, seed)
+
+
+@pytest.mark.parametrize("seed", [4, 20, 70])
+def test_a_random_area_with_foot_and_cycle_ways_comes_out_the_same_by_tile(
+    sedona, seed
+):
+    """A few of ``test_differential``'s areas with foot and cycle ways and a network kind
+    (rule 3b), by Spark: sidewalk inventories with road and segment tables (4) and with
+    huge ids (20), and a network of roads with huge ids and a segments table (70)."""
+    same_random_area_outcome(sedona, seed, foot_cycle_area)
 
 
 @pytest.mark.parametrize("seed", [12, 13, 32])
