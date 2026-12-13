@@ -117,7 +117,7 @@ def test_christchurch_holds_its_bridge_but_not_its_city_file(tmp_path):
     report = assemble_targets_staging(
         tmp_path / "raw",
         tmp_path / "staging",
-        LicenseRegistry.load() if hasattr(LicenseRegistry, "load") else LicenseRegistry(),
+        LicenseRegistry.load(),
         datasets=[CHCH],
     )
     assert [d.dataset for d in report.published] == [CHCH]
@@ -147,3 +147,13 @@ def test_sidecar_without_id_column_falls_back_to_the_dataset_yaml(tmp_path):
     prov = resolve_snapshot_provenance(path, "xx_ok", datasets_dir=datasets)
     assert prov.provenance_from == "sidecar"
     assert prov.id_column == "StreetCentreLineID"
+
+
+def test_generated_from_reads_data_raw_through_a_symlinked_data_dir(tmp_path, monkeypatch):
+    """A checkout whose data/ is a symlink to another disk still records data/raw."""
+    repo, elsewhere = tmp_path / "repo", tmp_path / "disk" / "crosswalk-data"
+    (elsewhere / "raw").mkdir(parents=True)
+    repo.mkdir()
+    (repo / "data").symlink_to(elsewhere)
+    monkeypatch.setattr("crosswalk.filenames.PROJECT_ROOT", repo)
+    assert public_generated_from(repo / "data" / "raw") == "data/raw"

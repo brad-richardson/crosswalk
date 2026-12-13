@@ -265,7 +265,9 @@ The publisher excludes any held dataset — *even if its license is approved* �
 the credibility page's on-hold table. The check is deterministic and offline (a YAML
 read, same path as display metadata). Fail-safe: any truthy `quality_hold` value
 holds, even a malformed block. Remove the block (a reviewed, git-recorded decision)
-once the defect is fixed and the output re-verified.
+once the defect is fixed and the output re-verified. Holds beat runtime memory: an
+"I'll skip it this sweep" decision made in a session dies with the session — the
+YAML block is what keeps the next sweep from shipping the defect.
 
 `scope: bridges` narrows a hold to the ID bridge: the dataset's approved source snapshot
 (`--targets`) still publishes. Any other `scope` value holds everything. Christchurch
@@ -273,9 +275,7 @@ once the defect is fixed and the output re-verified.
 city file is approved for the bucket, but no model-made bridge ships while it has no labels.
 
 `targets/index.json` records `generated_from` repo-relative (`data/raw`), never as a local
-absolute path. Holds beat runtime memory: an
-"I'll skip it this sweep" decision made in a session dies with the session — the
-YAML block is what keeps the next sweep from shipping the defect.
+absolute path.
 
 ### License review outcome
 

@@ -101,11 +101,17 @@ def public_generated_from(raw_dir: Path) -> str:
     absolute path."""
     from ..filenames import PROJECT_ROOT
 
-    raw_dir = Path(raw_dir).resolve()
-    try:
-        return raw_dir.relative_to(PROJECT_ROOT.resolve()).as_posix()
-    except ValueError:
-        return raw_dir.name
+    # The unresolved path first, so a symlinked data/ still reads as data/raw.
+    raw_dir = Path(raw_dir).absolute()
+    for path, root in (
+        (raw_dir, PROJECT_ROOT.absolute()),
+        (raw_dir.resolve(), PROJECT_ROOT.resolve()),
+    ):
+        try:
+            return path.relative_to(root).as_posix()
+        except ValueError:
+            continue
+    return raw_dir.name
 
 
 # --------------------------------------------------------------------------
@@ -384,9 +390,9 @@ def assemble_targets_staging(
             )
         )
 
-    generated_from = str(raw_dir)
     # The index is public: never a local absolute path.
-    index = {"generated_from": public_generated_from(raw_dir), "datasets": index_datasets}
+    generated_from = public_generated_from(raw_dir)
+    index = {"generated_from": generated_from, "datasets": index_datasets}
     targets_root.mkdir(parents=True, exist_ok=True)
     (targets_root / TARGETS_INDEX_FILENAME).write_text(json.dumps(index, indent=2, sort_keys=True))
 
