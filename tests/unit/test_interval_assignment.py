@@ -320,6 +320,35 @@ def test_pipeline_uses_the_setting_and_skips_the_prune(monkeypatch, tmp_path, mo
     assert set(pd.read_parquet(tmp_path / "bridge.parquet").gers_id) == expected
 
 
+@pytest.mark.parametrize("dataset", ["us_boston_streets", "us_seattle_sidewalks"])
+def test_the_pipeline_passes_the_dataset_s_network_kind(monkeypatch, tmp_path, dataset):
+    """``optimize_and_export`` picks with the network kind its dataset declares."""
+    from crosswalk.matching import interval_assignment
+
+    seen = []
+    real = interval_assignment.assign_links_by_interval
+
+    def spy(*args, network_kind, **kwargs):
+        seen.append(network_kind)
+        return real(*args, network_kind=network_kind, **kwargs)
+
+    monkeypatch.setattr(interval_assignment, "assign_links_by_interval", spy)
+    monkeypatch.setattr(settings, "link_assignment", "interval")
+    monkeypatch.setattr(runner, "_effective_prune_threshold", lambda *_: 0.96)
+    monkeypatch.setattr(runner, "_effective_glue_min_confidence", lambda *_: 0.5)
+    reference = network({"road": ("residential", [(0, 3), (100, 3)])})
+    runner.optimize_and_export(
+        [candidate("road", "t", 0.9)],
+        reference,
+        STREET,
+        reference.to_crs(4326),
+        STREET.to_crs(4326),
+        tmp_path / "bridge.parquet",
+        prune_dataset_key=dataset,
+    )
+    assert seen == ["sidewalks" if "sidewalks" in dataset else "roads"]
+
+
 def test_a_footway_beside_a_road_is_refused_unless_the_network_holds_routes():
     """The engine's rule 3b: a footway 5 m off a street with Overture's road on it (under
     the floor here, so rule 3 can't drop the footway) isn't the street's link."""

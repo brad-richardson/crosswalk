@@ -184,10 +184,10 @@ them apart even if two hashes collide. The rules, in plain words:
    0.7.0; below, "Say what your network holds"):
    - in a network of `sidewalks`, a line never links to a road segment (one whose class is
      known and isn't a foot or cycle way's);
-   - in a network of `roads` (the default) or `mixed`, a foot or cycle way segment never
-     links to a road whose class isn't a foot or cycle way's (a street, or unknown) when its
-     `base_subclass` is `sidewalk`, `crosswalk` or `cycle_crossing`, or when an Overture road
-     runs alongside the road: at half or more of the points every 3 m along the road's
+   - in a network of `roads` (the default) or `mixed`, a segment whose `base_subclass` is
+     `sidewalk`, `crosswalk` or `cycle_crossing` never links to a road whose class isn't a
+     foot or cycle way's (a street, or unknown), whatever the segment's class, and neither
+     does a foot or cycle way segment when an Overture road runs alongside the road: at half or more of the points every 3 m along the road's
      stretch, a road segment lies within 8 m, parallel within 30 degrees, and the point's
      nearest place on it isn't one of its ends (the `ROADWAY_BESIDE_*` constants in
      `contract`). So a path that a city draws as a street, with no road beside it, keeps its
@@ -223,8 +223,9 @@ Things to know:
   street beside each sidewalk (`sidewalk_network`). In a network of sidewalks no line is a
   street, so rule 3 doesn't apply there either. Rule 3b reads Overture's road segments
   within 8 m of a road, whether or not they are its candidates, so pass the segments'
-  network (or every candidate pair) as for rule 2; tiles carry them, and the pandas
-  tiles, Spark and one call give the same rows. Before 0.7.0 no rule kept a sidewalk line
+  network (or every candidate pair) as for rule 2, and only road segments: a rail or water
+  line in the segments table without a `subtype` counts as a road beside. Tiles carry
+  them, and the pandas tiles, Spark and one call give the same rows. Before 0.7.0 no rule kept a sidewalk line
   from the street beside it, and a footway segment kept a street when the road segment
   beside it scored under the floor.
 - **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the

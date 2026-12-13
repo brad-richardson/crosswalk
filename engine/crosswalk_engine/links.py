@@ -26,14 +26,14 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    - In a network of ``sidewalks`` (a sidewalk inventory), a segment whose class is known
      and isn't a foot or cycle way's: a sidewalk line never links to the street beside it
      (``sidewalk_network``).
-   - In a network of ``roads`` or ``mixed``, a foot or cycle way segment for a road whose
-     class isn't a foot or cycle way's (a street, or unknown) when the segment's
-     ``base_subclass`` is a sidewalk or crossing (``contract.SIDEWALK_SUBCLASSES``;
-     ``sidewalk_segment``), or when an Overture road runs beside the road: at points every
-     3 m along the road's stretch, a road segment within 8 m, parallel within 30 degrees
-     and alongside the point (not ending before it), at half of them or more (``contract.ROADWAY_BESIDE_M`` and the constants with
-     it; ``roadway_beside``). A path that a city draws as a street, with no road beside
-     it, is still linked.
+   - In a network of ``roads`` or ``mixed``, for a road whose class isn't a foot or cycle
+     way's (a street, or unknown): a segment whose ``base_subclass`` is a sidewalk or
+     crossing, whatever its class (``contract.SIDEWALK_SUBCLASSES``; ``sidewalk_segment``),
+     and a foot or cycle way segment when an Overture road runs beside the road: at points
+     every 3 m along the road's stretch, a road segment within 8 m, parallel within 30
+     degrees and alongside the point (not ending before it), at half of them or more
+     (``contract.ROADWAY_BESIDE_M`` and the constants with it; ``roadway_beside``). A path
+     that a city draws as a street, with no road beside it, is still linked.
    - A network of ``routes`` (walking or cycling routes and lanes, which may be drawn on a
      street) is left to the model: a route line matches what it is drawn on.
 
@@ -1675,10 +1675,11 @@ def _refuse_by_network_kind(
         return refused
     if network_kind not in ("roads", "mixed"):
         return refused
-    foot_for_street = np.isin(segment_classes, list(FOOT_BIKE_CLASSES)) & ~np.isin(
-        road_classes, list(FOOT_BIKE_CLASSES)
-    )
-    sidewalk = foot_for_street & np.isin(subclasses[kept], list(SIDEWALK_SUBCLASSES))
+    for_street = ~np.isin(road_classes, list(FOOT_BIKE_CLASSES))
+    foot_for_street = np.isin(segment_classes, list(FOOT_BIKE_CLASSES)) & for_street
+    # The subclass alone says sidewalk or crossing, whatever the segment's class (Overture
+    # gives these subclasses only to foot and cycle ways).
+    sidewalk = for_street & np.isin(subclasses[kept], list(SIDEWALK_SUBCLASSES))
     refused[sidewalk] = "sidewalk_segment"
     tested = np.zeros(len(segment.row), dtype=bool)
     tested[kept[foot_for_street & ~sidewalk]] = True

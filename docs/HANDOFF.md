@@ -116,10 +116,12 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What a link doesn't promise";
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md), decision 7.
 - **Declare what each network holds.** Since 0.7.0, `pick_links` takes `network_kind`
-  (`roads` by default, `sidewalks`, `routes` or `mixed`), and a foot or cycle line never
-  links to a street or sidewalk where Overture has the road beside it (rule 3b). A sidewalk
-  inventory passed as `roads` can still link sidewalks to streets, and a route network
-  passed as `roads` loses route lines drawn on streets that have a footway beside them.
+  (`roads` by default, `sidewalks`, `routes` or `mixed`) (rule 3b). In a network of roads,
+  an Overture sidewalk or crossing never links to a city street, nor does any Overture foot
+  or cycle segment where an Overture road runs beside the street. A sidewalk inventory
+  passed as `roads` can still link sidewalks to streets; a route network passed as `roads`
+  loses route lines drawn on a footway that the city classes as a street (or leaves
+  unclassed) where an Overture road runs within 8 m.
   Engine README, "Picking links"; [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What one
   link promises".
 - **No relation targets.** Pass ways. Same section of the contract; engine README,

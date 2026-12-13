@@ -197,6 +197,17 @@ class TestSidewalkSegment:
         found = reasons(pairs)[("R", "walk")]
         assert (found == "sidewalk_segment") == refused
 
+    @pytest.mark.parametrize("segment_class", ["unknown", None, "residential"])
+    def test_the_subclass_alone_says_sidewalk(self, segment_class):
+        """Overture gives these subclasses only to foot and cycle ways; the subclass is
+        enough even where the segment's class is missing."""
+        pairs = walk_beside(road_offset=40.0)
+        pairs["base_class"] = np.where(
+            pairs["base_id"] == "walk", segment_class, pairs["base_class"]
+        )
+        pairs["base_subclass"] = np.where(pairs["base_id"] == "walk", "sidewalk", None)
+        assert reasons(pairs)[("R", "walk")] == "sidewalk_segment"
+
     def test_it_comes_before_the_roadway_beside(self):
         pairs = walk_beside()
         pairs["base_subclass"] = "sidewalk"

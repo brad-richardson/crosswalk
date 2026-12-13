@@ -84,15 +84,16 @@ names, and the lab's with a different model:
   promise depends on it:
   - `roads` (the default) or `mixed`: a street (or a line of unknown class) never links to
     an Overture sidewalk or crossing (`subclass` `sidewalk`, `crosswalk` or
-    `cycle_crossing`), nor to a foot or cycle way where an Overture road runs alongside the
+    `cycle_crossing`, whatever the segment's class), nor to a foot or cycle way where an Overture road runs alongside the
     street over at least half its stretch (within 8 m, parallel). Where Overture has only the
     footway, or its road ends and a footway carries the street on in line, the link can
     stand;
   - `sidewalks`: a line of a sidewalk inventory never links to a street, only to foot and
     cycle ways and segments of unknown class;
-  - `routes`: no such rule. A route line matches what it is drawn on: the road where it is
-    drawn on the road, even with a footway alongside, and the footway only where it is
-    drawn on the footway.
+  - `routes`: no such rule; the model and the other rules decide. The labelling rule is that
+    a route line matches what it is drawn on (the road where it is drawn on the road, even
+    with a footway alongside), but the engine doesn't enforce it: where the footway scores
+    higher than the road, a route line can still link to the footway.
 
   Declare the kind per dataset: the engine can't tell from the lines. Before 0.7.0 none of
   this held, so a sidewalk inventory could link to the streets beside it.

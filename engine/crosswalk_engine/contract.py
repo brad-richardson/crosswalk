@@ -117,7 +117,8 @@ SIDEWALK_SUBCLASSES = frozenset({"sidewalk", "crosswalk", "cycle_crossing"})
 # chosen on development labels (the 2026-12 foot and cycle review): of 384 labelled pairs
 # of a foot or cycle segment and a city road line, 278 of the 298 with a road within 8 m
 # are no match and 63 of the 86 without one are match; at 6 m the first count is 269 of
-# 285, at 15 m 285 of 315.
+# 285, at 15 m 285 of 315. Those counts are of a road within the distance anywhere along
+# the stretch, before the share and alongside conditions were added.
 ROADWAY_BESIDE_M = 8.0
 ROADWAY_BESIDE_MAX_ANGLE_DEG = 30.0
 ROADWAY_BESIDE_STEP_M = 3.0
