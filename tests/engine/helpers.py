@@ -396,6 +396,61 @@ def without_ids_cases():
     ]
 
 
+def junction_at_the_reach_pairs():
+    """A rule-2 case whose deciding junction lies 95 m beyond the pairs' boxes: inside rule
+    2's reach (103 m), outside a 90 m halo.
+
+    Roads A, L and D meet at O; segments S, T and U meet at Q, 99 m north of O, all from
+    below. AS overlaps 6 m at the two junctions, so it would be a ``shifted_junction``, but
+    three roads meet at P, 96 m north of Q, nearer Q than O is: one call keeps AS. The
+    roads at P are paired only with S, so A's tile sees them only through its halo.
+    """
+    edge = _tile_edge(0.01)
+
+    def line(*xy):
+        return _equator_line(edge, *((x - 250, y) for x, y in xy))
+
+    roads = {
+        "A": line((0, 0), (100, 0)),
+        "L": line((-100, 0), (0, 0)),
+        "D": line((0, -100), (0, 0)),
+        **{f"P{i}": line((x, 225), (0, 195)) for i, x in enumerate((-20, 0, 20))},
+    }
+    segments = {
+        "S": line((-100, 99), (0, 99)),
+        "T": line((40, 39), (0, 99)),
+        "U": line((-40, 39), (0, 99)),
+    }
+    rows = [("A", "S", 0.9, 0.0, 0.06, 0.94, 1.0)]
+    rows += [(r, "S", 0.1, 0.0, 1.0, 0.0, 1.0) for r in roads if r != "A"]
+    rows += [("A", s, 0.1, 0.0, 1.0, 0.0, 1.0) for s in ("T", "U")]
+    return make_pairs(rows, roads, segments)
+
+
+def own_class_cases():
+    """The junction case with T's line footway and without an id: in the pairs' base_class,
+    in a segments table, and twice in a table with two classes, in both orders. A footway
+    is no street, so T's line makes no junction at S's end and AS is kept (as main keeps
+    it): a line without an id has its own row's class. Copies of one such line count once,
+    with the first of their classes in sorted order, whatever the rows' order."""
+    base = junction_beyond_the_pairs_pairs()
+    pairs = base.assign(base_class=["primary", "primary", "primary", "footway"])
+    pairs.loc[3, "base_id"] = None
+    t_line, s_line = base["base_geometry"].iloc[3], base["base_geometry"].iloc[0]
+    kept = [None, "below_floor", "below_floor", "unusable"]
+
+    def table(ids, lines, classes):
+        return pd.DataFrame({"id": ids, "geometry": lines, "class": classes})
+
+    copies = table([None, None, "S"], [t_line, t_line, s_line], ["primary", "footway", "primary"])
+    return [
+        (pairs, {}, kept),
+        (pairs, {"segments": table([None, "S"], [t_line, s_line], ["footway", "primary"])}, kept),
+        (pairs, {"segments": copies}, kept),
+        (pairs, {"segments": copies.iloc[[1, 0, 2]].reset_index(drop=True)}, kept),
+    ]
+
+
 def segment_in_two_zones_pairs():
     """The review of #573's rule-6 case: one segment measured in two UTM zones.
 
@@ -663,10 +718,10 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
         kinds = ["primary", "residential", None, "footway", "service"]
         return kinds[rng.choice(5, p=[0.4, 0.4, 0.14, 0.03, 0.03])]
 
-    def add(network, prefix, *points, kind="street"):
+    def add(network, prefix, *points, kind="street", named=True):
         line = shapely.affinity.translate(LineString(points), *shift)
         kind = street() if kind == "street" else kind
-        network.append((new_id(prefix), line, centre, kind, None, True))
+        network.append((new_id(prefix) if named else None, line, centre, kind, None, True))
         return len(network) - 1
 
     def toward(bearing):
@@ -683,7 +738,8 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
     if rng.random() < 0.4:  # T reaches a far road B, its only pair
         far = rng.uniform(600, 1500)
         kind = ["footway", "service", "primary", None][rng.integers(4)]
-        t = add(segments, "s", q - 50 * w, q + far * w, kind=kind)
+        # Sometimes without an id: then only its own row gives its class.
+        t = add(segments, "s", q - 50 * w, q + far * w, kind=kind, named=rng.random() > 0.25)
         b = add(roads, "r", q + (far - 100) * w + 1.5 * u, q + far * w + 1.5 * u)
         rows.append((b, t, rng.uniform(0.75, 1.0), 0.0, 1.0, (far - 50) / (far + 50), 1.0))
     else:
@@ -735,6 +791,8 @@ def _network_table(rng, lines, wkb, new_id, prefix, subtype=False):
         moved = shapely.affinity.translate(line, *rng.normal(0, 30, 2))
         xy = _to_degrees(shapely.get_coordinates(moved), centre)
         extra.append((new_id(prefix), shapely.to_wkb(LineString(xy)), kind))
+        if rng.random() < 0.3:  # copies without an id, of two classes
+            extra += [(None, extra[-1][1], k) for k in rng.permutation(["footway", "primary"])]
     table = pd.concat(
         [table, pd.DataFrame(extra, columns=["id", "geometry", "class"], dtype=object)],
         ignore_index=True,

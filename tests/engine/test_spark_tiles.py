@@ -32,6 +32,7 @@ from .helpers import (
     metric_line,
     missing_road_in_another_tile,
     opposite_meridian_pairs,
+    own_class_cases,
     random_area,
     segment_in_two_zones_pairs,
     with_a_broken_line,
@@ -200,19 +201,24 @@ def test_a_line_with_a_nan_coordinate_is_never_a_link_by_tile(sedona, column, li
 
 def test_the_review_of_f28bc926s_cases_by_tile(sedona):
     """A line opposite a zone's central meridian stays out of the zone, and a line without an
-    id still makes its junction: one call's answers by tile too."""
+    id still makes its junction, with its own class: one call's answers by tile too."""
     expected = pick_links(opposite_meridian_pairs(), 0.5, keep_dropped=True)
     assert expected["drop_reason"].iloc[0] is None
     table = _to_spark(sedona, opposite_meridian_pairs())
     picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=True)
     _same_links(picked.collect(), expected, True)
-    for pairs, tables, reasons in without_ids_cases():
+    for pairs, tables, reasons in without_ids_cases() + own_class_cases():
         if any(isinstance(i, float) for i in pairs["id"]):
             continue  # Spark has no NaN id
         expected = pick_links(pairs, 0.5, keep_dropped=True, **tables)
         assert expected["drop_reason"].tolist() == reasons
         given = {
             name: sedona.createDataFrame(
+                [(r["id"], bytearray(r["geometry"]), r.get("class")) for r in t.to_dict("records")],
+                "id string, geometry binary, class string",
+            )
+            if "class" in t
+            else sedona.createDataFrame(
                 [(i, bytearray(g)) for i, g in zip(t["id"], t["geometry"], strict=True)],
                 "id string, geometry binary",
             )

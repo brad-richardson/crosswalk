@@ -222,9 +222,11 @@ Things to know:
 - **A line without an id still makes junctions.** A road or segment whose id is missing
   (None or NaN), in the pairs or in a network table, names no pair: its own pairs are
   `unusable`, never links. Its ends still count in rule 2's junctions, like any other
-  line's, once for each shape (copies of one line without an id count once). The tiles
-  place it by its geometry, as a network table's row: one call and every tile see it
-  alike, in pandas and Spark.
+  line's, with its own row's class (a footway without an id makes no junction). Copies of
+  one such line count once, with the first of their classes in sorted order, so the rows'
+  order doesn't matter. The tiles place it by its geometry, as a network table's row: one
+  call and every tile see it alike, in pandas and Spark. Before #573, one call kept only
+  the first line without an id of each network, whatever its shape.
 - **One class per id.** A road or segment whose class is given in some rows and missing in
   others takes the given one, whatever the rows' order, a row without a line included; two
   different classes for one id (after trimming and lower-casing) are a `ValueError`, like
@@ -382,10 +384,13 @@ lies just outside the pairs' boxes, or on a segment whose only pair is in anothe
 across zones, the antimeridian and the poles, with network and junction tables, huge and
 missing ids, lines without ids, NaN coordinates, partial and clashing classes, rail and
 physical conflicts. It checks only the areas it makes. To show it has some power, it
-plants faults in the tiles (a 20 m halo, no halo, no class resolution, no inferred
-segments table, lines without ids left out) and checks that some of its seeds catch each
-one. The tiles run one call's input checks over the whole area first, so a faulty input
-raises one call's error. Spark checks classes on the driver and lines in its tasks: where
+plants faults in the tiles (a 20 m halo, a 90 m halo, half the halo, no class
+resolution, no own class for lines without ids, no inferred segments, lines without ids
+left out) and checks that some of its seeds, or a made-up case, catch each one. Random
+areas rarely put a deciding junction near the halo's bound, so a made-up case does: three
+roads meeting 95 m beyond a tile's boxes (`helpers.junction_at_the_reach_pairs`). The
+tiles run one call's input checks over the whole area first, so a faulty input raises
+one call's error. Spark checks classes on the driver and lines in its tasks: where
 an input has several faults, its error may name another one. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a

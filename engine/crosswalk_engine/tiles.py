@@ -423,18 +423,23 @@ def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
     It has one row for each id and line of the pairs, lines without an id included (they
     still make junctions), leaving out lines whose ``base_subtype`` is given and isn't a road
     (``pick_links`` leaves those out); a class is the id's own over every row
-    (``with_classes``), a row without a line included.
+    (``with_classes``), a row without a line included, and a line without an id has its
+    own row's class.
     """
     names = {"base_id": "id", "base_geometry": "geometry"}
     table = pairs[list(names)].rename(columns=names)
+    if "base_class" in pairs:
+        # A line without an id has its own row's class; the others their id's, over all pairs.
+        classes = _classes_of(pairs["base_id"], pairs["base_id"], pairs["base_class"])
+        classes = classes.to_numpy(dtype=object)
+        anonymous = table["id"].isna().to_numpy()
+        classes[anonymous] = pairs["base_class"].to_numpy(dtype=object)[anonymous]
+        table["class"] = classes
     keep = table["geometry"].notna()
     if "base_subtype" in pairs:
         keep &= ~_is_other_subtype(pairs["base_subtype"])
     table = table[keep.to_numpy()]
-    table = table.drop_duplicates().reset_index(drop=True)
-    if "base_class" not in pairs:
-        return table
-    return with_classes(table, pairs["base_id"], pairs["base_class"])
+    return table.drop_duplicates().reset_index(drop=True)
 
 
 def with_classes(
@@ -445,8 +450,8 @@ def with_classes(
     one class, from any row that gives it. Two classes for one id are a ValueError.
 
     A tile sees only some of the rows that give an id's class, so the tiled pickers resolve
-    them here, before the rows go to the tiles. Without a ``class`` column or pairs' classes
-    the table is returned as it is.
+    them here, before the rows go to the tiles. A row without an id keeps its own class.
+    Without a ``class`` column or pairs' classes the table is returned as it is.
     """
     if table is None:
         return None
@@ -455,6 +460,9 @@ def with_classes(
     elif pair_classes is None:
         return table
     classes = _classes_of(table["id"], pair_ids, pair_classes).to_numpy(dtype=object)
+    if "class" in table:  # a row without an id keeps its own class (links._first_lines)
+        anonymous = table["id"].isna().to_numpy()
+        classes[anonymous] = table["class"].to_numpy(dtype=object)[anonymous]
     return table.assign(**{"class": classes})
 
 

@@ -255,8 +255,9 @@ def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[st
 
 # Columns pick_links_by_tile adds while it works; the scored table must not have them.
 _KIND, _TILE, _OWNER = "__crosswalk_kind", "__crosswalk_tile", "__crosswalk_owner"
+_OWN_CLASS = "__crosswalk_own_class"  # a network row's own class, for rows without an id
 _VERTEX, _LABEL, _GROUP_LABEL = "__crosswalk_vertex", "__crosswalk_label", "__crosswalk_group_label"
-_WORKING = (_KIND, _TILE, _OWNER, _VERTEX, _LABEL, _GROUP_LABEL)
+_WORKING = (_KIND, _TILE, _OWNER, _OWN_CLASS, _VERTEX, _LABEL, _GROUP_LABEL)
 # pick_links_by_tile's default limit on one connected component of candidates, which one
 # task decides in one Python worker (see the engine README, "Large areas, by tile").
 MAX_COMPONENT_CANDIDATES = 200_000
@@ -397,9 +398,11 @@ def pick_links_by_tile(
         if "base_subtype" in scored.columns:
             subtype = F.col("base_subtype")
             inferred = inferred.where(subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE)))
-        given["segments"] = inferred.select(
-            F.col("base_id").alias("id"), F.col("base_geometry").alias("geometry")
-        ).distinct()
+        columns = [F.col("base_id").alias("id"), F.col("base_geometry").alias("geometry")]
+        if "base_class" in scored.columns:  # a line without an id has its own row's class
+            own = F.when(F.col("base_id").isNull(), F.col("base_class"))
+            columns.append(own.alias(_OWN_CLASS))
+        given["segments"] = inferred.select(*columns).distinct()
     given = {name: table for name, table in given.items() if table is not None}
     if roads is None and "class" in scored.columns:
         # As one call: the roads' classes are checked first, then the segments'.
@@ -412,7 +415,8 @@ def pick_links_by_tile(
             table = _with_classes(
                 table, scored, pair_id, "class" if name == "roads" else "base_class"
             )
-            named = pairs.select(F.col(pair_id).alias("id"), _TILE).distinct()
+            # As the pandas tiles: the pairs each tile gets, those whose road has no id too.
+            named = parts[0].select(F.col(pair_id).alias("id"), _TILE).distinct()
         given[name] = table  # the tasks read the columns it has now
         parts.append(_place_table(name, table, named, tile_m, reach_cells))
     packed = parts[0]
@@ -474,9 +478,11 @@ def _with_classes(
     """``tiles.with_classes`` over the whole table: each row's class is its id's one class,
     from the table's ``class`` column or else from every pair's, before the rows go to the
     tiles, which see only some of the rows that give it. Two classes for one id are a
-    ValueError, raised here on the driver."""
+    ValueError, raised here on the driver. A row without an id keeps its own class: the
+    table's, or ``_OWN_CLASS`` (``tiles.with_classes``)."""
     if "class" in table.columns:
         given = table.select("id", "class")
+        table = table.withColumnRenamed("class", _OWN_CLASS)
     elif pair_class in scored.columns:
         given = scored.select(F.col(pair_id).alias("id"), F.col(pair_class).alias("class"))
     else:
@@ -503,7 +509,11 @@ def _with_classes(
             "give each id one class"
         )
     found = found.select("id", F.col("classes")[0].alias("class"))
-    return table.drop("class").join(found, on="id", how="left")
+    resolved = table.join(found, on="id", how="left")
+    if _OWN_CLASS not in table.columns:
+        return resolved
+    own = F.when(F.col("id").isNull(), F.col(_OWN_CLASS)).otherwise(F.col("class"))
+    return resolved.withColumn("class", own).drop(_OWN_CLASS)
 
 
 # Every crossing from Spark to pandas and back goes through _map_in_pandas or

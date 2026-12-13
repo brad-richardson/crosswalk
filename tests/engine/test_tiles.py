@@ -32,9 +32,11 @@ from .helpers import (
     derived_junctions,
     example_pairs,
     five_metre_overlap_pairs,
+    junction_at_the_reach_pairs,
     junction_beyond_the_pairs_pairs,
     long_road_pairs,
     opposite_meridian_pairs,
+    own_class_cases,
     segment_in_two_zones_pairs,
     with_a_broken_line,
     without_ids_cases,
@@ -534,6 +536,30 @@ def test_a_line_without_an_id_still_makes_junctions(case):
     for sizes in ({}, {"tile_m": 100.0, "halo_m": 103.0}):
         tiles = pick_links_by_tile(pairs, 0.5, keep_dropped=True, **tables, **sizes)
         pd.testing.assert_frame_equal(tiles, whole)
+
+
+@pytest.mark.parametrize("case", range(4))
+def test_a_line_without_an_id_has_its_own_class(case):
+    """From the review of f5b2f70e: a line without an id took its class from its id, so it
+    had none, read as a street, and a footway made the junction that dropped AS; main kept
+    AS. Its own row's class counts now, in one call and in the tiles."""
+    pairs, tables, reasons = own_class_cases()[case]
+    whole = pick_links(pairs, 0.5, keep_dropped=True, **tables)
+    assert whole["drop_reason"].tolist() == reasons
+    for sizes in ({}, {"tile_m": 100.0, "halo_m": 103.0}):
+        tiles = pick_links_by_tile(pairs, 0.5, keep_dropped=True, **tables, **sizes)
+        pd.testing.assert_frame_equal(tiles, whole)
+
+
+@pytest.mark.parametrize("tile_m", [100.0, 250.0, DEFAULT_TILE_M])
+def test_a_junction_at_rule_2s_reach_comes_through_the_halo(tile_m):
+    """The roads meeting at P lie 95 m beyond A's tile's boxes, within the 103 m halo: the
+    tile sees them and keeps AS, as one call does."""
+    pairs = junction_at_the_reach_pairs()
+    whole = pick_links(pairs, 0.5, keep_dropped=True)
+    assert whole["drop_reason"].iloc[0] is None
+    tiles = pick_links_by_tile(pairs, 0.5, keep_dropped=True, tile_m=tile_m, halo_m=103.0)
+    pd.testing.assert_frame_equal(tiles, whole)
 
 
 def test_a_line_opposite_a_zones_meridian_is_left_out_of_it():

@@ -126,7 +126,7 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   0.6.0, `pick_links_by_tile` decides the rules that compare candidates over every tile
   together, gives each tile every road and segment within its halo (with boxes widened for
   projected edges, and classes resolved over all pairs), and measures each pair in its
-  road's UTM zone; five reviews' made-up cases now come out as in one call. A seeded
+  road's UTM zone; six reviews' made-up cases now come out as in one call. A seeded
   test (`test_differential`) also compares one call with the tiles on random areas it
   makes (street clusters and junction cases across zones, the antimeridian and the poles,
   with tables, missing ids and partial classes); it checks only what it makes. The

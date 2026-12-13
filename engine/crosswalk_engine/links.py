@@ -734,21 +734,30 @@ def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
-    """Each id's first readable line, and its class (``_class_of_each_id``), then each
+    """Each id's first readable line, and its class (``_class_of_each_id``), and each
     readable line without an id (None or NaN), once per shape, with the id None. A line
     without an id names no pair, so it is never a link, but its ends make junctions like any
-    other line's, in every call and tile: the tiles place it by its geometry."""
+    other line's, in every call and tile: the tiles place it by its geometry. Its class is
+    its own row's; copies of one shape take the first of their classes in sorted order
+    (blank last), so the rows' order doesn't matter."""
     ids = pd.Series(ids.to_numpy(dtype=object))
     readable = ~shapely.is_missing(lines)
     named = ids.notna().to_numpy()
     keep = readable & named & ~ids.where(readable & named).duplicated().to_numpy()
     anonymous = np.flatnonzero(readable & ~named)
-    if len(anonymous):
-        shapes = pd.Series(shapely.to_wkb(lines[anonymous]), dtype=object)
-        keep[anonymous[~shapes.duplicated().to_numpy()]] = True
+    shapes = pd.Series(shapely.to_wkb(lines[anonymous]), dtype=object)
+    keep[anonymous[~shapes.duplicated().to_numpy()]] = True
     kept_classes = None
     if classes is not None:
         kept_classes = ids[keep].map(_class_of_each_id(ids, classes)).to_numpy(dtype=object)
+        if len(anonymous):
+            own = _normal_classes(classes.to_numpy(dtype=object), len(classes))[anonymous]
+            first: dict[bytes, str] = {}
+            for shape, kind in zip(shapes, own, strict=True):
+                if kind and (shape not in first or not first[shape] or kind < first[shape]):
+                    first[shape] = kind
+                first.setdefault(shape, "")
+            kept_classes[~named[keep]] = [first[shape] for shape in shapes.drop_duplicates()]
     kept_ids = [i if n else None for i, n in zip(ids[keep], named[keep], strict=True)]
     return kept_ids, lines[keep], kept_classes
 
