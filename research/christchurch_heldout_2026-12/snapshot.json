@@ -1,0 +1,60 @@
+{
+  "dataset": "nz_christchurch_streets",
+  "pinned_on": "2026-12-13",
+  "source": {
+    "publisher": "Christchurch City Council",
+    "title": "Street Centre Line (OpenData)",
+    "arcgis_item": "ffa995a88d8846e58c2c3ad588a83035",
+    "layer_url": "https://gis.ccc.govt.nz/server/rest/services/OpenData/Road/FeatureServer/7",
+    "licence": "CC-BY-4.0",
+    "item_modified": "2026-04-13",
+    "layer_record_count": 12440,
+    "last_edit_date_max": "2026-11-23T02:52:08Z"
+  },
+  "raw": {
+    "path": "data/sources/nz_christchurch_streets/2026-12-13/features.geojson",
+    "fetched_at": "2026-12-13T03:30:30Z",
+    "fetched_with": "snapshot.py raw (crosswalk.fetch.arcgis paginator, outSR 4326, config bbox)",
+    "rows": 12440,
+    "sha256": "3e25957365ff998d0a18dd31c08b281be19ccc33ac76358aa5d6cd1f4b36751f",
+    "note": "GeoJSON FeatureCollection, features sorted by StreetCentreLineID, keys sorted"
+  },
+  "target": {
+    "path": "data/raw/nz_christchurch_streets_v1.0.parquet",
+    "built_with": "snapshot.py conform (crosswalk.fetch.target.fetch_dataset on the raw file)",
+    "rows": 12356,
+    "rows_excluded_not_in_service": 84,
+    "filter": "fetch.include ServiceStatus = [In Service] (allow-list)",
+    "km": 2771.8,
+    "sha256": "0c60747c58b2525d44f65b72634c639887bed70858bf80752ecf641c0135ce5a",
+    "content_sha256": "7ed2c380d8142a4c3ab770892db052eb44af325c011d4a7ab51a1ac4b43760f5",
+    "content_sha256_definition": "sha256 over rows sorted by id of: id, NUL, WKB geometry",
+    "class_counts": {"unknown": 8937, "tertiary": 1747, "secondary": 1050, "primary": 610, "pedestrian": 12},
+    "oneway_counts": {"forward": 71, "backward": 75, "none": 12210},
+    "multilinestrings": 1
+  },
+  "reference": {
+    "release": "2026-11-18.0",
+    "read_from": "local mirror of the release (overture_local.py), same filter and transform as `crosswalk data fetch reference`",
+    "bbox_buffer_m": 1000.0,
+    "segments": {
+      "path": "data/raw/nz_christchurch_streets_overture_segments_v1.0.parquet",
+      "rows": 81830,
+      "sha256": "b63bc4da6ba404d15c770e9636a455543cd27fe3b4dc964e21244e452830d01a"
+    },
+    "connectors": {
+      "path": "data/raw/nz_christchurch_streets_overture_connectors_v1.0.parquet",
+      "rows": 144184,
+      "sha256": "212dbe9e3db40ca7b59e68c4855d9683f4b90688cd4cfa24243179892df390a3"
+    }
+  },
+  "candidates": {
+    "path": "data/candidates/nz_christchurch_streets_candidates_2026-11-18.0.parquet",
+    "built_with": "candidates.py (crosswalk.blocking.spatial_index.generate_candidates, 50 m); blocking only, no features, scores or labels",
+    "pairs": 245563,
+    "targets_with_candidates": 12354,
+    "gers_ids": 58734,
+    "sha256": "44c63aeacba36dbbaf9030abac075086eda251791975c23f2a252fb31373c528"
+  },
+  "r2": "not uploaded; publishing needs Brad's approval (datasets/licenses.toml: pending_review)"
+}

@@ -47,6 +47,7 @@ from .arcgis import fetch_arcgis_layer
 from .derive import apply_derivation
 from .normalize import (
     default_class_for_type,
+    keep_included,
     map_column,
     normalize_oneway_value,
     normalize_speed_to_kph,
@@ -193,7 +194,10 @@ def _transform_download_data(
     bridge_column = resolve_column(gdf, bridge_column)
     tunnel_column = resolve_column(gdf, tunnel_column)
 
-    # Apply exclude filter if configured
+    # Keep only allowed values (fetch.include), then drop excluded ones
+    gdf = keep_included(gdf, fetch_config.include, source_name)
+    if len(gdf) == 0:
+        return gdf
     if exclude:
         for column, values in exclude.items():
             resolved = resolve_column(gdf, column)
@@ -1475,7 +1479,9 @@ def fetch_dataset(
             # Pass bbox for server-side filtering (reduces bandwidth for large datasets)
             if bbox:
                 arcgis_kwargs["bbox"] = bbox
-            # Pass exclude filter
+            # Pass include / exclude filters
+            if fetch_config.include:
+                arcgis_kwargs["include"] = fetch_config.include
             if fetch_config.exclude:
                 arcgis_kwargs["exclude"] = fetch_config.exclude
             # Pass oneway/speed columns

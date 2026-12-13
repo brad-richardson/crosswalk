@@ -2203,6 +2203,7 @@ def _generate_stitch_batch_for_dataset(
         attach_panel_route_reasons,
         panel_failed_group_ids,
     )
+    from ..evaluation.holdout import refuse_reserved
     from ..filenames import bridge_filename, groups_sidecar_path, stitch_batch_path
     from ..labeling.stitch_coverage import (
         PRIOR_LABEL_KEY,
@@ -2212,6 +2213,14 @@ def _generate_stitch_batch_for_dataset(
     from ..labeling.stitching_store import StitchingLabelStore
     from ..matching.alternatives import generate_top_k_alternatives
     from ..matching.batch_selection import select_stitching_batch
+
+    # A reserved dataset is labelled blind by a design of its own, never from a ranked
+    # queue (crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS).
+    try:
+        refuse_reserved([ds_name])
+    except ValueError as exc:
+        console.print(f"  [red]{exc}[/red]")
+        return False
 
     bridge_path = output_dir / bridge_filename(ds_name)
     sidecar_path = groups_sidecar_path(bridge_path)
@@ -2405,6 +2414,22 @@ def _generate_stitch_batch_for_dataset(
     return True
 
 
+def _without_reserved_stitch_datasets(datasets: list[str]) -> list[str]:
+    """``datasets`` without the reserved ones, saying which were skipped.
+
+    The stitching review queue never serves a reserved dataset
+    (``crosswalk.evaluation.holdout.refuse_reserved``).
+    """
+    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
+
+    for ds_name in datasets:
+        if ds_name in RESERVED_HOLDOUT_DATASETS:
+            console.print(
+                f"[dim]Skipping reserved dataset {ds_name} (never queued for review)[/dim]"
+            )
+    return [d for d in datasets if d not in RESERVED_HOLDOUT_DATASETS]
+
+
 @data_app.command("stitch-batch")
 def stitch_batch(
     dataset: str = typer.Argument(
@@ -2503,11 +2528,19 @@ def stitch_batch(
             f"[blue]Found {len(datasets_to_process)} datasets with groups sidecars[/blue]"
         )
     elif dataset:
+        from ..evaluation.holdout import refuse_reserved
+
+        try:
+            refuse_reserved([dataset])
+        except ValueError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            raise typer.Exit(1) from None
         datasets_to_process = [dataset]
     else:
         console.print("[red]Error: Provide a dataset name or --all[/red]")
         raise typer.Exit(1)
 
+    datasets_to_process = _without_reserved_stitch_datasets(datasets_to_process)
     for ds_name in datasets_to_process:
         console.print(f"\n[bold blue]Processing {ds_name}...[/bold blue]")
         _generate_stitch_batch_for_dataset(
@@ -2586,6 +2619,7 @@ def stitch_batch_all(
     # labels/stitching/dataset=before_*/ partition no consumer reads (silent
     # loss), so they are excluded from BOTH the refresh and the combine.
     real_datasets = set(DatasetLoader().list_available())
+    from ..evaluation.holdout import RESERVED_HOLDOUT_DATASETS
 
     if refresh:
         # Regenerate every real dataset that has a groups sidecar, so the
@@ -2604,6 +2638,7 @@ def stitch_batch_all(
                 f"[dim]Skipping {len(skipped)} non-dataset sidecars "
                 f"(comparison artifacts): {', '.join(skipped)}[/dim]"
             )
+        datasets_to_refresh = _without_reserved_stitch_datasets(datasets_to_refresh)
         if not datasets_to_refresh:
             console.print("[yellow]No real datasets with groups sidecars found[/yellow]")
             raise typer.Exit(0)
@@ -2655,6 +2690,12 @@ def stitch_batch_all(
             if owner not in real_datasets:
                 if groups:
                     combine_skipped.append(owner)
+                continue
+            # Nor a reserved dataset's: it is never queued for review
+            # (crosswalk.evaluation.holdout.refuse_reserved).
+            if owner in RESERVED_HOLDOUT_DATASETS:
+                if groups:
+                    console.print(f"[dim]Skipping reserved dataset {owner} (never queued)[/dim]")
                 continue
             for g in groups:
                 # Stamp the owning dataset so the UI can route labels back and
@@ -2977,6 +3018,7 @@ def stitch_refresh_queue(
     from datetime import UTC, datetime
 
     from ..agent_labeling.panel_routing import attach_panel_route_reasons
+    from ..evaluation.holdout import refuse_reserved
     from ..filenames import (
         PROJECT_ROOT,
         bridge_filename,
@@ -3005,10 +3047,16 @@ def stitch_refresh_queue(
             console.print("[yellow]No batch caches found in data/cache/stitch/[/yellow]")
             raise typer.Exit(0)
     elif dataset:
+        try:
+            refuse_reserved([dataset])
+        except ValueError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            raise typer.Exit(1) from None
         datasets_to_process = [dataset]
     else:
         console.print("[red]Error: Provide a dataset name or --all[/red]")
         raise typer.Exit(1)
+    datasets_to_process = _without_reserved_stitch_datasets(datasets_to_process)
 
     output_dir = PROJECT_ROOT / "data" / "output"
 

@@ -19,6 +19,7 @@ from ..utils.geometry import convert_polygons_to_centerlines
 from .metadata import FetchMetadata, save_metadata
 from .normalize import (
     default_class_for_type,
+    keep_included,
     map_column,
     normalize_oneway_value,
     normalize_speed_to_kph,
@@ -58,6 +59,7 @@ def fetch_arcgis_layer(
     id_column: str | None = None,
     polygon_to_centerline: bool = False,
     dataset_type: str | None = None,
+    include: dict[str, list[str]] | None = None,
 ) -> Path:
     """Fetch features from ArcGIS REST API and save as GeoParquet.
 
@@ -87,6 +89,7 @@ def fetch_arcgis_layer(
         speed_limit_unit: Unit of speed limit values ("kph" or "mph")
         polygon_to_centerline: Convert polygon geometries to centerline LineStrings
         dataset_type: Dataset type (e.g., "sidewalk", "bike") for default class
+        include: Column -> values to keep (an allow-list, applied before ``exclude``)
 
     Returns:
         Path to the output GeoParquet file
@@ -136,6 +139,7 @@ def fetch_arcgis_layer(
         id_column=id_column,
         polygon_to_centerline=polygon_to_centerline,
         dataset_type=dataset_type,
+        include=include,
     )
 
     # Deduplicate by ID (ArcGIS pagination can return duplicates if data changes during fetch)
@@ -307,6 +311,7 @@ def _transform_to_overture_schema(
     dataset_type: str | None = None,
     bridge_values: list[str | int | float] | None = None,
     tunnel_values: list[str | int | float] | None = None,
+    include: dict[str, list[str]] | None = None,
 ) -> gpd.GeoDataFrame:
     """Transform ArcGIS data to match osm_segments.parquet schema.
 
@@ -352,7 +357,10 @@ def _transform_to_overture_schema(
     oneway_column = resolve_column(gdf, oneway_column)
     speed_limit_column = resolve_column(gdf, speed_limit_column)
 
-    # Apply exclude filter if configured
+    # Keep only allowed values (fetch.include), then drop excluded ones
+    gdf = keep_included(gdf, include, source_name)
+    if len(gdf) == 0:
+        return gdf
     if exclude:
         for column, values in exclude.items():
             resolved = resolve_column(gdf, column)

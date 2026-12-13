@@ -15,8 +15,8 @@ the time of a review decided before the ledger is applied), then run
 `LabelStore.update_label`, so only `label`, `labeler`, `labeled_at` and `session_id` change;
 ids, the aligned stretch and the stored geometry and features don't. It refuses a pair that
 doesn't resolve to exactly one row, a stored verdict that isn't the ledger's old one, and the
-held-out datasets (none since 2026-12-11), the reserved datasets (none since 2026-12-12) and
-their cities. The v1.0 holdout's datasets and Sapporo are development data, so their labels
+held-out datasets (none since 2026-12-11), the reserved datasets (Christchurch since
+2026-12-13) and their cities. The v1.0 holdout's datasets and Sapporo are development data, so their labels
 can be corrected. So can a test-tile pair, by hand; but a list of pairs to audit that a
 model or a rule picked never includes one (the audit rule, DEVELOPMENT.md, "Train and
 evaluate"). Record confirmed labels, which change

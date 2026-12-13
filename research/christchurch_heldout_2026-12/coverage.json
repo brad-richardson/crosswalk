@@ -1,0 +1,192 @@
+{
+ "council_lines_in_service": 12356,
+ "council_km": 2771.8422875804577,
+ "overture_segments": 81830,
+ "overture_class_counts": {
+  "service": 24995,
+  "footway": 22892,
+  "residential": 11276,
+  "cycleway": 4409,
+  "path": 3432,
+  "tertiary": 3244,
+  "secondary": 2610,
+  "unclassified": 2462,
+  "track": 1727,
+  "unknown": 1309,
+  "living_street": 1140,
+  "primary": 847,
+  "trunk": 671,
+  "steps": 597,
+  "motorway": 109,
+  "pedestrian": 89,
+  "bridleway": 21
+ },
+ "covered_len_share_10m": 0.9570982038302192,
+ "lines_80pct_within_10m": 0.9631757850437035,
+ "lines_80pct_within_10m_by_hierarchy": {
+  "Central City Local Distributor": 1.0,
+  "Central City Main Distributor": 1.0,
+  "Collector": 0.996,
+  "Local Road": 0.956,
+  "Major Arterial": 0.966,
+  "Minor Arterial": 0.999,
+  "Pedestrian": 0.0,
+  "Private": 0.936
+ },
+ "lines_none_within_10m": 178,
+ "covered_len_share_20m": 0.9628922851370275,
+ "lines_80pct_within_20m": 0.9690029135642603,
+ "lines_80pct_within_20m_by_hierarchy": {
+  "Central City Local Distributor": 1.0,
+  "Central City Main Distributor": 1.0,
+  "Collector": 0.996,
+  "Local Road": 0.96,
+  "Major Arterial": 0.995,
+  "Minor Arterial": 1.0,
+  "Pedestrian": 0.083,
+  "Private": 0.956
+ },
+ "lines_none_within_20m": 165,
+ "class_share_vehicle": {
+  "Central City Local Distributor": {
+   "living_street": 0.018,
+   "secondary": 0.095,
+   "tertiary": 0.849,
+   "unclassified": 0.032
+  },
+  "Central City Main Distributor": {
+   "secondary": 0.973,
+   "tertiary": 0.011
+  },
+  "Collector": {
+   "residential": 0.045,
+   "secondary": 0.046,
+   "tertiary": 0.809,
+   "unclassified": 0.093
+  },
+  "Local Road": {
+   "living_street": 0.012,
+   "residential": 0.573,
+   "service": 0.017,
+   "tertiary": 0.028,
+   "unclassified": 0.359
+  },
+  "Major Arterial": {
+   "motorway": 0.038,
+   "primary": 0.518,
+   "secondary": 0.125,
+   "trunk": 0.305
+  },
+  "Minor Arterial": {
+   "primary": 0.014,
+   "secondary": 0.926,
+   "tertiary": 0.021,
+   "unclassified": 0.025
+  },
+  "Pedestrian": {
+   "living_street": 0.238,
+   "residential": 0.314,
+   "secondary": 0.078,
+   "service": 0.213,
+   "tertiary": 0.078,
+   "trunk": 0.079
+  },
+  "Private": {
+   "living_street": 0.248,
+   "residential": 0.34,
+   "service": 0.242,
+   "tertiary": 0.01,
+   "unclassified": 0.153
+  }
+ },
+ "class_share_all": {
+  "Central City Local Distributor": {
+   "cycleway": 0.12,
+   "footway": 0.09,
+   "living_street": 0.014,
+   "secondary": 0.075,
+   "tertiary": 0.669,
+   "unclassified": 0.026
+  },
+  "Central City Main Distributor": {
+   "cycleway": 0.121,
+   "footway": 0.082,
+   "secondary": 0.774
+  },
+  "Collector": {
+   "cycleway": 0.032,
+   "footway": 0.086,
+   "residential": 0.039,
+   "secondary": 0.04,
+   "tertiary": 0.709,
+   "unclassified": 0.082
+  },
+  "Local Road": {
+   "cycleway": 0.013,
+   "footway": 0.192,
+   "residential": 0.435,
+   "service": 0.013,
+   "tertiary": 0.021,
+   "track": 0.033,
+   "unclassified": 0.272
+  },
+  "Major Arterial": {
+   "cycleway": 0.025,
+   "footway": 0.021,
+   "motorway": 0.037,
+   "primary": 0.494,
+   "secondary": 0.119,
+   "trunk": 0.291
+  },
+  "Minor Arterial": {
+   "cycleway": 0.04,
+   "footway": 0.064,
+   "primary": 0.012,
+   "secondary": 0.828,
+   "tertiary": 0.018,
+   "unclassified": 0.023
+  },
+  "Pedestrian": {
+   "footway": 0.364,
+   "living_street": 0.025,
+   "pedestrian": 0.4,
+   "residential": 0.033,
+   "service": 0.022,
+   "steps": 0.122
+  },
+  "Private": {
+   "cycleway": 0.012,
+   "footway": 0.207,
+   "living_street": 0.191,
+   "residential": 0.262,
+   "service": 0.187,
+   "unclassified": 0.118
+  }
+ },
+ "parallel_len_ratio_median_by_hierarchy": {
+  "Central City Local Distributor": 1.0,
+  "Central City Main Distributor": 1.0,
+  "Collector": 1.0,
+  "Local Road": 0.99,
+  "Major Arterial": 1.91,
+  "Minor Arterial": 1.0,
+  "Pedestrian": 0.12,
+  "Private": 0.99
+ },
+ "lines_parallel_ratio_ge_1_7_by_hierarchy": {
+  "Central City Local Distributor": 0.076,
+  "Central City Main Distributor": 0.025,
+  "Collector": 0.032,
+  "Local Road": 0.011,
+  "Major Arterial": 0.556,
+  "Minor Arterial": 0.064,
+  "Pedestrian": 0.0,
+  "Private": 0.024
+ },
+ "council_oneway_counts": {
+  "empty": 12080,
+  "null": 130,
+  "TF": 75,
+  "FT": 71
+ }
+}

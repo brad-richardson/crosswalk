@@ -62,7 +62,9 @@ def test_eval_frame_never_loads_reserved(labels_dir, include_holdout):
 
 
 def test_holdout_record_lists_reserved(labels_dir):
-    assert holdout_record(labels_dir, True)["reserved_holdout_datasets"] == [RESERVED]
+    # Under the v1.0 read (the fixture): Sapporo, and Christchurch, reserved since.
+    record = holdout_record(labels_dir, True)["reserved_holdout_datasets"]
+    assert record == [RESERVED, "nz_christchurch_streets"]
 
 
 @pytest.mark.parametrize("include_holdout", [False, True])
