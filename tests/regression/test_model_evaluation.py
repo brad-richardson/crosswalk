@@ -135,10 +135,13 @@ class TestModelEvaluation:
         # From here, the shipped recipe and its frame use the reserved datasets the bundled
         # model left out: models shipped before 2026-12-12 left Sapporo out, which has
         # joined development since. CI's own artifact was gated above on its own record.
+        # Datasets reserved now stay out too: a shipped model never trained on one, so this
+        # changes no reproduction, and no test trains on a held-out region (Christchurch).
         monkeypatch.setattr(
             holdout,
             "RESERVED_HOLDOUT_DATASETS",
-            recorded_reserved_datasets(bundled_metadata.get("training_options") or {}),
+            recorded_reserved_datasets(bundled_metadata.get("training_options") or {})
+            | holdout.RESERVED_HOLDOUT_DATASETS,
         )
         if ci_options.get("exclude_holdout"):
             if bundled_refit:

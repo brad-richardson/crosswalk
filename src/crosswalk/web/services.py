@@ -1233,14 +1233,25 @@ def load_stitch_batch(dataset_id: str) -> dict | None:
     Returns:
         Batch dict or None if not found
     """
+    # A reserved dataset is never queued for review, alone or in a combined queue
+    # (crosswalk.evaluation.holdout.refuse_reserved).
+    if dataset_id in RESERVED_HOLDOUT_DATASETS:
+        return None
     path = stitch_batch_path(dataset_id)
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text())
+        batch = json.loads(path.read_text())
     except (json.JSONDecodeError, OSError):
         logger.exception("Failed to load stitch batch for %s", dataset_id)
         return None
+    if isinstance(batch, dict) and isinstance(batch.get("groups"), list):
+        batch["groups"] = [
+            g
+            for g in batch["groups"]
+            if (g.get("dataset_id") or dataset_id) not in RESERVED_HOLDOUT_DATASETS
+        ]
+    return batch
 
 
 def get_unreviewed_stitch_groups(dataset_id: str, groups: list[dict]) -> list[dict]:

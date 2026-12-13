@@ -185,6 +185,16 @@
         "filter_closed_loops": {
           "type": "boolean"
         },
+        "include": {
+          "description": "Column -> values to keep (an allow-list, applied before exclude).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
         "exclude": {
           "type": "object",
           "additionalProperties": {

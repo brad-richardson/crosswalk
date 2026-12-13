@@ -251,7 +251,7 @@ def test_a_model_records_the_split_and_include_holdout_scores_every_test_tile_pa
     matcher.train(labels_dir=str(labels_dir), n_estimators=5, max_depth=2)
     options = matcher.training_metadata["training_options"]
     assert options["test_split"] == TILE_SPLIT.definition()
-    assert options["reserved_datasets_excluded"] == []
+    assert options["reserved_datasets_excluded"] == sorted(holdout.RESERVED_HOLDOUT_DATASETS)
     test_targets = _expected_test_targets()
 
     plain = model_holdout(matcher, labels_dir)
