@@ -87,6 +87,8 @@ def generate_agent_batch(
     from ..agent_labeling import SamplingConfig, sample_candidates
     from ..agent_labeling.context_generator import generate_batch
 
+    exit_if_excluded([dataset], why="Agent batches never use them.")
+
     # Infer target path if not provided
     if target is None:
         target = Path(f"data/raw/{dataset}.parquet")

@@ -131,30 +131,124 @@ def _is_lfs_pointer(path: Path) -> bool:
     return path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs")
 
 
-@pytest.mark.parametrize("name", ["osm_drift", "osm_physical"])
-def test_no_automatic_osm_row_lies_in_christchurch(name):
-    """labels/auto rows train every model; none may come from the held-out area."""
+#: How far round Christchurch's bbox no other data may lie: 0.1 degrees, about 8-11 km.
+PAD = 0.1
+
+
+def _in_christchurch(lon, lat) -> np.ndarray:
+    xmin, ymin, xmax, ymax = _christchurch_bbox()
+    lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
+    return (lon >= xmin - PAD) & (lon <= xmax + PAD) & (lat >= ymin - PAD) & (lat <= ymax + PAD)
+
+
+def stored_lines_in_christchurch(labels_dir: Path) -> dict[str, int]:
+    """Other datasets' stored target lines (``labels/data``) whose midpoint is in the area.
+
+    The city check (``holdout_city_overlap``) matches ``regions.toml`` city names only, so a
+    national or regional dataset that covers Christchurch would pass it. This looks at the
+    geometry itself.
+    """
+    out: dict[str, int] = {}
+    for path in sorted((Path(labels_dir) / "data").glob("dataset=*/data.parquet")):
+        dataset = path.parent.name.removeprefix("dataset=")
+        if dataset == CHCH or _is_lfs_pointer(path):
+            continue
+        lines = shapely.from_wkb(pd.read_parquet(path, columns=["target_geometry"]).iloc[:, 0])
+        mid = shapely.line_interpolate_point(lines, 0.5, normalized=True)
+        n = int(_in_christchurch(shapely.get_x(mid), shapely.get_y(mid)).sum())
+        if n:
+            out[dataset] = n
+    return out
+
+
+def automatic_rows_in_christchurch(labels_dir: Path) -> dict[str, int]:
+    """Automatic OSM rows (every ``labels/auto/*/data.parquet``) whose way's midpoint is in
+    the area. They train every model."""
     import pyproj
 
-    path = REPO / "labels" / "auto" / name / "data.parquet"
-    if not path.exists() or _is_lfs_pointer(path):
-        pytest.skip("no automatic examples in this checkout")
-    rows = pd.read_parquet(path, columns=["epsg", "target_wkb"])
-    xmin, ymin, xmax, ymax = _christchurch_bbox()
-    pad = 0.1  # about 8-11 km, so a row just outside the bbox counts too
-    for code in pd.unique(rows["epsg"]):
-        lines = shapely.from_wkb(rows.loc[rows["epsg"] == code, "target_wkb"].to_numpy())
-        mid = shapely.line_interpolate_point(lines, 0.5, normalized=True)
-        lon, lat = pyproj.Transformer.from_crs(int(code), 4326, always_xy=True).transform(
-            shapely.get_x(mid), shapely.get_y(mid)
+    out: dict[str, int] = {}
+    for path in sorted((Path(labels_dir) / "auto").glob("*/data.parquet")):
+        if _is_lfs_pointer(path):
+            continue
+        rows = pd.read_parquet(path, columns=["epsg", "target_wkb"])
+        n = 0
+        for code in pd.unique(rows["epsg"]):
+            lines = shapely.from_wkb(rows.loc[rows["epsg"] == code, "target_wkb"].to_numpy())
+            mid = shapely.line_interpolate_point(lines, 0.5, normalized=True)
+            to_lonlat = pyproj.Transformer.from_crs(int(code), 4326, always_xy=True)
+            n += int(
+                _in_christchurch(*to_lonlat.transform(shapely.get_x(mid), shapely.get_y(mid))).sum()
+            )
+        if n:
+            out[path.parent.name] = n
+    return out
+
+
+def test_no_other_dataset_or_automatic_row_lies_in_christchurch():
+    """The repo's labels: no stored line of another dataset and no automatic OSM row."""
+    labels = REPO / "labels"
+    if not (labels / "data").is_dir() and not (labels / "auto").is_dir():
+        pytest.skip("no labels in this checkout")
+    assert stored_lines_in_christchurch(labels) == {}
+    assert automatic_rows_in_christchurch(labels) == {}
+
+
+def test_the_area_check_catches_a_dataset_whose_city_is_elsewhere(tmp_path):
+    """A national dataset (city "nz") with one line in Christchurch passes the city check
+    and fails the area check; one just outside the padded bbox passes both."""
+    inside = shapely.LineString([(172.60, -43.53), (172.61, -43.53)])
+    outside = shapely.LineString([(174.76, -36.85), (174.77, -36.85)])  # Auckland
+    for dataset, line in (("nz_national_roads", inside), ("nz_auckland_roads", outside)):
+        part = tmp_path / "data" / f"dataset={dataset}"
+        part.mkdir(parents=True)
+        pd.DataFrame({"target_id": ["t"], "target_geometry": [shapely.to_wkb(line)]}).to_parquet(
+            part / "data.parquet"
         )
-        inside = (
-            (np.asarray(lon) >= xmin - pad)
-            & (np.asarray(lon) <= xmax + pad)
-            & (np.asarray(lat) >= ymin - pad)
-            & (np.asarray(lat) <= ymax + pad)
-        )
-        assert not inside.any(), f"{int(inside.sum())} {name} rows in Christchurch ({code})"
+    assert holdout.holdout_city_overlap(["nz_national_roads"]) == {}  # not in regions.toml
+    assert stored_lines_in_christchurch(tmp_path) == {"nz_national_roads": 1}
+
+    import pyproj
+
+    to_utm = pyproj.Transformer.from_crs(4326, 32759, always_xy=True)
+    auto = tmp_path / "auto" / "osm_new_kind"
+    auto.mkdir(parents=True)
+    utm = [
+        shapely.transform(g, lambda c: np.column_stack(to_utm.transform(c[:, 0], c[:, 1])))
+        for g in (inside, outside)
+    ]
+    pd.DataFrame({"epsg": [32759, 32759], "target_wkb": shapely.to_wkb(utm)}).to_parquet(
+        auto / "data.parquet"
+    )
+    assert automatic_rows_in_christchurch(tmp_path) == {"osm_new_kind": 1}
+
+
+def test_v1_read_holdout_keeps_christchurch_reserved():
+    """Research scripts build training frames inside v1_read_holdout()."""
+    with holdout.v1_read_holdout():
+        assert CHCH in holdout.RESERVED_HOLDOUT_DATASETS
+        assert CHCH in holdout.label_exclusions("development", include_holdout=True)
+        assert CHCH in holdout.label_exclusions("ship")
+    assert CHCH in holdout.RESERVED_HOLDOUT_DATASETS
+
+
+def test_audit_pickers_fail_closed_for_christchurch():
+    """``audit_excluded`` leaves out every labelled pair of a reserved dataset."""
+    if not (REPO / "labels" / "data").is_dir():
+        pytest.skip("no labels/data in this checkout")
+    df = pd.DataFrame({"dataset": [CHCH, CHCH], "target_id": ["t1", "t2"]})
+    assert holdout.audit_excluded(df).all()
+    with holdout.v1_read_holdout():  # no tile split: still left out
+        assert holdout.audit_excluded(df).all()
+
+
+def test_the_fetch_keeps_only_lines_in_service():
+    """An allow-list, so a new ServiceStatus value can't slip in."""
+    from crosswalk.datasets.schema import get_dataset_config
+
+    config = get_dataset_config(CHCH)
+    assert config is not None and config.fetch is not None
+    assert config.fetch.include == {"ServiceStatus": ["In Service"]}
+    assert not config.fetch.exclude
 
 
 def test_repo_development_frame_never_holds_christchurch():

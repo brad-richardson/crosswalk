@@ -62,6 +62,7 @@ class FetchConfig(BaseModel):
         None  # Type codes to filter as non-roads (e.g., ['PC', 'PQ'])
     )
     filter_closed_loops: bool = False  # Enable geometry-based closed loop filtering
+    include: dict[str, list[str]] | None = None  # Column -> values to keep (allow-list)
     exclude: dict[str, list[str]] | None = None  # Column -> values to exclude
     # One-way direction
     oneway_column: str | None = None  # Column for one-way direction

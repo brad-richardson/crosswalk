@@ -270,21 +270,24 @@ def audit_excluded(df: pd.DataFrame, labels_dir: Path | str | None = None) -> An
     The audit rule (2026-12-12): test-tile pairs, and pairs whose tile isn't known (no stored
     target line, or no dataset), so the rule fails closed. ``labels_dir`` defaults to the
     repo's (:data:`REPO_LABELS_DIR`), wherever the process runs. Raises ``FileNotFoundError``
-    when it has no stored target lines. All ``False`` while no split is current.
+    when it has no stored target lines. Every pair of a reserved dataset is out, split or no
+    split (fails closed). Otherwise all ``False`` while no split is current.
     """
     import numpy as np
 
-    if CURRENT_TEST_SPLIT is None or df.empty:
+    if df.empty:
         return np.zeros(len(df), dtype=bool)
+    datasets = df["dataset"].fillna("").astype(str).to_numpy()
+    withheld = np.isin(datasets, list(RESERVED_HOLDOUT_DATASETS))
+    if CURRENT_TEST_SPLIT is None:
+        return withheld
     labels_dir = REPO_LABELS_DIR if labels_dir is None else labels_dir
     _stored_lines_dir(labels_dir)
-    frame = pd.DataFrame(
-        {
-            "dataset": df["dataset"].fillna("").astype(str).to_numpy(),
-            "target_id": df["target_id"].astype(str).to_numpy(),
-        }
-    )
-    return (pair_sides(frame, labels_dir, CURRENT_TEST_SPLIT)["side"] != "development").to_numpy()
+    frame = pd.DataFrame({"dataset": datasets, "target_id": df["target_id"].astype(str).to_numpy()})
+    in_test = (
+        pair_sides(frame, labels_dir, CURRENT_TEST_SPLIT)["side"] != "development"
+    ).to_numpy()
+    return in_test | withheld
 
 
 def labelled_pairs_excluded_from_audit(
@@ -351,7 +354,8 @@ def drop_test_tile_auto_rows(
 def v1_read_holdout() -> Iterator[None]:
     """Restore the holdout as the v1.0 read had it, inside the ``with`` block.
 
-    The v1.0 datasets are the current holdout again, Sapporo is reserved again
+    The v1.0 datasets are the current holdout again, Sapporo is reserved again (with the
+    datasets reserved now, which had no labels then, so the read is unchanged)
     (:data:`V1_READ_RESERVED`), and no tile split applies. For ``research/v1_gate_2026-12/``,
     which rebuilds the development side of that read (the development twin and its folds)
     exactly as it ran, and for tests of the holdout mechanism. Every reader looks the current
@@ -363,7 +367,10 @@ def v1_read_holdout() -> Iterator[None]:
     global HOLDOUT_REGIONS, HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT
     saved = HOLDOUT_REGIONS, HOLDOUT_DATASETS, RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT
     HOLDOUT_REGIONS, HOLDOUT_DATASETS = dict(V1_READ_REGIONS), V1_READ_DATASETS
-    RESERVED_HOLDOUT_DATASETS, CURRENT_TEST_SPLIT = V1_READ_RESERVED, None
+    # Datasets reserved since (Christchurch, 2026-12-13) stay reserved: research scripts
+    # build training frames in here, and they had no labels at the read.
+    RESERVED_HOLDOUT_DATASETS = V1_READ_RESERVED | saved[2]
+    CURRENT_TEST_SPLIT = None
     try:
         yield
     finally:
@@ -444,6 +451,21 @@ def refuse_excluded(
         )
         parts.append(f"{held} belong to the current holdout{hint}")
     raise ValueError(". ".join(parts) + ".")
+
+
+def refuse_reserved(datasets: Iterable[str]) -> None:
+    """Raise ``ValueError`` naming any reserved dataset in ``datasets``.
+
+    For review queues that may serve the current holdout blind but never a reserved dataset,
+    whose labels come from a design of their own: the stitching review queue
+    (``crosswalk data stitch-batch`` and the ``/stitching-review`` pages).
+    """
+    blocked = sorted(set(datasets) & RESERVED_HOLDOUT_DATASETS)
+    if blocked:
+        raise ValueError(
+            f"{blocked} are reserved for the next holdout and are never queued for review "
+            "(crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS)."
+        )
 
 
 def reader_exclusions(

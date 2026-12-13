@@ -70,9 +70,10 @@ def test_the_current_holdout_is_the_test_tiles():
 def test_v1_read_holdout_restores_the_v1_read():
     with v1_read_holdout():
         assert holdout.HOLDOUT_DATASETS == V1_READ_DATASETS
-        assert holdout.RESERVED_HOLDOUT_DATASETS == V1_READ_RESERVED
+        # Sapporo as at the read, and Christchurch, reserved since (it had no labels then).
+        assert V1_READ_RESERVED | {CHCH} == holdout.RESERVED_HOLDOUT_DATASETS
         assert holdout.CURRENT_TEST_SPLIT is None
-        assert excluded_datasets() == V1_READ_DATASETS | V1_READ_RESERVED
+        assert excluded_datasets() == V1_READ_DATASETS | V1_READ_RESERVED | {CHCH}
         assert not holdout.excludes_test_tiles("development")
     assert frozenset() == holdout.HOLDOUT_DATASETS and holdout.HOLDOUT_REGIONS == {}
     assert frozenset({CHCH}) == holdout.RESERVED_HOLDOUT_DATASETS

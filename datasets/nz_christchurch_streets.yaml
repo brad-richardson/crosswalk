@@ -18,6 +18,9 @@ fetch:
   # renaming it, so an id never changes its road name.
   id_column: StreetCentreLineID
   name_column: FullRoadName
+  # RoadNameID (the council's id for a named road; every segment of one road shares it) is
+  # kept in source_tags, as every source column is: the target schema has no field for a
+  # road id. It is the whole-road grouping key for the blind labelling.
   # RoadHierarchy, checked against Overture 2026-11-18.0 (no labels): of the length of
   # vehicle-class Overture segments overlapping a 6 m buffer of each In Service line by
   # more than 10 m, Major Arterial is 52% primary, 31% trunk, 12% secondary and 4%
@@ -41,15 +44,12 @@ fetch:
   # line's direction, TF against it.
   oneway_column: OneWay
   # FromZElevation / ToZElevation are 0 on every line (2026-12-13), so no level_column.
-  # ServiceStatus other than "In Service": proposed streets, paper roads (legal but not
-  # formed), non-existent and archived lines. The ArcGIS fetch has no where clause, so
-  # these are excluded by value.
-  exclude:
+  # Only lines in service: an allow-list, so a status the council adds later is dropped.
+  # On 2026-12-13 this drops 69 proposed streets, 9 paper roads (legal but not formed),
+  # 5 non-existent and 1 archived line.
+  include:
     ServiceStatus:
-    - Proposed
-    - Paper
-    - Non-Existent
-    - Archived
+    - In Service
   bbox:
   - 172.35
   - -43.91
@@ -64,4 +64,6 @@ notes: 'Source: Christchurch City Council, "Street Centre Line (OpenData)" (ArcG
   research/christchurch_heldout_2026-12/. Fields: StreetCentreLineID (OID), FullRoadName,
   RoadHierarchy, ServiceStatus, OneWay (FT/TF on 146 lines), address ranges, From/ToZElevation
   (all 0), LastEditDate. Lines are drawn in the direction of street numbering, one-way streets
-  in the direction of traffic. One line (StreetCentreLineID 4176) is a MultiLineString.'
+  in the direction of traffic. One line (StreetCentreLineID 4176, Waterloo Road) is a
+  MultiLineString of 137 m and 294 m parts; loading keeps the 294 m part. RoadNameID (in
+  source_tags) groups the lines of one road.'

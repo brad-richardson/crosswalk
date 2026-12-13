@@ -58,7 +58,13 @@ carriageways sit either side of the council's centreline.
   direction of traffic, so TF lines may be ones drawn against it; check before relying on
   direction.
 - One line is a MultiLineString (`StreetCentreLineID` 4176, Waterloo Road, two disjoint parts
-  of 179 m and 350 m). The pipeline keeps the longest part.
-- 84 lines are not in service (69 proposed, 9 paper roads, 5 non-existent, 1 archived) and
-  are dropped with `exclude`. The ArcGIS fetch passes no where clause.
+  of 137 m and 294 m, measured in EPSG:32759). Loading keeps the 294 m part and drops the
+  137 m one. **For labelling:** the target has no line for the 137 m part, so Overture
+  segments along it have no match in the snapshot; label them as such, not as a miss.
+- 84 lines are not in service (69 proposed, 9 paper roads, 5 non-existent, 1 archived). The
+  dataset keeps only `ServiceStatus: In Service` with `fetch.include`, an allow-list, so a
+  status the council adds later is dropped too. (The ArcGIS fetch passes no where clause.)
+- `RoadNameID` (in `source_tags`; 4,831 roads, up to 60 lines each) is the council's id for
+  a named road. It is a better whole-road grouping key than `FullRoadName`: 39 names cover
+  more than one road. The target schema has no road-id field, so it stays in `source_tags`.
 - Lines run in the direction of street numbering, low to high.

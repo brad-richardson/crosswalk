@@ -361,23 +361,35 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 - **Sapporo joined development** (Brad, 2026-12-12). `jp_sapporo_roads`, reserved on
   2026-12-10 as the next holdout, is development data like any other dataset, with test
   tiles of its own. The reserved mechanism stays for a dataset set aside whole (left out of
-  every path, ship included, with no opt-in).
+  every path, ship included, with no opt-in). The v1.0 read left Sapporo out:
+  `V1_READ_RESERVED` keeps that record, and `v1_read_holdout()` restores it with the v1.0
+  holdout and no test tiles, keeping any dataset reserved since. Artifacts from before
+  2026-12-12 record no reserved datasets; `eval --model` rebuilds their split without
+  Sapporo.
 - **Christchurch is reserved** (Brad, 2026-12-13). `nz_christchurch_streets` is the held-out
   region for link-level tests: about 100 roads to be labelled blind, every link of each, to
   compare `pick_links` with the grouping optimizer. `RESERVED_HOLDOUT_DATASETS` lists it, so
   the loaders, `eval` (LORO and the CI accuracy floor included), `train` and `--ship`,
-  tuning, the LOO tools and the agent tools leave it out, and its city is refused for any
-  other dataset. No candidate picker offers its pairs: `candidate_lines_in_test_tiles`
-  returns every candidate of a reserved or held-out dataset, so the labelling queue,
-  model-scored `/labeling` batches and the agent sampler come back empty for it. Its labels
-  will need a blind labelling path of their own. `tests/unit/test_christchurch_reserved.py`
-  fails if it reaches an eval, training or ship frame, a model-picked candidate list, or an
-  automatic OSM row. `v1_read_holdout()` still restores the v1.0 read exactly (Sapporo
-  reserved only); Christchurch had no labels then. Snapshot and Overture coverage:
-  `research/christchurch_heldout_2026-12/`. The v1.0
-  read left Sapporo out: `V1_READ_RESERVED` keeps that record, and `v1_read_holdout()`
-  restores it with the v1.0 holdout and no test tiles. Artifacts from before 2026-12-12
-  record no reserved datasets; `eval --model` rebuilds their split without Sapporo.
+  tuning, the LOO tools and the agent tools leave it out, inside `v1_read_holdout()` too.
+  - **No review queue offers its pairs or groups.** `candidate_lines_in_test_tiles` and
+    `audit_excluded` leave out every candidate or pair of a reserved dataset, so
+    the labelling queue, model-scored `/labeling` batches, audit pickers and the agent
+    sampler come back empty for it. `holdout.refuse_reserved` keeps it out of the stitching
+    review queue: `data stitch-batch` refuses it by name, `--all`, `stitch-batch-all` and
+    `stitch-refresh-queue` skip it, the combined queue drops a cached batch of it, and the
+    `/stitching-review` pages don't serve it. `tests/unit/test_reserved_pickers.py` runs
+    those queues on it and fails on any function in `src/` or `scripts/` that calls a picker
+    (`select_stitching_batch`, `_stratified_sample`, `generate_top_k_alternatives`,
+    `generate_scored_candidates_with_cache`, `sample_candidates`) without one of these
+    guards, unless its allowlist says why. Its blind labels will need a path of their own.
+  - **Its area, not just its city name.** `holdout_city_overlap` refuses another dataset
+    only by its `regions.toml` city name, so a national or regional dataset covering
+    Christchurch would pass it. `tests/unit/test_christchurch_reserved.py` also checks the
+    geometry: no stored target line of another dataset (`labels/data`) and no automatic OSM
+    row (every `labels/auto/*/data.parquet`) may have its midpoint within 0.1° of
+    Christchurch's bbox. It also fails if Christchurch reaches an eval, training or ship
+    frame.
+  - Snapshot and Overture coverage: `research/christchurch_heldout_2026-12/`.
 - **No whole dataset is held out.** `HOLDOUT_REGIONS` is empty since 2026-12-11, and the
   mechanism stays: while it holds datasets, the paths below leave them out by default and
   `--include-holdout` brings them back. With neither test tiles nor held-out datasets,

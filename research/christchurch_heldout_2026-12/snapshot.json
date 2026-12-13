@@ -24,6 +24,7 @@
     "built_with": "snapshot.py conform (crosswalk.fetch.target.fetch_dataset on the raw file)",
     "rows": 12356,
     "rows_excluded_not_in_service": 84,
+    "filter": "fetch.include ServiceStatus = [In Service] (allow-list)",
     "km": 2771.8,
     "sha256": "0c60747c58b2525d44f65b72634c639887bed70858bf80752ecf641c0135ce5a",
     "content_sha256": "7ed2c380d8142a4c3ab770892db052eb44af325c011d4a7ab51a1ac4b43760f5",
