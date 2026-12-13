@@ -15,7 +15,15 @@ The second detector (segment pairing, after the review of #581):
     nice -n 10 uv run python $V segruns              # runs per city (about 20 s)
     nice -n 10 uv run python $V segcensus            # runs against today's exception links
     nice -n 10 uv run --extra dev python $V audit2_draw --seed 20261214   # 110 runs
-    uv run python $V audit2_report                   # both draws against the 108-of-110 bar
+    uv run python $V audit2_report                   # the draws against the 108-of-110 bar
+    nice -n 10 uv run python $V audit2_removed --seed 20261215   # runs the second revision removes
+
+Linking through virtual centrelines (after the audit passed):
+
+    nice -n 10 uv run python $V virtual              # pieces, scores, gates per city
+    nice -n 10 uv run python $V arms                 # arms B, C, C0, R x 5 seeds
+    nice -n 10 uv run --extra dev python $V change_draw   # 60 added, 60 lost links (arm C)
+    uv run python $V change_report                   # verdicts against stopping rules 3 and 4
 
 Outputs go to ``out/`` (gitignored). #576's modules (``research/split_carriageways_2026-12``)
 are imported by path and never write here or there: this script calls their functions only.
@@ -232,6 +240,63 @@ def cmd_audit2_removed(args: argparse.Namespace) -> None:
     audit2.removed(args.cities, "v3", "v4", args.seed, OUT / "audit2" / "removed_v4")
 
 
+# --- linking through virtual centrelines (stage 2, steps 3-5) ------------------------------
+
+
+def _virtual_city(dataset: str) -> dict:
+    import entity
+    import virtual
+    import vscore
+
+    V = virtual.city_virtual(dataset)["pieces"]
+    S = vscore.city_scores(dataset)
+    G = entity.gates(dataset)
+    row = {"dataset": dataset, "pieces": len(V), "km": round(V["length"].sum() / 1000, 1)}
+    row["v_rows"] = len(S)
+    row["free_ok"] = int(G["free_ok"].sum())
+    for seed in SEEDS:
+        row[f"fits_{seed}"] = int((G["free_ok"].to_numpy() & (S[f"p_{seed}"] >= 0.8)).sum())
+    return row
+
+
+def cmd_virtual(args: argparse.Namespace) -> None:
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        T = pd.DataFrame(list(pool.map(_virtual_city, args.cities)))
+    (OUT / "entity").mkdir(parents=True, exist_ok=True)
+    T.to_csv(OUT / "entity" / "virtual.csv", index=False)
+    print(T.to_string())
+
+
+def _arms_city(dataset: str) -> list[dict]:
+    import entity
+
+    return entity.run_city(dataset)
+
+
+def cmd_arms(args: argparse.Namespace) -> None:
+    import json
+
+    import report
+
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        rows = [r for city in pool.map(_arms_city, args.cities) for r in city]
+    (OUT / "entity").mkdir(parents=True, exist_ok=True)
+    (OUT / "entity" / "arms.json").write_text(json.dumps(rows, default=str))
+    report.arms(rows, OUT / "entity")
+
+
+def cmd_change_draw(args: argparse.Namespace) -> None:
+    import changes
+
+    changes.draw(args.cities, changes.SEED, OUT / "changes", arm="C")
+
+
+def cmd_change_report(args: argparse.Namespace) -> None:
+    import changes
+
+    changes.report(HERE / "change_verdicts.csv", OUT / "changes")
+
+
 STEPS = {
     "reproduce": cmd_reproduce,
     "chains": cmd_chains,
@@ -243,6 +308,10 @@ STEPS = {
     "audit2_draw": cmd_audit2_draw,
     "audit2_report": cmd_audit2_report,
     "audit2_removed": cmd_audit2_removed,
+    "virtual": cmd_virtual,
+    "arms": cmd_arms,
+    "change_draw": cmd_change_draw,
+    "change_report": cmd_change_report,
 }
 
 
