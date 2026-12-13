@@ -123,6 +123,8 @@
 "scripts/cross_mode_audit.py::main" = "factory release partitions, not labels"
 "scripts/ablate_optimizer_heuristics.py::_find_sidecar" = "factory release partitions, not labels"
 "scripts/run_stitch_edge_panel.py::main" = "writes its own vote output partitions"
+"scripts/ci_bridges.py::cmd_snapshot" = "the bucket's targets/ snapshot partitions, not labels"
+"scripts/ci_bridges.py::cmd_summary" = "factory and staging partitions, not labels"
 "research/osm_drift_examples_2026-12/build_pairs.py::main" = "Overture source 'dataset' column in SQL, not labels"
 "research/physical_osm_2026-12/drift_build_pairs.py::main" = "Overture source 'dataset' column in SQL, not labels"
 
