@@ -483,7 +483,7 @@ gh workflow run bridges.yml -f datasets=us_boston_streets,gb_london_roads \
 | `datasets` | comma list, or `all` (every approved, unheld dataset with a snapshot in the bucket) |
 | `overture_release` | `YYYY-MM-DD.N`, or `latest` (resolved once per run, so every job uses the same release) |
 | `target_source` | `snapshot` (default) reads the bucket's normalized `targets/` copy, which doesn't depend on a city's portal being up; `fetch` re-fetches from the city's source |
-| `runner` | `ubuntu-24.04-arm` (default) or `ubuntu-latest`; both are 4 vCPU, 16 GB |
+| `runner` | `ubuntu-latest` (default; x86_64, `confidence` bit-identical to a local x86_64 build) or `ubuntu-24.04-arm`; both are 4 vCPU, 16 GB |
 
 Each job runs the same commands a local build does, via `scripts/ci_bridges.py`:
 
@@ -497,11 +497,15 @@ Each job runs the same commands a local build does, via `scripts/ci_bridges.py`:
 4. **Stage** — `crosswalk factory publish <name> --release <release> --dry-run`, the same
    licence and hold gates as a real publish. The job fails if the bridge isn't staged.
 
-The artifact (`bridge-<name>-<release>-<source>-<arch>`, kept 14 days) holds the staging
-tree, the manifest, `groups.json`, `unmatched.parquet`, `run.log`, per-stage timings, and
-the sha256 and row count of every input. The job summary shows target lines, Overture
-segments, bridge rows, links (`match_decision = match`), wall time and peak memory per
-stage, and the Overture release.
+The artifact (`bridge-<name>-<release>-<source>-<arch>`, kept 35 days so one month's run
+can be compared with the next) holds the staging tree, the manifest, `run.log`, per-stage
+timings, and the sha256 and row count of every input. Artifacts on a public repo can be
+downloaded by anyone signed in to GitHub, so `unmatched.parquet` (target lines with their
+geometry and names) and `groups.json` (each target's physical attributes) go in only when
+the dataset's `geometry_status` is `approved`, the gate the `targets/` snapshot passes.
+Otherwise `factory/WITHHELD.txt` says what was left out. The job summary shows target
+lines, Overture segments, bridge rows, links (`match_decision = match`), wall time and peak
+memory per stage, the Overture release and the model's sha256.
 
 **Refused, always:** `nz_christchurch_streets` (the reserved held-out region; its bridge is
 on hold), any dataset with a `quality_hold` of any scope, and any dataset whose bridge
@@ -535,7 +539,8 @@ runners have 16 GB, and one that runs out is shut down with no error from the jo
 datasets finish, slowly and with run-to-run spread from paging. By scored candidates
 (`n_candidates` in the manifest), London (911k) and Helsinki (725k) need the swap, São
 Paulo (~650k) and Sydney (~600k) probably do too, and the rest (under ~430k) should fit
-in memory; Boston streets (63k) peaked at 4.4 GB. Most of the London and Helsinki artifacts is `groups.json`.
+in memory; Boston streets (63k) peaked at 4.4 GB. Build jobs time out at 120 min; the slowest measured
+build, London on arm64, took 59. London and Helsinki have not been timed on x86_64. Most of the London and Helsinki artifacts is `groups.json`.
 
 ### Turning on real publishing (later)
 

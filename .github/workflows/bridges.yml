@@ -41,13 +41,13 @@ on:
           - snapshot
           - fetch
       runner:
-        description: "Runner image (16 GB, 4 vCPU either way)"
+        description: "Runner (16 GB, 4 vCPU either way). x86_64 matches local builds bit for bit; arm64's confidence can differ in the last digits."
         type: choice
         required: false
-        default: ubuntu-24.04-arm
+        default: ubuntu-latest
         options:
-          - ubuntu-24.04-arm
           - ubuntu-latest
+          - ubuntu-24.04-arm
   # Monthly, a few days after Overture's usual release. Off unless the repository
   # variable ENABLE_SCHEDULED_BRIDGES is 'true'; builds `all` from snapshots.
   schedule:
@@ -93,7 +93,7 @@ jobs:
           DATASETS: ${{ inputs.datasets || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
           TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
-          RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+          RUNNER: ${{ inputs.runner || 'ubuntu-latest' }}
         run: >-
           uv run --no-sync python scripts/ci_bridges.py plan --datasets "$DATASETS"
           --release "$RELEASE" --target-source "$TARGET_SOURCE" --runner "$RUNNER"
@@ -102,7 +102,7 @@ jobs:
     needs: plan
     name: build (${{ matrix.dataset }})
     runs-on: ${{ needs.plan.outputs.runner }}
-    timeout-minutes: 300
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -186,16 +186,15 @@ jobs:
           fi
 
       - name: Collect the artifact
+        # Artifacts on a public repo can be downloaded by anyone signed in to GitHub, so this
+        # takes only what may be public: the staging tree (ID bridge), the manifest, the log
+        # and timings. unmatched.parquet and groups.json carry the target's own geometry and
+        # attributes; they go in only when its geometry_status is approved.
         if: always()
-        run: |
-          mkdir -p "$WORK/artifact/factory"
-          if [ -d "$WORK/staging" ]; then cp -r "$WORK/staging" "$WORK/artifact/staging"; fi
-          out="$WORK/factory/release=$RELEASE/dataset=$DATASET"
-          # The scored-candidate cache and typed candidates are large and only feed reoptimize.
-          for f in manifest.json groups.json unmatched.parquet run.log; do
-            if [ -f "$out/$f" ]; then cp "$out/$f" "$WORK/artifact/factory/"; fi
-          done
-          if [ -d "$WORK/timings" ]; then cp -r "$WORK/timings" "$WORK/artifact/timings"; fi
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py collect "$DATASET" --release "$RELEASE"
+          --factory-root "$WORK/factory" --staging-dir "$WORK/staging"
+          --timings "$WORK/timings" --artifact-dir "$WORK/artifact"
       - name: Job summary
         if: always()
         run: >-
@@ -210,4 +209,4 @@ jobs:
           name: bridge-${{ matrix.dataset }}-${{ needs.plan.outputs.release }}-${{ needs.plan.outputs.target_source }}-${{ runner.arch }}
           path: ${{ runner.temp }}/bridge/artifact/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 35

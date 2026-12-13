@@ -8,6 +8,7 @@ stages the outputs, then uploads them as a workflow artifact. Nothing goes to th
     snapshot  Download a dataset's normalized target snapshot from the public bucket.
     overture  Clip Overture segments and connectors for the dataset's bbox, plus a buffer.
     stage     Run one command under /usr/bin/time -v and record its wall time and memory.
+    collect   Gather the public files into the artifact (geometry only when approved).
     summary   Write the job summary (rows, links, timings, memory, release).
 
 Usage: uv run python scripts/ci_bridges.py <command> --help
@@ -35,7 +36,7 @@ TARGETS_INDEX = f"{BUCKET}/targets/index.json"
 NEVER_BUILD = frozenset({"nz_christchurch_streets"})
 
 #: Runner images a build may use: GitHub's standard 4-vCPU, 16 GB Linux runners.
-RUNNERS = ("ubuntu-24.04-arm", "ubuntu-latest")
+RUNNERS = ("ubuntu-latest", "ubuntu-24.04-arm")
 
 _NAME = re.compile(r"^[a-z0-9_]+$")
 _RELEASE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\d+$")
@@ -44,7 +45,9 @@ _RELEASE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\d+$")
 # --------------------------------------------------------------------------
 # plan
 # --------------------------------------------------------------------------
-def refusal(name: str, datasets_dir: Path | None = None) -> str | None:
+def refusal(
+    name: str, datasets_dir: Path | None = None, licenses: Path | None = None
+) -> str | None:
     """Why ``name`` must not be built here, or None when it may be.
 
     Refuses the reserved datasets, any ``quality_hold`` (whatever its scope: a bridge-only
@@ -63,10 +66,73 @@ def refusal(name: str, datasets_dir: Path | None = None) -> str | None:
     hold = dataset_quality_hold(name, datasets_dir)
     if hold:
         return f"quality hold: {hold['reason']}"
-    decision = LicenseRegistry.load().decision(name)
+    decision = LicenseRegistry.load(licenses).decision(name)
     if not decision.approved:
         return f"licence not approved ({decision.reason})"
     return None
+
+
+#: Factory outputs that carry the target's own geometry or attributes. They go in the public
+#: artifact only when the dataset's geometry is approved for redistribution, the same gate
+#: the targets/ snapshot passes (publish_targets.py). unmatched.parquet holds target lines
+#: with their geometry and names; groups.json holds each target's physical attributes.
+GEOMETRY_BEARING = ("unmatched.parquet", "groups.json")
+#: Factory outputs with no source data: provenance, counts and the build log.
+ALWAYS_COLLECTED = ("manifest.json", "run.log")
+
+
+def collect(
+    name: str,
+    release: str,
+    factory_root: Path,
+    staging_dir: Path,
+    timings: Path,
+    artifact_dir: Path,
+    licenses: Path | None = None,
+) -> list[str]:
+    """Copy what may be public into ``artifact_dir``; return the files withheld.
+
+    The staging tree is the publisher's own (ID bridge, manifest, indexes); timings are ours.
+    """
+    from crosswalk.factory.licenses import LicenseRegistry
+
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    if staging_dir.is_dir():
+        shutil.copytree(staging_dir, artifact_dir / "staging", dirs_exist_ok=True)
+    if timings.is_dir():
+        shutil.copytree(timings, artifact_dir / "timings", dirs_exist_ok=True)
+    out = factory_root / f"release={release}" / f"dataset={name}"
+    (artifact_dir / "factory").mkdir(exist_ok=True)
+    geometry_ok = LicenseRegistry.load(licenses).decision(name).geometry_approved
+    withheld = []
+    for filename in ALWAYS_COLLECTED + GEOMETRY_BEARING:
+        source = out / filename
+        if not source.is_file():
+            continue
+        if filename in GEOMETRY_BEARING and not geometry_ok:
+            withheld.append(filename)
+            continue
+        shutil.copy2(source, artifact_dir / "factory" / filename)
+    if withheld:
+        (artifact_dir / "factory" / "WITHHELD.txt").write_text(
+            f"Not in this artifact: {', '.join(withheld)}. They carry {name}'s own geometry or "
+            "attributes, and its geometry_status in datasets/licenses.toml is not approved.\n"
+        )
+    return withheld
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    withheld = collect(
+        args.dataset,
+        args.release,
+        args.factory_root,
+        args.staging_dir,
+        args.timings,
+        args.artifact_dir,
+    )
+    if withheld:
+        print(f"::notice::{args.dataset}: geometry not approved; withheld {', '.join(withheld)}")
+    return 0
 
 
 def _targets_index() -> dict:
@@ -381,6 +447,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
         "optimize_wall_s": manifest.get("optimize_wall_s"),
         "timings": timings,
         "feature_version": manifest.get("feature_version"),
+        "model_sha256": (manifest.get("model") or {}).get("sha256"),
     }
     args.artifact_dir.mkdir(parents=True, exist_ok=True)
     if args.raw_dir is not None and args.raw_dir.exists():
@@ -397,6 +464,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
         f"- **Overture release:** {release}",
         f"- **Target source:** {args.target_source}",
         f"- **Runner:** {args.runner}",
+        f"- **Model sha256:** `{summary['model_sha256'] or 'unknown'}`",
         f"- **Staged:** {'yes' if bridge.exists() else '**no**'} (dry run: nothing uploaded)",
         "",
         "| target lines | Overture segments | candidates | matched lines | review lines "
@@ -478,6 +546,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.add_argument("--timings", type=Path, required=True)
     p.set_defaults(func=cmd_stage)
+
+    p = sub.add_parser("collect", help="gather the public files into the artifact")
+    p.add_argument("dataset")
+    p.add_argument("--release", required=True)
+    p.add_argument("--factory-root", type=Path, required=True)
+    p.add_argument("--staging-dir", type=Path, required=True)
+    p.add_argument("--timings", type=Path, required=True)
+    p.add_argument("--artifact-dir", type=Path, required=True)
+    p.set_defaults(func=cmd_collect)
 
     p = sub.add_parser("summary", help="write the job summary")
     p.add_argument("dataset")
