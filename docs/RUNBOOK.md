@@ -277,7 +277,7 @@ probability, raw score, overlap, `physical_conflict` and versions) and
 copy you deploy, on the driver and inside a Spark task:
 
 ```bash
-PYTHONPATH=crosswalk_engine.zip python research/scale_rehearsal_2026-12/check_parity.py \
+PYTHONPATH=crosswalk_engine.zip python engine/scripts/check_parity.py \
     engine/examples --spark --engine-zip crosswalk_engine.zip
 # driver: scored_pairs: OK
 # driver: picked_links: OK
@@ -289,9 +289,9 @@ It needs only the engine and its dependencies, not crosswalk's test suite: run i
 the artifact you deploy, and after any dependency upgrade. A difference beyond 1e-6 means a
 different engine, model or dependency.
 
-The script lives outside `engine/`, so a copy of the engine folder doesn't carry it. Copy it
-too: it is one file, and imports only `crosswalk_engine`, numpy, pandas and shapely, plus
-pyspark with `--spark`. It takes the `examples/` folder as its argument and reads nothing
+The script is in the engine folder (`scripts/`), so a copy of the folder carries it. It
+imports only `crosswalk_engine`, numpy, pandas and shapely, plus pyspark with `--spark`, and
+the engine's tests run it (`tests/test_parity_script.py`). It takes the `examples/` folder as its argument and reads nothing
 else. In local mode the Spark task shares the driver's environment; pass `--master` to check
 a cluster's executors.
 

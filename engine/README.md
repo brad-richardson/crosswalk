@@ -265,7 +265,7 @@ meet: a street ending within 0.6 m is one arm, one passing through is two, and f
 cycle ways, `service` and `track` aren't streets (`links.find_junctions` computes them from
 lines in metres). For Overture, that is a connector where three or more road segments of
 those classes end or pass. Given the junctions `pick_links` would find, the links are the
-same (`tests/engine/test_link_inputs.py`). Junctions more than 1 km outside the lines' area
+same (`tests/test_link_inputs.py`). Junctions more than 1 km outside the lines' area
 are ignored, so one table for a wider area will do. One side can be given and the other
 found.
 
@@ -378,7 +378,7 @@ candidate pairs, 415,264 links) every row's reason and group was the same as one
 with tiles of 5 km and of 1 km; the reviews' cases are made up, and rare. The tests check equality on the examples
 (with tiles of 200 m), on a grid of streets across tile edges, on a long road whose far end
 is in the next tile and on each of the reviews' cases, row for row. A seeded test
-(`tests/engine/test_differential.py`, 120 seeds in CI, three of them also through Spark)
+(`tests/test_differential.py`, 120 seeds in CI, three of them also through Spark)
 builds random areas and asks one call and `tiles.pick_links_by_tile` for the same rows or
 the same error: street clusters and rule 2's junction cases (the junction that decides
 lies just outside the pairs' boxes, or on a segment whose only pair is in another tile),
@@ -453,22 +453,53 @@ calibration (below, "What loading checks"). `crosswalk.spark`'s
 
 ## Copying it elsewhere
 
-Copy `crosswalk_engine/` (it holds the model, in `_model/`), the two files in `examples/`,
-the engine's tests (`tests/engine/`, below), the parity script
-`research/scale_rehearsal_2026-12/check_parity.py` (`docs/RUNBOOK.md`, section 6) and the
-repository's MIT `LICENSE`. The script checks a deployed copy against the examples, on the
-driver and in a Spark task, and needs only the engine and its dependencies.
+Copy this whole folder. It holds everything the engine needs and nothing of the rest of
+crosswalk:
+
+| | |
+|---|---|
+| `crosswalk_engine/` | The package, with the model in `_model/` |
+| `examples/` | The parity fixtures (below) |
+| `tests/` | The engine's tests; they need only this folder and its dependencies |
+| `scripts/check_parity.py` | Checks a deployed copy against the examples, on the driver and in a Spark task (`docs/RUNBOOK.md`, section 6) |
+| `pyproject.toml`, `LICENSE`, `.python-version` | The package's metadata, the repository's MIT licence, and the Python version its tests run on |
 
 The examples are 260 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
-unusable input, and bridge and level inputs with and without each declared domain. `tests/engine/test_examples.py` shows how to check against them.
+unusable input, and bridge and level inputs with and without each declared domain. `tests/test_examples.py` shows how to check against them.
 
-The engine's tests, `tests/engine/`, need only this folder and its dependencies: copy them
-beside it (`engine/` and `tests/engine/` in one folder) and run `pytest tests/engine`. Their
-helpers are in `tests/engine/helpers.py` and a golden file in `tests/engine/fixtures/`. The
-Spark tests among them (`-m spark`) also need the `spark` extra and a JDK; without them they
-skip. Tests that compare the engine with crosswalk's own code are in
+Run the tests from the folder with `pytest`, after `uv sync` (which installs the `dev`
+group: the Spark stack, XGBoost's CPU build and pytest) or after installing the package with
+an XGBoost extra and pytest. Their helpers are in `tests/helpers.py` and a golden file in
+`tests/fixtures/`. The Spark tests among them (`-m spark`) also need the `spark` extra and a
+JDK; without them they skip. `tests/test_parity_script.py` runs `scripts/check_parity.py`.
+Tests that compare the engine with crosswalk's own code stay in crosswalk, in
 `tests/unit/test_engine_lab_parity.py`.
+
+### Copying it into matchers
+
+The folder is laid out as a package of
+[OvertureMaps/matchers](https://github.com/OvertureMaps/matchers): matchers' CI takes any
+`packages/<name>/` with a `pyproject.toml` and a `tests/` folder, installs it with
+`uv sync --locked` (Python from `.python-version`), runs `uv run pytest`, builds it and checks
+its metadata. To port it, copy the folder to `packages/crosswalk_engine/`, then:
+
+1. In `pyproject.toml`, replace the `[tool.ruff.lint]` sections, which copy matchers' shared
+   configuration, with `[tool.ruff]` `extend = "../../pyproject.toml"`. The code and tests
+   pass matchers' ruff 0.17.6 with it (`ruff check` and `ruff format --check`).
+2. Give the ported files matchers' standard header. Crosswalk adds no per-file copyright
+   lines.
+3. Run `uv lock` in the package folder and commit the `uv.lock`. Next to matchers' own lock,
+   it adds numba (and llvmlite), jellyfish and pyproj, which the engine needs, and
+   graphframes-py, which its `spark` extra and the tests need.
+4. Choose how to release it. The version here is `__version__` in
+   `crosswalk_engine/__init__.py`, read by hatchling; every output row carries it as
+   `engine_version`. matchers' packages take theirs from git tags (setuptools_scm and
+   semantic-release), which this folder doesn't set up.
+
+Install it in a job with the CPU build of XGBoost, as matchers locks it:
+`crosswalk-engine[xgboost-cpu]`, plus `[spark]` where the job doesn't provide pyspark,
+Sedona and graphframes-py.
 
 ### Deploying on Spark workers
 
@@ -482,7 +513,7 @@ Caching changes no result. Timings and details: `docs/RUNBOOK.md`, section 2.
 
 `examples/picked_links.json` has three made-up areas (mid-latitude, far north, across the
 antimeridian) of scored pairs with the links `pick_links` picks, checked by
-`tests/engine/test_link_examples.py`.
+`tests/test_link_examples.py`.
 
 ## The model
 
@@ -503,15 +534,21 @@ exactly from the repo; v1.1 retrains without them. Its training data, metrics an
 
 ## Install and versions
 
-`pip install ./engine` from a crosswalk checkout installs it as `crosswalk-engine`, which isn't
-published; the `crosswalk-py` wheel includes the package too. The `spark` extra adds pyspark
-(with PyArrow), Sedona and graphframes-py. Or copy the folder (above).
+`pip install "./engine[xgboost]"` from a crosswalk checkout installs it as `crosswalk-engine`,
+which isn't published; the `crosswalk-py` wheel includes the package too. Or copy the folder
+(above).
+
+The model needs XGBoost, which comes as two distributions of the same `xgboost` module, so
+it is an extra: choose one, never both. `xgboost` is the full build (with GPU support);
+`xgboost-cpu` is the CPU-only build that matchers locks, and takes the full build on macOS,
+which has no CPU-only wheels. Without either the package imports, but loading the model
+fails. The `spark` extra adds pyspark (with PyArrow), Sedona and graphframes-py.
 
 | | Requirement | Where |
 |---|---|---|
 | Python | 3.11 or newer; CI runs the Spark tests on 3.11 (with numpy 2 and pandas 3 from `uv.lock`, and with numpy 1.26 and pandas 2.3) and on 3.13 | `pyproject.toml` |
 | Spark | 3.5 and 4.1 (`pyspark>=3.5,<4.2` here, `<3.6` in crosswalk) | `spark` extra |
-| XGBoost | `>=3.2,<4` here; crosswalk caps it at `<3.3` to match the platform's 3.2 | `pyproject.toml` |
+| XGBoost | `>=3.2,<4` here, as `xgboost` or `xgboost-cpu`; crosswalk caps it at `<3.3` to match the platform's 3.2 | `xgboost` or `xgboost-cpu` extra |
 | Sedona | `>=1.7` here, `<1.10` in crosswalk; CI tests 1.9.0 and 1.9.1 (Spark 3.5) and 1.9.1 (Spark 4.1); the grouping fallback is tested by forcing it on 1.9's jars | `spark` extra |
 | GraphFrames | graphframes-py `>=0.11,<0.12`, and GraphFrames 0.11 on the JVM (in Sedona 1.9's jar); without them `pick_links_by_tile` falls back to its own loop | `spark` extra |
 
@@ -520,7 +557,7 @@ numpy 1.26, pandas 2.3, Sedona 1.9.1's `3.5_2.12` jars) and on Spark 4.1 (Python
 2.3, pandas 2.3, Sedona 1.9.1's `4.1_2.13` jars), with the same tests and the same links on the
 examples. Spark 4.2 and 4.3 aren't tested yet: Sedona hasn't released jars for them (1.9.1 has
 none, and its Python package caps pyspark below 4.2). The engine names no Maven coordinates;
-pick the Sedona jars for your Spark and Scala versions (`tests/engine/helpers.py` shows both).
+pick the Sedona jars for your Spark and Scala versions (`tests/helpers.py` shows both).
 
 **Sedona and GraphFrames.** `crosswalk_engine.spark` calls eight Sedona SQL functions, all in
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
@@ -542,7 +579,7 @@ is 0.10), and 1.7's also its Python module, which Spark puts ahead of graphframe
 jars were each checked to fall back. The
 fallback is there for the platform's jobs on Sedona 1.7, and goes away once they move to
 Sedona 1.9 (expected in one step with Glue 6). `find_nearby_pairs` and `score_nearby_pairs`
-don't use GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/engine/helpers.py` selects the
+don't use GraphFrames. `CROSSWALK_SEDONA_PACKAGES` in `tests/helpers.py` selects the
 jars the Spark tests use.
 
 **Checkpoints.** Rebuilding the groups checkpoints its steps. Pass `checkpoint_dir` (a path
@@ -596,11 +633,11 @@ file, so the shipped model's name didn't change when the field was added.
 - Crosswalk trains on these same functions. A change to any feature value needs a
   `FEATURE_VERSION` bump (crosswalk's and `contract.FEATURE_VERSION`, kept equal by a test)
   and a retrained model.
-- After a feature change or a new Spark model, run `scripts/build_engine_examples.py`.
+- After a feature change or a new Spark model, run crosswalk's `scripts/build_engine_examples.py`.
 - Crosswalk's canary cases (`tests/critical/`) fail on any change in the engine's answers.
   Accept a change in `known_failures.toml`, as their README says. Never tune the engine on
   them.
-- After changing a rule in `links.py`, run `scripts/build_engine_link_examples.py`. The
+- After changing a rule in `links.py`, run crosswalk's `scripts/build_engine_link_examples.py`. The
   lab's interval assignment calls `links.py` too, and needs no retrain.
 - To change when stacked ways conflict, change `contract.PHYSICAL_CONFLICT_SHARE` and rebuild
   the examples.
