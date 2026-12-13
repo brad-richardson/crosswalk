@@ -307,7 +307,6 @@ def same_random_area_outcome(session, seed, area=random_area):
     for column, type_ in (
         ("base_subtype", "string"),
         ("physical_conflict", "boolean"),
-        ("base_subclass", "string"),
     ):
         if column in pairs:
             schema += f", {column} {type_}"
@@ -357,14 +356,13 @@ def test_a_random_area_comes_out_the_same_by_tile(sedona, seed):
     same_random_area_outcome(sedona, seed)
 
 
-@pytest.mark.parametrize("seed", [3, 17, 70])
+@pytest.mark.parametrize("seed", [4, 20, 70])
 def test_a_random_area_with_foot_and_cycle_ways_comes_out_the_same_by_tile(
     sedona, seed
 ):
-    """A few of ``test_differential``'s areas with rule 3b's cases, by Spark: a sidewalk
-    inventory with huge ids and a junction table (3), a mixed network with a segments
-    table and a footway beside a road (17), and a network of roads with huge ids and a
-    segments table (70)."""
+    """A few of ``test_differential``'s areas with foot and cycle ways and a network kind
+    (rule 3b), by Spark: sidewalk inventories with road and segment tables (4) and with
+    huge ids (20), and a network of roads with huge ids and a segments table (70)."""
     same_random_area_outcome(sedona, seed, foot_cycle_area)
 
 

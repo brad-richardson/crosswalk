@@ -1,17 +1,18 @@
-"""Rule 3b: foot and cycle ways against streets, by the kind of network (``links``).
+"""Rule 3b: a sidewalk inventory's lines never link to a street (``links``).
 
 Each case is a few lines in metres around a point in Missoula (``helpers.metric_line``).
-R is the city's line; ``road`` and ``walk`` are Overture's road and foot way segments.
+S and R are the city's lines; ``road`` and ``walk`` are Overture's road and foot way
+segments.
 """
 
 import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from helpers import make_pairs, metric_line, road_beside_paired_far
+from helpers import make_pairs, metric_line
 
 from crosswalk_engine import tiles
-from crosswalk_engine.contract import NETWORK_KINDS, ROADWAY_BESIDE_M
+from crosswalk_engine.contract import NETWORK_KINDS
 from crosswalk_engine.links import (
     DROP_REASONS,
     Network,
@@ -23,13 +24,11 @@ from crosswalk_engine.projection import project_area_to_metres
 from crosswalk_engine.tiles import pick_links_by_tile
 
 
-def pairs_of(rows, roads, segments, classes, subclasses=None):
-    """``make_pairs`` with each line's class (``classes`` by id) and ``base_subclass``."""
+def pairs_of(rows, roads, segments, classes):
+    """``make_pairs`` with each line's class (``classes`` by id)."""
     pairs = make_pairs(rows, roads, segments)
     pairs["class"] = pairs["id"].map(classes)
     pairs["base_class"] = pairs["base_id"].map(classes)
-    if subclasses is not None:
-        pairs["base_subclass"] = pairs["base_id"].map(subclasses)
     return pairs
 
 
@@ -44,184 +43,17 @@ def reasons(pairs, network_kind="roads", **kwargs):
     return dict(zip(keys, every["drop_reason"], strict=True))
 
 
-def walk_beside(
-    road_offset=1.0, road_from=0.0, road_to=100.0, walk_offset=6.0, kind="residential"
-):
-    """R along 100 m, Overture's road beside it over part of it, a footway 6 m off.
-
-    The road pair is under the floor, so rule 3 (a road segment candidate on the same
-    stretch) can't drop the footway: only rule 3b can.
-    """
+def walk_beside():
+    """R, a city street, with Overture's road 1 m off (under the floor) and a footway 6 m
+    off: no kind but ``sidewalks`` drops anything by rule 3b."""
     roads = {"R": metric_line((0, 0), (100, 0))}
     segments = {
-        "road": metric_line((road_from, road_offset), (road_to, road_offset)),
-        "walk": metric_line((0, walk_offset), (100, walk_offset)),
+        "road": metric_line((0, 1), (100, 1)),
+        "walk": metric_line((0, 6), (100, 6)),
     }
-    a, b = road_from / 100, road_to / 100
-    rows = [("R", "road", 0.3, a, b, 0, 1), ("R", "walk", 0.9, 0, 1, 0, 1)]
-    classes = {"R": kind, "road": "residential", "walk": "footway"}
+    rows = [("R", "road", 0.3, 0, 1, 0, 1), ("R", "walk", 0.9, 0, 1, 0, 1)]
+    classes = {"R": "residential", "road": "residential", "walk": "footway"}
     return pairs_of(rows, roads, segments, classes)
-
-
-class TestRoadwayBeside:
-    def test_a_footway_beside_a_road_isnt_the_street(self):
-        assert reasons(walk_beside())[("R", "walk")] == "roadway_beside"
-
-    @pytest.mark.parametrize("kind", ["roads", "mixed"])
-    def test_in_streets_and_mixed_networks(self, kind):
-        assert reasons(walk_beside(), kind)[("R", "walk")] == "roadway_beside"
-
-    def test_a_route_network_is_left_to_the_model(self):
-        assert reasons(walk_beside(), "routes")[("R", "walk")] is None
-
-    def test_a_path_drawn_as_a_street_with_no_road_beside_is_linked(self):
-        """A pedestrian street, stair street or alley the city calls a street."""
-        far = walk_beside(road_offset=40.0)
-        assert reasons(far)[("R", "walk")] is None
-
-    @pytest.mark.parametrize(
-        "offset, refused",
-        [(ROADWAY_BESIDE_M - 1, True), (ROADWAY_BESIDE_M + 1, False), (-7.0, True)],
-    )
-    def test_the_road_is_within_8_m(self, offset, refused):
-        found = reasons(walk_beside(road_offset=offset))[("R", "walk")]
-        assert (found == "roadway_beside") == refused
-
-    @pytest.mark.parametrize("road_to, refused", [(40.0, False), (60.0, True)])
-    def test_the_road_runs_beside_half_the_stretch(self, road_to, refused):
-        found = reasons(walk_beside(road_to=road_to))[("R", "walk")]
-        assert (found == "roadway_beside") == refused
-
-    def test_a_road_across_isnt_beside(self):
-        roads = {"R": metric_line((0, 0), (40, 0))}
-        segments = {
-            "across": metric_line((20, -30), (24, 30)),
-            "walk": metric_line((0, 5), (40, 5)),
-        }
-        rows = [("R", "walk", 0.9, 0, 1, 0, 1)]
-        classes = {"R": "residential", "across": "primary", "walk": "footway"}
-        pairs = pairs_of(rows, roads, segments, classes)
-        table = pd.DataFrame(
-            {
-                "id": list(segments),
-                "geometry": [s.wkb for s in segments.values()],
-                "class": [classes[s] for s in segments],
-            }
-        )
-        assert reasons(pairs, segments=table)[("R", "walk")] is None
-
-    def test_a_road_that_ends_where_a_footway_carries_the_street_on_keeps_the_link(
-        self,
-    ):
-        """Overture's road stops and a footway carries the street on, end to end; one city
-        line spans both. The city line's last 12 m are the footway's, though the road's end
-        lies within 8 m of 3 of their 5 points: the road doesn't run beside them."""
-        roads = {"R": metric_line((-100, 0), (12, 0))}
-        segments = {
-            "road": metric_line((-100, 0.5), (0, 0.5)),
-            "walk": metric_line((0, 0.5), (60, 0.5)),
-        }
-        on_walk = 100 / 112
-        rows = [
-            ("R", "road", 0.9, 0, on_walk, 0, 1),
-            ("R", "walk", 0.8, on_walk, 1, 0, 12 / 60),
-        ]
-        classes = {"R": "residential", "road": "residential", "walk": "footway"}
-        found = reasons(pairs_of(rows, roads, segments, classes))
-        assert found == {("R", "road"): None, ("R", "walk"): None}
-
-    def test_a_road_that_runs_alongside_the_end_piece_refuses_it(self):
-        """The same end piece, with Overture's road running on beside the footway. Its pair
-        covers the first 100 m only, as in the case above, so rule 3 can't drop it."""
-        roads = {"R": metric_line((-100, 0), (12, 0))}
-        segments = {
-            "road": metric_line((-100, 0.5), (40, 0.5)),
-            "walk": metric_line((0, 5), (60, 5)),
-        }
-        on_walk = 100 / 112
-        rows = [
-            ("R", "road", 0.9, 0, on_walk, 0, 100 / 140),
-            ("R", "walk", 0.8, on_walk, 1, 0, 12 / 60),
-        ]
-        classes = {"R": "residential", "road": "residential", "walk": "footway"}
-        found = reasons(pairs_of(rows, roads, segments, classes))
-        assert found[("R", "walk")] == "roadway_beside"
-
-    def test_a_road_of_unknown_or_foot_class_isnt_a_road(self):
-        for kind in ("unknown", "footway", None):
-            pairs = walk_beside()
-            pairs["base_class"] = np.where(pairs["base_id"] == "road", kind, "footway")
-            assert reasons(pairs)[("R", "walk")] is None, kind
-
-    def test_a_city_line_of_unknown_class_counts_as_a_street(self):
-        """Hong Kong's file has no classes: its footway links move to the road beside."""
-        roads = {"R": metric_line((0, 0), (100, 0))}
-        segments = {
-            "road": metric_line((0, 1), (100, 1)),
-            "walk": metric_line((0, 4), (100, 4)),
-        }
-        rows = [("R", "road", 0.8, 0, 1, 0, 1), ("R", "walk", 0.9, 0, 1, 0, 1)]
-        classes = {"R": "unknown", "road": "primary", "walk": "footway"}
-        pairs = pairs_of(rows, roads, segments, classes)
-        assert reasons(pairs, "routes") == {
-            ("R", "road"): "conflict",
-            ("R", "walk"): None,
-        }
-        assert reasons(pairs) == {("R", "road"): None, ("R", "walk"): "roadway_beside"}
-
-    def test_a_city_foot_line_is_never_refused(self):
-        assert reasons(walk_beside(kind="footway"))[("R", "walk")] is None
-
-    def test_a_road_that_is_no_candidate_still_counts(self):
-        """The test reads the segments' network, not the candidates: a road segment whose
-        only pair is with a road 2 km away, in another tile, is beside R all the same."""
-        pairs = road_beside_paired_far()
-        assert reasons(pairs)[("R", "walk")] == "roadway_beside"
-
-
-class TestSidewalkSegment:
-    @pytest.mark.parametrize(
-        "subclass, refused",
-        [
-            ("sidewalk", True),
-            ("crosswalk", True),
-            ("cycle_crossing", True),
-            (" Sidewalk ", True),
-            ("alley", False),
-            (None, False),
-        ],
-    )
-    def test_an_overture_sidewalk_never_links_to_a_street(self, subclass, refused):
-        pairs = walk_beside(road_offset=40.0)  # no road beside
-        pairs["base_subclass"] = np.where(pairs["base_id"] == "walk", subclass, None)
-        found = reasons(pairs)[("R", "walk")]
-        assert (found == "sidewalk_segment") == refused
-
-    @pytest.mark.parametrize("segment_class", ["unknown", None, "residential"])
-    def test_the_subclass_alone_says_sidewalk(self, segment_class):
-        """Overture gives these subclasses only to foot and cycle ways; the subclass is
-        enough even where the segment's class is missing."""
-        pairs = walk_beside(road_offset=40.0)
-        pairs["base_class"] = np.where(
-            pairs["base_id"] == "walk", segment_class, pairs["base_class"]
-        )
-        pairs["base_subclass"] = np.where(pairs["base_id"] == "walk", "sidewalk", None)
-        assert reasons(pairs)[("R", "walk")] == "sidewalk_segment"
-
-    def test_it_comes_before_the_roadway_beside(self):
-        pairs = walk_beside()
-        pairs["base_subclass"] = "sidewalk"
-        assert reasons(pairs)[("R", "walk")] == "sidewalk_segment"
-
-    def test_a_sidewalk_still_links_to_a_city_foot_line(self):
-        pairs = walk_beside(road_offset=40.0, kind="footway")
-        pairs["base_subclass"] = "sidewalk"
-        assert reasons(pairs)[("R", "walk")] is None
-
-    def test_a_route_network_is_left_to_the_model(self):
-        pairs = walk_beside(road_offset=40.0)
-        pairs["base_subclass"] = "sidewalk"
-        assert reasons(pairs, "routes")[("R", "walk")] is None
 
 
 def sidewalk_inventory(kind="footway", road_probability=0.9):
@@ -275,6 +107,15 @@ class TestSidewalkNetwork:
             ("S", "walk"): None,
         }
 
+    @pytest.mark.parametrize("kind", ["roads", "routes", "mixed"])
+    def test_other_kinds_are_picked_as_before(self, kind):
+        """Only ``sidewalks`` changes the links."""
+        assert reasons(walk_beside(), kind) == {
+            ("R", "road"): "below_floor",
+            ("R", "walk"): None,
+        }
+        assert reasons(sidewalk_inventory(), kind)[("S", "road")] is None
+
 
 class TestNetworkKind:
     @pytest.mark.parametrize("kind", ["streets", "Roads", "", None, 3])
@@ -296,26 +137,25 @@ class TestNetworkKind:
 
     def test_the_kinds_are_the_contracts(self):
         assert NETWORK_KINDS == ("roads", "sidewalks", "routes", "mixed")
-        assert {"sidewalk_network", "sidewalk_segment", "roadway_beside"} <= set(
-            DROP_REASONS
-        )
+        assert "sidewalk_network" in DROP_REASONS
 
     def test_in_metres_too(self):
-        pairs = walk_beside()
+        pairs = sidewalk_inventory()
+        pairs = pairs[pairs["base_id"] != "unclassed"]
         lines = {}
         for column, ids in (("geometry", "id"), ("base_geometry", "base_id")):
             for i, wkb in zip(pairs[ids], pairs[column], strict=True):
                 lines[i] = wkb
-        road_ids, segment_ids = ["R"], ["road", "walk"]
+        road_ids, segment_ids = ["S"], ["road", "walk"]
         roads_m, segments_m = project_area_to_metres(
             shapely.from_wkb([lines[i] for i in road_ids]),
             shapely.from_wkb([lines[i] for i in segment_ids]),
         )
-        roads = Network(road_ids, roads_m, ["residential"])
+        roads = Network(road_ids, roads_m, ["footway"])
         segments = Network(segment_ids, segments_m, ["residential", "footway"])
-        every = pick_links_in_metres(pairs, roads, segments, keep_dropped=True)
-        assert every["drop_reason"].tolist() == ["below_floor", "roadway_beside"]
         every = pick_links_in_metres(
-            pairs, roads, segments, keep_dropped=True, network_kind="routes"
+            pairs, roads, segments, keep_dropped=True, network_kind="sidewalks"
         )
-        assert every["drop_reason"].tolist() == ["below_floor", None]
+        assert every["drop_reason"].tolist() == ["sidewalk_network", None]
+        every = pick_links_in_metres(pairs, roads, segments, keep_dropped=True)
+        assert every["drop_reason"].tolist() == [None, "conflict"]

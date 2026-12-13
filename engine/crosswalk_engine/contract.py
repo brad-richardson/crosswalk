@@ -92,34 +92,10 @@ RULE_5_TIE_TOLERANCE = 5e-6
 # files map classes unreliably, and a route drawn on a street is a street's line.
 # - ``roads`` (the default): streets, perhaps with paths among them, told apart by class.
 # - ``sidewalks``: a sidewalk inventory, physical sidewalk and crossing lines. Its lines
-#   never link to a road segment, and none counts as a street.
-# - ``routes``: walking or cycling routes and lanes, which may be drawn on a street. A
-#   route line matches what it is drawn on, so rule 3b leaves these to the model.
-# - ``mixed``: streets and paths together; link picking treats it as ``roads``.
+#   never link to a road segment, and none counts as a street (rule 3).
+# - ``routes``: walking or cycling routes and lanes, which may be drawn on a street.
+# - ``mixed``: streets and paths together.
+# Link picking treats ``routes`` and ``mixed`` as ``roads`` today; they are declared so a
+# dataset says what it holds.
 NETWORK_KINDS = ("roads", "sidewalks", "routes", "mixed")
 DEFAULT_NETWORK_KIND = "roads"
-
-# Rule 3b, in a network of roads (or mixed): an Overture segment whose ``base_subclass`` is
-# one of these is never linked to a road whose class isn't a foot or cycle way.
-SIDEWALK_SUBCLASSES = frozenset({"sidewalk", "crosswalk", "cycle_crossing"})
-
-# Rule 3b, in a network of roads (or mixed): a foot or cycle way segment is never linked to
-# a road whose class isn't a foot or cycle way where an Overture road runs beside that road.
-# "Beside": at points every ROADWAY_BESIDE_STEP_M along the road's aligned stretch, an
-# Overture road segment (a known class that isn't a foot or cycle way) lies within
-# ROADWAY_BESIDE_M, runs parallel within ROADWAY_BESIDE_MAX_ANGLE_DEG and runs alongside the
-# point (the point's nearest place on it isn't one of its ends), at at least
-# ROADWAY_BESIDE_SHARE of the points. So the road must run along the stretch, not merely
-# end near it: where Overture's road stops and a footway carries the same street on in
-# line, the city line past the road's end matches the footway (MI-2), and only points
-# beside the road count. Half the stretch is rule 3's own test (a road segment on at least
-# half the same stretch) and MI-3(d)'s for a line of its own. Distance and angle were
-# chosen on development labels (the 2026-12 foot and cycle review): of 384 labelled pairs
-# of a foot or cycle segment and a city road line, 278 of the 298 with a road within 8 m
-# are no match and 63 of the 86 without one are match; at 6 m the first count is 269 of
-# 285, at 15 m 285 of 315. Those counts are of a road within the distance anywhere along
-# the stretch, before the share and alongside conditions were added.
-ROADWAY_BESIDE_M = 8.0
-ROADWAY_BESIDE_MAX_ANGLE_DEG = 30.0
-ROADWAY_BESIDE_STEP_M = 3.0
-ROADWAY_BESIDE_SHARE = 0.5

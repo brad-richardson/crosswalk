@@ -373,8 +373,7 @@ def pick_links_by_tile(
     A network or junction table's row goes to every tile whose reach it touches, and a
     network row also to every tile whose pairs name it. Without ``segments``, the pairs'
     segments are that table (``inferred_segments``): a tile needs every segment near its
-    roads, those whose only pairs are with roads of other tiles included. Rule 3b's roadway
-    beside reads segments within 8 m of a road, well inside any halo.
+    roads, those whose only pairs are with roads of other tiles included.
     """
     check_network_kind(network_kind)
     _check_halo(halo_m)

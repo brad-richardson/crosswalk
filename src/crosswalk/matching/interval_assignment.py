@@ -26,8 +26,6 @@ from .optimizer import _create_group_results, _match_result_rank
 from .types import MatchDecision, MatchResult, MatchType
 
 MIN_CONFIDENCE = 0.5
-# The Overture segments' subclass (sidewalk, crosswalk, ...), which rule 3b reads.
-SUBCLASS_COLUMN = "subclass"
 
 
 def _network(frame: gpd.GeoDataFrame, id_column: str) -> Network:
@@ -127,10 +125,6 @@ def assign_links_by_interval(
     ):
         if candidates and (directions := _directions(frame, id_column, ids, spans)) is not None:
             pairs[name] = column(directions, object)
-    if SUBCLASS_COLUMN in reference.columns:
-        keys = reference[ref_id_column] if ref_id_column in reference.columns else reference.index
-        subclass = dict(zip(keys, reference[SUBCLASS_COLUMN].to_numpy(), strict=True))
-        pairs["base_subclass"] = column([subclass.get(i) for i in ref_ids], object)
     links = pick_links_in_metres(
         pairs,
         _network(target, target_id_column),

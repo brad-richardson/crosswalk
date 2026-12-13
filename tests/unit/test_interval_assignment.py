@@ -172,9 +172,8 @@ def test_centreline_links_to_both_one_way_carriageways(north, south, expected):
     ],
 )
 def test_street_with_a_road_never_links_to_a_sidewalk(street, road_confidence, expected):
-    """Rule 3. The road is 10 m off, past rule 3b's 8 m, which would drop the footway."""
     reference = network(
-        {"road": ("tertiary", [(0, 10), (100, 10)]), "walk": ("footway", [(0, -5), (100, -5)])}
+        {"road": ("tertiary", [(0, 4), (100, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
     )
     target = network({"t": (street, [(0, 0), (100, 0)])})
     candidates = [candidate("walk", "t", 0.95), candidate("road", "t", road_confidence)]
@@ -184,23 +183,11 @@ def test_street_with_a_road_never_links_to_a_sidewalk(street, road_confidence, e
 @pytest.mark.parametrize("dtype", ["object", "string", "category"])
 def test_missing_class_is_unknown_in_every_column_type(dtype):
     reference = network(
-        {"road": ("tertiary", [(0, 10), (100, 10)]), "walk": ("footway", [(0, -5), (100, -5)])}
+        {"road": ("tertiary", [(0, 4), (100, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
     )
     target = network({"t": (None, [(0, 0), (100, 0)])}).astype({"class": dtype})
     candidates = [candidate("walk", "t", 0.98), candidate("road", "t", 0.51)]
     assert pick(candidates, reference, target) == {("walk", "t")}
-
-
-@pytest.mark.parametrize("street", ["unknown", None, "residential"])
-def test_a_road_beside_the_street_takes_it_from_a_footway(street):
-    """Rule 3b: with Overture's road 4 m off, the footway isn't the street's, however
-    likely, even where the street's class is unknown."""
-    reference = network(
-        {"road": ("tertiary", [(0, 4), (100, 4)]), "walk": ("footway", [(0, -5), (100, -5)])}
-    )
-    target = network({"t": (street, [(0, 0), (100, 0)])})
-    candidates = [candidate("walk", "t", 0.98), candidate("road", "t", 0.51)]
-    assert pick(candidates, reference, target) == {("road", "t")}
 
 
 def test_street_links_to_a_footway_that_is_the_only_way_there():
@@ -347,28 +334,6 @@ def test_the_pipeline_passes_the_dataset_s_network_kind(monkeypatch, tmp_path, d
         prune_dataset_key=dataset,
     )
     assert seen == ["sidewalks" if "sidewalks" in dataset else "roads"]
-
-
-def test_a_footway_beside_a_road_is_refused_unless_the_network_holds_routes():
-    """The engine's rule 3b: a footway 5 m off a street with Overture's road on it (under
-    the floor here, so rule 3 can't drop the footway) isn't the street's link."""
-    reference = network(
-        {"road": ("residential", [(0, 1), (100, 1)]), "walk": ("footway", [(0, 5), (100, 5)])}
-    )
-    candidates = [candidate("road", "t", 0.4), candidate("walk", "t", 0.9)]
-    assert pick(candidates, reference, STREET) == set()
-    links = assign_links_by_interval(
-        candidates, reference, STREET, target_id_column="id", network_kind="routes"
-    )
-    assert {(link.ref_id, link.target_id) for link in links} == {("walk", "t")}
-
-
-def test_an_overture_sidewalk_is_read_from_the_subclass():
-    reference = network({"walk": ("footway", [(0, 30), (100, 30)])})
-    candidates = [candidate("walk", "t", 0.9)]
-    assert pick(candidates, reference, STREET) == {("walk", "t")}
-    reference["subclass"] = ["sidewalk"]
-    assert pick(candidates, reference, STREET) == set()
 
 
 def test_a_sidewalk_inventory_never_links_to_a_street():

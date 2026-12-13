@@ -1085,33 +1085,11 @@ def random_area(seed):
     return pairs, floor, tile_m, halo_m, tables
 
 
-def road_beside_paired_far():
-    """R with a footway 5 m off and Overture's road 1 m off, whose only pair is with a road
-    Q 2 km north, in another tile: a tile of R must have the segments of other tiles'
-    pairs (``tiles.inferred_segments``) to see the road beside R."""
-    roads = {
-        "R": metric_line((0, 0), (60, 0)),
-        "Q": metric_line((0, 2_000), (60, 2_000)),
-    }
-    segments = {
-        "road": metric_line((0, 1), (60, 1)),
-        "walk": metric_line((0, 5), (60, 5)),
-    }
-    rows = [("R", "walk", 0.9, 0, 1, 0, 1), ("Q", "road", 0.1, 0, 1, 0, 1)]
-    pairs = make_pairs(rows, roads, segments)
-    pairs["class"] = "residential"
-    pairs["base_class"] = pairs["base_id"].map(
-        {"road": "residential", "walk": "footway"}
-    )
-    return pairs
-
-
 def _foot_cycle_scene(rng, new_id, far):
-    """One rule 3b scene, in metres (``foot_cycle_area``): a road R, an Overture road
-    segment beside it (moved, cut, turned or not there) and a foot or cycle way segment
-    near it, with their pairs as ``(road, segment, probability)``. The road segment's only
-    pair is sometimes with a road ``far`` metres away, in another tile, so that R's tile
-    needs the segments of other tiles' pairs to see it."""
+    """One scene of foot and cycle ways, in metres (``foot_cycle_area``): a road R, an
+    Overture road segment beside it (moved, cut, turned or not there) and a foot or cycle
+    way segment near it, with their pairs as ``(road, segment, probability)``. The road
+    segment's only pair is sometimes with a road ``far`` metres away, in another tile."""
     angle = rng.uniform(0, 2 * np.pi)
     shift = rng.uniform(-500, 500, 2)
 
@@ -1136,14 +1114,14 @@ def _foot_cycle_scene(rng, new_id, far):
         kind = rng.choice(
             ["residential", "primary", "service", "unknown", None, "path"]
         )
-        segments.append((new_id("s"), place(line), kind, None))
+        segments.append((new_id("s"), place(line), kind))
         if rng.random() < 0.3:
             away = LineString([(0, far), (length, far)])
             roads.append((new_id("r"), place(away), "residential"))
             rows.append((len(roads) - 1, len(segments) - 1, 0.1))
         else:
             # Mostly under the floor, so that rule 3 (a road candidate on the stretch)
-            # leaves the foot ways to rule 3b.
+            # leaves the foot ways alone.
             likely = rng.random() < 0.3
             rows.append(
                 (0, len(segments) - 1, rng.uniform(*(0.5, 1) if likely else (0, 0.45)))
@@ -1151,39 +1129,28 @@ def _foot_cycle_scene(rng, new_id, far):
     if rng.random() < 0.25:  # a street across R, near it
         x = rng.uniform(0, length)
         across = LineString([(x, -rng.uniform(0, 20)), (x, rng.uniform(0, 20))])
-        segments.append((new_id("s"), place(across), "residential", None))
+        segments.append((new_id("s"), place(across), "residential"))
         rows.append((0, len(segments) - 1, rng.uniform(0.0, 0.6)))
     for _ in range(rng.integers(1, 3)):  # foot or cycle ways
         offset = -side * rng.uniform(0, 15) if rng.random() < 0.7 else side * 3
         start, end = rng.uniform(-0.2, 0.3) * length, rng.uniform(0.6, 1.2) * length
         kind = rng.choice(["footway", "cycleway", "path", "steps", "residential"])
-        subclass = rng.choice(
-            [
-                None,
-                None,
-                "sidewalk",
-                "crosswalk",
-                "cycle_crossing",
-                " Sidewalk",
-                "alley",
-            ]
-        )
         line = LineString([(start, offset), (end, offset)])
-        segments.append((new_id("s"), place(line), kind, subclass))
+        segments.append((new_id("s"), place(line), kind))
         rows.append((0, len(segments) - 1, rng.uniform(0.3, 1.0)))
     return roads, segments, rows
 
 
 def foot_cycle_area(seed):
-    """``random_area(seed)`` with rule 3b's cases, for differential tests: returns what
-    ``random_area`` returns, and ``tables`` also holds ``network_kind`` (one of
-    ``contract.NETWORK_KINDS``, now and then a wrong one, which every call refuses).
+    """``random_area(seed)`` with foot and cycle ways and a network kind (rule 3b), for
+    differential tests: returns what ``random_area`` returns, and ``tables`` also holds
+    ``network_kind`` (one of ``contract.NETWORK_KINDS``, now and then a wrong one, which
+    every call refuses).
 
     Adds a few scenes (``_foot_cycle_scene``) at random places: roads with foot and cycle
     way segments beside them, Overture road segments within some 12 m of the road or
-    farther, over part of it or all, sometimes turned past 30 degrees or across it, and
-    ``base_subclass`` on some rows (sidewalks and crossings, in any case). Their lines join
-    the network tables when the area has them.
+    farther, over part of it or all, sometimes turned or across it. Their lines join the
+    network tables when the area has them.
     """
     from crosswalk_engine.contract import NETWORK_KINDS
 
@@ -1209,10 +1176,10 @@ def foot_cycle_area(seed):
             )
 
         road_wkb = [wkb(line) for _, line, _ in roads]
-        segment_wkb = [wkb(line) for _, line, _, _ in segments]
+        segment_wkb = [wkb(line) for _, line, _ in segments]
         road_lines += [(i, w, k) for (i, _, k), w in zip(roads, road_wkb, strict=True)]
         segment_lines += [
-            (i, w, k) for (i, _, k, _), w in zip(segments, segment_wkb, strict=True)
+            (i, w, k) for (i, _, k), w in zip(segments, segment_wkb, strict=True)
         ]
         for r, s, probability in scene:
             ends = _span(roads[r][1], segments[s][1])
@@ -1230,7 +1197,6 @@ def foot_cycle_area(seed):
                     "base_end": max(base),
                     "class": roads[r][2],
                     "base_class": segments[s][2],
-                    "base_subclass": segments[s][3],
                 }
             )
     added = pd.DataFrame(
@@ -1242,11 +1208,6 @@ def foot_cycle_area(seed):
         added["base_subtype"] = "road"
     if "physical_conflict" in pairs:
         added["physical_conflict"] = False
-    if "base_subclass" not in pairs:  # the random area's own foot ways, now and then
-        foot = pairs["base_class"].isin(["footway"]).to_numpy()
-        pairs["base_subclass"] = np.where(
-            foot & (rng.random(len(pairs)) < 0.5), "sidewalk", None
-        )
     pairs = pd.concat([pairs, added], ignore_index=True)
     pairs = pairs.iloc[rng.permutation(len(pairs))].reset_index(drop=True)
     for name, lines in (("roads", road_lines), ("segments", segment_lines)):
