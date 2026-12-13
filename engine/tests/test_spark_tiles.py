@@ -8,10 +8,6 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import pick_links
-from crosswalk_engine.model import MatchModel
-from crosswalk_engine.scoring import score_pairs
-
 from helpers import (
     AREAS,
     SPARK,
@@ -39,8 +35,16 @@ from helpers import (
     without_ids_cases,
 )
 
-pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
-pytest.importorskip("sedona", reason="apache-sedona not installed (the engine's spark extra)")
+from crosswalk_engine.links import pick_links
+from crosswalk_engine.model import MatchModel
+from crosswalk_engine.scoring import score_pairs
+
+pytest.importorskip(
+    "pyspark", reason="pyspark not installed (the engine's spark extra)"
+)
+pytest.importorskip(
+    "sedona", reason="apache-sedona not installed (the engine's spark extra)"
+)
 pytestmark = SPARK
 
 spark_functions = pytest.importorskip("crosswalk_engine.spark")
@@ -56,7 +60,11 @@ def _python(value):
     """``value`` as Spark takes it: None for a missing value (pandas 3 stores a missing
     string as NaN, which Spark would keep as the text 'NaN'), plain Python for numpy's
     scalars, and a bytearray for WKB."""
-    if value is None or value is pd.NA or (isinstance(value, float) and np.isnan(value)):
+    if (
+        value is None
+        or value is pd.NA
+        or (isinstance(value, float) and np.isnan(value))
+    ):
         return None
     if isinstance(value, np.generic):
         value = value.item()
@@ -76,12 +84,16 @@ def _table_to_spark(session, frame, id_kind="string"):
     """A network or junction table in Spark, with null ids where ``frame`` has none."""
     columns = [c for c in ("id", "geometry", "class", "subtype") if c in frame]
     kinds = {"id": id_kind, "geometry": "binary"}
-    rows = [tuple(_python(v) for v in r) for r in frame[columns].itertuples(index=False)]
+    rows = [
+        tuple(_python(v) for v in r) for r in frame[columns].itertuples(index=False)
+    ]
     table = session.createDataFrame(
         rows, ", ".join(f"{c} {kinds.get(c, 'string')}" for c in columns)
     )
     if "id" in frame:
-        assert table.filter(table["id"].isNull()).count() == int(frame["id"].isna().sum())
+        assert table.filter(table["id"].isNull()).count() == int(
+            frame["id"].isna().sum()
+        )
     return table
 
 
@@ -95,12 +107,19 @@ def _same_links(spark_rows, expected, keep_dropped=False):
     def plain(values):
         return [None if pd.isna(v) else v for v in values]
 
-    keys = [[plain(row) for row in frame[key].values.tolist()] for frame in (actual, expected)]
+    keys = [
+        [plain(row) for row in frame[key].values.tolist()]
+        for frame in (actual, expected)
+    ]
     assert keys[0] == keys[1]  # a missing id is null in Spark, None or NaN in pandas
     assert plain(actual["group"]) == plain(expected["group"])
     linked = actual["group"].notna()
     pairs = set(zip(actual["component"][linked], actual["group"][linked], strict=True))
-    assert len(pairs) == actual["group"][linked].nunique() == actual["component"][linked].nunique()
+    assert (
+        len(pairs)
+        == actual["group"][linked].nunique()
+        == actual["component"][linked].nunique()
+    )
     if keep_dropped:
         assert plain(actual["drop_reason"]) == plain(expected["drop_reason"])
     else:
@@ -134,7 +153,9 @@ def test_a_chain_of_rules_past_the_halo_by_tile(sedona):
     pairs = chained_short_piece_pairs()
     table = _to_spark(sedona, pairs)
     for keep_dropped in (False, True):
-        picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=keep_dropped)
+        picked = spark_functions.pick_links_by_tile(
+            table, 0.5, keep_dropped=keep_dropped
+        )
         expected = pick_links(pairs, 0.5, keep_dropped=keep_dropped)
         _same_links(picked.collect(), expected, keep_dropped)
     reasons = {(r["id"], r["base_id"]): r["drop_reason"] for r in picked.collect()}
@@ -143,14 +164,20 @@ def test_a_chain_of_rules_past_the_halo_by_tile(sedona):
 
 @pytest.mark.parametrize(
     "case",
-    [junction_beyond_the_pairs_pairs, segment_in_two_zones_pairs, five_metre_overlap_pairs],
+    [
+        junction_beyond_the_pairs_pairs,
+        segment_in_two_zones_pairs,
+        five_metre_overlap_pairs,
+    ],
     ids=["rule 2", "rule 6", "rule 1"],
 )
 def test_the_review_of_573s_cases_by_tile(sedona, case):
     """A segment junction made by another tile's segment, a segment measured in two UTM
     zones, and a 5 m overlap at a zone's edge: one call's answers by tile too."""
     pairs = case()
-    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, keep_dropped=True
+    )
     _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
 
 
@@ -169,12 +196,18 @@ def test_classes_are_resolved_over_every_tile_by_tile(sedona):
     expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
     _same_links(picked.collect(), expected, True)
     pairs = class_in_a_row_without_a_line_pairs()
-    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, keep_dropped=True
+    )
     _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), True)
     pairs, _ = class_beyond_the_pairs()
-    clash = pd.concat([pairs, pairs.iloc[[3]].assign(base_class="primary", probability=0.2)])
+    clash = pd.concat(
+        [pairs, pairs.iloc[[3]].assign(base_class="primary", probability=0.2)]
+    )
     with pytest.raises(ValueError, match="id 'T' has the classes footway, primary"):
-        spark_functions.pick_links_by_tile(_to_spark(sedona, clash), 0.5, segments=table)
+        spark_functions.pick_links_by_tile(
+            _to_spark(sedona, clash), 0.5, segments=table
+        )
 
 
 def test_the_review_of_d08e9f36s_geometry_cases_by_tile(sedona):
@@ -192,7 +225,9 @@ def test_the_review_of_d08e9f36s_geometry_cases_by_tile(sedona):
     assert expected["drop_reason"].iloc[0] == "shifted_junction"
     _same_links(picked.collect(), expected, True)
     pairs = carriageways_2_m_apart_pairs()
-    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, keep_dropped=True
+    )
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     assert expected["drop_reason"].tolist() == [None, None, "below_floor"]
     _same_links(picked.collect(), expected, True)
@@ -203,7 +238,9 @@ def test_a_line_with_a_nan_coordinate_is_never_a_link_by_tile(sedona, column, li
     """From the review of f28bc926: a NaN coordinate failed the job in a worker. Such a
     line's pairs read ``no_probability`` without a probability, ``unusable`` with one."""
     for probability in (np.nan, 0.9):
-        pairs = with_a_broken_line(junction_beyond_the_pairs_pairs(), column, line_id, probability)
+        pairs = with_a_broken_line(
+            junction_beyond_the_pairs_pairs(), column, line_id, probability
+        )
         picked = spark_functions.pick_links_by_tile(
             _to_spark(sedona, pairs), 0.5, keep_dropped=True
         )
@@ -256,18 +293,22 @@ def same_random_area_outcome(session, seed):
     schema = PAIR_SCHEMA
     big = any(isinstance(i, int) for i in [*pairs["id"], *pairs["base_id"]])
     if big:
-        schema = PAIR_SCHEMA.replace("id string, base_id string", "id long, base_id long")
+        schema = PAIR_SCHEMA.replace(
+            "id string, base_id string", "id long, base_id long"
+        )
     for column, kind in (("base_subtype", "string"), ("physical_conflict", "boolean")):
         if column in pairs:
             schema += f", {column} {kind}"
     table = _to_spark(session, pairs, schema)
     kind = "long" if big else "string"
-    given = {name: _table_to_spark(session, frame, kind) for name, frame in tables.items()}
+    given = {
+        name: _table_to_spark(session, frame, kind) for name, frame in tables.items()
+    }
     try:
         rows = spark_functions.pick_links_by_tile(
             table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **given
         ).collect()
-    except Exception as error:  # noqa: BLE001 - Spark wraps the workers' errors
+    except Exception as error:
         assert isinstance(expected, Exception), error
         assert str(expected) in str(error)
         return
@@ -282,7 +323,9 @@ def same_random_area_outcome(session, seed):
     actual = sorted(key(row) for row in rows)
     assert actual == sorted(key(row) for _, row in expected.iterrows())
     linked = [(r["group"], r["component"]) for r in rows if r["group"] is not None]
-    assert len(set(linked)) == len({g for g, _ in linked}) == len({c for _, c in linked})
+    assert (
+        len(set(linked)) == len({g for g, _ in linked}) == len({c for _, c in linked})
+    )
 
 
 _ROW_KEY = ("id", "base_id", "probability", "start", "end", "base_start", "base_end")
@@ -304,7 +347,9 @@ def test_an_oversized_component_is_refused(sedona, grid_pairs):
         ValueError, match="one connected component of candidates .* holds 17 candidates"
     ):
         spark_functions.pick_links_by_tile(table, 0.5, max_component_candidates=3)
-    with pytest.raises(ValueError, match="above min_probability, more than max_line_candidates"):
+    with pytest.raises(
+        ValueError, match="above min_probability, more than max_line_candidates"
+    ):
         spark_functions.pick_links_by_tile(table, 0.5, max_line_candidates=1)
     picked = spark_functions.pick_links_by_tile(
         table, 0.5, max_component_candidates=None, max_line_candidates=None
@@ -323,8 +368,12 @@ def test_a_pile_up_on_one_line_is_refused_before_screening(sedona, monkeypatch):
     rows = [("R", name, 0.9, 0.0, 1.0, 0.0, 1.0) for name in segments]
     pairs = make_pairs(rows, {"R": road}, segments)
     table = _to_spark(sedona, pairs)
-    monkeypatch.setattr(spark_functions, "screen_in_tile", lambda *a, **k: pytest.fail("screened"))
-    with pytest.raises(ValueError, match="road 'R' has 1,001 pairs at or above min_probability"):
+    monkeypatch.setattr(
+        spark_functions, "screen_in_tile", lambda *a, **k: pytest.fail("screened")
+    )
+    with pytest.raises(
+        ValueError, match="road 'R' has 1,001 pairs at or above min_probability"
+    ):
         spark_functions.pick_links_by_tile(table, 0.5)
 
 
@@ -332,7 +381,9 @@ def test_rule_5_fails_past_its_time_limit_by_tile(sedona):
     table = _to_spark(sedona, example_pairs(AREAS[0]))
     floor = AREAS[0]["min_probability"]
     with pytest.raises(Exception, match="rule 5 took longer than milp_time_limit_s"):
-        spark_functions.pick_links_by_tile(table, floor, milp_time_limit_s=1e-9).collect()
+        spark_functions.pick_links_by_tile(
+            table, floor, milp_time_limit_s=1e-9
+        ).collect()
 
 
 def test_working_columns_are_refused(sedona):
@@ -355,8 +406,12 @@ def test_stacked_pairs_by_tile(sedona, grid_pairs):
         picked = spark_functions.pick_links_by_tile(
             table, 0.5, tile_m=500.0, keep_dropped=True, allow_physical_conflict=allow
         )
-        expected = pick_links(pairs, 0.5, keep_dropped=True, allow_physical_conflict=allow)
-        assert (expected["drop_reason"] == "physical_conflict").sum() == (0 if allow else 2)
+        expected = pick_links(
+            pairs, 0.5, keep_dropped=True, allow_physical_conflict=allow
+        )
+        assert (expected["drop_reason"] == "physical_conflict").sum() == (
+            0 if allow else 2
+        )
         _same_links(picked.collect(), expected, keep_dropped=True)
 
 
@@ -373,7 +428,9 @@ def test_a_long_road_brings_its_far_end_by_tile(sedona):
             _to_spark(sedona, pairs), 0.5, keep_dropped=keep_dropped
         )
         _same_links(
-            picked.collect(), pick_links(pairs, 0.5, keep_dropped=keep_dropped), keep_dropped
+            picked.collect(),
+            pick_links(pairs, 0.5, keep_dropped=keep_dropped),
+            keep_dropped,
         )
     picked = spark_functions.pick_links_by_tile(
         _to_spark(sedona, pairs),
@@ -393,13 +450,19 @@ def test_a_long_road_brings_its_far_end_by_tile(sedona):
 
 def test_a_tile_by_the_antimeridian_reaches_across_it(sedona):
     pairs = antimeridian_pairs()
-    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, keep_dropped=True)
-    _same_links(picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), keep_dropped=True)
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, keep_dropped=True
+    )
+    _same_links(
+        picked.collect(), pick_links(pairs, 0.5, keep_dropped=True), keep_dropped=True
+    )
 
 
 def test_networks_and_junctions_by_tile(sedona, grid_pairs):
     roads = grid_pairs[["id", "geometry"]].drop_duplicates("id")
-    segments = grid_pairs[["base_id", "base_geometry", "base_class"]].drop_duplicates("base_id")
+    segments = grid_pairs[["base_id", "base_geometry", "base_class"]].drop_duplicates(
+        "base_id"
+    )
     segments = segments.set_axis(["id", "geometry", "class"], axis=1)
     # A segment end, and a point far away that no tile with pairs gets.
     corner = shapely.get_point(shapely.from_wkb(segments["geometry"].iloc[0]), 0)
@@ -436,7 +499,10 @@ def test_a_tile_whose_only_table_id_is_missing(sedona):
     expected = pick_links(pairs, 0.5, roads=roads, segments=segments, keep_dropped=True)
 
     def table(frame):
-        rows = [{"id": i, "geometry": bytearray(g)} for i, g in zip(frame["id"], frame["geometry"])]
+        rows = [
+            {"id": i, "geometry": bytearray(g)}
+            for i, g in zip(frame["id"], frame["geometry"])
+        ]
         return sedona.createDataFrame(rows, "id string, geometry binary")
 
     picked = spark_functions.pick_links_by_tile(
@@ -466,14 +532,23 @@ def test_network_ids_are_made_like_the_pairs_ids(sedona):
     scored = _to_spark(sedona, pairs)
     for schema in ("id long", "id int"):
         picked = spark_functions.pick_links_by_tile(
-            scored, 0.5, roads=table(f"{schema}, geometry binary", int), keep_dropped=True
+            scored,
+            0.5,
+            roads=table(f"{schema}, geometry binary", int),
+            keep_dropped=True,
         )
         _same_links(picked.collect(), expected, keep_dropped=True)
     # Ids that aren't strings must have one type, or be integers.
     numeric = scored.withColumn("id", scored["id"].cast("long"))
-    with pytest.raises(ValueError, match="roads' id is string but scored's id is bigint"):
-        spark_functions.pick_links_by_tile(numeric, 0.5, roads=table("id string, geometry binary"))
-    with pytest.raises(ValueError, match="roads' id is double but scored's id is bigint"):
+    with pytest.raises(
+        ValueError, match="roads' id is string but scored's id is bigint"
+    ):
+        spark_functions.pick_links_by_tile(
+            numeric, 0.5, roads=table("id string, geometry binary")
+        )
+    with pytest.raises(
+        ValueError, match="roads' id is double but scored's id is bigint"
+    ):
         spark_functions.pick_links_by_tile(
             numeric, 0.5, roads=table("id double, geometry binary", float)
         )
@@ -504,12 +579,16 @@ def test_integer_ids_past_2_to_the_53_stay_exact(sedona, monkeypatch, fallback):
     pairs["id"] = pairs["id"].map(roads)
     pairs["base_id"] = pairs["base_id"].map(segments)
     pairs["version"] = pairs["id"] + pairs["base_id"]
-    assert 9007199254740993 in set(pairs["id"]) and 9007199254740995 in set(pairs["base_id"])
+    assert 9007199254740993 in set(pairs["id"]) and 9007199254740995 in set(
+        pairs["base_id"]
+    )
     schema = PAIR_SCHEMA.replace("id string, base_id string", "id long, base_id long")
     table = _to_spark(sedona, pairs, f"{schema}, version long")
     if fallback:
         monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
-    rows = spark_functions.pick_links_by_tile(table, 0.5, tile_m=500.0, keep_dropped=True)
+    rows = spark_functions.pick_links_by_tile(
+        table, 0.5, tile_m=500.0, keep_dropped=True
+    )
     rows = rows.collect()
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     _same_links(rows, expected, keep_dropped=True)
@@ -563,8 +642,22 @@ def test_scoring_keeps_integer_columns_exact(sedona, model_files):
     roads = create_roads(
         sedona,
         [
-            ("1", "LINESTRING (25 70.00001, 25.003 70.00001)", None, None, "primary", None),
-            ("2", "LINESTRING (25 70.0003, 25.003 70.0003)", None, None, "primary", None),
+            (
+                "1",
+                "LINESTRING (25 70.00001, 25.003 70.00001)",
+                None,
+                None,
+                "primary",
+                None,
+            ),
+            (
+                "2",
+                "LINESTRING (25 70.0003, 25.003 70.0003)",
+                None,
+                None,
+                "primary",
+                None,
+            ),
         ],
     )
     segments = create_roads(
@@ -578,7 +671,9 @@ def test_scoring_keeps_integer_columns_exact(sedona, model_files):
     )
     keep = ["version", "history", "more"]
     scores = spark_functions.score_nearby_pairs(pairs, *model_files, pass_through=keep)
-    found = sorted((r["id"], r["version"], *r["history"], r["more"]["n"]) for r in scores.collect())
+    found = sorted(
+        (r["id"], r["version"], *r["history"], r["more"]["n"]) for r in scores.collect()
+    )
     assert found == [("1", big, big, None, big), ("2", None, big, None, big)]
     assert {r["more"]["m"]["k"] for r in scores.collect()} == {big}
 
@@ -618,15 +713,31 @@ def test_every_kind_of_integer_column_passes_through(sedona, model_files, expres
     from pyspark.sql import functions as F
 
     expected = _LONG_COLUMNS[expression]
-    extra = F.expr(expression.format(big=_BIG)).alias("extra", metadata={"comment": "kept"})
-    table = _to_spark(sedona, junction_beyond_the_pairs_pairs()).withColumn("extra", extra)
+    extra = F.expr(expression.format(big=_BIG)).alias(
+        "extra", metadata={"comment": "kept"}
+    )
+    table = _to_spark(sedona, junction_beyond_the_pairs_pairs()).withColumn(
+        "extra", extra
+    )
     for keep_dropped in (True, False):
-        picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=keep_dropped)
+        picked = spark_functions.pick_links_by_tile(
+            table, 0.5, keep_dropped=keep_dropped
+        )
         assert picked.schema["extra"].metadata == {"comment": "kept"}
         rows = picked.collect()
         assert rows and all(_plain_value(r["extra"]) == expected for r in rows)
     roads = create_roads(
-        sedona, [("1", "LINESTRING (25 70.00001, 25.003 70.00001)", None, None, "primary", None)]
+        sedona,
+        [
+            (
+                "1",
+                "LINESTRING (25 70.00001, 25.003 70.00001)",
+                None,
+                None,
+                "primary",
+                None,
+            )
+        ],
     )
     segments = create_roads(
         sedona, [("3", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
@@ -634,7 +745,9 @@ def test_every_kind_of_integer_column_passes_through(sedona, model_files, expres
     pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).withColumn(
         "extra", extra
     )
-    scores = spark_functions.score_nearby_pairs(pairs, *model_files, pass_through=["extra"])
+    scores = spark_functions.score_nearby_pairs(
+        pairs, *model_files, pass_through=["extra"]
+    )
     assert scores.schema["extra"].metadata == {"comment": "kept"}
     assert [_plain_value(r["extra"]) for r in scores.collect()] == [expected]
 
@@ -656,7 +769,9 @@ def test_group_ids_of_awkward_ids_are_pandas_ones(sedona):
     pairs = make_grid_pairs()
     pairs["id"] = pairs["id"].map(lambda i: f"{i}|é/1:")
     pairs["base_id"] = pairs["base_id"].map(lambda i: f"ß{i}||")
-    picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5, tile_m=500.0)
+    picked = spark_functions.pick_links_by_tile(
+        _to_spark(sedona, pairs), 0.5, tile_m=500.0
+    )
     _same_links(picked.collect(), pick_links(pairs, 0.5))
 
 
@@ -666,7 +781,9 @@ def test_repeated_pairs_tie_as_in_pandas(sedona):
     pairs = make_grid_pairs()
     linked = pick_links(pairs, 0.5)
     first = pairs.loc[[linked.index[0]]]
-    sliver = first.assign(end=first["start"] + 0.001, base_end=first["base_start"] + 0.001)
+    sliver = first.assign(
+        end=first["start"] + 0.001, base_end=first["base_start"] + 0.001
+    )
     sliver = sliver.assign(start=first["start"], base_start=first["base_start"])
     rest = pairs.drop(index=first.index)
     answers = []
@@ -674,7 +791,9 @@ def test_repeated_pairs_tie_as_in_pandas(sedona):
         both = pd.concat([rest, extra], ignore_index=True)
         expected = pick_links(both, 0.5, keep_dropped=True)
         answers.append(
-            expected.sort_values(["id", "base_id", "start", "end"])["drop_reason"].tolist()
+            expected.sort_values(["id", "base_id", "start", "end"])[
+                "drop_reason"
+            ].tolist()
         )
         picked = spark_functions.pick_links_by_tile(
             _to_spark(sedona, both), 0.5, tile_m=500.0, keep_dropped=True
@@ -683,7 +802,9 @@ def test_repeated_pairs_tie_as_in_pandas(sedona):
         key = ["id", "base_id", "start", "end"]
         assert (
             actual.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
-            == expected.sort_values(key)[[*key, "drop_reason"]].fillna("-").values.tolist()
+            == expected.sort_values(key)[[*key, "drop_reason"]]
+            .fillna("-")
+            .values.tolist()
         )
     assert answers[0] == answers[1]
 
@@ -699,15 +820,20 @@ def test_tiles_need_wkb_and_free_columns(sedona):
         )
     with pytest.raises(ValueError, match="missing"):
         spark_functions.pick_links_by_tile(table.drop("base_geometry"))
-    with pytest.raises(ValueError, match="columns this function uses: __crosswalk_tile"):
-        spark_functions.pick_links_by_tile(table.selectExpr("*", "1 AS __crosswalk_tile"))
+    with pytest.raises(
+        ValueError, match="columns this function uses: __crosswalk_tile"
+    ):
+        spark_functions.pick_links_by_tile(
+            table.selectExpr("*", "1 AS __crosswalk_tile")
+        )
 
 
 def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):
     road = "LINESTRING (25 70.00001, 25.003 70.00001)"
     roads = create_roads(sedona, [("road", road, None, None, "primary", None)])
     segments = create_roads(
-        sedona, [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
+        sedona,
+        [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)],
     ).selectExpr("*", "'yes' AS bridge", "1 AS layer")
     pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).selectExpr(
         "*",
@@ -716,14 +842,18 @@ def test_scores_carry_pass_through_columns_and_provenance(sedona, model_files):
         "'bridge,tunnel,layer' AS physical_domains",
     )
     keep = ["geometry", "base_geometry", "source_row", "attributes", "base_bridge"]
-    (score,) = spark_functions.score_nearby_pairs(pairs, *model_files, pass_through=keep).collect()
+    (score,) = spark_functions.score_nearby_pairs(
+        pairs, *model_files, pass_through=keep
+    ).collect()
     (row,) = pairs.collect()
     for column in keep:
         assert score[column] == row[column], column
     assert row["base_bridge"] == "yes" and row["base_layer"] == 1
 
     local = pairs.toPandas()
-    model = MatchModel.load(model_files[0].encode(), __import__("json").loads(model_files[1]))
+    model = MatchModel.load(
+        model_files[0].encode(), __import__("json").loads(model_files[1])
+    )
     expected = score_pairs(local, model).iloc[0]
     for column in ("probability", "raw_score"):
         assert score[column] == pytest.approx(expected[column], abs=1e-9)
@@ -747,7 +877,9 @@ class _Conf(dict):
         return super().get(key, default)
 
     def set(self, key, value):
-        raise RuntimeError(f'[CANNOT_MODIFY_CONFIG] Cannot modify the value of "{key}".')
+        raise RuntimeError(
+            f'[CANNOT_MODIFY_CONFIG] Cannot modify the value of "{key}".'
+        )
 
 
 class _ConnectSession:
@@ -768,7 +900,10 @@ def test_with_spark_connect_checkpoints_follow_the_sessions_conf(caplog):
     assert "checkpoints are local" in caplog.text
     assert lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), None) == "s3://a"
     # A session can't change the server's directory: only the same one is accepted.
-    assert lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), "s3://a") == "s3://a"
+    assert (
+        lookup(_ConnectSession({"spark.checkpoint.dir": "s3://a"}), "s3://a")
+        == "s3://a"
+    )
     for conf in ({"spark.checkpoint.dir": "s3://a"}, {}):
         with pytest.raises(ValueError, match="checkpoint_dir can't be set per session"):
             lookup(_ConnectSession(conf), "s3://b")
@@ -784,7 +919,9 @@ def no_checkpoint_dir(sedona):
     context = sedona.sparkContext
 
     def set_dir(path):
-        getattr(context._jsc.sc(), "checkpointDir_$eq")(context._jvm.scala.Option.apply(path))
+        getattr(context._jsc.sc(), "checkpointDir_$eq")(
+            context._jvm.scala.Option.apply(path)
+        )
 
     previous = context.getCheckpointDir()
     set_dir(None)
@@ -809,7 +946,9 @@ def test_checkpoints_are_local_unless_a_directory_is_given(
             table, 0.5, checkpoint_dir=str(folder)
         ).collect()
     assert "checkpoints are local" not in caplog.text
-    assert any(path.is_file() for path in folder.rglob("*")), "nothing was checkpointed there"
+    assert any(path.is_file() for path in folder.rglob("*")), (
+        "nothing was checkpointed there"
+    )
     _same_links(local, expected)
     _same_links(reliable, expected)
 
@@ -822,12 +961,16 @@ def test_a_checkpoint_dir_only_in_the_session_conf_is_used_reliably(
     folder = tmp_path / "from-conf"
     try:
         sedona.conf.set("spark.checkpoint.dir", str(folder))
-    except Exception as error:  # Spark 4: a cluster setting, which the context reads at start
+    except (
+        Exception
+    ) as error:  # Spark 4: a cluster setting, which the context reads at start
         pytest.skip(f"this Spark won't set spark.checkpoint.dir per session: {error}")
     try:
         pairs = example_pairs(AREAS[0])
         with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
-            picked = spark_functions.pick_links_by_tile(_to_spark(sedona, pairs), 0.5).collect()
+            picked = spark_functions.pick_links_by_tile(
+                _to_spark(sedona, pairs), 0.5
+            ).collect()
         assert "checkpoints are local" not in caplog.text
         assert str(folder) in sedona.sparkContext.getCheckpointDir()
         _same_links(picked, pick_links(pairs, 0.5))
@@ -837,7 +980,8 @@ def test_a_checkpoint_dir_only_in_the_session_conf_is_used_reliably(
 
 def _rows(spark_rows):
     return sorted(
-        (r["id"], r["base_id"], r["group"], r["component"], r["drop_reason"]) for r in spark_rows
+        (r["id"], r["base_id"], r["group"], r["component"], r["drop_reason"])
+        for r in spark_rows
     )
 
 
@@ -849,7 +993,9 @@ def test_the_fallback_gives_the_same_groups_and_ids(sedona, monkeypatch, caplog)
         table = _to_spark(sedona, pairs)
         kwargs = {"keep_dropped": True, "tile_m": 500.0}
         with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
-            by_graphframes = spark_functions.pick_links_by_tile(table, 0.5, **kwargs).collect()
+            by_graphframes = spark_functions.pick_links_by_tile(
+                table, 0.5, **kwargs
+            ).collect()
         assert "without GraphFrames" not in caplog.text
         monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
         with caplog.at_level(logging.WARNING, logger="crosswalk_engine.spark"):
@@ -893,10 +1039,15 @@ def test_spark_connect_needs_graphframes_and_spark_4(monkeypatch):
     spark_functions._check_spark_connect(session)
     assert spark_functions._why_not_graphframes(session) is None
     monkeypatch.setitem(sys.modules, "graphframes", None)
-    assert spark_functions._why_not_graphframes(session) == "graphframes-py isn't installed"
+    assert (
+        spark_functions._why_not_graphframes(session)
+        == "graphframes-py isn't installed"
+    )
 
 
-def test_graphframes_result_is_unpersisted(sedona, tmp_path, monkeypatch, no_checkpoint_dir):
+def test_graphframes_result_is_unpersisted(
+    sedona, tmp_path, monkeypatch, no_checkpoint_dir
+):
     """From the stack review: GraphFrames persists its components; the engine releases them.
 
     Checked on GraphFrames' own result, not by counting the context's persisted RDDs: that
@@ -908,7 +1059,9 @@ def test_graphframes_result_is_unpersisted(sedona, tmp_path, monkeypatch, no_che
     found = []
     connected_components = GraphFrame.connectedComponents
 
-    @functools.wraps(connected_components)  # its signature is how the engine probes 0.11
+    @functools.wraps(
+        connected_components
+    )  # its signature is how the engine probes 0.11
     def record(self, *args, **kwargs):
         result = connected_components(self, *args, **kwargs)
         found.append((result, result.storageLevel))
@@ -958,9 +1111,13 @@ def test_groups_are_numbered_in_label_order_across_tasks(sedona):
         sedona.conf.set(key, value)
     try:
         numbered = spark_functions._number_in_order(frame, "label", reliable=False)
-        parts = numbered.rdd.mapPartitions(lambda rows: [sum(1 for _ in rows)]).collect()
+        parts = numbered.rdd.mapPartitions(
+            lambda rows: [sum(1 for _ in rows)]
+        ).collect()
         rows = sorted((row["label"], row["component"]) for row in numbered.collect())
-        empty = spark_functions._number_in_order(frame.limit(0), "label", reliable=False)
+        empty = spark_functions._number_in_order(
+            frame.limit(0), "label", reliable=False
+        )
         assert empty.count() == 0
     finally:
         for key, value in previous.items():
@@ -986,7 +1143,9 @@ def test_a_connect_server_without_the_graphframes_plugin_is_named(sedona, monkey
     # From the fix review: releasing GraphFrames' result fails the same way there, and
     # must not hide the error that names the plugin.
     def unpersist(self, *args, **kwargs):
-        raise RuntimeError("InvalidPlanInput [INTERNAL_ERROR] No handler found for extension")
+        raise RuntimeError(
+            "InvalidPlanInput [INTERNAL_ERROR] No handler found for extension"
+        )
 
     monkeypatch.setattr(type(edges), "unpersist", unpersist)
     calls.clear()

@@ -135,7 +135,11 @@ def _check_sizes(tile_m: float, halo_m: float) -> None:
 
 
 def _assign(
-    geometries: np.ndarray, tile_m: float, halo_m: float, check: bool = True, unwrap: bool = True
+    geometries: np.ndarray,
+    tile_m: float,
+    halo_m: float,
+    check: bool = True,
+    unwrap: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Owner tile per geometry, (geometry, tile) for every tile it comes within ``halo_m``
     of, sorted, and each geometry's bounds (NaN if unusable), across the antimeridian
@@ -162,7 +166,9 @@ def _assign(
     places = geometries[usable]
     is_line = shapely.get_type_id(places) == shapely.GeometryType.LINESTRING
     middle = places.copy()
-    middle[is_line] = shapely.line_interpolate_point(places[is_line], 0.5, normalized=True)
+    middle[is_line] = shapely.line_interpolate_point(
+        places[is_line], 0.5, normalized=True
+    )
     middle = shapely.centroid(middle)  # a point stays itself; anything else, its centre
     owner[usable] = _tile_of(shapely.get_x(middle), shapely.get_y(middle), tile_m)
 
@@ -182,7 +188,9 @@ def _assign(
     whole = end - start + 1 >= columns
     start, end = np.where(whole, 0, start), np.where(whole, columns - 1, end)
     repeat = end - start + 1
-    at, row, columns, width, halo = (np.repeat(v, repeat) for v in (at, row, columns, width, halo))
+    at, row, columns, width, halo = (
+        np.repeat(v, repeat) for v in (at, row, columns, width, halo)
+    )
     column = _ranges(start, end)
     south = -90.0 + row * grid.height
     boxes = shapely.box(
@@ -222,7 +230,9 @@ def _near_tile(tile: np.ndarray, bounds: np.ndarray, tile_m: float) -> np.ndarra
     return bounds
 
 
-def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float, tile_m: float) -> pd.DataFrame:
+def _reach(
+    owner: np.ndarray, *bounds: np.ndarray, halo_m: float, tile_m: float
+) -> pd.DataFrame:
     """Each tile's reach: the box around the given bounds of its rows, widened by the halo.
 
     ``owner`` and each array of ``bounds`` have one entry per row; NaN bounds are skipped.
@@ -230,9 +240,13 @@ def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float, tile_m: float)
     """
     rows = []
     for found in bounds:
-        rows.append(pd.DataFrame(found, columns=["x0", "y0", "x1", "y1"]).assign(tile=owner))
+        rows.append(
+            pd.DataFrame(found, columns=["x0", "y0", "x1", "y1"]).assign(tile=owner)
+        )
     table = pd.concat(rows, ignore_index=True)
-    table = table[(table["tile"] != NO_TILE) & table[["x0", "y0", "x1", "y1"]].notna().all(axis=1)]
+    table = table[
+        (table["tile"] != NO_TILE) & table[["x0", "y0", "x1", "y1"]].notna().all(axis=1)
+    ]
     table[["x0", "y0", "x1", "y1"]] = _near_tile(
         table["tile"].to_numpy(), table[["x0", "y0", "x1", "y1"]].to_numpy(), tile_m
     )
@@ -240,7 +254,9 @@ def _reach(owner: np.ndarray, *bounds: np.ndarray, halo_m: float, tile_m: float)
         x0=("x0", "min"), y0=("y0", "min"), x1=("x1", "max"), y1=("y1", "max")
     )
     widened = _halo_box(box.to_numpy(), halo_m)
-    return pd.DataFrame(widened, columns=["x0", "y0", "x1", "y1"], index=box.index).reset_index()
+    return pd.DataFrame(
+        widened, columns=["x0", "y0", "x1", "y1"], index=box.index
+    ).reset_index()
 
 
 def _cells(bounds: np.ndarray, tile_m: float) -> tuple[np.ndarray, np.ndarray]:
@@ -370,7 +386,10 @@ def pick_links_by_tile(
 
     owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
-    for name, table, ids in (("roads", roads, work["id"]), ("segments", segments, work["base_id"])):
+    for name, table, ids in (
+        ("roads", roads, work["id"]),
+        ("segments", segments, work["base_id"]),
+    ):
         if table is not None:
             named = (ids.to_numpy(dtype=object)[pair_row], pair_tile)
             tables[name] = _with_tiles(table, tile_m, reach, named)
@@ -501,7 +520,9 @@ def _plan(
     pair_segment_bounds[segment >= 0] = segment_bounds[segment[segment >= 0]]
     pair_road_bounds = np.full((len(pairs), 4), np.nan)
     pair_road_bounds[known] = road_bounds[road[known]]
-    reach = _reach(owner, pair_road_bounds, pair_segment_bounds, halo_m=halo_m, tile_m=tile_m)
+    reach = _reach(
+        owner, pair_road_bounds, pair_segment_bounds, halo_m=halo_m, tile_m=tile_m
+    )
     # (road, tile): every reach a road's box overlaps, and its own tile.
     reached_road, reached_tile = _reached(road_bounds, reach, tile_m)
     by_road = pd.DataFrame(
@@ -514,10 +535,16 @@ def _plan(
     long = rows.merge(by_road, on="road")
     anonymous = np.flatnonzero(ids.isna().to_numpy())
     at, near = _reached(
-        _assign(_read_lines(pairs["geometry"].iloc[anonymous]), tile_m, 0.0)[3], reach, tile_m
+        _assign(_read_lines(pairs["geometry"].iloc[anonymous]), tile_m, 0.0)[3],
+        reach,
+        tile_m,
     )
-    pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known), anonymous[at]]
-    pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE), near]
+    pair_row = np.r_[
+        long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known), anonymous[at]
+    ]
+    pair_tile = np.r_[
+        long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE), near
+    ]
     return owner, pair_row, pair_tile.astype(np.int64), reach
 
 
@@ -544,7 +571,9 @@ def _with_tiles(
     at, tile = _reached(bounds, reach, tile_m)
     if named_in is not None:
         # Every row of a named id, as Spark's join gives.
-        rows = pd.DataFrame({"id": table["id"].to_numpy(dtype=object), "at": np.arange(len(table))})
+        rows = pd.DataFrame(
+            {"id": table["id"].to_numpy(dtype=object), "at": np.arange(len(table))}
+        )
         named = pd.DataFrame({"id": named_in[0], "tile": named_in[1]}).drop_duplicates()
         named = named[named["id"].notna()]  # pandas' merge matches None to None
         found = rows.merge(named, on="id")
@@ -619,13 +648,19 @@ def regroup(links: pd.DataFrame, keep_dropped: bool | None = None) -> pd.DataFra
     """
     has_reasons = DROPPED_COLUMN in links.columns
     keep_dropped = has_reasons if keep_dropped is None else keep_dropped
-    is_link = links[DROPPED_COLUMN].isna().to_numpy() if has_reasons else np.ones(len(links), bool)
+    is_link = (
+        links[DROPPED_COLUMN].isna().to_numpy()
+        if has_reasons
+        else np.ones(len(links), bool)
+    )
     linked = np.flatnonzero(is_link)
     segment_ids = links["base_id"].to_numpy(dtype=object)[linked]
     road_ids = links["id"].to_numpy(dtype=object)[linked]
     # As in one call: candidates sorted by segment and road, then grouped.
     order = np.array(
-        sorted(range(len(linked)), key=lambda i: (str(segment_ids[i]), str(road_ids[i]))),
+        sorted(
+            range(len(linked)), key=lambda i: (str(segment_ids[i]), str(road_ids[i]))
+        ),
         dtype=int,
     )
     linked, segment_ids, road_ids = linked[order], segment_ids[order], road_ids[order]
@@ -636,14 +671,18 @@ def regroup(links: pd.DataFrame, keep_dropped: bool | None = None) -> pd.DataFra
         base = base.drop(columns=[DROPPED_COLUMN], errors="ignore")
         by_group = np.argsort(components, kind="stable")
         chosen = base.iloc[linked[by_group]].copy()
-        chosen["group"] = pd.Series([groups[i] for i in by_group], index=chosen.index, dtype=object)
+        chosen["group"] = pd.Series(
+            [groups[i] for i in by_group], index=chosen.index, dtype=object
+        )
         chosen["component"] = components[by_group]
         return chosen
     group = np.full(len(links), None, dtype=object)
     group[linked] = groups
     component = pd.array([pd.NA] * len(links), dtype="Int64")
     component[linked] = components
-    reasons = links[DROPPED_COLUMN] if has_reasons else pd.Series(None, index=links.index)
+    reasons = (
+        links[DROPPED_COLUMN] if has_reasons else pd.Series(None, index=links.index)
+    )
     every = base.drop(columns=[DROPPED_COLUMN], errors="ignore")
     every["group"] = pd.Series(group, index=every.index, dtype=object)
     every["component"] = pd.Series(component, index=every.index)
@@ -651,7 +690,9 @@ def regroup(links: pd.DataFrame, keep_dropped: bool | None = None) -> pd.DataFra
     return every
 
 
-def tile_bounds(tile: int, tile_m: float = DEFAULT_TILE_M) -> tuple[float, float, float, float]:
+def tile_bounds(
+    tile: int, tile_m: float = DEFAULT_TILE_M
+) -> tuple[float, float, float, float]:
     """A tile's west, south, east and north edges in degrees, to look at one."""
     if tile == NO_TILE:
         raise ValueError("NO_TILE has no place")

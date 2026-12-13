@@ -57,7 +57,9 @@ class MatchModel:
         """
         _check_digest(model_json, manifest)
         if tuple(manifest["features"]) != MODEL_FEATURE_NAMES:
-            raise ValueError("the model's features don't match crosswalk_engine.contract")
+            raise ValueError(
+                "the model's features don't match crosswalk_engine.contract"
+            )
         if manifest.get("feature_version") != FEATURE_VERSION:
             raise ValueError(
                 f"the model was trained on feature version {manifest.get('feature_version')!r}, "
@@ -66,24 +68,32 @@ class MatchModel:
         saved_by = tuple(json.loads(model_json)["version"][:2])
         installed = tuple(int(part) for part in xgboost.__version__.split(".")[:2])
         if installed < saved_by or installed[0] != saved_by[0]:
-            raise ValueError(f"XGBoost {installed} can't safely read a model from {saved_by}")
+            raise ValueError(
+                f"XGBoost {installed} can't safely read a model from {saved_by}"
+            )
         booster = xgboost.Booster({"nthread": 1})
         booster.load_model(bytearray(model_json))
         if booster.num_features() != len(MODEL_FEATURE_NAMES):
             raise ValueError("the model and its manifest have different feature counts")
-        return cls(booster, *_calibration(manifest), model_version(model_json, manifest))
+        return cls(
+            booster, *_calibration(manifest), model_version(model_json, manifest)
+        )
 
     def predict_raw_scores(self, matrix: np.ndarray) -> np.ndarray:
         """Return the uncalibrated score per row, or NaN for rows without any feature."""
         scores = np.full(len(matrix), np.nan)
         usable = ~np.isnan(matrix).all(axis=1)
         if usable.any():
-            scores[usable] = self.booster.inplace_predict(matrix[usable].astype(np.float32))
+            scores[usable] = self.booster.inplace_predict(
+                matrix[usable].astype(np.float32)
+            )
         return scores
 
     def calibrate(self, raw_scores: np.ndarray) -> np.ndarray:
         """Turn raw scores into the probability that the two roads are the same."""
-        return np.interp(raw_scores, self.calibration_scores, self.calibration_probabilities)
+        return np.interp(
+            raw_scores, self.calibration_scores, self.calibration_probabilities
+        )
 
 
 # The manifest's key for the SHA-256 of the model file it goes with (``model_digest``).
@@ -137,7 +147,9 @@ def _calibration(manifest: Mapping[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     if (np.diff(probabilities) < 0).any():
         raise ValueError("the calibration's y_thresholds must not decrease")
     if probabilities.min() < 0 or probabilities.max() > 1:
-        raise ValueError("the calibration's y_thresholds must be probabilities, from 0 to 1")
+        raise ValueError(
+            "the calibration's y_thresholds must be probabilities, from 0 to 1"
+        )
     return scores, probabilities
 
 

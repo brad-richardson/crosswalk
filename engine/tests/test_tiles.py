@@ -5,22 +5,6 @@ import pandas as pd
 import pytest
 import shapely
 import shapely.affinity
-from crosswalk_engine.links import MEASURED_COLUMNS, decide_links, pick_links, screen_links
-from crosswalk_engine.projection import line_utm_zones
-from crosswalk_engine.tiles import (
-    DEFAULT_HALO_M,
-    DEFAULT_TILE_M,
-    NO_TILE,
-    assign_pair_tiles,
-    assign_tiles,
-    chord_pad_m,
-    inferred_segments,
-    pick_links_by_tile,
-    regroup,
-    tile_bounds,
-)
-from shapely import LineString
-
 from helpers import (
     AREAS,
     antimeridian_pairs,
@@ -41,6 +25,27 @@ from helpers import (
     with_a_broken_line,
     without_ids_cases,
     wkb_series,
+)
+from shapely import LineString
+
+from crosswalk_engine.links import (
+    MEASURED_COLUMNS,
+    decide_links,
+    pick_links,
+    screen_links,
+)
+from crosswalk_engine.projection import line_utm_zones
+from crosswalk_engine.tiles import (
+    DEFAULT_HALO_M,
+    DEFAULT_TILE_M,
+    NO_TILE,
+    assign_pair_tiles,
+    assign_tiles,
+    chord_pad_m,
+    inferred_segments,
+    pick_links_by_tile,
+    regroup,
+    tile_bounds,
 )
 
 
@@ -67,7 +72,9 @@ def test_the_drop_reason_column_must_be_free():
 def test_no_pairs_give_no_links():
     pairs = example_pairs(AREAS[0]).iloc[:0]
     floor = AREAS[0]["min_probability"]
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, floor), pick_links(pairs, floor))
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, floor), pick_links(pairs, floor)
+    )
     every = pick_links_by_tile(pairs, floor, keep_dropped=True)
     pd.testing.assert_frame_equal(every, pick_links(pairs, floor, keep_dropped=True))
 
@@ -93,8 +100,12 @@ def test_the_grid_comes_out_the_same_by_tile(grid_pairs, tile_m):
 def test_groups_across_tiles_are_whole(grid_pairs):
     """A group with roads owned by different tiles gets one id, as in one call."""
     links = pick_links_by_tile(grid_pairs, 0.5, tile_m=500.0)
-    owner = dict(zip(grid_pairs["id"], assign_tiles(grid_pairs["geometry"], 500.0)["tile"]))
-    tiles_per_group = links.groupby("group")["id"].agg(lambda ids: len({owner[i] for i in ids}))
+    owner = dict(
+        zip(grid_pairs["id"], assign_tiles(grid_pairs["geometry"], 500.0)["tile"])
+    )
+    tiles_per_group = links.groupby("group")["id"].agg(
+        lambda ids: len({owner[i] for i in ids})
+    )
     assert (tiles_per_group > 1).any()
 
 
@@ -102,11 +113,17 @@ def test_a_long_road_brings_its_far_end():
     pairs = long_road_pairs()
     near = assign_tiles(pairs["geometry"])
     r_tile = near["tile"][0]
-    assert all(r_tile not in tiles for tiles in near["tiles"][3:]), "N and X aren't near R's tile"
+    assert all(r_tile not in tiles for tiles in near["tiles"][3:]), (
+        "N and X aren't near R's tile"
+    )
     every = pick_links(pairs, 0.5, keep_dropped=True)
     assert every["drop_reason"][1] == "shifted_junction"
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), every)
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5))
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), every
+    )
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5)
+    )
     road_junctions, segment_junctions = derived_junctions(pairs)
     assert len(road_junctions) and len(segment_junctions)
     given = {"road_junctions": road_junctions, "segment_junctions": segment_junctions}
@@ -140,14 +157,18 @@ def test_networks_and_junctions_go_to_their_tiles(grid_pairs):
     segments = grid_pairs[["base_id", "base_geometry"]].drop_duplicates("base_id")
     segments = segments.set_axis(["id", "geometry"], axis=1)
     expected = pick_links(grid_pairs, 0.5, roads=roads, segments=segments)
-    actual = pick_links_by_tile(grid_pairs, 0.5, roads=roads, segments=segments, tile_m=500.0)
+    actual = pick_links_by_tile(
+        grid_pairs, 0.5, roads=roads, segments=segments, tile_m=500.0
+    )
     pd.testing.assert_frame_equal(actual, expected)
     road_junctions, segment_junctions = derived_junctions(grid_pairs)
     assert len(road_junctions) > 20 and len(segment_junctions) > 20
     given = {"road_junctions": road_junctions, "segment_junctions": segment_junctions}
     expected = pick_links(grid_pairs, 0.5, keep_dropped=True, **given)
     for tile_m in (DEFAULT_TILE_M, 500.0):
-        actual = pick_links_by_tile(grid_pairs, 0.5, keep_dropped=True, tile_m=tile_m, **given)
+        actual = pick_links_by_tile(
+            grid_pairs, 0.5, keep_dropped=True, tile_m=tile_m, **given
+        )
         pd.testing.assert_frame_equal(actual, expected)
 
 
@@ -161,13 +182,17 @@ def test_every_row_comes_out_once(grid_pairs):
 
 class TestAssignTiles:
     def test_a_short_line_is_in_its_own_tile_only(self):
-        tiles = assign_tiles(wkb_series([LineString([(10.0, 50.0), (10.0001, 50.0)])]), halo_m=0.0)
+        tiles = assign_tiles(
+            wkb_series([LineString([(10.0, 50.0), (10.0001, 50.0)])]), halo_m=0.0
+        )
         assert tiles["tiles"][0] == [tiles["tile"][0]]
 
     def test_the_owner_is_the_midpoints_tile(self):
         line = LineString([(10.0, 50.0), (10.2, 50.0)])
         tiles = assign_tiles(wkb_series([line]))
-        middle = assign_tiles(wkb_series([LineString([(10.1, 50.0), (10.1000001, 50.0)])]))
+        middle = assign_tiles(
+            wkb_series([LineString([(10.1, 50.0), (10.1000001, 50.0)])])
+        )
         assert tiles["tile"][0] == middle["tile"][0]
         assert tiles["tile"][0] in tiles["tiles"][0]
         assert len(tiles["tiles"][0]) >= 3  # 14 km: three tiles at least
@@ -175,15 +200,21 @@ class TestAssignTiles:
     @pytest.mark.parametrize("latitude", [0.0, 45.0, 70.0, 89.9])
     def test_tiles_are_at_least_their_size(self, latitude):
         tile = int(
-            assign_tiles(wkb_series([LineString([(5, latitude), (5, latitude)])]))["tile"][0]
+            assign_tiles(wkb_series([LineString([(5, latitude), (5, latitude)])]))[
+                "tile"
+            ][0]
         )
         west, south, east, north = tile_bounds(tile)
-        geod_width = 111_319.0 * (east - west) * np.cos(np.radians(max(abs(south), abs(north))))
+        geod_width = (
+            111_319.0 * (east - west) * np.cos(np.radians(max(abs(south), abs(north))))
+        )
         assert (north - south) * 110_574.0 >= DEFAULT_TILE_M - 1e-6
         assert geod_width >= DEFAULT_TILE_M - 1e-6 or east - west == 360.0
 
     def test_the_halo_reaches_the_next_tile(self):
-        tile = int(assign_tiles(wkb_series([LineString([(5, 45), (5, 45)])]))["tile"][0])
+        tile = int(
+            assign_tiles(wkb_series([LineString([(5, 45), (5, 45)])]))["tile"][0]
+        )
         west, south, east, north = tile_bounds(tile)
         inside = LineString([(east - 0.0001, 45), (east - 0.0002, 45)])  # about 10 m in
         reached = assign_tiles(wkb_series([inside]), halo_m=DEFAULT_HALO_M)["tiles"][0]
@@ -194,8 +225,12 @@ class TestAssignTiles:
         line = LineString([(179.9995, -16.8), (-179.9995, -16.8)])
         tiles = assign_tiles(wkb_series([line]))["tiles"][0]
         assert 1 < len(tiles) <= 4
-        west = assign_tiles(wkb_series([LineString([(-179.9999, -16.8), (-179.9998, -16.8)])]))
-        east = assign_tiles(wkb_series([LineString([(179.9998, -16.8), (179.9999, -16.8)])]))
+        west = assign_tiles(
+            wkb_series([LineString([(-179.9999, -16.8), (-179.9998, -16.8)])])
+        )
+        east = assign_tiles(
+            wkb_series([LineString([(179.9998, -16.8), (179.9999, -16.8)])])
+        )
         assert {west["tile"][0], east["tile"][0]} <= set(tiles)
 
     def test_missing_lines_have_no_tile(self):
@@ -261,11 +296,17 @@ def test_a_chain_of_rules_past_the_halo_comes_out_the_same():
     assert (tiles["tile"][pairs["id"] != "A"] != a_tile).all()
     assert not tiles["tiles"][pairs["id"] == "C"].map(lambda t: a_tile in t).any()
     expected = pick_links(pairs, 0.5, keep_dropped=True)
-    reasons = dict(zip(expected["id"] + expected["base_id"], expected["drop_reason"], strict=True))
+    reasons = dict(
+        zip(expected["id"] + expected["base_id"], expected["drop_reason"], strict=True)
+    )
     assert reasons["AS"] == "short_piece" and reasons["BV"] == "short_piece"
     assert reasons["BS"] is None and reasons["BU"] is None and reasons["CV"] is None
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5))
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5), pick_links(pairs, 0.5)
+    )
     # A's tile alone, as every tile used to decide: it keeps AS.
     alone = pick_links(pairs[pairs["id"] != "C"], 0.5, keep_dropped=True)
     assert alone.loc[(alone["id"] == "A"), "drop_reason"].tolist() == [None]
@@ -294,14 +335,21 @@ def test_components_of_candidates_are_decided_apart(area):
     screened = screen_links(pairs, floor)
     whole = decide_links(screened, floor, keep_dropped=True)["drop_reason"]
     candidates = screened[screened["drop_reason"].isna()]
-    links = regroup(candidates.drop(columns=list(MEASURED_COLUMNS)).assign(drop_reason=None))
+    links = regroup(
+        candidates.drop(columns=list(MEASURED_COLUMNS)).assign(drop_reason=None)
+    )
     component = links.set_index(["id", "base_id"])["component"]
     parts = candidates.groupby(
-        [component[(r, s)] for r, s in zip(candidates["id"], candidates["base_id"], strict=True)]
+        [
+            component[(r, s)]
+            for r, s in zip(candidates["id"], candidates["base_id"], strict=True)
+        ]
     )
     assert parts.ngroups > 5
     for _, part in parts:
-        alone = decide_links(part.sample(frac=1.0, random_state=1), floor, keep_dropped=True)
+        alone = decide_links(
+            part.sample(frac=1.0, random_state=1), floor, keep_dropped=True
+        )
         assert alone["drop_reason"].sort_index().tolist() == whole[part.index].tolist()
 
 
@@ -324,11 +372,15 @@ def test_a_junction_made_by_another_tiles_segment_is_found():
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     reasons = ["shifted_junction", "below_floor", "below_floor", None]
     assert expected["drop_reason"].tolist() == reasons
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
 
 
 @pytest.mark.parametrize(
-    "case", [segment_in_two_zones_pairs, five_metre_overlap_pairs], ids=["rule 6", "rule 1"]
+    "case",
+    [segment_in_two_zones_pairs, five_metre_overlap_pairs],
+    ids=["rule 6", "rule 1"],
 )
 def test_lines_are_measured_alike_in_every_tile(case):
     """From the review of #573: each tile projects to its own UTM zone. Positions along a
@@ -338,7 +390,9 @@ def test_lines_are_measured_alike_in_every_tile(case):
     the ellipsoid now, the same in every call."""
     pairs = case()
     expected = pick_links(pairs, 0.5, keep_dropped=True)
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
     if case is segment_in_two_zones_pairs:
         assert expected["drop_reason"].tolist() == ["short_piece", None, "below_floor"]
 
@@ -349,13 +403,20 @@ def test_classes_are_resolved_over_every_tile():
     dropped AS. And a class given only in a row without a line was lost with that row."""
     pairs, segments = class_beyond_the_pairs()
     expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
-    assert expected["drop_reason"].tolist() == [None, "below_floor", "below_floor", None]
+    assert expected["drop_reason"].tolist() == [
+        None,
+        "below_floor",
+        "below_floor",
+        None,
+    ]
     picked = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
     pd.testing.assert_frame_equal(picked, expected)
     pairs = class_in_a_row_without_a_line_pairs()
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     assert expected["drop_reason"].tolist() == [None, "unusable"]
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
 
 
 def test_two_classes_are_refused_by_tile_too():
@@ -373,8 +434,12 @@ def test_rule_5_fails_past_its_time_limit():
     """Rule 5's integer program stops at ``milp_time_limit_s`` and the call fails, naming
     the conflicting candidates, rather than return a choice that may not be the best."""
     pairs, floor = example_pairs(AREAS[0]), AREAS[0]["min_probability"]
-    match = r"rule 5 took longer than milp_time_limit_s \(1e-09 s\) to choose among \d+ "
-    with pytest.raises(RuntimeError, match=match + r"conflicting candidates, \d+ conflicts"):
+    match = (
+        r"rule 5 took longer than milp_time_limit_s \(1e-09 s\) to choose among \d+ "
+    )
+    with pytest.raises(
+        RuntimeError, match=match + r"conflicting candidates, \d+ conflicts"
+    ):
         pick_links(pairs, floor, milp_time_limit_s=1e-9)
     with pytest.raises(RuntimeError, match=match):
         pick_links_by_tile(pairs, floor, milp_time_limit_s=1e-9)
@@ -390,7 +455,11 @@ def test_a_chord_that_bows_out_of_its_box_reaches_the_tile():
     AS, which one call drops. Each line's box is widened by ``chord_pad_m`` now."""
     pairs, segments = bowed_chord_pairs()
     expected = pick_links(pairs, 0.5, segments=segments, keep_dropped=True)
-    assert expected["drop_reason"].tolist() == ["shifted_junction", "below_floor", "below_floor"]
+    assert expected["drop_reason"].tolist() == [
+        "shifted_junction",
+        "below_floor",
+        "below_floor",
+    ]
     picked = pick_links_by_tile(pairs, 0.5, segments=segments, keep_dropped=True)
     pd.testing.assert_frame_equal(picked, expected)
 
@@ -428,8 +497,15 @@ def test_chord_pads_hold_the_projected_chords():
         lon0 = rng.uniform(-3, 3)
         edge = shapely.LineString([(lon0, lat0), (lon0 + dlon, lat1)])
         pad = chord_pad_m(np.array([edge], dtype=object))[0]
-        for offset in (-6, 0, 6):  # zones whose central meridian is 6 degrees away, or 0
-            if abs(offset) * 111_000 * np.cos(np.radians(max(abs(lat0), abs(lat1)))) > 1e6:
+        for offset in (
+            -6,
+            0,
+            6,
+        ):  # zones whose central meridian is 6 degrees away, or 0
+            if (
+                abs(offset) * 111_000 * np.cos(np.radians(max(abs(lat0), abs(lat1))))
+                > 1e6
+            ):
                 continue
             epsg = (32600 if lat0 >= 0 else 32700) + 31 + offset // 6
             out = _bow_out_of_box(edge, epsg)
@@ -445,8 +521,9 @@ def test_chord_pads_hold_past_the_latitude_limit():
     curvature. Checked as the tiles use it, on random edges up to 5 km long, 89.9 to 89.999
     degrees north or south, in their own zone and its neighbours: the chord stays in the
     edge's box widened by the pad."""
-    from crosswalk_engine.projection import _halo_box
     from pyproj import Transformer
+
+    from crosswalk_engine.projection import _halo_box
 
     rng = np.random.default_rng(574)
     for _ in range(300):
@@ -456,7 +533,9 @@ def test_chord_pads_hold_past_the_latitude_limit():
         lon0 = rng.uniform(-180, 180)
         lat1 = np.clip(latitude + length * np.cos(heading) / 111_000, -89.9999, 89.9999)
         dlon = length * np.sin(heading) / (111_000 * np.cos(np.radians(latitude)))
-        edge = shapely.LineString([(lon0, latitude), (np.clip(lon0 + dlon, -180, 180), lat1)])
+        edge = shapely.LineString(
+            [(lon0, latitude), (np.clip(lon0 + dlon, -180, 180), lat1)]
+        )
         pad = chord_pad_m(np.array([edge], dtype=object))[0]
         x0, y0, x1, y1 = _halo_box(np.array(edge.bounds), pad)[0]
         zone = int(line_utm_zones(np.array([edge], dtype=object))[0])
@@ -468,7 +547,9 @@ def test_chord_pads_hold_past_the_latitude_limit():
             chord = ends[0] + np.linspace(0, 1, 2001)[:, None] * (ends[1] - ends[0])
             lon, lat = back.transform(*chord.T)
             inside = (lat >= y0) & (lat <= y1)
-            inside &= np.any([(lon + t >= x0) & (lon + t <= x1) for t in (-360, 0, 360)], axis=0)
+            inside &= np.any(
+                [(lon + t >= x0) & (lon + t <= x1) for t in (-360, 0, 360)], axis=0
+            )
             assert inside.all(), (edge, epsg, pad)
 
 
@@ -482,7 +563,9 @@ def test_a_pair_is_measured_in_its_roads_zone():
     pd.testing.assert_frame_equal(
         pick_links(pairs.iloc[:2], 0.5, keep_dropped=True), expected.iloc[:2]
     )
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
 
 
 def test_a_road_on_a_zone_edge_is_measured_in_the_eastern_zone():
@@ -492,19 +575,28 @@ def test_a_road_on_a_zone_edge_is_measured_in_the_eastern_zone():
     shift = 3.0
     for column in ("geometry", "base_geometry"):
         pairs[column] = [
-            shapely.to_wkb(shapely.affinity.translate(shapely.from_wkb(g), shift if i < 2 else -11))
+            shapely.to_wkb(
+                shapely.affinity.translate(shapely.from_wkb(g), shift if i < 2 else -11)
+            )
             for i, g in enumerate(pairs[column])
         ]
     start = shapely.get_point(shapely.from_wkb(pairs["geometry"].iloc[0]), 0)
     assert start.x == 6.0
     # Zone 32 south: R starts 500 m south of the equator.
-    assert line_utm_zones(np.array([shapely.from_wkb(pairs["geometry"].iloc[0])]))[0] == -32
+    assert (
+        line_utm_zones(np.array([shapely.from_wkb(pairs["geometry"].iloc[0])]))[0]
+        == -32
+    )
     expected = pick_links(pairs, 0.5, keep_dropped=True)
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), expected
+    )
 
 
 @pytest.mark.parametrize(
-    "column, line_id", [("geometry", "A"), ("base_geometry", "S")], ids=["road", "segment"]
+    "column, line_id",
+    [("geometry", "A"), ("base_geometry", "S")],
+    ids=["road", "segment"],
 )
 def test_a_line_with_a_nan_coordinate_is_never_a_link(column, line_id):
     """From the review of f28bc926: a road with a NaN coordinate stopped the call with a
@@ -515,11 +607,18 @@ def test_a_line_with_a_nan_coordinate_is_never_a_link(column, line_id):
     expected = pick_links(pairs, 0.5, keep_dropped=True)
     for probability, reason in ((np.nan, "no_probability"), (0.9, "unusable")):
         broken = with_a_broken_line(pairs, column, line_id, probability)
-        rows = (broken["id" if column == "geometry" else "base_id"] == line_id).to_numpy()
+        rows = (
+            broken["id" if column == "geometry" else "base_id"] == line_id
+        ).to_numpy()
         whole = pick_links(broken, 0.5, keep_dropped=True)
         assert set(whole["drop_reason"][rows]) == {reason}
-        assert whole["drop_reason"][~rows].tolist() == expected["drop_reason"][~rows].tolist()
-        pd.testing.assert_frame_equal(pick_links_by_tile(broken, 0.5, keep_dropped=True), whole)
+        assert (
+            whole["drop_reason"][~rows].tolist()
+            == expected["drop_reason"][~rows].tolist()
+        )
+        pd.testing.assert_frame_equal(
+            pick_links_by_tile(broken, 0.5, keep_dropped=True), whole
+        )
         tiles = pick_links_by_tile(broken, 0.5, keep_dropped=True, tile_m=200.0)
         pd.testing.assert_frame_equal(tiles, whole)
 
@@ -558,7 +657,9 @@ def test_a_junction_at_rule_2s_reach_comes_through_the_halo(tile_m):
     pairs = junction_at_the_reach_pairs()
     whole = pick_links(pairs, 0.5, keep_dropped=True)
     assert whole["drop_reason"].iloc[0] is None
-    tiles = pick_links_by_tile(pairs, 0.5, keep_dropped=True, tile_m=tile_m, halo_m=103.0)
+    tiles = pick_links_by_tile(
+        pairs, 0.5, keep_dropped=True, tile_m=tile_m, halo_m=103.0
+    )
     pd.testing.assert_frame_equal(tiles, whole)
 
 
@@ -569,7 +670,9 @@ def test_a_line_opposite_a_zones_meridian_is_left_out_of_it():
     pairs = opposite_meridian_pairs()
     whole = pick_links(pairs, 0.5, keep_dropped=True)
     assert whole["drop_reason"].tolist() == [None, "below_floor", "below_floor", None]
-    pd.testing.assert_frame_equal(pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole)
+    pd.testing.assert_frame_equal(
+        pick_links_by_tile(pairs, 0.5, keep_dropped=True), whole
+    )
 
 
 def faulty_inputs():
@@ -587,7 +690,10 @@ def faulty_inputs():
     pairs = junction_beyond_the_pairs_pairs()
     bad = LineString([(179.9, 10), (np.nan, np.nan), (180.0002, 10)])
     segments = pd.DataFrame(
-        {"id": ["S", "T", "X"], "geometry": [*pairs["base_geometry"].iloc[[0, 3]], bad.wkb]}
+        {
+            "id": ["S", "T", "X"],
+            "geometry": [*pairs["base_geometry"].iloc[[0, 3]], bad.wkb],
+        }
     )
     return [
         (clash, {}, "id 'A' has the classes primary, service"),

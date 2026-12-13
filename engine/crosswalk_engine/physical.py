@@ -65,7 +65,9 @@ def parse_domains(value: Any) -> frozenset[str]:
     domains = frozenset(str(n).strip().lower() for n in names if not _missing(n)) - {""}
     unknown = domains - set(PHYSICAL_DOMAINS)
     if unknown:
-        raise ValueError(f"unknown physical domains {sorted(unknown)}; use {PHYSICAL_DOMAINS}")
+        raise ValueError(
+            f"unknown physical domains {sorted(unknown)}; use {PHYSICAL_DOMAINS}"
+        )
     return domains
 
 
@@ -168,7 +170,9 @@ def compute_physical_features(
         road_span = (alignment.dataset_start_frac, alignment.dataset_end_frac)
         if segment_road_flags is not None:
             ref_flags = _clip(segment_flag_ranges(segment_road_flags[i]), *ref_span)
-            for k, (domain, tags) in enumerate((("bridge", bridge), ("tunnel", tunnel))):
+            for k, (domain, tags) in enumerate(
+                (("bridge", bridge), ("tunnel", tunnel))
+            ):
                 if domain not in declared:
                     continue
                 flag = _FLAG_OF_DOMAIN[domain]
@@ -189,7 +193,9 @@ def compute_physical_features(
     return out
 
 
-def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float, float, Any]]:
+def _ranges(
+    rules: Any, default: Any, extract, combine=None
+) -> list[tuple[float, float, Any]]:
     """Disjoint ranges over [0, 1], gaps getting ``default``.
 
     Where rules overlap, ``combine`` merges their values (in rule order); without it the
@@ -201,7 +207,9 @@ def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float
         except ValueError as error:
             raise ValueError(f"unreadable Overture rules {rules!r:.80}") from error
         if rules is not None and not isinstance(rules, list):
-            raise ValueError(f"Overture rules must be a list, got {type(rules).__name__}")
+            raise ValueError(
+                f"Overture rules must be a list, got {type(rules).__name__}"
+            )
     found = []
     for rule in map(as_struct, _plain_list(rules)):
         if not isinstance(rule, Mapping):
@@ -358,7 +366,9 @@ def physical_conflict(physical: np.ndarray) -> np.ndarray:
     Args:
         physical: One row per pair, columns in ``PHYSICAL_FEATURE_NAMES`` order.
     """
-    physical = np.asarray(physical, dtype=np.float64).reshape(-1, len(PHYSICAL_FEATURE_NAMES))
+    physical = np.asarray(physical, dtype=np.float64).reshape(
+        -1, len(PHYSICAL_FEATURE_NAMES)
+    )
     with np.errstate(invalid="ignore"):
         off_ground = np.fmax.reduce(physical[:, :3], axis=1) > PHYSICAL_CONFLICT_SHARE
         opposite_sides = physical[:, 3] > PHYSICAL_CONFLICT_SHARE

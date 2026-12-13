@@ -3,6 +3,8 @@
 import math
 
 import numpy as np
+from shapely import LineString
+
 from crosswalk_engine.geometry import (
     MAX_DISTANCE_METERS,
     compute_collinear_gap_ratio,
@@ -13,7 +15,6 @@ from crosswalk_engine.geometry import (
     compute_sinuosity,
     percentile_sorted,
 )
-from shapely import LineString
 
 LINE = LineString([(0, 0), (100, 0)])
 POINT_LIKE = LineString([(5, 5), (5, 5)])  # no length
@@ -51,5 +52,8 @@ def test_no_usable_lines_give_infinite_offsets():
 
 def test_no_alignment_means_nothing_is_known_where_the_overlap_ends():
     features = compute_intersection_overlap_features(LINE, LINE, None)
-    assert features.keys() == {"post_node_continuation_m", "endpoint_heading_divergence"}
+    assert features.keys() == {
+        "post_node_continuation_m",
+        "endpoint_heading_divergence",
+    }
     assert all(math.isnan(value) for value in features.values())

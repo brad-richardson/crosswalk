@@ -88,7 +88,9 @@ def _compute_buffer_iou_batch(
     return np.where(union > 0, intersection / union, 0.0)
 
 
-def _compute_heading_deltas_batch(lines_a: np.ndarray, lines_b: np.ndarray) -> np.ndarray:
+def _compute_heading_deltas_batch(
+    lines_a: np.ndarray, lines_b: np.ndarray
+) -> np.ndarray:
     """Angle between end-to-end headings (0-90 degrees), ignoring digitising direction."""
 
     def headings(lines: np.ndarray) -> np.ndarray:
@@ -102,7 +104,9 @@ def _compute_heading_deltas_batch(lines_a: np.ndarray, lines_b: np.ndarray) -> n
     return np.minimum(diff, np.abs(180 - diff))
 
 
-def compute_hausdorff_stats(line_a: LineString, line_b: LineString) -> tuple[float, float]:
+def compute_hausdorff_stats(
+    line_a: LineString, line_b: LineString
+) -> tuple[float, float]:
     """Return the mean and 95th percentile distance from each line's vertices to the other line."""
     distances = np.concatenate(
         [
@@ -116,7 +120,9 @@ def compute_hausdorff_stats(line_a: LineString, line_b: LineString) -> tuple[flo
     return float(np.mean(distances)), p95
 
 
-def compute_heading_consistency(line: LineString, sample_interval: float = 10.0) -> float:
+def compute_heading_consistency(
+    line: LineString, sample_interval: float = 10.0
+) -> float:
     """Return how straight a line is, from 0 to 1 (1 is perfectly straight)."""
     length = line.length
     if length < sample_interval * 2:
@@ -220,8 +226,12 @@ def compute_perpendicular_offset_batch(
     if len(usable):
         lengths = shapely.length(lines[usable])
         counts = np.maximum(3, (lengths / sample_interval).astype(int))
-        along = np.concatenate([np.linspace(0, length, n) for length, n in zip(lengths, counts)])
-        samples = shapely.line_interpolate_point(np.repeat(lines[usable], counts), along)
+        along = np.concatenate(
+            [np.linspace(0, length, n) for length, n in zip(lengths, counts)]
+        )
+        samples = shapely.line_interpolate_point(
+            np.repeat(lines[usable], counts), along
+        )
         offsets = shapely.distance(samples, np.repeat(anchors[usable], counts))
         ends = np.cumsum(counts)
         for i, start, end in zip(usable, ends - counts, ends):
@@ -249,7 +259,10 @@ def compute_intersection_overlap_features(
     target_start = float(alignment.dataset_start_frac)
     target_end = float(alignment.dataset_end_frac)
     ref_coords, target_coords = get_coordinates(ref_line), get_coordinates(target_line)
-    ref_lengths, target_lengths = _segment_lengths(ref_coords), _segment_lengths(target_coords)
+    ref_lengths, target_lengths = (
+        _segment_lengths(ref_coords),
+        _segment_lengths(target_coords),
+    )
     ref_length, target_length = ref_line.length, target_line.length
 
     def ref_heading(fraction: float) -> float:
@@ -259,7 +272,11 @@ def compute_intersection_overlap_features(
 
     def target_heading(fraction: float) -> float:
         return compute_heading_at_fraction_numba(
-            target_coords, target_lengths, target_length, fraction, _HEADING_LOOK_AHEAD_M
+            target_coords,
+            target_lengths,
+            target_length,
+            fraction,
+            _HEADING_LOOK_AHEAD_M,
         )
 
     # Compare each target end with the reference end beside it, whichever way it was digitised.
@@ -269,10 +286,14 @@ def compute_intersection_overlap_features(
     continuations = []
     if target_start > _REMAINDER_TOLERANCE:
         remainder = create_subline(target_line, 0.0, target_start)
-        continuations += _measure_continuation(remainder, ref_heading_at_start, from_end=True)
+        continuations += _measure_continuation(
+            remainder, ref_heading_at_start, from_end=True
+        )
     if target_end < 1.0 - _REMAINDER_TOLERANCE:
         remainder = create_subline(target_line, target_end, 1.0)
-        continuations += _measure_continuation(remainder, ref_heading_at_end, from_end=False)
+        continuations += _measure_continuation(
+            remainder, ref_heading_at_end, from_end=False
+        )
 
     return {
         "post_node_continuation_m": min(continuations, default=float("nan")),

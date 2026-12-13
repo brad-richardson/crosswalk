@@ -32,7 +32,9 @@ def geodesic_lengths(lines: np.ndarray) -> np.ndarray:
         return lengths
     xy, line = shapely.get_coordinates(lines[known], return_index=True)
     step = np.flatnonzero(line[1:] == line[:-1])
-    _, _, metres = _WGS84.inv(xy[step, 0], xy[step, 1], xy[step + 1, 0], xy[step + 1, 1])
+    _, _, metres = _WGS84.inv(
+        xy[step, 0], xy[step, 1], xy[step + 1, 0], xy[step + 1, 1]
+    )
     lengths[known] = np.bincount(line[step], weights=metres, minlength=len(known))
     return lengths
 
@@ -127,11 +129,15 @@ def project_area_to_metres(
         ValueError: If any coordinate isn't a longitude and latitude in degrees, or the area
             reaches farther than 1,000 km east or west of the zone's central meridian.
     """
-    networks = tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks)
+    networks = tuple(
+        _check_lines(np.asarray(lines, dtype=object)) for lines in networks
+    )
     points = tuple(_check_lines(np.asarray(found, dtype=object)) for found in points)
     zone = _area_zone(networks)
     if zone is None:
-        return tuple(np.full(len(lines), None, dtype=object) for lines in (*networks, *points))
+        return tuple(
+            np.full(len(lines), None, dtype=object) for lines in (*networks, *points)
+        )
     projected = tuple(_project(lines, zone) for lines in (*networks, *points))
     lines = projected[: len(networks)]
     easting = shapely.get_coordinates(np.concatenate(lines))[:, 0] - UTM_FALSE_EASTING_M
@@ -149,7 +155,9 @@ def area_utm_zone(*networks: np.ndarray) -> int | None:
     Negative in the southern hemisphere (EPSG 32600 + zone, or 32700 - zone), None if no
     line is usable. To compute junctions in the same metres as ``links.pick_links``, say.
     """
-    return _area_zone(tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks))
+    return _area_zone(
+        tuple(_check_lines(np.asarray(lines, dtype=object)) for lines in networks)
+    )
 
 
 def _area_zone(networks: tuple[np.ndarray, ...]) -> int | None:
@@ -172,7 +180,8 @@ def _utm_zones(longitude: np.ndarray, latitude: np.ndarray) -> np.ndarray:
 def check_degrees(geometries: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Refuse a finite point that isn't a longitude and latitude in degrees, in any
     geometry, one with a NaN or infinite coordinate elsewhere included. Returns each point's
-    finiteness and geometry, as ``shapely.get_coordinates`` numbers them."""
+    finiteness and geometry, as ``shapely.get_coordinates`` numbers them.
+    """
     coords, geometry_of_point = shapely.get_coordinates(geometries, return_index=True)
     finite = np.isfinite(coords).all(axis=1)
     # Rounding can push a point at the antimeridian or a pole just past the limit.
@@ -191,7 +200,9 @@ def _check_lines(lines: np.ndarray) -> np.ndarray:
 
 def _project(lines: np.ndarray, zone: int) -> np.ndarray:
     transformer = _get_transformer(zone)
-    return shapely.transform(lines, lambda xy: np.column_stack(transformer.transform(*xy.T)))
+    return shapely.transform(
+        lines, lambda xy: np.column_stack(transformer.transform(*xy.T))
+    )
 
 
 @lru_cache(maxsize=120)
@@ -273,7 +284,8 @@ def chord_pad_m(lines: np.ndarray) -> np.ndarray:
 
 def _halo_box(bounds: np.ndarray, halo_m: float | np.ndarray) -> np.ndarray:
     """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` (one, or one per box) on
-    every side, generously."""
+    every side, generously.
+    """
     bounds = np.array(bounds, dtype=float).reshape(-1, 4)
     dy = halo_m / _HALO_M_PER_DEGREE
     edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
@@ -308,14 +320,17 @@ def _unwrap(geometries: np.ndarray) -> np.ndarray:
     geometries = geometries.copy()
     geometries[crossing] = shapely.transform(
         geometries[crossing],
-        lambda xy: np.column_stack([np.where(xy[:, 0] < 0, xy[:, 0] + 360.0, xy[:, 0]), xy[:, 1]]),
+        lambda xy: np.column_stack(
+            [np.where(xy[:, 0] < 0, xy[:, 0] + 360.0, xy[:, 0]), xy[:, 1]]
+        ),
     )
     return geometries
 
 
 def is_finite(geometries: np.ndarray) -> np.ndarray:
     """Which geometries are there, not empty, and have only finite coordinates. (A box
-    leaves out a NaN coordinate: it isn't enough to check.)"""
+    leaves out a NaN coordinate: it isn't enough to check.)
+    """
     geometries = np.asarray(geometries, dtype=object)
     usable = ~shapely.is_missing(geometries) & ~shapely.is_empty(geometries)
     xy, which = shapely.get_coordinates(geometries[usable], return_index=True)
@@ -328,7 +343,8 @@ def is_finite(geometries: np.ndarray) -> np.ndarray:
 def padded_boxes(geometries: np.ndarray) -> np.ndarray:
     """Each geometry's box in degrees (x0, y0, x1, y1), across the antimeridian unwrapped
     (``_unwrap``) and widened by ``chord_pad_m`` to hold its edges as any UTM zone draws
-    them; NaN for a missing geometry or one with a NaN or infinite coordinate."""
+    them; NaN for a missing geometry or one with a NaN or infinite coordinate.
+    """
     geometries = np.asarray(geometries, dtype=object)
     bounds = np.full((len(geometries), 4), np.nan)
     usable = is_finite(geometries)

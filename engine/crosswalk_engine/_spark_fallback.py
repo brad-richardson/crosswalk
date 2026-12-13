@@ -53,15 +53,20 @@ def _keep(frame: "DataFrame") -> "DataFrame":
         kept = frame.checkpoint()
     else:
         kept = frame.localCheckpoint()
-    rebuilt = session._jsparkSession.createDataFrame(kept._jdf.rdd(), kept._jdf.schema())
+    rebuilt = session._jsparkSession.createDataFrame(
+        kept._jdf.rdd(), kept._jdf.schema()
+    )
     return DataFrame(rebuilt, session)
 
 
 def labels(edges: "DataFrame") -> "DataFrame":
     """(``vertex``, ``label``): each vertex of ``edges`` (``src``, ``dst``) with the smallest
-    vertex connected to it, found by spreading it along the edges until nothing changes."""
+    vertex connected to it, found by spreading it along the edges until nothing changes.
+    """
     edges = edges.select(F.col("src").alias("a"), F.col("dst").alias("b"))
-    edges = edges.unionByName(edges.select(F.col("b").alias("a"), F.col("a").alias("b")))
+    edges = edges.unionByName(
+        edges.select(F.col("b").alias("a"), F.col("a").alias("b"))
+    )
     edges = _keep(edges)
     label = edges.groupBy("a").agg(F.least(F.min("b"), F.min("a")).alias("label"))
     label = _keep(label.withColumnRenamed("a", "vertex"))
@@ -78,7 +83,10 @@ def labels(edges: "DataFrame") -> "DataFrame":
         jumped = _keep(
             step.alias("x")
             .join(step.alias("y"), F.col("x.label") == F.col("y.vertex"))
-            .select(F.col("x.vertex").alias("vertex"), F.least("x.label", "y.label").alias("label"))
+            .select(
+                F.col("x.vertex").alias("vertex"),
+                F.least("x.label", "y.label").alias("label"),
+            )
         )
         changed = (
             jumped.alias("new")

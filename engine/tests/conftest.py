@@ -4,7 +4,6 @@ import gc
 from importlib.resources import files
 
 import pytest
-
 from helpers import make_grid_pairs, sedona_session
 
 
@@ -21,7 +20,9 @@ def grid_pairs():
 @pytest.fixture(scope="module")
 def model_files():
     folder = files("crosswalk_engine") / "_model"
-    return [(folder / f"spark_{name}.json").read_text() for name in ("model", "manifest")]
+    return [
+        (folder / f"spark_{name}.json").read_text() for name in ("model", "manifest")
+    ]
 
 
 @pytest.fixture(scope="module")

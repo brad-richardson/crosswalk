@@ -54,7 +54,8 @@ def compare(examples, actual: pd.DataFrame) -> list[str]:
         b = expected[column].astype(float).to_numpy()
         bad = ~(np.isclose(a, b, atol=1e-6, rtol=0) | (np.isnan(a) & np.isnan(b)))
         problems += [
-            f"{examples[i]['case']}: {column} {a[i]} != {b[i]}" for i in np.flatnonzero(bad)
+            f"{examples[i]['case']}: {column} {a[i]} != {b[i]}"
+            for i in np.flatnonzero(bad)
         ]
     for column in ["is_reversed", "physical_conflict", *VERSIONS]:
         for i, (a, b) in enumerate(zip(actual[column], expected[column])):
@@ -89,7 +90,9 @@ def on_spark(args, examples_json: str) -> pd.DataFrame:
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark.sql import SparkSession
 
-    builder = SparkSession.builder.master(args.master).config("spark.ui.enabled", "false")
+    builder = SparkSession.builder.master(args.master).config(
+        "spark.ui.enabled", "false"
+    )
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     spark.sparkContext.addPyFile(args.engine_zip)
@@ -119,7 +122,9 @@ def main():
     report["driver: scored_pairs"] = compare(examples, driver)
     report["driver: picked_links"] = check_links(args.examples / "picked_links.json")
     if args.spark:
-        report["worker: scored_pairs"] = compare(examples, on_spark(args, examples_json))
+        report["worker: scored_pairs"] = compare(
+            examples, on_spark(args, examples_json)
+        )
     failed = False
     for name, problems in report.items():
         print(f"{name}: {'OK' if not problems else f'{len(problems)} differences'}")

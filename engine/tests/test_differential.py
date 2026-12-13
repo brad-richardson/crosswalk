@@ -18,10 +18,6 @@ deciding junction near the halo's bound, so the made-up case covers it.
 
 import pandas as pd
 import pytest
-from crosswalk_engine import tiles
-from crosswalk_engine.links import pick_links
-from crosswalk_engine.tiles import pick_links_by_tile
-
 from helpers import (
     class_beyond_the_pairs,
     junction_at_the_reach_pairs,
@@ -31,6 +27,10 @@ from helpers import (
     without_ids_cases,
 )
 
+from crosswalk_engine import tiles
+from crosswalk_engine.links import pick_links
+from crosswalk_engine.tiles import pick_links_by_tile
+
 SEEDS = range(120)
 
 
@@ -38,7 +38,7 @@ def outcome(pick):
     """What ``pick()`` returns, or the type and text of the error it raises."""
     try:
         return pick()
-    except Exception as error:  # noqa: BLE001 - any error must be the same error
+    except Exception as error:
         return type(error).__name__, str(error)
 
 
@@ -75,7 +75,9 @@ def differs(seed, halo_m=None):
 def test_a_random_area_comes_out_the_same_by_tile(seed):
     pairs, floor, tile_m, halo_m, tables = random_area(seed)
     for keep in (True, False):
-        expected = outcome(lambda keep=keep: pick_links(pairs, floor, keep_dropped=keep, **tables))
+        expected = outcome(
+            lambda keep=keep: pick_links(pairs, floor, keep_dropped=keep, **tables)
+        )
         actual = outcome(
             lambda keep=keep: pick_links_by_tile(
                 pairs, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=keep, **tables
@@ -177,8 +179,18 @@ FAULTS = {
         [12, 40, 52, 101],
         [_at_the_reach],
     ),
-    "a 90 m halo": (_set("_check_halo", lambda halo_m: None), 90.0, [52], [_at_the_reach]),
-    "half the halo": (_set("_reach", _reach_of(lambda h: h / 2)), None, [52], [_at_the_reach]),
+    "a 90 m halo": (
+        _set("_check_halo", lambda halo_m: None),
+        90.0,
+        [52],
+        [_at_the_reach],
+    ),
+    "half the halo": (
+        _set("_reach", _reach_of(lambda h: h / 2)),
+        None,
+        [52],
+        [_at_the_reach],
+    ),
     "the halo less 60 m": (
         _set("_reach", _reach_of(lambda h: h - 60)),
         None,

@@ -4,16 +4,6 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import (
-    DROP_REASONS,
-    Network,
-    find_junctions,
-    pick_links,
-    pick_links_in_metres,
-)
-from crosswalk_engine.projection import project_area_to_metres
-from shapely import LineString
-
 from helpers import (
     AREAS,
     derived_junctions,
@@ -22,6 +12,16 @@ from helpers import (
     metric_line,
     street_junction,
 )
+from shapely import LineString
+
+from crosswalk_engine.links import (
+    DROP_REASONS,
+    Network,
+    find_junctions,
+    pick_links,
+    pick_links_in_metres,
+)
+from crosswalk_engine.projection import project_area_to_metres
 
 
 @pytest.mark.parametrize("area", AREAS, ids=lambda area: area["place"])
@@ -60,12 +60,17 @@ def test_given_junctions_count_where_derived_ones_would_be_missing():
     assert len(pick_links(pairs)) == 1  # the pair's own lines show no junction
 
     def junction(x):
-        return pd.DataFrame({"geometry": [shapely.to_wkb(metric_line((x, 0), (x, 0)).centroid)]})
+        return pd.DataFrame(
+            {"geometry": [shapely.to_wkb(metric_line((x, 0), (x, 0)).centroid)]}
+        )
 
     links = pick_links(pairs, road_junctions=junction(0), segment_junctions=junction(8))
     assert links.empty
     every = pick_links(
-        pairs, road_junctions=junction(0), segment_junctions=junction(8), keep_dropped=True
+        pairs,
+        road_junctions=junction(0),
+        segment_junctions=junction(8),
+        keep_dropped=True,
     )
     assert every["drop_reason"].tolist() == ["shifted_junction"]
 
@@ -93,7 +98,9 @@ def test_junctions_in_metres():
 def test_junctions_must_be_points_with_geometry():
     roads, segments = street_junction(0), street_junction(8)
     pairs = make_pairs([("east", "west", 0.9, 0, 0.08, 0.92, 1)], roads, segments)
-    with pytest.raises(ValueError, match="road_junctions is missing the columns geometry"):
+    with pytest.raises(
+        ValueError, match="road_junctions is missing the columns geometry"
+    ):
         pick_links(pairs, road_junctions=pd.DataFrame({"wkb": []}))
     # A line among the junctions is no junction.
     lines = pd.DataFrame({"geometry": [shapely.to_wkb(roads["side"])]})
@@ -102,7 +109,10 @@ def test_junctions_must_be_points_with_geometry():
 
 class TestDropReasons:
     def test_every_row_and_why(self):
-        roads = {"t": metric_line((0, 0), (100, 0)), "u": metric_line((0, 40), (100, 40))}
+        roads = {
+            "t": metric_line((0, 0), (100, 0)),
+            "u": metric_line((0, 40), (100, 40)),
+        }
         segments = {
             "near": metric_line((0, 1), (100, 1)),
             "far": metric_line((0, 12), (100, 12)),
@@ -121,7 +131,12 @@ class TestDropReasons:
         pairs.index = [5, 4, 3, 2, 1, 0]
         every = pick_links(pairs, keep_dropped=True)
         assert every.index.tolist() == [5, 4, 3, 2, 1, 0]
-        assert list(every.columns) == [*pairs.columns, "group", "component", "drop_reason"]
+        assert list(every.columns) == [
+            *pairs.columns,
+            "group",
+            "component",
+            "drop_reason",
+        ]
         assert every["drop_reason"].tolist() == [
             None,
             "repeated_pair",
@@ -130,7 +145,14 @@ class TestDropReasons:
             "below_floor",
             "no_probability",
         ]
-        assert every["group"].notna().tolist() == [True, False, False, False, False, False]
+        assert every["group"].notna().tolist() == [
+            True,
+            False,
+            False,
+            False,
+            False,
+            False,
+        ]
         assert every["component"].dtype == "Int64"
         links = pick_links(pairs)
         pd.testing.assert_frame_equal(
@@ -139,7 +161,10 @@ class TestDropReasons:
         )
 
     def test_short_pieces(self):
-        roads = {"long": metric_line((0, 1), (100, 1)), "piece": metric_line((40, 5), (48, 5))}
+        roads = {
+            "long": metric_line((0, 1), (100, 1)),
+            "piece": metric_line((40, 5), (48, 5)),
+        }
         segments = {"r": metric_line((0, 0), (100, 0))}
         rows = [("long", "r", 0.8, 0, 1, 0, 1), ("piece", "r", 0.95, 0, 1, 0.4, 0.48)]
         every = pick_links(make_pairs(rows, roads, segments), keep_dropped=True)
@@ -147,13 +172,19 @@ class TestDropReasons:
 
     def test_unusable_rows(self):
         roads = {"t": metric_line((0, 0), (100, 0))}
-        segments = {"s": metric_line((0, 1), (100, 1)), "rail": metric_line((0, 2), (100, 2))}
+        segments = {
+            "s": metric_line((0, 1), (100, 1)),
+            "rail": metric_line((0, 2), (100, 2)),
+        }
         rows = [("t", "s", 0.9, 0, 1, 0, 1), ("t", "rail", 0.9, 0, 1, 0, 1)]
         pairs = make_pairs(rows, roads, segments).assign(base_subtype=["road", "rail"])
         every = pick_links(pairs, keep_dropped=True)
         assert every["drop_reason"].tolist() == [None, "unusable"]
         pairs.loc[0, "geometry"] = None
-        assert pick_links(pairs, keep_dropped=True)["drop_reason"].tolist() == ["unusable"] * 2
+        assert (
+            pick_links(pairs, keep_dropped=True)["drop_reason"].tolist()
+            == ["unusable"] * 2
+        )
 
     @pytest.mark.parametrize("area", AREAS, ids=lambda area: area["place"])
     def test_the_examples_say_why(self, area):
@@ -165,15 +196,23 @@ class TestDropReasons:
         )
 
     def test_the_output_column_must_be_free(self):
-        roads, segments = {"t": metric_line((0, 0), (100, 0))}, {"s": metric_line((0, 1), (100, 1))}
-        pairs = make_pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments).assign(drop_reason="x")
+        roads, segments = (
+            {"t": metric_line((0, 0), (100, 0))},
+            {"s": metric_line((0, 1), (100, 1))},
+        )
+        pairs = make_pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments).assign(
+            drop_reason="x"
+        )
         assert len(pick_links(pairs)) == 1  # only taken with keep_dropped
         with pytest.raises(ValueError, match="drop_reason"):
             pick_links(pairs, keep_dropped=True)
 
 
 def test_other_columns_come_through_untouched():
-    roads, segments = {"t": metric_line((0, 0), (100, 0))}, {"s": metric_line((0, 1), (100, 1))}
+    roads, segments = (
+        {"t": metric_line((0, 0), (100, 0))},
+        {"s": metric_line((0, 1), (100, 1))},
+    )
     pairs = make_pairs([("t", "s", 0.9, 0, 1, 0, 1)], roads, segments)
     extra = {
         "source_row": pd.Series([10**15 + 1], dtype="int64"),

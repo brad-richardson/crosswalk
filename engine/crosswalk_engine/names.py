@@ -54,7 +54,9 @@ STREET_ABBREVIATIONS = {
     " sr ": " state route ",
     " cr ": " county road ",
 }
-_ROAD_TYPE_WORDS = frozenset(w for phrase in STREET_ABBREVIATIONS.values() for w in phrase.split())
+_ROAD_TYPE_WORDS = frozenset(
+    w for phrase in STREET_ABBREVIATIONS.values() for w in phrase.split()
+)
 
 _SIMILARITY_NAMES = (
     "levenshtein_ratio",
@@ -134,7 +136,9 @@ def compute_name_similarity(name_a: str | None, name_b: str | None) -> dict[str,
     if not (norm_a and norm_b):
         return result
 
-    result["name_is_generic"] = float(is_generic_name(name_a) or is_generic_name(name_b))
+    result["name_is_generic"] = float(
+        is_generic_name(name_a) or is_generic_name(name_b)
+    )
     scripts_a, scripts_b = _get_scripts(norm_a), _get_scripts(norm_b)
     if scripts_a and scripts_b and not scripts_a & scripts_b:
         return result
@@ -148,9 +152,14 @@ def compute_name_similarity(name_a: str | None, name_b: str | None) -> dict[str,
         # Names such as "90" or "12th" have no phonetic code, which isn't a mismatch.
         if soundex_a and soundex_b:
             result["soundex_match"] = float(soundex_a == soundex_b)
-        metaphone_a, metaphone_b = jellyfish.metaphone(norm_a), jellyfish.metaphone(norm_b)
+        metaphone_a, metaphone_b = (
+            jellyfish.metaphone(norm_a),
+            jellyfish.metaphone(norm_b),
+        )
         if metaphone_a and metaphone_b:
-            result["metaphone_similarity"] = fuzz.ratio(metaphone_a, metaphone_b) / 100.0
+            result["metaphone_similarity"] = (
+                fuzz.ratio(metaphone_a, metaphone_b) / 100.0
+            )
     return result
 
 
@@ -204,7 +213,9 @@ def _common_name(item: Any) -> Any:
             raise ValueError(f"names.common entries need a 'value', got {sorted(item)}")
         return item["value"]
     if isinstance(item, str) or not hasattr(item, "__len__") or len(item) != 2:
-        raise ValueError(f"names.common entries must be (language, name) pairs, not {item!r:.60}")
+        raise ValueError(
+            f"names.common entries must be (language, name) pairs, not {item!r:.60}"
+        )
     return item[1]
 
 
@@ -218,13 +229,19 @@ def resolve_best_name_variant(
     """
     ref_names, target_names = as_struct(ref_names), as_struct(target_names)
     best_ref = ref_names.get("primary") if isinstance(ref_names, Mapping) else None
-    best_target = target_names.get("primary") if isinstance(target_names, Mapping) else None
+    best_target = (
+        target_names.get("primary") if isinstance(target_names, Mapping) else None
+    )
     ref_variants, target_variants = (
         extract_name_variants(ref_names),
         extract_name_variants(target_names),
     )
     best_score = -1.0
-    targets = [(name, norm) for name in target_variants if (norm := normalize_street_name(name))]
+    targets = [
+        (name, norm)
+        for name in target_variants
+        if (norm := normalize_street_name(name))
+    ]
     for ref in ref_variants:
         norm_ref = normalize_street_name(ref)
         if not norm_ref:

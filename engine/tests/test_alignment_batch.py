@@ -11,12 +11,12 @@ import json
 import numpy as np
 import pytest
 import shapely
-from crosswalk_engine import alignment as A
-from crosswalk_engine.features import Roads, compute_features
+from helpers import FIXTURES
 from numba.core import config as numba_config
 from shapely import LineString
 
-from helpers import FIXTURES
+from crosswalk_engine import alignment as A
+from crosswalk_engine.features import Roads, compute_features
 
 # linestring_alignment on main at 85b72550, for 204 varied pairs (parallel, reversed, crossing,
 # junction, loop, zigzag, far apart, at UTM-sized and larger coordinates), as float.hex.
@@ -101,7 +101,9 @@ def test_alignments_match_main_bit_for_bit():
     targets = np.array([LineString(p["target"]) for p in pairs])
     batch = A.align_line_arrays(refs, targets)
     for pair, ref, target, result in zip(pairs, refs, targets, batch, strict=True):
-        assert _hex(A.linestring_alignment(ref, target)) == pair["expected"], pair["kind"]
+        assert _hex(A.linestring_alignment(ref, target)) == pair["expected"], pair[
+            "kind"
+        ]
         assert _hex(result) == pair["expected"], pair["kind"]
 
 
@@ -109,10 +111,21 @@ def test_3d_lines_as_on_main():
     """3D lines align on their 2D positions (with 3D lengths) as before, and still raise where
     the junction check unpacked 2D points."""
     parallel = LineString([(0, 0, 1), (50, 0, 2), (100, 3, 30)])
-    result = A.linestring_alignment(parallel, LineString([(2, 3, 0), (60, 4, 5), (98, 6, 1)]))
-    assert _fields(result) == (0.027515668184780212, 0.9259397994515232, 0.0, 1.0, False)
+    result = A.linestring_alignment(
+        parallel, LineString([(2, 3, 0), (60, 4, 5), (98, 6, 1)])
+    )
+    assert _fields(result) == (
+        0.027515668184780212,
+        0.9259397994515232,
+        0.0,
+        1.0,
+        False,
+    )
     junction = LineString([(0, 0, 1), (10, 0, 2), (20, 1, 3)])
-    for target in (LineString([(19, 1, 0), (30, 5, 9)]), LineString([(19, 1), (30, 5)])):
+    for target in (
+        LineString([(19, 1, 0), (30, 5, 9)]),
+        LineString([(19, 1), (30, 5)]),
+    ):
         with pytest.raises(ValueError, match="too many values to unpack"):
             A.linestring_alignment(junction, target)
 
@@ -128,7 +141,9 @@ def test_3d_lines_as_on_main():
 )
 def test_batch_rejects_what_it_cannot_align(refs, targets):
     with pytest.raises(ValueError):
-        A.align_line_arrays(np.array(refs, dtype=object), np.array(targets, dtype=object))
+        A.align_line_arrays(
+            np.array(refs, dtype=object), np.array(targets, dtype=object)
+        )
 
 
 def test_batch_matches_per_pair_bit_for_bit():
@@ -146,16 +161,26 @@ def test_batch_matches_per_pair_bit_for_bit():
 def test_lines_of_no_length(name):
     plain = _line("plain")
     whole = (0.0, 1.0, 0.0, 1.0, False)
-    for ref, target in ((_line(name), plain), (plain, _line(name)), (_line(name), _line(name))):
+    for ref, target in (
+        (_line(name), plain),
+        (plain, _line(name)),
+        (_line(name), _line(name)),
+    ):
         assert _fields(A.linestring_alignment(ref, target)) == whole
-        assert _fields(A.align_line_arrays(np.array([ref]), np.array([target]))[0]) == whole
+        assert (
+            _fields(A.align_line_arrays(np.array([ref]), np.array([target]))[0])
+            == whole
+        )
         features = compute_features(Roads([ref]), Roads([target]))
         assert features.alignments == [None]
         assert np.isnan(features.matrix).all()
 
 
 def _no_length_cases():
-    zero, plain = A.prepare_line_data(_line("zero_length")), A.prepare_line_data(_line("plain"))
+    zero, plain = (
+        A.prepare_line_data(_line("zero_length")),
+        A.prepare_line_data(_line("plain")),
+    )
     return (
         (zero, zero, (1.0, 1.0, 1.0, 1.0)),
         (zero, plain, (1.0, 1.0, 0.0, 0.0)),
@@ -180,15 +205,30 @@ def test_align_prepared_lines_with_no_length_as_a_python_number_raises():
     for ref, target, _ in _no_length_cases():
         with pytest.raises(ZeroDivisionError):
             A.align_prepared_lines(
-                ref[0], ref[1], float(ref[2]), target[0], target[1], float(target[2]), 0.0, 0.0, 0.0
+                ref[0],
+                ref[1],
+                float(ref[2]),
+                target[0],
+                target[1],
+                float(target[2]),
+                0.0,
+                0.0,
+                0.0,
             )
 
 
 def test_kernels_still_raise_on_zero_division():
     coords, distances, length = A.prepare_line_data(_line("plain"))
     with pytest.raises(ZeroDivisionError):  # an overlap and no buffer
-        A._get_score_numba(coords, distances, length, coords, distances, length, 0.0, 0.0)
-    assert A._get_score_numba(coords, distances, length, coords, distances, length, -99.0, 0.0) == 0
+        A._get_score_numba(
+            coords, distances, length, coords, distances, length, 0.0, 0.0
+        )
+    assert (
+        A._get_score_numba(
+            coords, distances, length, coords, distances, length, -99.0, 0.0
+        )
+        == 0
+    )
     zero_coords, zero_distances, _ = A.prepare_line_data(_line("zero_length"))
     with pytest.raises(ZeroDivisionError):
         A._find_agreeing_stretch(
@@ -235,7 +275,9 @@ def test_walk_and_pruned_scan_match_the_plain_ones():
             x, y, hint = A._interpolate_walk(coords, distances, t, hint)
             assert (x, y) == A._interpolate_along_line(coords, distances, t)
         boxes = A._segment_boxes(coords)
-        for px, py in coords[rng.integers(len(coords), size=5)] + rng.normal(size=(5, 2)) * 20:
+        for px, py in (
+            coords[rng.integers(len(coords), size=5)] + rng.normal(size=(5, 2)) * 20
+        ):
             at, gap = A._nearest_along_line(px, py, coords, distances)
             for limit in (np.inf, gap * 1.5, gap):
                 pruned_at, pruned_gap = A._nearest_along_line_below(
@@ -253,5 +295,7 @@ def test_features_take_the_batch_alignment():
     targets = [_line(t) for _ in names for t in names]
     features = compute_features(Roads(refs), Roads(targets))
     for ref, target, alignment in zip(refs, targets, features.alignments, strict=True):
-        expected = A.linestring_alignment(shapely.force_2d(ref), shapely.force_2d(target))
+        expected = A.linestring_alignment(
+            shapely.force_2d(ref), shapely.force_2d(target)
+        )
         assert _bits(_fields(alignment)) == _bits(_fields(expected))

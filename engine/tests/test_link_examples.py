@@ -3,9 +3,9 @@
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import pick_links
-
 from helpers import AREAS
+
+from crosswalk_engine.links import pick_links
 
 REGENERATE = "if this change is intended, run scripts/build_engine_link_examples.py"
 
@@ -25,5 +25,9 @@ def test_picks_the_example_links(area):
 
 
 def test_the_examples_cover_several_areas():
-    assert {area["place"] for area in AREAS} >= {"mid_latitude", "far_north", "antimeridian"}
+    assert {area["place"] for area in AREAS} >= {
+        "mid_latitude",
+        "far_north",
+        "antimeridian",
+    }
     assert all(area["links"] for area in AREAS)

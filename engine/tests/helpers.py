@@ -13,13 +13,14 @@ import pytest
 import shapely
 import shapely.affinity
 import shapely.ops
+from pyproj import Transformer
+from shapely import LineString
+
 from crosswalk_engine.links import _first_lines, _read_lines, find_junctions
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import area_utm_zone, project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
 from crosswalk_engine.tiles import DEFAULT_TILE_M, assign_tiles, tile_bounds
-from pyproj import Transformer
-from shapely import LineString
 
 # The engine folder (``engine/``), which holds this file as ``tests/helpers.py``.
 ENGINE = Path(__file__).parents[1]
@@ -42,7 +43,16 @@ def metric_line(*xy, origin=ORIGIN, to_degrees=TO_DEGREES):
 def make_pairs(rows, roads, segments):
     """``rows`` is (road, segment, probability, start, end, base_start, base_end)."""
     table = pd.DataFrame(
-        rows, columns=["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
+        rows,
+        columns=[
+            "id",
+            "base_id",
+            "probability",
+            "start",
+            "end",
+            "base_start",
+            "base_end",
+        ],
     )
     table["geometry"] = [shapely.to_wkb(roads[i]) for i in table["id"]]
     table["base_geometry"] = [shapely.to_wkb(segments[i]) for i in table["base_id"]]
@@ -80,7 +90,9 @@ def derived_junctions(pairs):
     sides = []
     for prefix in ("", "base_"):
         lines = _read_lines(pairs[f"{prefix}geometry"])
-        sides.append(_first_lines(pairs[f"{prefix}id"], lines, pairs.get(f"{prefix}class")))
+        sides.append(
+            _first_lines(pairs[f"{prefix}id"], lines, pairs.get(f"{prefix}class"))
+        )
     zone = area_utm_zone(sides[0][1], sides[1][1])
     metres = project_area_to_metres(sides[0][1], sides[1][1])
     epsg = 32600 + zone if zone > 0 else 32700 - zone
@@ -88,7 +100,11 @@ def derived_junctions(pairs):
     tables = []
     for (_, _, classes), lines in zip(sides, metres, strict=True):
         xy = find_junctions(lines, classes)
-        points = shapely.points(np.column_stack(to_degrees.transform(*xy.T))) if len(xy) else []
+        points = (
+            shapely.points(np.column_stack(to_degrees.transform(*xy.T)))
+            if len(xy)
+            else []
+        )
         tables.append(pd.DataFrame({"geometry": [shapely.to_wkb(p) for p in points]}))
     return tables
 
@@ -133,7 +149,9 @@ def _street_grid(rng):
                 offset = rng.uniform(-2.0, 2.0)
                 xy = place(start, end, offset)
                 middle = np.mean(xy, axis=0) + rng.uniform(-1.0, 1.0, 2)
-                segments[f"s-{direction}{k}-{int(start)}"] = degrees([xy[0], middle, xy[1]])
+                segments[f"s-{direction}{k}-{int(start)}"] = degrees(
+                    [xy[0], middle, xy[1]]
+                )
         # A sidewalk beside every third east-west street.
         if k % 3 == 0:
             segments[f"w-{k}"] = degrees([(0, at + 6), (span, at + 6)])
@@ -142,7 +160,9 @@ def _street_grid(rng):
 
 def _corner_tile():
     return int(
-        assign_tiles(wkb_series([LineString([(-71.06, 42.36), (-71.059, 42.36)])]))["tile"][0]
+        assign_tiles(wkb_series([LineString([(-71.06, 42.36), (-71.059, 42.36)])]))[
+            "tile"
+        ][0]
     )
 
 
@@ -151,7 +171,10 @@ def make_grid_pairs():
     rng = np.random.default_rng(7)
     roads, segments = _street_grid(rng)
     road_ids, segment_ids = list(roads), list(segments)
-    road_lines, segment_lines = np.array(list(roads.values())), np.array(list(segments.values()))
+    road_lines, segment_lines = (
+        np.array(list(roads.values())),
+        np.array(list(segments.values())),
+    )
     near_road, near_segment = shapely.STRtree(segment_lines).query(
         road_lines, predicate="dwithin", distance=0.0003
     )
@@ -169,8 +192,12 @@ def make_grid_pairs():
         }
     )
     model = MatchModel.load_bundled()
-    scored = score_pairs(pairs, model, pass_through=["geometry", "base_geometry", "class"])
-    return scored.assign(base_class=pairs["base_class"]).sample(frac=1.0, random_state=3)
+    scored = score_pairs(
+        pairs, model, pass_through=["geometry", "base_geometry", "class"]
+    )
+    return scored.assign(base_class=pairs["base_class"]).sample(
+        frac=1.0, random_state=3
+    )
 
 
 def long_road_pairs():
@@ -186,7 +213,9 @@ def long_road_pairs():
     def line(*xy):
         xy = np.asarray(xy, dtype=float)
         return LineString(
-            np.column_stack([east + xy[:, 0] * metre[0], latitude + xy[:, 1] * metre[1]])
+            np.column_stack(
+                [east + xy[:, 0] * metre[0], latitude + xy[:, 1] * metre[1]]
+            )
         )
 
     end = 1000.0
@@ -210,10 +239,21 @@ def long_road_pairs():
         ("X", "SX", 0.95, 0, 1, 0, 1),
     ]
     pairs = pd.DataFrame(
-        rows, columns=["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
+        rows,
+        columns=[
+            "id",
+            "base_id",
+            "probability",
+            "start",
+            "end",
+            "base_start",
+            "base_end",
+        ],
     )
     pairs["geometry"] = wkb_series([roads[i] for i in pairs["id"]]).to_numpy()
-    pairs["base_geometry"] = wkb_series([segments[i] for i in pairs["base_id"]]).to_numpy()
+    pairs["base_geometry"] = wkb_series(
+        [segments[i] for i in pairs["base_id"]]
+    ).to_numpy()
     return pairs
 
 
@@ -227,7 +267,9 @@ def antimeridian_pairs():
         "Y": LineString([(179.9990, latitude), (179.9993, latitude + 0.003)]),
         "W": LineString([(-179.960, latitude), (-179.959, latitude)]),
     }
-    segments = {f"s{k}": shapely.affinity.translate(v, 0, 0.00001) for k, v in roads.items()}
+    segments = {
+        f"s{k}": shapely.affinity.translate(v, 0, 0.00001) for k, v in roads.items()
+    }
     pairs = pd.DataFrame(
         {
             "id": list(roads),
@@ -251,7 +293,9 @@ NAMES = "struct<primary: string, common: map<string, string>>"
 def create_roads(session, rows):
     """Create a table from (id, WKT, primary name, English name, class, subclass) rows."""
     columns = ("id", "wkt", "primary", "english", "class", "subclass")
-    return session.createDataFrame(rows, ", ".join(f"{c} string" for c in columns)).selectExpr(
+    return session.createDataFrame(
+        rows, ", ".join(f"{c} string" for c in columns)
+    ).selectExpr(
         "id",
         "ST_GeomFromWKT(wkt) AS geometry",
         f"CAST(struct(primary, map('en', english)) AS {NAMES}) AS names",
@@ -281,11 +325,17 @@ def missing_road_in_another_tile(missing=None):
         "b": metric_line((east, 0), (east + 60, 0)),
         "c": metric_line((east + 200, 0), (east + 260, 0)),
     }
-    rows = [(road, segment, 0.9, 0.0, 1.0, 0.0, 1.0) for road, segment in zip(roads, segments)]
+    rows = [
+        (road, segment, 0.9, 0.0, 1.0, 0.0, 1.0)
+        for road, segment in zip(roads, segments)
+    ]
     pairs = make_pairs(rows, roads, segments)
     pairs.loc[1, "id"] = missing
     road_table = pd.DataFrame(
-        {"id": ["w", missing], "geometry": [shapely.to_wkb(roads[r]) for r in ("w", "far")]}
+        {
+            "id": ["w", missing],
+            "geometry": [shapely.to_wkb(roads[r]) for r in ("w", "far")],
+        }
     )
     segment_table = network_tables(pairs)[1]
     return pairs, road_table, segment_table
@@ -380,12 +430,20 @@ def without_ids_cases():
     d_missing.loc[2, "id"] = None
     d_nan = base.astype({"id": object})
     d_nan.loc[2, "id"] = np.nan
-    roads = pd.DataFrame({"id": ["A", "L", None, "B"], "geometry": base["geometry"].tolist()})
-    segments = pd.DataFrame({"id": [None, "S"], "geometry": base["base_geometry"].iloc[[3, 0]]})
+    roads = pd.DataFrame(
+        {"id": ["A", "L", None, "B"], "geometry": base["geometry"].tolist()}
+    )
+    segments = pd.DataFrame(
+        {"id": [None, "S"], "geometry": base["base_geometry"].iloc[[3, 0]]}
+    )
     shifted = "shifted_junction"
     return [
         (t_missing, {}, [shifted, "below_floor", "below_floor", "unusable"]),
-        (t_missing, {"segments": segments}, [shifted, "below_floor", "below_floor", "unusable"]),
+        (
+            t_missing,
+            {"segments": segments},
+            [shifted, "below_floor", "below_floor", "unusable"],
+        ),
         (d_missing, {}, [shifted, "below_floor", "unusable", None]),
         (d_nan, {}, [shifted, "below_floor", "unusable", None]),
         (
@@ -442,10 +500,16 @@ def own_class_cases():
     def table(ids, lines, classes):
         return pd.DataFrame({"id": ids, "geometry": lines, "class": classes})
 
-    copies = table([None, None, "S"], [t_line, t_line, s_line], ["primary", "footway", "primary"])
+    copies = table(
+        [None, None, "S"], [t_line, t_line, s_line], ["primary", "footway", "primary"]
+    )
     return [
         (pairs, {}, kept),
-        (pairs, {"segments": table([None, "S"], [t_line, s_line], ["footway", "primary"])}, kept),
+        (
+            pairs,
+            {"segments": table([None, "S"], [t_line, s_line], ["footway", "primary"])},
+            kept,
+        ),
         (pairs, {"segments": copies}, kept),
         (pairs, {"segments": copies.iloc[[1, 0, 2]].reset_index(drop=True)}, kept),
     ]
@@ -507,7 +571,10 @@ def footway_class_in_one_row_pairs():
     two rows. Road R and footway S overlap 4 m, a fifth of each: a sliver unless both are
     foot or cycle ways (rule 1), so the answer hung on which row came first."""
     roads = {"R": metric_line((0, 0), (20, 0))}
-    segments = {"S": metric_line((16, 0.5), (36, 0.5)), "U": metric_line((0, 9), (20, 9))}
+    segments = {
+        "S": metric_line((16, 0.5), (36, 0.5)),
+        "U": metric_line((0, 9), (20, 9)),
+    }
     rows = [("R", "S", 0.9, 0.8, 1.0, 0.0, 0.2), ("R", "U", 0.1, 0.0, 1.0, 0.0, 1.0)]
     pairs = make_pairs(rows, roads, segments)
     pairs["class"] = ["footway", None]
@@ -555,14 +622,19 @@ def bowed_chord_pairs():
     origin = ends.mean(axis=0) - (0.0, 5.2)
 
     def line(*xy):
-        return LineString(np.column_stack(to_degrees.transform(*(np.array(xy) + origin).T)))
+        return LineString(
+            np.column_stack(to_degrees.transform(*(np.array(xy) + origin).T))
+        )
 
     roads = {
         "A": line((0, 0), (100, 0)),
         "L": line((-100, 0), (0, 0)),
         "D": line((0, -100), (0, 0)),
     }
-    segments = {"S": line((-94, 4.8), (6, 4.8)), "T": LineString([(1.8, 60.0), (4.2, 60.0)])}
+    segments = {
+        "S": line((-94, 4.8), (6, 4.8)),
+        "T": LineString([(1.8, 60.0), (4.2, 60.0)]),
+    }
     rows = [
         ("A", "S", 0.9, 0.0, 0.06, 0.94, 1.0),
         ("L", "S", 0.1, 0.0, 1.0, 0.0, 1.0),
@@ -570,7 +642,10 @@ def bowed_chord_pairs():
     ]
     pairs = make_pairs(rows, roads, {"S": segments["S"]})
     table = pd.DataFrame(
-        {"id": list(segments), "geometry": [shapely.to_wkb(g) for g in segments.values()]}
+        {
+            "id": list(segments),
+            "geometry": [shapely.to_wkb(g) for g in segments.values()],
+        }
     )
     return pairs, table
 
@@ -662,13 +737,17 @@ def _random_place(rng):
     if place == "antimeridian":
         return rng.choice([-1, 1]) * (180 - rng.uniform(0, 0.003)), rng.uniform(-60, 60)
     if place == "zone edge":
-        return 6.0 * rng.integers(-29, 30) + rng.uniform(-0.003, 0.003), rng.uniform(-60, 60)
+        return 6.0 * rng.integers(-29, 30) + rng.uniform(-0.003, 0.003), rng.uniform(
+            -60, 60
+        )
     if place == "pole":
         return rng.uniform(-180, 180), rng.choice([-1, 1]) * rng.uniform(84, 89.99)
     if place == "equator":
         return rng.uniform(-180, 180), rng.uniform(-0.002, 0.002)
     if place == "opposite":
-        return rng.choice([3.0, -177.0]) + rng.uniform(-0.001, 0.001), rng.uniform(-0.001, 0.001)
+        return rng.choice([3.0, -177.0]) + rng.uniform(-0.001, 0.001), rng.uniform(
+            -0.001, 0.001
+        )
     return rng.uniform(-180, 180), rng.uniform(-80, 80)
 
 
@@ -707,7 +786,10 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
     (``tiles.inferred_segments``) and classes (``tiles.with_classes``) to see it.
     """
     angle = rng.uniform(0, 2 * np.pi)
-    u, w = np.array([np.cos(angle), np.sin(angle)]), np.array([-np.sin(angle), np.cos(angle)])
+    u, w = (
+        np.array([np.cos(angle), np.sin(angle)]),
+        np.array([-np.sin(angle), np.cos(angle)]),
+    )
     gap = rng.uniform(*[(1, 99), (30, 99), (99, 140)][rng.choice(3, p=[0.3, 0.5, 0.2])])
     outward = rng.uniform(0, 2 * np.pi)
     q = gap * np.array([np.cos(outward), np.sin(outward)])
@@ -721,7 +803,9 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
     def add(network, prefix, *points, kind="street", named=True):
         line = shapely.affinity.translate(LineString(points), *shift)
         kind = street() if kind == "street" else kind
-        network.append((new_id(prefix) if named else None, line, centre, kind, None, True))
+        network.append(
+            (new_id(prefix) if named else None, line, centre, kind, None, True)
+        )
         return len(network) - 1
 
     def toward(bearing):
@@ -732,16 +816,22 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
     if rng.random() < 0.9:
         near.append(add(roads, "r", -100 * w, o))
     s = add(segments, "s", q - 100 * u, q)
-    overlap = rng.uniform(0.05, 0.095)  # 5 to 9.5 m: not a sliver, short enough for rule 2
+    overlap = rng.uniform(
+        0.05, 0.095
+    )  # 5 to 9.5 m: not a sliver, short enough for rule 2
     rows.append((a, s, rng.uniform(0.75, 1.0), 0.0, overlap, 1 - overlap, 1.0))
     rows.extend((r, s, 0.1, 0.0, 1.0, 0.0, 1.0) for r in near)
     if rng.random() < 0.4:  # T reaches a far road B, its only pair
         far = rng.uniform(600, 1500)
         kind = ["footway", "service", "primary", None][rng.integers(4)]
         # Sometimes without an id: then only its own row gives its class.
-        t = add(segments, "s", q - 50 * w, q + far * w, kind=kind, named=rng.random() > 0.25)
+        t = add(
+            segments, "s", q - 50 * w, q + far * w, kind=kind, named=rng.random() > 0.25
+        )
         b = add(roads, "r", q + (far - 100) * w + 1.5 * u, q + far * w + 1.5 * u)
-        rows.append((b, t, rng.uniform(0.75, 1.0), 0.0, 1.0, (far - 50) / (far + 50), 1.0))
+        rows.append(
+            (b, t, rng.uniform(0.75, 1.0), 0.0, 1.0, (far - 50) / (far + 50), 1.0)
+        )
     else:
         half = rng.uniform(10, 50)
         t = add(segments, "s", q - half * w, q + half * w)
@@ -767,10 +857,13 @@ def _rule_2_scene(rng, centre, new_id, roads, segments, rows):
         for arm in bearing + rng.uniform(-1.5, 1.5, 3):  # arms reaching away
             k = add(network, prefix, at + 30 * toward(arm), at)
             if how < 0.15:
-                rows.append(((a, k) if prefix == "s" else (k, s)) + (0.1, 0.0, 1.0, 0.0, 1.0))
+                rows.append(
+                    ((a, k) if prefix == "s" else (k, s)) + (0.1, 0.0, 1.0, 0.0, 1.0)
+                )
             elif how < 0.85:
                 rows.append(
-                    ((other, k) if prefix == "s" else (k, other)) + (0.1, 0.0, 1.0, 0.0, 1.0)
+                    ((other, k) if prefix == "s" else (k, other))
+                    + (0.1, 0.0, 1.0, 0.0, 1.0)
                 )
 
 
@@ -786,13 +879,20 @@ def _network_table(rng, lines, wkb, new_id, prefix, subtype=False):
         }
     )
     extra = []
-    for i in rng.choice(len(lines), size=min(len(lines), 6), replace=False) if len(lines) else []:
+    for i in (
+        rng.choice(len(lines), size=min(len(lines), 6), replace=False)
+        if len(lines)
+        else []
+    ):
         _, line, centre, kind, _, _ = lines[i]
         moved = shapely.affinity.translate(line, *rng.normal(0, 30, 2))
         xy = _to_degrees(shapely.get_coordinates(moved), centre)
         extra.append((new_id(prefix), shapely.to_wkb(LineString(xy)), kind))
         if rng.random() < 0.3:  # copies without an id, of two classes
-            extra += [(None, extra[-1][1], str(k)) for k in rng.permutation(["footway", "primary"])]
+            extra += [
+                (None, extra[-1][1], str(k))
+                for k in rng.permutation(["footway", "primary"])
+            ]
     table = pd.concat(
         [table, pd.DataFrame(extra, columns=["id", "geometry", "class"], dtype=object)],
         ignore_index=True,
@@ -801,7 +901,9 @@ def _network_table(rng, lines, wkb, new_id, prefix, subtype=False):
         table = table.drop(columns="class")
     if subtype and rng.random() < 0.5:
         table["subtype"] = np.where(rng.random(len(table)) < 0.1, "rail", "road")
-    return table.sample(frac=1, random_state=int(rng.integers(2**31))).reset_index(drop=True)
+    return table.sample(frac=1, random_state=int(rng.integers(2**31))).reset_index(
+        drop=True
+    )
 
 
 def _junction_table(rng, wkb):
@@ -865,9 +967,13 @@ def random_area(seed):
                     copies = 1 + (rng.random() < 0.1) * rng.integers(1, 4)  # stacked
                     for _ in range(copies):
                         segments.append((new_id("s"), piece, centre, kind, way, False))
-        for _ in range(rng.integers(0, 5)):  # segments of the next streets, with no road
+        for _ in range(
+            rng.integers(0, 5)
+        ):  # segments of the next streets, with no road
             path = rng.choice(len(nodes), size=2, replace=False)
-            segments.append((new_id("s"), LineString(moved[path]), centre, None, None, False))
+            segments.append(
+                (new_id("s"), LineString(moved[path]), centre, None, None, False)
+            )
     if rng.random() < 0.85:
         for _ in range(rng.integers(1, 5)):
             centre = _random_place(rng)
@@ -902,7 +1008,12 @@ def random_area(seed):
     rows = []
     for r, (_, road, centre, _, _, scene) in enumerate(roads):
         for s, (_, segment, other, _, _, other_scene) in enumerate(segments):
-            if scene or other_scene or other is not centre or road.distance(segment) > 30:
+            if (
+                scene
+                or other_scene
+                or other is not centre
+                or road.distance(segment) > 30
+            ):
                 continue
             ends, base = _span(road, segment), _span(segment, road)
             if rng.random() < 0.1:  # spans that don't follow the lines
@@ -914,10 +1025,27 @@ def random_area(seed):
     for r, s, probability, *span in scene_rows:
         rows.append(row(r, s, probability, span[:2], span[2:]))
     rows = [rows[i] for i in rng.permutation(len(rows))]
-    columns = ["id", "base_id", "geometry", "base_geometry", "probability", "start", "end"]
-    columns += ["base_start", "base_end", "class", "base_class", "oneway", "base_oneway"]
+    columns = [
+        "id",
+        "base_id",
+        "geometry",
+        "base_geometry",
+        "probability",
+        "start",
+        "end",
+    ]
+    columns += [
+        "base_start",
+        "base_end",
+        "class",
+        "base_class",
+        "oneway",
+        "base_oneway",
+    ]
     # Built column by column: from rows, pandas would make huge ids with a None floats.
-    pairs = pd.DataFrame({c: pd.Series([r[c] for r in rows], dtype=object) for c in columns})
+    pairs = pd.DataFrame(
+        {c: pd.Series([r[c] for r in rows], dtype=object) for c in columns}
+    )
     numbers = ["probability", "start", "end", "base_start", "base_end"]
     pairs = pairs.astype({c: float for c in numbers})
     if len(pairs) and rng.random() < 0.5:  # classes in some rows only
@@ -925,23 +1053,32 @@ def random_area(seed):
             pairs.loc[rng.random(len(pairs)) < 0.3, column] = None
     if len(pairs) and rng.random() < 0.3:
         rail = {i for i, _, _, _, _, _ in segments if rng.random() < 0.1}
-        pairs["base_subtype"] = ["rail" if i in rail else "road" for i in pairs["base_id"]]
+        pairs["base_subtype"] = [
+            "rail" if i in rail else "road" for i in pairs["base_id"]
+        ]
     if len(pairs) and rng.random() < 0.2:
         pairs["physical_conflict"] = rng.random(len(pairs)) < 0.05
-    for column in ("class", "base_class"):  # two classes for one id: an error, in every call
+    for column in (
+        "class",
+        "base_class",
+    ):  # two classes for one id: an error, in every call
         if len(pairs) and rng.random() < 0.03:
             pairs.loc[pairs.index[rng.integers(len(pairs))], column] = "track"
     tables = {}
     if rng.random() < 0.25:
         tables["roads"] = _network_table(rng, roads, road_wkb, new_id, "r")
     if rng.random() < 0.25:
-        tables["segments"] = _network_table(rng, segments, segment_wkb, new_id, "s", True)
+        tables["segments"] = _network_table(
+            rng, segments, segment_wkb, new_id, "s", True
+        )
     if rng.random() < 0.15:
         tables["road_junctions"] = _junction_table(rng, road_wkb)
     if rng.random() < 0.15:
         tables["segment_junctions"] = _junction_table(rng, segment_wkb)
     floor = float(rng.choice([0.3, 0.5, 0.7]))
-    tile_m = float(rng.choice([100.0, 250.0, 1_000.0, 5_000.0], p=[0.3, 0.3, 0.25, 0.15]))
+    tile_m = float(
+        rng.choice([100.0, 250.0, 1_000.0, 5_000.0], p=[0.3, 0.3, 0.25, 0.15])
+    )
     halo_m = float(rng.uniform(103.0, 400.0))
     return pairs, floor, tile_m, halo_m, tables
 
@@ -976,7 +1113,9 @@ def _pyspark_needs_distutils() -> bool:
 
 SPARK = [
     pytest.mark.spark,
-    pytest.mark.skipif(not _java_available(), reason="no JDK found (need Java for Spark)"),
+    pytest.mark.skipif(
+        not _java_available(), reason="no JDK found (need Java for Spark)"
+    ),
     pytest.mark.skipif(
         _pyspark_needs_distutils(),
         reason="pyspark 3.5 needs distutils, removed in Python 3.12: use 3.11 or pyspark 4",
@@ -1009,7 +1148,9 @@ def _default_sedona_packages() -> str:
 # CROSSWALK_SEDONA_PACKAGES runs the tests against other jars. With Sedona 1.7 or 1.8's,
 # pick_links_by_tile falls back to its own grouping loop, and the tests that check the
 # GraphFrames path fail (engine README, "Sedona and GraphFrames").
-SEDONA_PACKAGES = os.environ.get("CROSSWALK_SEDONA_PACKAGES", _default_sedona_packages())
+SEDONA_PACKAGES = os.environ.get(
+    "CROSSWALK_SEDONA_PACKAGES", _default_sedona_packages()
+)
 
 
 def sedona_session(warehouse: Path, app_name: str = "crosswalk-engine-tests"):
@@ -1030,14 +1171,19 @@ def sedona_session(warehouse: Path, app_name: str = "crosswalk-engine-tests"):
         os.environ["PYTHONPATH"] = os.pathsep.join(
             p for p in (here, os.environ.get("PYTHONPATH")) if p
         )
-        os.environ.setdefault("CROSSWALK_ENGINE_COVERAGE_FILE", os.path.abspath(".coverage"))
+        os.environ.setdefault(
+            "CROSSWALK_ENGINE_COVERAGE_FILE", os.path.abspath(".coverage")
+        )
         builder = builder.config("spark.python.daemon.module", "spark_coverage_daemon")
     spark = (
         builder.master("local[1]")
         .appName(app_name)
         .config("spark.jars.packages", SEDONA_PACKAGES)
         .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
-        .config("spark.kryo.registrator", "org.apache.sedona.core.serde.SedonaKryoRegistrator")
+        .config(
+            "spark.kryo.registrator",
+            "org.apache.sedona.core.serde.SedonaKryoRegistrator",
+        )
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.ui.enabled", "false")
         # Small memory pages. One JVM runs every Spark test, and by default each broadcast
