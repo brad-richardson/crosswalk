@@ -131,10 +131,11 @@ jobs:
       - name: Set up Python 3.14
         run: uv python install 3.14
       - name: Install dependencies
-        # ml: polygon-to-centreline targets; os: the OS Data Hub source (fetch mode).
+        # ml: polygon-to-centreline targets; os: the OS Data Hub source (fetch mode);
+        # web: `factory publish` imports the stitch gate, which pulls in mercantile.
         run: |
           uv venv --python 3.14
-          uv sync --locked --extra ml --extra os
+          uv sync --locked --extra ml --extra web --extra os
       - name: Prepare
         run: |
           echo "WORK=$RUNNER_TEMP/bridge" >> "$GITHUB_ENV"
