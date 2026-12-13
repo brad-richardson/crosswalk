@@ -277,10 +277,11 @@ def cmd_virtual(args: argparse.Namespace) -> None:
     print(T.to_string())
 
 
-def _arms_city(dataset: str) -> list[dict]:
+def _arms_city(job: tuple) -> list[dict]:
     import entity
 
-    return entity.run_city(dataset)
+    dataset, arms = job
+    return entity.run_city(dataset, arms=arms)
 
 
 def cmd_arms(args: argparse.Namespace) -> None:
@@ -289,9 +290,10 @@ def cmd_arms(args: argparse.Namespace) -> None:
     import report
 
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        rows = [r for city in pool.map(_arms_city, args.cities) for r in city]
+        jobs = [(c, tuple(args.arms.split(","))) for c in args.cities]
+        rows = [r for city in pool.map(_arms_city, jobs) for r in city]
     (OUT / "entity").mkdir(parents=True, exist_ok=True)
-    (OUT / "entity" / "arms.json").write_text(json.dumps(rows, default=str))
+    (OUT / "entity" / args.arms_out).write_text(json.dumps(rows, default=str))
     report.arms(rows, OUT / "entity")
 
 
@@ -358,6 +360,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--exclude", default="", help="audit2_draw: strata to cut, comma-separated")
     parser.add_argument("--seed", type=int, default=20261213, help="audit_draw: the draw's seed")
+    parser.add_argument("--arms", default="B,C,C0,R", help="arms: which arms, comma-separated")
+    parser.add_argument("--arms-out", default="arms.json", help="arms: output file name")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="armd_tag: data/")
     parser.add_argument("--e5-tags", type=Path, default=None, help="armd_tag: E5's tags.parquet")
     args = parser.parse_args()

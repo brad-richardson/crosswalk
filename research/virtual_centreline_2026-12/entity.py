@@ -43,9 +43,13 @@ CENTRE_SHARE = 0.8
 LEN_MIN_M, LEN_COVER, LEN_COVER_MIN_M = 20.0, 0.8, 5.0
 ABSORB_M = 3.0
 EXPAND_M = 3.0
+# Arm B10 (registered before its draw): a member is linked only with at least 10 m of its
+# mapped span inside the fitted stretch, unless it is the whole of its run side, where B's
+# 3 m or half-the-member rule stays.
+EXPAND_B10_M = 10.0
 RIVAL_SHARE = 0.5
 NAME_MIN = 0.5
-ARMS = ("B", "C", "C0", "R")
+ARMS = ("B", "C", "C0", "R")  # also "B10" and "D" (armd.py), run on request
 
 
 def _tol_centre(hg: np.ndarray) -> np.ndarray:
@@ -240,6 +244,7 @@ def run_city(
 ) -> list[dict]:
     """Each arm against arm A per seed. ``probs``: seed -> (real pairs, virtual rows) to score
     with instead of #574's models (arm D's twin)."""
+    import segruns
     import virtual
     import vscore
     from common import FLOOR, SEEDS, load_engine, load_networks
@@ -263,6 +268,11 @@ def run_city(
     seg_ids = segs_g["id"].to_numpy()
     MM = MM.assign(seg_id=seg_ids[MM["seg"].to_numpy()])
     owned = _owned(dataset, tag)
+    sd = segruns.city_runs(dataset, tag=tag)["sides"]
+    side_members = {
+        (int(c), int(sd_side)): set(g["seg"].astype(int))
+        for (c, sd_side), g in sd[sd["side"] >= 0].groupby(["comp", "side"])
+    }
     centred = set(zip(G.loc[G["free_ok"], "id"], G.loc[G["free_ok"], "comp"]))
 
     table0 = inputs["table"]
@@ -392,20 +402,31 @@ def run_city(
             no_row = 0
             claimed: dict = {}
             span_sum: dict = {}
+            whole: set = set()  # (road, member) where the member is the whole run side
             for i in chosen:
                 g = mm_by_v.get(S["base_id"].iat[i])
                 if g is None:
                     continue
                 f0, f1 = G["f0"].iat[i], G["f1"].iat[i]
                 inside = (np.minimum(g["v1"], f1) - np.maximum(g["v0"], f0)).clip(lower=0)
-                for sid, m, ln in zip(g["seg_id"], inside, g["seg_len"]):
+                comp = int(P.loc[S["base_id"].iat[i], "comp"])
+                for sid, m, ln, seg, side in zip(
+                    g["seg_id"], inside, g["seg_len"], g["seg"], g["side"], strict=True
+                ):
                     key = (S["id"].iat[i], sid)
                     span_sum[key] = span_sum.get(key, 0.0) + m
                     span_sum[(key, "len")] = ln
+                    if side >= 0 and side_members.get((comp, int(side))) == {int(seg)}:
+                        whole.add(key)
             for key, m in list(span_sum.items()):
                 if isinstance(key[1], str) and key[1] == "len":
                     continue
-                if m >= EXPAND_M or m >= 0.5 * span_sum[(key, "len")]:
+                short_ok = m >= EXPAND_M or m >= 0.5 * span_sum[(key, "len")]
+                if arm == "B10":
+                    ok = m >= EXPAND_B10_M or (key in whole and short_ok)
+                else:
+                    ok = short_ok
+                if ok:
                     j = row_of.get(key)
                     if j is None:
                         no_row += 1
