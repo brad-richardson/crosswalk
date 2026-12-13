@@ -792,7 +792,7 @@ def _network_table(rng, lines, wkb, new_id, prefix, subtype=False):
         xy = _to_degrees(shapely.get_coordinates(moved), centre)
         extra.append((new_id(prefix), shapely.to_wkb(LineString(xy)), kind))
         if rng.random() < 0.3:  # copies without an id, of two classes
-            extra += [(None, extra[-1][1], k) for k in rng.permutation(["footway", "primary"])]
+            extra += [(None, extra[-1][1], str(k)) for k in rng.permutation(["footway", "primary"])]
     table = pd.concat(
         [table, pd.DataFrame(extra, columns=["id", "geometry", "class"], dtype=object)],
         ignore_index=True,

@@ -738,8 +738,9 @@ def _first_lines(
     readable line without an id (None or NaN), once per shape, with the id None. A line
     without an id names no pair, so it is never a link, but its ends make junctions like any
     other line's, in every call and tile: the tiles place it by its geometry. Its class is
-    its own row's; copies of one shape take the first of their classes in sorted order
-    (blank last), so the rows' order doesn't matter."""
+    its own row's; copies of one shape take the first of their classes in alphabetical
+    order (blank last). The rule is arbitrary; it only has to be the same in every call and
+    tile, whatever the rows' order."""
     ids = pd.Series(ids.to_numpy(dtype=object))
     readable = ~shapely.is_missing(lines)
     named = ids.notna().to_numpy()

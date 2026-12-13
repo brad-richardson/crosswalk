@@ -223,8 +223,9 @@ Things to know:
   (None or NaN), in the pairs or in a network table, names no pair: its own pairs are
   `unusable`, never links. Its ends still count in rule 2's junctions, like any other
   line's, with its own row's class (a footway without an id makes no junction). Copies of
-  one such line count once, with the first of their classes in sorted order, so the rows'
-  order doesn't matter. The tiles place it by its geometry, as a network table's row: one
+  one such line count once, with the first of their classes in alphabetical order. That
+  rule is arbitrary (footway beats primary, but residential beats service); it only has to
+  be the same everywhere, whatever the rows' order. The tiles place it by its geometry, as a network table's row: one
   call and every tile see it alike, in pandas and Spark. Before #573, one call kept only
   the first line without an id of each network, whatever its shape.
 - **One class per id.** A road or segment whose class is given in some rows and missing in

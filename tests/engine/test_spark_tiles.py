@@ -52,27 +52,37 @@ PAIR_SCHEMA = (
 )
 
 
+def _python(value):
+    """``value`` as Spark takes it: None for a missing value (pandas 3 stores a missing
+    string as NaN, which Spark would keep as the text 'NaN'), plain Python for numpy's
+    scalars, and a bytearray for WKB."""
+    if value is None or value is pd.NA or (isinstance(value, float) and np.isnan(value)):
+        return None
+    if isinstance(value, np.generic):
+        value = value.item()
+    return bytearray(value) if isinstance(value, bytes) else value
+
+
 def _to_spark(session, pairs, schema=PAIR_SCHEMA):
     names = [part.split()[0] for part in schema.split(", ")]
-    rows = []
-    for record in pairs.reindex(columns=names).to_dict("records"):
-        rows.append(
-            {
-                k: (
-                    None
-                    if v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v))
-                    else v.item()
-                    if isinstance(v, np.generic)
-                    else v
-                )
-                for k, v in record.items()
-            }
-        )
-    for row in rows:
-        for column in ("geometry", "base_geometry"):
-            if row[column] is not None:
-                row[column] = bytearray(row[column])
+    rows = [
+        {k: _python(v) for k, v in record.items()}
+        for record in pairs.reindex(columns=names).to_dict("records")
+    ]
     return session.createDataFrame(rows, schema).repartition(3)
+
+
+def _table_to_spark(session, frame, id_kind="string"):
+    """A network or junction table in Spark, with null ids where ``frame`` has none."""
+    columns = [c for c in ("id", "geometry", "class", "subtype") if c in frame]
+    kinds = {"id": id_kind, "geometry": "binary"}
+    rows = [tuple(_python(v) for v in r) for r in frame[columns].itertuples(index=False)]
+    table = session.createDataFrame(
+        rows, ", ".join(f"{c} {kinds.get(c, 'string')}" for c in columns)
+    )
+    if "id" in frame:
+        assert table.filter(table["id"].isNull()).count() == int(frame["id"].isna().sum())
+    return table
 
 
 def _same_links(spark_rows, expected, keep_dropped=False):
@@ -85,7 +95,8 @@ def _same_links(spark_rows, expected, keep_dropped=False):
     def plain(values):
         return [None if pd.isna(v) else v for v in values]
 
-    assert actual[key].values.tolist() == expected[key].values.tolist()
+    keys = [[plain(row) for row in frame[key].values.tolist()] for frame in (actual, expected)]
+    assert keys[0] == keys[1]  # a missing id is null in Spark, None or NaN in pandas
     assert plain(actual["group"]) == plain(expected["group"])
     linked = actual["group"].notna()
     pairs = set(zip(actual["component"][linked], actual["group"][linked], strict=True))
@@ -208,22 +219,9 @@ def test_the_review_of_f28bc926s_cases_by_tile(sedona):
     picked = spark_functions.pick_links_by_tile(table, 0.5, keep_dropped=True)
     _same_links(picked.collect(), expected, True)
     for pairs, tables, reasons in without_ids_cases() + own_class_cases():
-        if any(isinstance(i, float) for i in pairs["id"]):
-            continue  # Spark has no NaN id
         expected = pick_links(pairs, 0.5, keep_dropped=True, **tables)
         assert expected["drop_reason"].tolist() == reasons
-        given = {
-            name: sedona.createDataFrame(
-                [(r["id"], bytearray(r["geometry"]), r.get("class")) for r in t.to_dict("records")],
-                "id string, geometry binary, class string",
-            )
-            if "class" in t
-            else sedona.createDataFrame(
-                [(i, bytearray(g)) for i, g in zip(t["id"], t["geometry"], strict=True)],
-                "id string, geometry binary",
-            )
-            for name, t in tables.items()
-        }
+        given = {name: _table_to_spark(sedona, t) for name, t in tables.items()}
         for sizes in ({}, {"tile_m": 100.0, "halo_m": 103.0}):
             picked = spark_functions.pick_links_by_tile(
                 _to_spark(sedona, pairs), 0.5, keep_dropped=True, **given, **sizes
@@ -263,17 +261,8 @@ def same_random_area_outcome(session, seed):
         if column in pairs:
             schema += f", {column} {kind}"
     table = _to_spark(session, pairs, schema)
-    given = {}
-    for name, frame in tables.items():
-        columns = [c for c in ("id", "geometry", "class", "subtype") if c in frame]
-        kinds = {"id": "long" if big else "string", "geometry": "binary"}
-        rows = [
-            tuple(bytearray(v) if c == "geometry" else v for c, v in zip(columns, r, strict=True))
-            for r in frame[columns].itertuples(index=False)
-        ]
-        given[name] = session.createDataFrame(
-            rows, ", ".join(f"{c} {kinds.get(c, 'string')}" for c in columns)
-        )
+    kind = "long" if big else "string"
+    given = {name: _table_to_spark(session, frame, kind) for name, frame in tables.items()}
     try:
         rows = spark_functions.pick_links_by_tile(
             table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **given
