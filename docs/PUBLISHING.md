@@ -511,7 +511,30 @@ licence is not approved. `plan` refuses the whole run if one requested dataset i
 **Faithfulness.** The CI bridge should equal a local build from the same inputs and
 Overture release. Compare `inputs/inputs.json` in the artifact with your inputs' sha256,
 then the bridges with `crosswalk factory delta` or a row diff. Builds are deterministic
-for given inputs (see [FACTORY.md § Determinism](FACTORY.md#determinism-note)).
+for given inputs (see [FACTORY.md § Determinism](FACTORY.md#determinism-note)). Checked
+on 2026-12-13 for `us_boston_streets` against a local x86_64 build: identical inputs
+(the Overture clip too, byte for byte), and the same 14,227 rows and 14,094 links with the
+same `local_id`/`gers_id` pairs, decisions and match types. On x86_64 runners `confidence`
+is bit-identical; on arm64 one row's `confidence` differs by 0.003, no decision changes.
+The `*_frac` columns differ by about 1e-6 on both. Two London runs on arm64 gave identical
+bridges.
+
+### Measured on GitHub's runners (2026-12-13, Overture 2026-11-18.0)
+
+| dataset | lines | runner | target | Overture clip | score | pick links | build total | peak memory | artifact |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `us_boston_streets` (snapshot) | 10,844 | arm64 | 1 s | 11 s | 1m 37s | 8 s | 1m 51s | 4.4 GB | 4.1 MB |
+| `us_boston_streets` (fetch) | 10,844 | arm64 | 9 s | 15 s | 2m 41s | 14 s | 3m 03s | 4.4 GB | 4.1 MB |
+| `us_boston_streets` (snapshot) | 10,844 | x86_64 | 1 s | 12 s | 1m 27s | 9 s | 1m 43s | 4.3 GB | 4.1 MB |
+| `gb_london_roads` (snapshot) | 264,756 | arm64 | 2 s | 41–53 s | 24–44 min | 5–11 min | 31–59 min | 15.5 GB + 13.5 GB swap | 90 MB |
+| `fi_helsinki_roads` (snapshot) | 219,106 | arm64 | 5 s | 37 s | 38 min | 8 min | 49 min | 15.5 GB + 10.0 GB swap | 115 MB |
+
+Peak memory is the runner's memory in use (MemTotal − MemAvailable) plus swap. The
+runners have 16 GB, and one that runs out is shut down with no error from the job
+(London did, twice, before the swap step). So the job adds 16 GB of swap; the largest
+datasets finish, slowly and with run-to-run spread from paging. Datasets with more than
+about 500,000 scored candidates (London, Helsinki, São Paulo, Sydney) need the swap; the
+rest fit in memory. Most of the London and Helsinki artifacts is `groups.json`.
 
 ### Turning on real publishing (later)
 

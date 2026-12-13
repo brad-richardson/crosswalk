@@ -52,9 +52,6 @@ on:
   # variable ENABLE_SCHEDULED_BRIDGES is 'true'; builds `all` from snapshots.
   schedule:
     - cron: "0 6 26 * *"
-  # TEMPORARY: timing runs before this file is on the default branch. Removed before merge.
-  push:
-    branches: [ci/bridges-dry-run]
 
 permissions:
   contents: read
@@ -62,13 +59,13 @@ permissions:
 # One run per ref and request at a time; a second identical request queues. A later upload
 # job should use a single global group (e.g. `r2-bridges`) so two publishes never interleave.
 concurrency:
-  group: bridges-${{ github.ref }}-${{ inputs.datasets }}-${{ inputs.target_source }}-${{ inputs.overture_release }}-${{ inputs.runner }}-${{ github.event_name == 'push' && github.sha || '' }}
+  group: bridges-${{ github.ref }}-${{ inputs.datasets }}-${{ inputs.target_source }}-${{ inputs.overture_release }}-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
   plan:
     if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_BRIDGES == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -93,7 +90,7 @@ jobs:
         id: plan
         # Inputs reach the shell only through env, never interpolated into the script.
         env:
-          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'gb_london_roads,fi_helsinki_roads') || 'all' }}
+          DATASETS: ${{ inputs.datasets || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
           TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
           RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
