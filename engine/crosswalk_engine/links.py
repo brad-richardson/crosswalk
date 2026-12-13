@@ -28,7 +28,8 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    probability above ``min_probability``. Solved exactly for each connected group. Sets
    within ``contract.RULE_5_TIE_TOLERANCE`` of the largest sum, relative to it, are tied:
    of those, the one kept holds the first candidate in key order (segment id, then road
-   id, as text) if any does, then the next, and so on, so rounding never picks the winner.
+   id, as text) if any does, then the next, and so on, so rounding well inside the
+   tolerance never picks the winner.
 6. Dropped: a chosen link that covers under 10 m of a segment, when a longer chosen link
    covers the same stretch of it (and they share less than half of the longer one). These
    are mostly stubs in junctions. Rule 5 then runs again without them, so their roads can
@@ -1634,7 +1635,7 @@ def _choose(
     road_ids: np.ndarray,
     time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> np.ndarray:
-    """Rule 5: return the conflict-free set with the largest total weight.
+    """Rule 5: return the first conflict-free set, in key order, among the best.
 
     Candidates must be in key order (``_in_key_order``): sets within
     ``RULE_5_TIE_TOLERANCE`` of the largest total count as tied, and ``_first_of_the_best``
@@ -1688,9 +1689,11 @@ def _first_of_the_best(
         (np.ones(len(conflicts)), conflicts.T), shape=(size, size)
     ).tocsr()
     adjacent = (adjacent + adjacent.T).tocsr()
-    # The solver stops within an absolute gap of 1e-6 of the best (HiGHS' mip_abs_gap, which
-    # scipy doesn't expose): with the heaviest candidate at 1,000, that is 1e-9 of any
-    # total, far inside RULE_5_TIE_TOLERANCE, for light candidates as for heavy ones.
+    # The solver stops within an absolute gap of 1e-6 of the best (HiGHS' default
+    # mip_abs_gap, which scipy's milp doesn't list among its options): with the heaviest
+    # candidate at 1,000, that is 1e-9 of any total, far inside RULE_5_TIE_TOLERANCE, for
+    # light candidates as for heavy ones. Only a set within about that of the tolerance's
+    # edge could go either way.
     scaled = weight * (1_000 / weight.max())
 
     def best(lower: np.ndarray, upper: np.ndarray) -> np.ndarray:

@@ -131,7 +131,8 @@ def test_rule_5_ties_go_to_the_first_segment_id(ratio, linked):
 def test_rule_5_ties_follow_ids_as_text():
     """Key order compares ids as text: segment 10 comes before segment 9."""
     pairs = _stacked_pairs(9, 10)
-    assert pick_links(pairs)["base_id"].tolist() == [10]
+    for order in ([0, 1], [1, 0]):
+        assert pick_links(pairs.iloc[order])["base_id"].tolist() == [10]
 
 
 def test_rule_5_counts_ties_from_the_best():

@@ -1124,15 +1124,13 @@ def tied_area(seed, edges=True):
             else:
                 multiples = [0.6, 1.2]
             for j, multiple in enumerate(multiples):
-                base = row[
-                    "base_id"
-                ]  # its j-th copy is one line, whichever road it has
+                # The j-th copy of a segment is one line, whichever road it has.
+                base = row["base_id"]
                 new = named.setdefault((base, j), len(named))
-                new = (
-                    2**53 + 2 * (10**7 + new) + 1
-                    if isinstance(base, int)
-                    else f"{base}c{j}"
-                )
+                if isinstance(base, int):
+                    new = 2**53 + 2 * (10**7 + new) + 1
+                else:
+                    new = f"{base}c{j}"
                 copies.append(
                     {**row, "base_id": new, "probability": probability(p, multiple)}
                 )
