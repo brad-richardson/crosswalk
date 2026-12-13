@@ -56,6 +56,15 @@ fetch:
   - 173.14
   - -43.38
   crs: EPSG:4326
+# Blocks publishing its ID bridge (crosswalk factory publish) until the block is removed;
+# scope: bridges leaves the approved city file (factory publish --targets) alone. See
+# src/crosswalk/factory/publish.py::dataset_quality_hold.
+quality_hold:
+  reason: 'reserved held-out region for link-level tests (RESERVED_HOLDOUT_DATASETS),
+    with no labels yet: only the city file is approved for the bucket, not a model-made
+    bridge'
+  since: '2026-12-13'
+  scope: bridges
 notes: 'Source: Christchurch City Council, "Street Centre Line (OpenData)" (ArcGIS item
   ffa995a88d8846e58c2c3ad588a83035), CC BY 4.0. Snapshot pinned 2026-12-13: 12,440 lines
   fetched (raw sha256 3e25957365ff998d0a18dd31c08b281be19ccc33ac76358aa5d6cd1f4b36751f),

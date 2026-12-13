@@ -269,13 +269,21 @@ once the defect is fixed and the output re-verified. Holds beat runtime memory: 
 "I'll skip it this sweep" decision made in a session dies with the session — the
 YAML block is what keeps the next sweep from shipping the defect.
 
+`scope: bridges` narrows a hold to the ID bridge: the dataset's approved source snapshot
+(`--targets`) still publishes. Any other `scope` value holds everything. Christchurch
+(`nz_christchurch_streets`, the reserved held-out region) carries one since 2026-12-13: its
+city file is approved for the bucket, but no model-made bridge ships while it has no labels.
+
+`targets/index.json` records `generated_from` repo-relative (`data/raw`), never as a local
+absolute path.
+
 ### License review outcome
 
-**State today (2026-12-12):** `datasets/licenses.toml` has 47 entries: 39 `approved`, 6
+**State today (2026-12-13):** `datasets/licenses.toml` has 48 entries: 40 `approved`, 6
 `pending_review` (`ae_abudhabi_roads`, `ch_grand_geneva_cycle_schema`,
 `fr_france_winter_hiking_traces`, `us_ada_county_roads`, `us_frisco_roads`,
 `us_gwinnett_roads`) and 2 `excluded`. Sydney (`au_sydney_roads`) was approved under CC BY 4.0
-on 2026-12-12. Tokyo (`jp_tokyo_emergency_roads`: non-commercial only, no redistribution of
+on 2026-12-12, and Christchurch (`nz_christchurch_streets`) on 2026-12-13. Tokyo (`jp_tokyo_emergency_roads`: non-commercial only, no redistribution of
 copies) and Mumbai (`in_mumbai_streets`: no licence) are `excluded`: their labels, features
 and configs were removed from the repo on 2026-12-12. History was not rewritten: the files remain in git history and in GitHub's LFS storage. The
 registry is the source of truth; the list below is the first review pass, kept as history.
