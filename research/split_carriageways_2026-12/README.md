@@ -1,0 +1,334 @@
+# Split carriageways and centrelines in link picking (2026-12-13)
+
+Research only, approved by Brad as an exception to the parked phase 3. Nothing here changes
+`engine/`, a model, a label, `FEATURE_VERSION` or the LORO pin. The question is Brad's: one
+network draws a centreline where the other draws two carriageways, and that seems to confuse the
+model. Split carriageways are the test case.
+
+Everything runs on the setup of the picker re-evaluation (PR #574,
+`research/picker_reeval_2026-12`): its 11 development cities and their 50 m candidates, its
+leave-one-region-out models (5 seeds, calibrated like the shipped engine model) and its engine
+picks. Nothing #574 computed is recomputed. Counts are the mean of the 5 seeds unless a seed is
+named. Unlabelled counts are on **development-tile roads only**; the label measures are #574's
+own (development-tile labels).
+
+## Pass bar (Brad, 2026-12-13)
+
+Always: no more wrong links than baseline, and no dataset up by 2 or more. Also at least one of:
+it simplifies the model or the process, or it improves matches on all roads. Recall on divided
+roads is a plus, not a requirement. "Wrong links" are #574's labelled no-matches linked; its
+"competing links" (links on a curated road that overlap a curated link) are reported beside them.
+
+| Experiment | Wrong links (of 421 no-matches) | Worst dataset | Simpler? | Matches (of 332) | Verdict |
+|---|---|---|---|---|---|
+| Baseline (engine, floor 0.5) | 5.8 (221 m) | | | 303.0 | |
+| E3a: rule 4 read along an offset profile | 6.8 (250 m) | Amsterdam +1; competing +5.2 in Boston | No (more geometry) | 305.0 | **Fails** (one wrong link more) |
+| E3b: slip-lane refusal | 5.8 (221 m) | none up | No (one more test) | 302.0 | **Fails** the second part (adds a rule, one match fewer); the slip-lane benefit can't be judged without labels |
+| E3a + E3b | 6.8 (250 m) | Amsterdam +1; Boston competing +3.2 | No | 304.0 | **Fails** |
+| E2: offset copies, twin test | 5.8 (221 m) | no label measure up; competing links +12 Tunis, +5 Boston (mostly second carriageways the curated groups lack) | No (copy scoring and a twin test added) | 306.4 | **Passes the first part on labels, fails the second**: the match gain is divided-road recall (all Singapore), and it adds machinery. Its competing links can't be judged without new labels |
+| E2, loose twin | 5.8 (221 m) | as E2 | No | 306.4 | As E2 (the loose twin changes 2 links a seed) |
+| Sibling detector (approach 1) | not linked yet | | | | **Can't be judged** without new labels; precision 23 of 24 with one-way data, about 0 of 12 on the pairs only geometry finds |
+
+The labels can't judge most of this: every variant changes hundreds of unlabelled links a seed
+and only a handful of labelled ones (section 6 proposes a sample).
+
+## 1. E0: how often one carriageway is missed
+
+A sibling pair is #574's rule 4 test: one city road, two Overture segments over a shared
+stretch of it, one-way in opposite directions, on opposite sides and each at least 2 m off at
+the middle of the stretch. Metres are road metres of the shared stretch, counted once (1 m
+steps, a stretch with both linked beats one linked beats neither). "Last 30 m" means within
+30 m of an Overture join: a point where a one-way segment arrives and another leaves on a
+bearing within 60° (a split or merge), no more than 20 m from the road.
+
+Development-tile roads only, mean of 5 seeds:
+
+| City | Pairs | Roads | Both linked | One linked | Neither | Both km | One linked, sibling below floor km | One linked, sibling linked to another city line km | One linked, a rule drops the sibling km | One-linked km in the last 30 m | Neither km |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| au_sydney_roads | 850 | 589 | 411 | 176 | 264 | 24.7 | 2.6 | 10.7 | 0.1 | 0.8 (6%) | 18.5 |
+| br_sao_paulo_roads | 287 | 177 | 81 | 101 | 105 | 5.1 | 0.7 | 9.5 | 0.2 | 0.7 (6%) | 6.5 |
+| fi_helsinki_roads | 554 | 454 | 369 | 99 | 87 | 14.7 | 0.5 | 4.7 | 0.0 | 0.4 (8%) | 11.2 |
+| gb_london_roads | 257 | 160 | 153 | 77 | 27 | 4.9 | 0.9 | 0.1 | 0.0 | 0.3 (30%) | 0.4 |
+| hk_hongkong_roads | 751 | 400 | 135 | 212 | 403 | 5.3 | 0.5 | 6.4 | 0.2 | 0.4 (6%) | 16.3 |
+| nl_amsterdam_roads | 1271 | 826 | 351 | 271 | 649 | 19.8 | 2.1 | 12.6 | 1.3 | 0.8 (5%) | 56.9 |
+| sg_singapore_roads | 2491 | 1130 | 959 | 961 | 571 | 98.2 | 79.9 | 0.7 | 0.9 | 2.2 (3%) | 43.8 |
+| tn_tunis_ml_roads | 518 | 381 | 7 | 88 | 424 | 0.4 | 7.0 | 3.0 | 0.0 | 0.8 (8%) | 25.2 |
+| us_boston_streets | 427 | 251 | 94 | 81 | 252 | 5.1 | 0.3 | 2.3 | 0.0 | 0.6 (24%) | 17.1 |
+| us_fort_collins_streets | 343 | 210 | 245 | 60 | 38 | 23.8 | 2.8 | 0.0 | 0.2 | 0.4 (14%) | 1.1 |
+| us_montana_missoula | 106 | 68 | 62 | 29 | 15 | 3.7 | 0.6 | 0.2 | 0.0 | 0.2 (25%) | 1.5 |
+| **all** | 7,855 | 4,646 | 2,866 | 2,154 | 2,835 | 205.7 | **98.0** | 50.1 | 3.1 | 7.6 (5%) | 198.7 |
+
+(All tiles: 10,022 pairs, #574's count.)
+
+- **The misses are the model, not the rules.** Of the 151 km where one carriageway is linked and
+  its sibling isn't, the sibling scores below the floor on 98 km. On 50 km the sibling is linked
+  to another city line, which is right when the city draws both carriageways (MI-2: each line
+  matches its nearer counterpart). Rules drop the sibling on 3 km (rule 4/5 `conflict` 1.2 km,
+  rule 3 `sidewalk` 1.4 km, rules 1, 2 and 6 under 0.5 km together).
+- **Singapore is 80 of the 98 km.** Its city lines are long single centrelines along divided
+  roads; the near-threshold sample (section 2) found every Singapore case a true sibling.
+- **Middle, not ends.** 5% of the one-linked metres are in the last 30 m before a join, against
+  15% of the both-linked metres. The misses sit along steady parallel stretches. The midpoint test
+  doesn't see tapers at all, though: a pair whose middle is under 2 m off isn't in this table
+  (E3 measures how many the profile would add).
+- **Against IDEAS' threshold** (go on if missed sibling metres exceed 1% of linked divided-road
+  metres): 98 km of 562 km of linked carriageway metres is 17%, or 3% without Singapore. Far
+  past the threshold, but most of it sits in one city.
+- **Neither linked** (199 km): the road links neither carriageway. Not studied here; Amsterdam,
+  Singapore and Tunis hold most of it.
+
+## 2. The near-threshold siblings: how many are true matches
+
+#574 counted 854 siblings a seed that score 0.3–0.5 while their sibling scores 0.5 or more (all
+tiles). On development-tile roads, seed 42, there are 735. I drew 60 by rule, stratified by
+whether the sibling is linked to another city line ("covered"), its offset (2–4, 4–8, 8 m or
+more) and its position (more than half its stretch in the last 30 m, or not), spread across the
+11 cities with a fixed seed. Never on test tiles. I looked at each one drawn with every line
+within 60–90 m and judged it under MI-1 to MI-4 (`docs/MATCHING_MERGING_RULES.md`). These are my
+working judgements for sizing, **not labels**; nothing was written to `labels/`.
+`sample_verdicts.csv` lists them with their ids.
+
+| Verdict | Cases | Weighted to the 735 |
+|---|---|---|
+| Match: the other carriageway of the city line's road | 26 | 241 (33%) |
+| No match | 23 | 353 (48%) |
+| Unsure | 11 | 141 (19%) |
+
+**Estimate: a third to a half of the near-threshold siblings are true matches** (241–382 of 735;
+scaled to #574's 854, about 280–440 a seed).
+
+- **Covered siblings are never matches** (0 of 12): the city draws that carriageway itself.
+- **The no-matches are mostly not carriageways at all:** another road beside it with a different
+  name (8: a tunnel, an expressway, a cross street), a stacked flyover (3), the city drawing two
+  lines (4), MI-3 shift overlaps a few metres long (4), a cycleway (2), a service lay-by and a
+  ramp. 8 of the 23 have a different name from the city line.
+- **The unsure ones are almost all short pieces in junctions** (9 of 11): a city stub 5–11 m
+  long between two splitter legs at a roundabout or junction. MI-2 says the single line matches
+  both carriageways "including the short pieces inside a junction"; MI-3(a) and (c) say a short
+  overlap carried on by other lines is no match. The rubric gives two answers here (section 7).
+- **By city:** Singapore 7 of 7, Fort Collins 5 of 5, Tunis 4 of 4 matches; Hong Kong 0 of 6,
+  Helsinki 0 of 5, Amsterdam 0 of 4.
+- **Offset and position don't separate them.** Matches and no-matches spread over every offset
+  band and both positions. Names and "covered" separate them better.
+
+## 3. E3: linker rules for the ends (prototype)
+
+`linking.py` swaps rule 4's conflict test (`links._find_conflicts`) for the duration of a
+`pick_links` call; nothing in `engine/` is edited. Same scores, same networks, same floor as
+#574's engine run. The baseline run reproduces #574's drop reasons exactly in every city and
+seed.
+
+- **E3a, offset profile:** the two segments' offsets are read at 11 points of their shared road
+  stretch. They must be on opposite sides at 80% of the points off by 0.5 m or more, and each
+  must be 2 m or more off at 60% of the points, or grow steadily from one end (a taper: rank
+  correlation with position of 0.8 or more, reaching 2 m).
+- **E3b, slip-lane refusal:** a pair loses the exception when a third one-way candidate above
+  the floor, on the same road, competes with one of the two, lies on its side and travels its
+  way.
+
+| Variant | Wrong links | Wrong m | Competing | Competing m | Matches | Links | Added / removed vs base |
+|---|---|---|---|---|---|---|---|
+| base | 5.8 | 221 | 11.2 | 1,537 | 303.0 | 162,775 | |
+| E3a profile | 6.8 | 250 | 16.4 | 1,648 | 305.0 | 163,282 | 720 / 213 |
+| E3b slip | 5.8 | 221 | 11.2 | 1,537 | 302.0 | 162,674 | 36 / 137 |
+| E3a + E3b | 6.8 | 250 | 14.4 | 1,633 | 304.0 | 163,162 | 719 / 332 |
+
+Seed ranges don't overlap for E3a's competing links (base 10–12, E3a 16–17).
+
+- **E3a fails.** One Amsterdam no-match is linked in every seed, and Boston gains 5.2 competing
+  links. It adds about 720 links a seed and drops about 210. In a drawn sample of its changes it
+  drops long true siblings where the city line hugs or crosses one carriageway (Toh Tuck Road
+  137 m, Redhill Close 327 m, Singapore): the side test fails when the centreline is drawn over a
+  carriageway, which MI-2 allows. The taper clause adds short pieces at junctions.
+- **E3b is neutral on labels and can't be judged without new ones.** It refuses about 390
+  exceptions a seed (10% of rule 4's), and removes about 137 links. In a drawn sample of 12
+  changes (seed 42), of 6 removals 3 were right (a slip road against a flyover, a road against a
+  tunnel, a city cycleway against the road), 2 removed a true carriageway and 1 was a 6 m piece;
+  of the 6 links it adds back through rule 5, 1 looks right, 2 look wrong (a slip road against
+  Argyle Street, Ang Mo Kio Street 53 against Street 81) and 3 are unclear (a road against its
+  own flyover, a bus-only road). So the slip-lane case is real, but the refusal is a coin toss
+  at this size.
+- **Ends aren't where the misses are** (section 1), so a rule for the ends had little to fix.
+
+## 4. E2: offset copies with a twin test (prototype)
+
+For every candidate where the segment is one-way, the city road isn't, and the median offset
+along the aligned stretch is between 2 m and the class maximum (twice the larger expected
+half-width, at most 20 m), the city road is shifted sideways by that offset and the pair is
+scored again with the same seed's model (the engine's own features; on unshifted lines the path
+gives #574's stored features exactly). A copy counts only with a twin: another such candidate on
+the same road and stretch, on the other side, travelling the other way, its own copy at 0.5 or
+more, and the two offsets within 40% of each other. Accepted pairs take the larger of their
+score and their copy's; `pick_links` then runs unchanged. The loose variant lets the twin pass
+on its original score too.
+
+Copies are scored on 33,000 candidates (all cities). The copy scores almost every one-way
+neighbour as a match (median 0.99 in London): with the offset gone, parallel roads look alike,
+as IDEAS warned. The twin test is the only guard. It accepts about 9,000 rows a seed and lifts
+about 4,100 of them over the floor.
+
+| Variant | Wrong links | Wrong m | Competing | Competing m | Matches | Curated found | Links | Added / removed |
+|---|---|---|---|---|---|---|---|---|
+| base | 5.8 | 221 | 11.2 | 1,537 | 303.0 | 926.6 | 162,775 | |
+| E2 | 5.8 | 221 | 29.2 | 4,659 | 306.4 | 938.2 | 165,032 | 2,690 / 432 |
+| E2 loose | 5.8 | 221 | 29.2 | 4,659 | 306.4 | 938.2 | 165,034 | 2,692 / 432 |
+
+Seed ranges: matches 298–308 → 303–311, competing 10–12 → 28–30, wrong links 5–7 in both.
+
+- **Labelled wrong links don't move** in any city or seed. **Matches rise by 3.4**, all in
+  Singapore (18.6 → 22.0): long far carriageways. Curated links found rise by 11.6.
+- **Competing links rise by 18** (Tunis +12, Boston +5, Sydney +1). #574's measure counts a link
+  on a curated road that overlaps a curated link. The curated groups were built mostly from
+  grouping output and usually hold one carriageway, so a correct second carriageway (MI-2)
+  counts as competing. Of the 6 new competing links I drew (seed 42), 5 look like the road's
+  other carriageway (Pacific Motorway, Sembawang Road, three in Tunis). One is wrong: Rutherford
+  Avenue, Boston, linked to the 1.1 km Sullivan Square Underpass beside it. So the measure can't
+  tell, and E2 does add real wrong links that only a road-level sample would count.
+- **Simplification:** none found. The twin test repeats rule 4's geometry (opposite side,
+  opposite travel, shared stretch) and adds a model call per candidate, so letting rule 4's
+  exception go in favour of it would swap one rule for a costlier one. The only simplification
+  in reach is the model's: if copies or a detector own the centreline cases, the model needn't
+  learn to accept a 2–10 m offset (MI-2 pairs out of training, IDEAS' E5). That needs a retrain
+  to judge.
+- **The platform wouldn't see it:** it keeps one top sequence per record, so it never links a
+  line to both carriageways. E2's gain is second carriageways.
+
+## 5. Sibling detector (approach 1, prototype)
+
+Overture alone: two street segments (not `link`, service, foot or cycle), class ranks at most
+one apart, 4–40 m apart with a steady gap (IQR under 35% of the median), within 15° of
+parallel over at least 20 m, wholly on one side of each other, names equal or similar (token
+sort 0.85) when both are named, and no third parallel street between them at the middle. With
+one-way data, both must be one-way and opposite, and a segment tagged two-way can't be one.
+Without it, those last tests are dropped.
+
+| City | Pairs (one-way used) | Pairs, geometry and names only | Extra without one-way |
+|---|---|---|---|
+| au_sydney_roads | 1,096 | 1,123 | 27 |
+| br_sao_paulo_roads | 480 | 803 | 323 |
+| fi_helsinki_roads | 589 | 591 | 2 |
+| gb_london_roads | 87 | 103 | 16 |
+| hk_hongkong_roads | 552 | 621 | 69 |
+| nl_amsterdam_roads | 996 | 1,332 | 336 |
+| sg_singapore_roads | 2,807 | 2,902 | 95 |
+| tn_tunis_ml_roads | 841 | 5,246 | 4,405 |
+| us_boston_streets | 1,701 | 1,782 | 81 |
+| us_fort_collins_streets | 361 | 401 | 40 |
+| us_montana_missoula | 86 | 88 | 2 |
+
+- **Precision with one-way data: 23 of 24** drawn pairs are two carriageways of one road
+  (Wilson 95% interval about 80–99%). The one error is "Section L, 5th Street" against "4th
+  Street": the name test should compare numbers (`names.compute_name_numeric_match`).
+- **Without one-way data, the extra pairs are almost all wrong:** of 12 drawn, none is clearly
+  two carriageways (parallel grid streets, a looped street, ramps travelling the same way, a
+  street on both sides of a strip, a main road and its service lane), 2 unsure. Tunis alone adds
+  4,405, mostly parallel unnamed residential streets. This is `find_parallel_sibling`'s old
+  failure. Overture carries one-way flags on its carriageways almost everywhere here, so the
+  detector doesn't need the city's one-way data; it needs Overture's.
+- **Against the near-threshold sample:** the detector (either way) finds 15 of the 26 true
+  siblings and 2 of the 23 no-matches (the city drawing two lines, and a flyover above the
+  pair: right about Overture, wrong about the city line). It misses junction-mouth flares,
+  loops and short legs (under 20 m, or a gap that isn't steady), the cases a taper or end
+  rule would have to cover.
+- Linking through a medial line (E4) wasn't built. Its bar is 98 of 100 in an audit first.
+
+## 6. Proposed labelling sample (Brad decides; nothing created)
+
+Road-level truth, picked by rule, never by model scores, development tiles of the 11 cities
+only, Christchurch left alone. The unit is a city line and every Overture line within 25 m of
+it: each Overture line marked match / no match / unsure, and the city line marked centreline,
+one of two, or other.
+
+| Stratum | Roads | Rule |
+|---|---|---|
+| Divided middles | 50 | a detected sibling pair (one-way used) with a two-way city line between them, by gap band 4–8 / 8–15 / 15–40 m, at most 6 per city |
+| Joins and diverges | 30 | city lines within 30 m of an Overture join (section 1) that also have a detected pair |
+| Junction pieces and splitters | 30 | city lines under 15 m between two opposite one-way legs at a node with 3 or more arms, or at a roundabout |
+| Slip lanes and frontage roads | 30 | a two-way city line with two one-way Overture lines on one side travelling the same way within 10 m (the E3b case), or a one-way `link` segment within 10 m |
+| City draws two (C2/O1) | 20 | two city lines on opposite sides of one two-way Overture segment, each 2 m or more off (#574's `split_city_geometry`) |
+| Negatives | 20 | detector pairs found only without one-way data (parallel streets, loops) |
+
+About 180 roads, drawn with a fixed seed. My guess is 2–3 hours of Brad's time with the
+drawings this script makes. The 60 cases in section 2 could seed the junction-piece stratum
+once the rubric question in section 7 is settled.
+
+## 7. What needs Brad
+
+- **The rubric conflict for junction pieces.** MI-2 says a single line matches both carriageways
+  "including the short pieces inside a junction"; MI-3(a)/(c) make a short overlap carried on by
+  other lines no match. 9 of my 11 unsure cases are this. Labels can't be consistent until one
+  wins.
+- **A city road with a one-way column that is empty reads as known two-way** (`engine_stitch`
+  passes `oneway` whenever the network has `oneway_lr`, and missing values mean both ways). So
+  rule 4's exception runs in all 11 cities, though the cities have almost no one-way data. The
+  engine README says that without `oneway` a road "never links to two carriageways"; with an
+  all-missing column it can. Worth a sentence in the contract either way.
+- **Whether to go on** (section 8).
+
+## 8. Recommendation
+
+**Don't change the linker now.** Neither E3 nor E2 passes Brad's bar: E3's profile adds a wrong
+link and drops long true siblings; the slip refusal is neutral on labels and a coin toss on the
+links it changes; E2 holds labelled wrong links but its gain is divided-road recall in one city,
+it adds machinery, and it brings at least some real wrong links that only new labels could
+count.
+
+What E0 shows is narrower than the design assumed: the miss is the **model scoring the far
+carriageway under the floor along steady middles** (98 km, 80 of them in Singapore), not the
+ends, and not rule 4. A third to a half of the near-threshold siblings are true; the rest are
+mostly other roads with other names, stacked roads and junction stubs.
+
+Next step, in order:
+
+1. **Brad settles the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap, and it decides
+   about a fifth of the near-threshold cases.
+2. **Test the hypothesis directly with existing labels:** a LORO twin without the
+   centreline-to-carriageway match pairs (IDEAS' E5 twin, research only, no ship). If wrong
+   matches on like-for-like pairs fall, Brad's intuition holds and the simplification route
+   (fewer things the model must learn) opens; if not, the lane is recall only and can stop.
+   This is the only experiment here that can meet the "simplifies the model" part of the bar.
+3. **Label the road-level sample** (section 6, or its first 80 roads: divided middles and slip
+   lanes) before any linker change is judged. Until then E2-style gains can't be told from
+   E2-style errors.
+4. If the detector is used later: add the numeric name test, and use Overture's one-way flags,
+   never geometry alone.
+
+## Files
+
+- `split_cw.py`, `steps.py`, `common.py`, `linking.py`: the steps below. Outputs go to `out/`
+  (gitignored).
+- `sample_verdicts.csv`: the 60 near-threshold cases with my working verdicts (not labels).
+- `sibling_verdicts.csv`: the 36 detector pairs I looked at.
+
+## Running it
+
+From the repository root, after #574's script has filled its `out/` (set
+`SPLIT_CW_REEVAL_DIR` to its folder if it isn't `research/picker_reeval_2026-12`):
+
+```bash
+S=research/split_carriageways_2026-12/split_cw.py
+nice -n 10 uv run python $S prep               # candidates >= 0.1 with offset profiles, joins
+nice -n 10 uv run python $S e0                 # section 1
+nice -n 10 uv run python $S sample             # section 2: draws and renders the 60 cases
+uv run python $S estimate                      # weights out/sample/verdicts.csv
+nice -n 10 uv run python $S e3                 # section 3 (20 picks a city)
+nice -n 10 uv run python $S diffs --variant slip   # draw a variant's changed links
+nice -n 10 uv run python $S e2                 # section 4
+nice -n 10 uv run python $S siblings           # section 5
+uv run python $S sibling_sample
+uv run python $S detector_vs_sample
+```
+
+Each step uses at most `--workers` processes (default 3), one thread each. On a shared 8-core
+machine: prep and e0 under a minute, e3 about 6 minutes, e2 about 3 minutes.
+
+## Caveats
+
+- **My verdicts are one reader's**, from line drawings without imagery. They size the problem;
+  they aren't truth.
+- **Labelled counts are tiny.** A change of one wrong link is one label. The unlabelled changes
+  are hundreds a seed.
+- **Not independent of #574's design:** the same cities, crops and candidates, and rules 1–6
+  were tuned on them.
+- **Joins are detected from Overture one-way flags.** A split drawn without flags isn't a join.
+- **Metres are the city road's**, counted once per road; overlapping pairs on one road don't add.
