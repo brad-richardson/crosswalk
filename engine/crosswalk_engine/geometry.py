@@ -227,14 +227,17 @@ def compute_perpendicular_offset_batch(
         lengths = shapely.length(lines[usable])
         counts = np.maximum(3, (lengths / sample_interval).astype(int))
         along = np.concatenate(
-            [np.linspace(0, length, n) for length, n in zip(lengths, counts)]
+            [
+                np.linspace(0, length, n)
+                for length, n in zip(lengths, counts, strict=False)
+            ]
         )
         samples = shapely.line_interpolate_point(
             np.repeat(lines[usable], counts), along
         )
         offsets = shapely.distance(samples, np.repeat(anchors[usable], counts))
         ends = np.cumsum(counts)
-        for i, start, end in zip(usable, ends - counts, ends):
+        for i, start, end in zip(usable, ends - counts, ends, strict=False):
             stats[i] = compute_offset_stats(offsets[start:end])
     return OffsetStats(*stats.T)
 

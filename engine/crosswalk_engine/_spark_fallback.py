@@ -25,7 +25,7 @@ def jvm_has_graphframes(session: "SparkSession") -> bool:
     """Whether the JVM has GraphFrames 0.11 or later: the first with "two_phase"."""
     from py4j.java_gateway import JavaClass
 
-    found = session.sparkContext._jvm
+    found = session.sparkContext._jvm  # noqa: SLF001
     for name in TWO_PHASE_CLASS.split("."):
         found = getattr(found, name)
     return isinstance(found, JavaClass)
@@ -53,15 +53,18 @@ def _keep(frame: "DataFrame") -> "DataFrame":
         kept = frame.checkpoint()
     else:
         kept = frame.localCheckpoint()
-    rebuilt = session._jsparkSession.createDataFrame(
-        kept._jdf.rdd(), kept._jdf.schema()
+    rebuilt = session._jsparkSession.createDataFrame(  # noqa: SLF001
+        kept._jdf.rdd(),  # noqa: SLF001
+        kept._jdf.schema(),  # noqa: SLF001
     )
     return DataFrame(rebuilt, session)
 
 
 def labels(edges: "DataFrame") -> "DataFrame":
-    """(``vertex``, ``label``): each vertex of ``edges`` (``src``, ``dst``) with the smallest
-    vertex connected to it, found by spreading it along the edges until nothing changes.
+    """(``vertex``, ``label``): each vertex with the smallest vertex connected to it.
+
+    The vertices are those of ``edges`` (``src``, ``dst``); the smallest is found by
+    spreading it along the edges until nothing changes.
     """
     edges = edges.select(F.col("src").alias("a"), F.col("dst").alias("b"))
     edges = edges.unionByName(

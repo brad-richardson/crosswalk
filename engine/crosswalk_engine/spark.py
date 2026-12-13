@@ -214,8 +214,10 @@ def _load_model(model_json: str, manifest_json: str) -> MatchModel:
 
 
 def _id_as_string(table: "DataFrame", alias: str):
-    """``id`` as a string. A floating-point NaN id is missing (null), not the string "NaN",
-    which the link pickers would take for a real id.
+    """``id`` as a string.
+
+    A floating-point NaN id is missing (null), not the string "NaN", which the link pickers
+    would take for a real id.
     """
     column = F.col(f"{alias}.id")
     if isinstance(table.schema["id"].dataType, (DoubleType, FloatType)):
@@ -328,19 +330,21 @@ def pick_links_by_tile(
             ``find_nearby_pairs`` gives them; ``score_nearby_pairs`` can pass them through).
             Every other column is carried to the output as it is.
         min_probability: As for ``pick_links``.
-        roads, segments: Optional network tables, as for ``pick_links`` (geometry as WKB or
-            Sedona geometry). A row goes to every tile whose reach it touches and every
-            tile whose pairs name it. Their ids must have the type of ``scored``'s ``id`` and
-            ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
+        roads: An optional network table, as for ``pick_links`` (geometry as WKB or
+            Sedona geometry). In it and in ``segments``, a row goes to every tile whose
+            reach it touches and every tile whose pairs name it. Their ids must have the
+            type of ``scored``'s ``id`` and ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
             ids are made strings as it makes them; narrower integers are widened; any
             other difference, wider integers included, is a ``ValueError``.
-        road_junctions, segment_junctions: Optional junction points, as for
-            ``pick_links``, instead of finding them among the lines.
+        segments: An optional network table, as ``roads``.
+        road_junctions: Optional junction points, as for ``pick_links``, instead of
+            finding them among the lines.
+        segment_junctions: As ``road_junctions``, for the segments.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
         allow_physical_conflict: As for ``pick_links``: link stacked ways too.
-        tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
-            at least twice ``find_nearby_pairs``' ``radius_m``; under
-            ``links.RULE_2_REACH_M`` (103 m) it is a ValueError.
+        tile_m: The tiles' smallest side, in metres.
+        halo_m: The halo, in metres. Keep it at least twice ``find_nearby_pairs``'
+            ``radius_m``; under ``links.RULE_2_REACH_M`` (103 m) it is a ValueError.
         checkpoint_dir: Where to checkpoint while finding the components (below). With
             classic PySpark it becomes the Spark context's checkpoint directory, as
             ``SparkContext.setCheckpointDir`` would make it. A Spark Connect session can't
@@ -389,7 +393,7 @@ def pick_links_by_tile(
         raise ValueError(f"scored already has the output columns {', '.join(clashing)}")
     for column in ("geometry", "base_geometry"):
         if not isinstance(scored.schema[column].dataType, BinaryType):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - the error callers get for bad input
                 f"scored's {column} must be WKB (binary), as find_nearby_pairs gives"
             )
 
@@ -515,11 +519,12 @@ def pick_links_by_tile(
 def _with_classes(
     table: "DataFrame", scored: "DataFrame", pair_id: str, pair_class: str
 ) -> "DataFrame":
-    """``tiles.with_classes`` over the whole table: each row's class is its id's one class,
-    from the table's ``class`` column or else from every pair's, before the rows go to the
-    tiles, which see only some of the rows that give it. Two classes for one id are a
-    ValueError, raised here on the driver. A row without an id keeps its own class: the
-    table's, or ``_OWN_CLASS`` (``tiles.with_classes``).
+    """``tiles.with_classes`` over the whole table, before the rows go to the tiles.
+
+    Each row's class is its id's one class, from the table's ``class`` column or else from
+    every pair's; the tiles see only some of the rows that give it. Two classes for one id
+    are a ValueError, raised here on the driver. A row without an id keeps its own class:
+    the table's, or ``_OWN_CLASS`` (``tiles.with_classes``).
     """
     if "class" in table.columns:
         given = table.select("id", "class")
@@ -604,9 +609,11 @@ def _as_text(kind: DataType) -> DataType:
 
 
 def _nullable(kind: DataType) -> DataType:
-    """``kind`` with every nested field, element and map value nullable. Spark 3.5 won't
-    cast text into a non-nullable nested integer (a cast from text can give null), so the
-    text comes back to this; only the nullability flags differ, not the values.
+    """``kind`` with every nested field, element and map value nullable.
+
+    Spark 3.5 won't cast text into a non-nullable nested integer (a cast from text can give
+    null), so the text comes back to this; only the nullability flags differ, not the
+    values.
     """
     if isinstance(kind, ArrayType):
         return ArrayType(_nullable(kind.elementType), True)
@@ -632,11 +639,12 @@ def _text_of(value):
 
 
 def _convert(value, kind: DataType, leaf):
-    """``value``, as pandas holds a value of type ``kind``, with ``leaf`` applied to each
-    64-bit integer in it. pyspark gives an array as a list or NumPy array, a map as a dict
-    or (key, value) pairs and a struct as a dict or Row; the result has lists, the same
-    kind of map and dicts. Map keys keep their type (see _as_text): their integers become
-    Python ints either way.
+    """``value``, as pandas holds a value of type ``kind``, with ``leaf`` applied.
+
+    ``leaf`` is applied to each 64-bit integer in it. pyspark gives an array as a list or
+    NumPy array, a map as a dict or (key, value) pairs and a struct as a dict or Row; the
+    result has lists, the same kind of map and dicts. Map keys keep their type (see
+    _as_text): their integers become Python ints either way.
     """
     if not _has_long(kind):
         return value
@@ -677,8 +685,10 @@ def _exactly(
 
 
 def _exact_plan(given: StructType, schema: StructType, small: Sequence[str]):
-    """The columns of ``given`` and ``schema`` (but ``small``) that travel as text, and the
-    schema with them as text.
+    """The columns of ``given`` and ``schema`` that travel as text, and the text schema.
+
+    Columns named in ``small`` are left out. The schema returned has the columns that
+    travel as text as text.
     """
     inputs = {f.name: f for f in given if _has_long(f.dataType) and f.name not in small}
     outputs = {
@@ -715,6 +725,7 @@ def _map_in_pandas(
     frame: "DataFrame", function, schema: StructType, small: Sequence[str] = ()
 ) -> "DataFrame":
     """``frame.mapInPandas(function, schema)``, keeping 64-bit integers exact (above).
+
     ``small`` names integer columns whose values are known to stay under 2**53, such as
     tile numbers, which may cross as they are.
     """
@@ -733,8 +744,9 @@ def _map_in_pandas(
 def _apply_in_pandas(
     frame: "DataFrame", by: str, function, schema: StructType, small: Sequence[str] = ()
 ) -> "DataFrame":
-    """``frame.groupBy(by).applyInPandas(function, schema)``, keeping 64-bit integers exact
-    (above), as ``_map_in_pandas``.
+    """``frame.groupBy(by).applyInPandas(function, schema)``, as ``_map_in_pandas``.
+
+    Keeps 64-bit integers exact (above).
     """
     inputs, outputs, text_schema = _exact_plan(frame.schema, schema, small)
 
@@ -1134,11 +1146,12 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
 def _check_line_workload(
     scored: "DataFrame", min_probability: float, limit: int | None
 ) -> None:
-    """Refuse a road or segment with more than ``limit`` pairs at or above the floor before
-    any tile screens them: rules 3 and 4 compare a line's candidates pair by pair, and
-    10,000 on one line would make some 50 million comparisons before the check on the
-    candidates (``_check_component_sizes``) ran. Screening only drops pairs, so this count
-    is at least the candidates'.
+    """Refuse a road or segment with more than ``limit`` pairs at or above the floor.
+
+    This runs before any tile screens them: rules 3 and 4 compare a line's candidates pair
+    by pair, and 10,000 on one line would make some 50 million comparisons before the check
+    on the candidates (``_check_component_sizes``) ran. Screening only drops pairs, so this
+    count is at least the candidates'.
     """
     if limit is None:
         return
@@ -1163,8 +1176,9 @@ def _check_line_workload(
 
 
 def _check_component_size(labelled: "DataFrame", limit: int | None) -> None:
-    """Refuse a component of more than ``limit`` candidates before any task holds it. (Each
-    line's pairs were checked before screening, ``_check_line_workload``.)
+    """Refuse a component of more than ``limit`` candidates before any task holds it.
+
+    (Each line's pairs were checked before screening, ``_check_line_workload``.)
     """
     if limit is None:
         return

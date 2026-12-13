@@ -112,7 +112,7 @@ def _check_digest(model_json: bytes, manifest: Mapping[str, Any]) -> None:
     """
     digest = manifest.get(MODEL_DIGEST_KEY)
     if not isinstance(digest, str):
-        raise ValueError(
+        raise ValueError(  # noqa: TRY004 - a missing digest, not a wrong type
             f"the manifest has no {MODEL_DIGEST_KEY}, so it can't be checked against the "
             "model file: add the model file's model_digest to it"
         )

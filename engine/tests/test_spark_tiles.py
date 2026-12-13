@@ -308,14 +308,14 @@ def same_random_area_outcome(session, seed):
         rows = spark_functions.pick_links_by_tile(
             table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **given
         ).collect()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Spark wraps the workers' errors
         assert isinstance(expected, Exception), error
         assert str(expected) in str(error)
         return
     assert not isinstance(expected, Exception), expected
 
     def plain(value):
-        return None if value is None or value is pd.NA or value != value else value
+        return None if value is None or value is pd.NA or value != value else value  # noqa: PLR0124 - NaN
 
     def key(row):
         return tuple(repr(plain(row[c])) for c in (*_ROW_KEY, "drop_reason", "group"))
@@ -501,7 +501,7 @@ def test_a_tile_whose_only_table_id_is_missing(sedona):
     def table(frame):
         rows = [
             {"id": i, "geometry": bytearray(g)}
-            for i, g in zip(frame["id"], frame["geometry"])
+            for i, g in zip(frame["id"], frame["geometry"], strict=True)
         ]
         return sedona.createDataFrame(rows, "id string, geometry binary")
 
@@ -961,9 +961,8 @@ def test_a_checkpoint_dir_only_in_the_session_conf_is_used_reliably(
     folder = tmp_path / "from-conf"
     try:
         sedona.conf.set("spark.checkpoint.dir", str(folder))
-    except (
-        Exception
-    ) as error:  # Spark 4: a cluster setting, which the context reads at start
+    except Exception as error:  # noqa: BLE001
+        # Spark 4: a cluster setting, which the context reads at start.
         pytest.skip(f"this Spark won't set spark.checkpoint.dir per session: {error}")
     try:
         pairs = example_pairs(AREAS[0])

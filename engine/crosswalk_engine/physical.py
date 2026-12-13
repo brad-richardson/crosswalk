@@ -23,6 +23,7 @@ presence (40 of 43 newly missed matches had all four deltas at 0), so other sour
 """
 
 import functools
+import itertools
 import json
 import math
 import re
@@ -155,7 +156,9 @@ def compute_physical_features(
         alignments: Each pair's ``AlignmentResult``, or None for a pair without one.
         segment_road_flags: The segments' Overture ``road_flags``, or None without the column.
         segment_level_rules: The segments' Overture ``level_rules``, or None without it.
-        bridge, tunnel, layer: The roads' tags, or None without the column.
+        bridge: The roads' ``bridge`` tags, or None without the column.
+        tunnel: The roads' ``tunnel`` tags, or None without the column.
+        layer: The roads' ``layer`` tags, or None without the column.
         domains: What each road declares (``parse_domains``), or None without the column.
     """
     n = len(alignments)
@@ -228,7 +231,7 @@ def _ranges(
         return [(0.0, 1.0, default)]
     cuts = sorted({0.0, 1.0, *(r[0] for r in found), *(r[1] for r in found)})
     pieces: list[tuple[float, float, Any]] = []
-    for start, end in zip(cuts, cuts[1:], strict=False):
+    for start, end in itertools.pairwise(cuts):
         covering = [v for s, e, v in found if s <= start and end <= e]  # in rule order
         if not covering:
             value = default

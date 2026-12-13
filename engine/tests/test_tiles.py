@@ -101,7 +101,11 @@ def test_groups_across_tiles_are_whole(grid_pairs):
     """A group with roads owned by different tiles gets one id, as in one call."""
     links = pick_links_by_tile(grid_pairs, 0.5, tile_m=500.0)
     owner = dict(
-        zip(grid_pairs["id"], assign_tiles(grid_pairs["geometry"], 500.0)["tile"])
+        zip(
+            grid_pairs["id"],
+            assign_tiles(grid_pairs["geometry"], 500.0)["tile"],
+            strict=True,
+        )
     )
     tiles_per_group = links.groupby("group")["id"].agg(
         lambda ids: len({owner[i] for i in ids})
@@ -215,7 +219,7 @@ class TestAssignTiles:
         tile = int(
             assign_tiles(wkb_series([LineString([(5, 45), (5, 45)])]))["tile"][0]
         )
-        west, south, east, north = tile_bounds(tile)
+        _, _, east, _ = tile_bounds(tile)
         inside = LineString([(east - 0.0001, 45), (east - 0.0002, 45)])  # about 10 m in
         reached = assign_tiles(wkb_series([inside]), halo_m=DEFAULT_HALO_M)["tiles"][0]
         assert len(reached) == 2

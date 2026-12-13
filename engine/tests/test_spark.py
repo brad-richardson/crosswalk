@@ -207,7 +207,7 @@ def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):
         y0 = (
             rng.uniform(start[1], lat)
             if k % 3 == 0
-            else np.interp(x0, *zip(start, (lon, lat)))
+            else np.interp(x0, *zip(start, (lon, lat), strict=True))
         )
         x0, y0, _ = geod.fwd(x0, y0, rng.uniform(0, 360), rng.uniform(0, 100))
         segment = shapely.LineString([(x0, y0), (x0 + 1e-4, y0 + 1e-4)])

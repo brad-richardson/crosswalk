@@ -1,5 +1,6 @@
 """Helpers shared by the engine's tests. They use only the engine and its dependencies."""
 
+import itertools
 import json
 import os
 import shutil
@@ -145,7 +146,7 @@ def _street_grid(rng):
             cuts = np.arange(0, span + 1, BLOCK_M)
             if k % 2:
                 cuts = np.r_[0, cuts[1:-1] - BLOCK_M / 2, span]
-            for start, end in zip(cuts[:-1], cuts[1:], strict=True):
+            for start, end in itertools.pairwise(cuts):
                 offset = rng.uniform(-2.0, 2.0)
                 xy = place(start, end, offset)
                 middle = np.mean(xy, axis=0) + rng.uniform(-1.0, 1.0, 2)
@@ -206,7 +207,7 @@ def long_road_pairs():
     Rule 2 drops (R, S): S runs past the junction where R ends. The cross streets N and X
     are owned by the next tile and come nowhere near R's: only R's reach brings them.
     """
-    west, south, east, north = tile_bounds(_corner_tile())
+    _, south, east, north = tile_bounds(_corner_tile())
     latitude = (south + north) / 2
     metre = 1 / (111_320 * np.cos(np.radians(latitude))), 1 / 110_574.0
 
@@ -327,7 +328,7 @@ def missing_road_in_another_tile(missing=None):
     }
     rows = [
         (road, segment, 0.9, 0.0, 1.0, 0.0, 1.0)
-        for road, segment in zip(roads, segments)
+        for road, segment in zip(roads, segments, strict=True)
     ]
     pairs = make_pairs(rows, roads, segments)
     pairs.loc[1, "id"] = missing

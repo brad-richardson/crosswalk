@@ -28,6 +28,7 @@ VERSIONS = ["engine_version", "model_version", "feature_version"]
 
 
 def pairs_of(examples):
+    """The examples' input pairs, with their lines as WKB, as score_pairs takes them."""
     table = pd.DataFrame([e["input"] for e in examples], dtype=object)
     for column in ("geometry", "base_geometry"):
         table[column] = pd.Series(
@@ -47,6 +48,7 @@ def score(examples_json: str) -> str:
 
 
 def compare(examples, actual: pd.DataFrame) -> list[str]:
+    """Where ``actual`` differs from the examples' expected output, one line each."""
     expected = pd.DataFrame([e["output"] for e in examples])
     problems = []
     for column in COLUMNS:
@@ -58,13 +60,14 @@ def compare(examples, actual: pd.DataFrame) -> list[str]:
             for i in np.flatnonzero(bad)
         ]
     for column in ["is_reversed", "physical_conflict", *VERSIONS]:
-        for i, (a, b) in enumerate(zip(actual[column], expected[column])):
+        for i, (a, b) in enumerate(zip(actual[column], expected[column], strict=False)):
             if a != b and not (pd.isna(a) and pd.isna(b)):
                 problems.append(f"{examples[i]['case']}: {column} {a!r} != {b!r}")
     return problems
 
 
 def check_links(path: Path) -> list[str]:
+    """Where pick_links differs from the links in ``path`` (picked_links.json)."""
     from crosswalk_engine.links import pick_links
 
     problems = []
@@ -87,6 +90,7 @@ def check_links(path: Path) -> list[str]:
 
 
 def on_spark(args, examples_json: str) -> pd.DataFrame:
+    """Score the examples in one Spark task, with the engine from ``--engine-zip``."""
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark.sql import SparkSession
 
@@ -109,6 +113,7 @@ def on_spark(args, examples_json: str) -> pd.DataFrame:
 
 
 def main():
+    """Check the examples on the driver and, with ``--spark``, in a Spark task."""
     p = argparse.ArgumentParser()
     p.add_argument("examples", type=Path)
     p.add_argument("--spark", action="store_true")

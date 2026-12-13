@@ -1,6 +1,7 @@
 """Picking links from scored pairs, in longitude and latitude."""
 
 import hashlib
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -223,8 +224,8 @@ def test_same_links_in_degrees_as_in_metres():
 def test_unknown_ids_are_an_error():
     pairs = pd.DataFrame(
         {"id": ["t"], "base_id": ["s"], "probability": [0.9]}
-        | dict.fromkeys(["start", "base_start"], [0.0])
-        | dict.fromkeys(["end", "base_end"], [1.0])
+        | {column: [0.0] for column in ("start", "base_start")}
+        | {column: [1.0] for column in ("end", "base_end")}
     )
     nobody = Network([], [])
     with pytest.raises(ValueError, match="aren't in the network"):
@@ -624,8 +625,8 @@ def test_geometry_may_be_hex_wkb():
 class TestStackedWays:
     """Rule 0: a pair flagged ``physical_conflict`` (a viaduct over a street) is never a link."""
 
-    ROADS = {"viaduct": metric_line((0, 0), (100, 0))}
-    SEGMENTS = {
+    ROADS: ClassVar = {"viaduct": metric_line((0, 0), (100, 0))}
+    SEGMENTS: ClassVar = {
         "street": metric_line((0, 1), (100, 1)),
         "deck": metric_line((0, 2), (100, 2)),
     }
@@ -719,8 +720,8 @@ class TestRepeatedPairs:
     """From the external review: rows of one pair with the same probability were chosen by
     their order, so reversing two rows turned one link into none."""
 
-    roads = {"t": metric_line((0, 0), (100, 0))}
-    segments = {"s": metric_line((0, 1), (100, 1))}
+    roads: ClassVar = {"t": metric_line((0, 0), (100, 0))}
+    segments: ClassVar = {"s": metric_line((0, 1), (100, 1))}
 
     def _pairs(self, rows):
         return make_pairs(rows, self.roads, self.segments)

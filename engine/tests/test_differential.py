@@ -38,7 +38,7 @@ def outcome(pick):
     """What ``pick()`` returns, or the type and text of the error it raises."""
     try:
         return pick()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - any error must be the same error
         return type(error).__name__, str(error)
 
 

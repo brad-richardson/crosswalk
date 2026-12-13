@@ -173,6 +173,7 @@ def _score_examples(package: Path, env: dict[str, str], out: Path) -> np.ndarray
         cwd=out.parent,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().startswith(str(package)), result.stdout

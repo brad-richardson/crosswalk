@@ -207,8 +207,9 @@ class Network:
 
 @dataclass(frozen=True)
 class _Frames:
-    """The projections each pair is measured in (``pick_links``): the UTM zone of each
-    pair's road, and the networks projected to each zone.
+    """The projections each pair is measured in (``pick_links``).
+
+    The UTM zone of each pair's road, and the networks projected to each zone.
     """
 
     zone: np.ndarray  # one per pair
@@ -321,8 +322,9 @@ def screen_links(
     segment_junctions: pd.DataFrame | None = None,
     allow_physical_conflict: bool = False,
 ) -> pd.DataFrame:
-    """The first half of ``pick_links``: rules 0 to 3, which read one pair or one road at a
-    time with the lines around it. ``decide_links`` does the rest.
+    """The first half of ``pick_links``: rules 0 to 3. ``decide_links`` does the rest.
+
+    Rules 0 to 3 read one pair or one road at a time with the lines around it.
 
     Takes what ``pick_links`` does. Returns every row, as ``pick_links(...,
     keep_dropped=True)`` does, but with ``drop_reason`` missing for every **candidate**: a
@@ -449,10 +451,12 @@ def read_inputs(
     segment_junctions: pd.DataFrame | None,
     keep_dropped: bool,
 ):
-    """Check and read ``pick_links``' inputs: the pairs' own lines (roads, segments), each
-    network's (ids, lines, classes) as ``_first_lines`` gives them, with None for lines that
-    have NaN or infinite coordinates, and the junction tables' points. Every error about the
-    inputs comes from here, in one order, so the tiled pickers check with it too.
+    """Check and read ``pick_links``' inputs.
+
+    Gives the pairs' own lines (roads, segments), each network's (ids, lines, classes) as
+    ``_first_lines`` gives them, with None for lines that have NaN or infinite coordinates,
+    and the junction tables' points. Every error about the inputs comes from here, in one
+    order, so the tiled pickers check with it too.
     """
     _check_columns(pairs, PAIR_COLUMNS, "pairs")
     _check_output_columns(pairs, keep_dropped)
@@ -514,8 +518,10 @@ def _in_degrees(
     min_probability: float,
     in_metres,
 ) -> pd.DataFrame:
-    """Read and project the lines, then ``in_metres(usable_pairs, roads, segments, frames)``;
-    with ``keep_dropped``, add the unusable rows back in input order.
+    """Read and project the lines, then call ``in_metres``.
+
+    The call is ``in_metres(usable_pairs, roads, segments, frames)``; with
+    ``keep_dropped``, the unusable rows are added back in input order.
     """
     own, sides, points = read_inputs(
         pairs, roads, segments, road_junctions, segment_junctions, keep_dropped
@@ -598,10 +604,12 @@ def _measuring_frames(
     segments: Network,
     points: list[tuple[int, np.ndarray]],
 ) -> _Frames:
-    """Each measured pair's zone, its road's (``projection.line_utm_zones``, as scoring
-    chooses one; 0 for the others), and the networks and junction points (``points``: (0
-    for roads, 1 for segments, longitude/latitude points)) projected to each zone.
-    ``road_of`` and ``segment_of`` give each pair's lines' positions in the networks.
+    """Each measured pair's zone, and the networks and junction points in each zone.
+
+    A pair's zone is its road's (``projection.line_utm_zones``, as scoring chooses one; 0
+    for the others). The junction points are ``points``: (0 for roads, 1 for segments,
+    longitude/latitude points). ``road_of`` and ``segment_of`` give each pair's lines'
+    positions in the networks.
 
     A pair is measured in a projection that depends on its road alone, so every call that
     has the lines around it, one over a whole area or one of its tiles, measures it alike.
@@ -757,17 +765,20 @@ def _check_ids_found(pair_ids: pd.Series, ids: pd.Series, name: str) -> None:
 def _classes_of(
     ids: pd.Series, pair_ids: pd.Series, pair_classes: pd.Series
 ) -> pd.Series:
-    """Each id's class given in the pairs (``_class_of_each_id``), for a network without a
-    ``class`` column.
+    """Each id's class given in the pairs (``_class_of_each_id``).
+
+    For a network without a ``class`` column.
     """
     given = _class_of_each_id(pair_ids, pair_classes)
     return pd.Series(ids.to_numpy(dtype=object)).map(given)
 
 
 def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
-    """Each id's class, the same whatever the rows' order: rows without one (missing or
-    blank) take their id's class from the others. Two different classes for one id (after
-    ``_normal_classes``) are a ValueError, as two different lines are.
+    """Each id's class, the same whatever the rows' order.
+
+    Rows without one (missing or blank) take their id's class from the others. Two
+    different classes for one id (after ``_normal_classes``) are a ValueError, as two
+    different lines are.
     """
     found = pd.DataFrame(
         {
@@ -791,7 +802,9 @@ def _class_of_each_id(ids: pd.Series, classes: pd.Series) -> pd.Series:
 def _first_lines(
     ids: pd.Series, lines: np.ndarray, classes: pd.Series | None
 ) -> tuple[list[Any], np.ndarray, np.ndarray | None]:
-    """Each id's first readable line, and its class (``_class_of_each_id``), and each
+    """Each id's first readable line and its class, and the lines without an id.
+
+    Gives each id's first readable line, and its class (``_class_of_each_id``), and each
     readable line without an id (None or NaN), once per shape, with the id None. A line
     without an id names no pair, so it is never a link, but its ends make junctions like any
     other line's, in every call and tile: the tiles place it by its geometry. Its class is
@@ -887,8 +900,10 @@ def _pick_in_metres(
     milp_time_limit_s: float | None,
     frames: _Frames | None,
 ) -> pd.DataFrame:
-    """``pick_links_in_metres``; with ``frames``, ``roads`` and ``segments`` give the ids,
-    classes and lengths, and each pair is measured in its own zone's networks.
+    """``pick_links_in_metres``, measuring each pair in its own zone with ``frames``.
+
+    With ``frames``, ``roads`` and ``segments`` give the ids, classes and lengths, and each
+    pair is measured in its own zone's networks.
     """
     reasons, candidates, measured = _screen(
         pairs, roads, segments, min_probability, allow_physical_conflict, frames
@@ -949,8 +964,10 @@ def _screen(
     allow_physical_conflict: bool,
     frames: _Frames | None = None,
 ) -> tuple[np.ndarray, np.ndarray, _Measured]:
-    """Rules 0 to 3: why each row isn't a candidate (None if it is), the candidates'
-    positions, sorted by segment id then road id as text, and what rules 4 to 6 read of them.
+    """Rules 0 to 3: why each row isn't a candidate, and the candidates.
+
+    Gives why each row isn't a candidate (None if it is), the candidates' positions, sorted
+    by segment id then road id as text, and what rules 4 to 6 read of them.
 
     Each of these rules reads one pair, or the pairs of one road, and the lines and junctions
     around it; rules 4 to 6 compare candidates that share a road or a segment (``_decide``).
@@ -1079,8 +1096,9 @@ def _decide(
     road_oneway_known: bool,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> np.ndarray:
-    """Rules 4 to 6 over candidates in key order (``_in_key_order``): None for each link,
-    else ``conflict`` or ``short_piece``.
+    """Rules 4 to 6 over candidates in key order (``_in_key_order``).
+
+    Gives None for each link, else ``conflict`` or ``short_piece``.
 
     Only candidates that share a road (rules 4 and 5) or a segment (rule 6) affect each
     other, so any set of candidates closed under sharing one, in the same order, gets the
@@ -1460,8 +1478,10 @@ def _find_shifted_junctions(
 
 
 def _pairs_on_one_line(side: _Side) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Candidate pairs whose stretches of the same line meet or overlap (share 0 m or more),
-    and how many metres of it they share, ordered by line, then first, then second candidate.
+    """Candidate pairs whose stretches of the same line meet or overlap.
+
+    Pairs that meet or overlap share 0 m or more. Gives how many metres of it they share,
+    ordered by line, then first, then second candidate.
 
     Pairs farther apart share less than nothing, which no rule counts; leaving them out
     keeps the work to the pairs that meet, not every pair on a busy line.

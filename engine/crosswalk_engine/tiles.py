@@ -141,9 +141,11 @@ def _assign(
     check: bool = True,
     unwrap: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Owner tile per geometry, (geometry, tile) for every tile it comes within ``halo_m``
-    of, sorted, and each geometry's bounds (NaN if unusable), across the antimeridian
-    unwrapped (``_unwrap``).
+    """Each geometry's owner tile, the tiles it reaches, and its bounds.
+
+    Gives the owner tile per geometry, (geometry, tile) for every tile it comes within
+    ``halo_m`` of, sorted, and each geometry's bounds (NaN if unusable), across the
+    antimeridian unwrapped (``_unwrap``).
 
     ``check`` refuses coordinates that aren't degrees and ``unwrap`` unwraps lines; boxes
     made here may pass 180 already and need neither.
@@ -433,8 +435,10 @@ def pick_links_by_tile(
 
 
 def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
-    """The segment network that ``pick_links`` finds in ``pairs`` without ``segments``: each
-    segment's id and line (WKB) and, where the pairs have ``base_class``, its ``class``.
+    """The segment network that ``pick_links`` finds in ``pairs`` without ``segments``.
+
+    Each segment's id and line (WKB) and, where the pairs have ``base_class``, its
+    ``class``.
 
     A tile gets the pairs of every road near it, not of every segment, so a segment whose
     only pairs are with roads of other tiles would be missing from its call, and with it the
@@ -464,9 +468,11 @@ def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
 def with_classes(
     table: pd.DataFrame | None, pair_ids: pd.Series, pair_classes: pd.Series | None
 ) -> pd.DataFrame | None:
-    """A network table with each row's class resolved over the whole table, or over all the
-    pairs if it has no ``class`` column, as one ``pick_links`` call resolves it: the id's
-    one class, from any row that gives it. Two classes for one id are a ValueError.
+    """A network table with each row's class resolved as one ``pick_links`` call does.
+
+    Each row's class is resolved over the whole table, or over all the pairs if it has no
+    ``class`` column: the id's one class, from any row that gives it. Two classes for one
+    id are a ValueError.
 
     A tile sees only some of the rows that give an id's class, so the tiled pickers resolve
     them here, before the rows go to the tiles. A row without an id keeps its own class.
@@ -596,8 +602,9 @@ def screen_in_tile(
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """One tile's call: ``links.screen_links`` on its pairs, keeping the rows it owns
-    (``owned``), every one, with ``drop_reason`` missing for candidates.
+    """One tile's call: ``links.screen_links`` on its pairs, keeping the rows it owns.
+
+    It keeps every row it owns (``owned``), with ``drop_reason`` missing for candidates.
 
     Rules 4 to 6 are left to ``links.decide_links`` over the candidates of every tile: they
     chain from road to segment to road, which can reach past any halo.

@@ -185,7 +185,9 @@ def check_pass_through(
 ) -> list[str]:
     """Return the pass-through columns as a list, refusing missing or clashing names."""
     if isinstance(pass_through, str):
-        raise ValueError("pass_through must be a list of column names, not one string")
+        raise ValueError(  # noqa: TRY004 - the error callers get
+            "pass_through must be a list of column names, not one string"
+        )
     pass_through = list(pass_through)
     missing = [c for c in pass_through if c not in columns]
     if missing:

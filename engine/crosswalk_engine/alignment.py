@@ -181,7 +181,7 @@ def _get_score_numba(
     has_prev = False
 
     # Ensure at least 2 samples to avoid division by zero
-    if num_samples < 2:
+    if num_samples < 2:  # noqa: PLR1730 - compiled code, left as written
         num_samples = 2
 
     # Sample points along the overlapping portion. t only grows, so each line's segment is
@@ -289,7 +289,7 @@ def _find_agreeing_stretch(
     )
 
     # Ensure at least 4 samples for meaningful direction checks
-    if num_samples < 4:
+    if num_samples < 4:  # noqa: PLR1730 - compiled code, left as written
         num_samples = 4
 
     # Compute all sample points and their properties
@@ -583,7 +583,7 @@ def _find_best_alignment_numba(
         return 0.0, 0.0
 
     # Ensure at least 2 grid samples to avoid division by zero
-    if grid_samples < 2:
+    if grid_samples < 2:  # noqa: PLR1730 - compiled code, left as written
         grid_samples = 2
 
     # Grid search range
@@ -691,13 +691,13 @@ _POW_TWO = 2.0
 @njit(error_model="numpy")
 def _py_max(a: float, b: float) -> float:
     """Python's ``max(a, b)``: ``a`` unless ``b`` is greater (keeps the sign of a zero)."""
-    return b if b > a else a
+    return b if b > a else a  # noqa: FURB136 - Python's max, written out
 
 
 @njit(error_model="numpy")
 def _py_min(a: float, b: float) -> float:
     """Python's ``min(a, b)``: ``a`` unless ``b`` is smaller (keeps the sign of a zero)."""
-    return b if b < a else a
+    return b if b < a else a  # noqa: FURB136 - Python's min, written out
 
 
 @njit(error_model="numpy")
@@ -787,8 +787,9 @@ def _tighten_junction_overlap_numba(
     planar: bool,
     two: float,
 ) -> tuple[float, float, float, float]:
-    """``_tighten_junction_overlap``, compiled for the search, bit for bit (``two`` must be
-    ``_POW_TWO``). Keep the two in step; a test checks that they agree.
+    """``_tighten_junction_overlap``, compiled for the search, bit for bit.
+
+    ``two`` must be ``_POW_TWO``. Keep the two in step; a test checks that they agree.
 
     The coordinates are 2D here. ``planar`` says whether the caller's were: the Python version
     raises ValueError for 3D coordinates once it gets past the checks below, and so does this.
@@ -966,8 +967,9 @@ def _alignment_result(
     target_end: float,
     forward: bool,
 ) -> tuple[float, float, float, float, bool]:
-    """The result's fractions, with the target's in the target's own direction, and whether
-    the target runs the other way.
+    """The result's fractions, and whether the target runs the other way.
+
+    The target's fractions are in the target's own direction.
 
     Fractions are clamped to [0, 1], and an overlap shorter than ``MIN_OVERLAP_FRACTION``
     (rounding can even put its end a hair before its start) becomes one point.
