@@ -692,3 +692,85 @@ def load_engine_probability(dataset: str, seed: int) -> np.ndarray:
     from common import load_engine
 
     return load_engine(dataset, seed)["probability"].to_numpy()
+
+
+# --- census for arm C0 -----------------------------------------------------------------------
+
+
+def census_c0(dataset: str, seed: int = 42) -> pd.DataFrame:
+    """Links rule 4's carriageway exception makes in arm A: linked in arm A, not when the
+    exception is removed (arm A's probabilities, development roads). Each is put in one of:
+    (a) a city single line against two Overture carriageways; (c) both networks draw two lines
+    (another city line, roughly parallel, is nearer the segment than this one); (d) other (no
+    opposite one-way partner on the same city line). (b), city carriageways against one Overture
+    line, can't occur: rule 4 compares only candidates on one city line."""
+    import segruns
+    from common import FLOOR, load_engine, load_networks, test_tile_roads
+    from crosswalk_engine.links import pick_links
+    from linking import engine_inputs
+
+    inputs = engine_inputs(dataset)
+    t = inputs["table"]
+    roads_g, _ = load_networks(dataset)
+    dev = ~test_tile_roads(dataset, roads_g)
+    dev_row = t["id"].map(dict(zip(roads_g["id"], dev))).fillna(False).to_numpy(bool)
+    base = pd.read_parquet(OUT / "arm_a" / dataset / f"base_{seed}.parquet")["reason"].to_numpy()
+    tt = t.copy()
+    tt["probability"] = load_engine(dataset, seed)["probability"].to_numpy()
+    tt["physical_conflict"] = inputs["conflict"]
+    with swapped("C0", {}, set()):
+        every = pick_links(
+            tt,
+            FLOOR,
+            roads=inputs["networks"][0],
+            segments=inputs["networks"][1],
+            keep_dropped=True,
+        )
+    c0 = every["drop_reason"].fillna("linked").to_numpy()
+    A = base == "linked"
+    made = np.flatnonzero(A & (c0 != "linked") & dev_row)
+    gained = int(((c0 == "linked") & ~A & dev_row).sum())
+    net, roads, segs, road_lines = segruns.load_network(dataset)
+    rrow = {k: i for i, k in enumerate(roads["id"])}
+    srow = {k: i for i, k in enumerate(segs["id"])}
+    tree = shapely.STRtree(road_lines)
+    linked_by_road: dict = {}
+    for j in np.flatnonzero(A):
+        linked_by_road.setdefault(t["id"].iat[j], []).append(j)
+    out = []
+    for j in made:
+        rid, sid = t["id"].iat[j], t["base_id"].iat[j]
+        r, s = rrow[rid], srow[sid]
+        sl, rl = net.lines[s], road_lines[r]
+        # an opposite one-way partner linked to the same city line
+        partner = [
+            k
+            for k in linked_by_road.get(rid, ())
+            if k != j
+            and net.travel[srow[t["base_id"].iat[k]]] != 0
+            and net.travel[s] != 0
+            and shapely.distance(net.lines[srow[t["base_id"].iat[k]]], sl) > 2.0
+        ]
+        mid = shapely.line_interpolate_point(sl, 0.5, normalized=True)
+        d_r = float(shapely.distance(mid, rl))
+        near = tree.query(mid, predicate="dwithin", distance=d_r)
+        hx = shapely.get_coordinates(sl)[[0, -1]]
+        hs = (hx[1] - hx[0]) / max(np.hypot(*(hx[1] - hx[0])), 1e-9)
+        two = False
+        for q in near:
+            if q == r:
+                continue
+            ql = road_lines[q]
+            at = shapely.line_locate_point(ql, mid)
+            p0 = shapely.line_interpolate_point(ql, max(at - 5, 0))
+            p1 = shapely.line_interpolate_point(ql, min(at + 5, ql.length))
+            v = shapely.get_coordinates(p1)[0] - shapely.get_coordinates(p0)[0]
+            v = v / max(np.hypot(*v), 1e-9)
+            if abs(float(v @ hs)) >= np.cos(np.radians(30)) and shapely.distance(mid, ql) < d_r:
+                two = True
+                break
+        kind = "d_other" if not partner else ("c_both_two" if two else "a_single_vs_two")
+        out.append({"dataset": dataset, "row": int(j), "kind": kind, "offset_m": round(d_r, 1)})
+    D = pd.DataFrame(out, columns=["dataset", "row", "kind", "offset_m"])
+    D.attrs["gained"] = gained
+    return D

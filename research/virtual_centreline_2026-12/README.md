@@ -1,6 +1,6 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: E2 passes its precision check (2 of 300); arms B, B10 and D fail.** No engine PR: that is Brad's call. Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
+**Status: E2 passes its first check (2 of 300) but fails its second outside Singapore and Tunis (2 of 67, bar 0); every failure comes from the extended rule 4 exception. Arms B, B10 and D fail.** No engine PR: that is Brad's call. Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
 checkpoint (below, from "Bar table so far"), a review of the chain detector's misses proposed a
 second detector that pairs segments instead of chains. Brad approved building it, auditing it
 as the first gate, and then running arms B, C, C0 and R. The audit passed on its third draw
@@ -332,6 +332,47 @@ other cities (`bcheck.draw_e2b`, `e2b_draw`):
 - **Bar:** at most 1 wrong of 100; for a smaller pool, 1% of it rounded down (`e2b_bar`). One draw.
 - **Diagnosis only** (`e2_diag`, seed 42): rule 4's extended exception switched off with E2's
   probabilities, and switched on with arm A's, to see whether it freed E2's two failures.
+
+**Second check result: fails, 2 counted wrong of 67** (bar 0). The pool outside Singapore and
+Tunis held only 94 links, so all were drawn; 27 had a test tile in frame and were skipped as
+registered (Sydney 18, Amsterdam 6, Helsinki 2, Fort Collins 1). Judged: Sydney 32, Helsinki 24,
+Amsterdam 4, Boston 3, and one each in Hong Kong, London, Fort Collins and Missoula. Sonnet
+passed 46, Opus 17 of 21, Fable 2 of 4. 95% upper bound 10.4%.
+
+- FC012 (Sydney, no_match): a 7 m piece straddling a city node, near-even (MI-3(c)).
+- FC043 (Amsterdam, unsure): a curved connector or junction leg beside a 9 m city piece.
+- Both are `rechosen` links that arm A drops under rule 4.
+
+**Diagnosis (no rule change).** All four of E2's failures over both draws (EC177, EC309, FC012,
+FC043) are freed by the extended rule 4 exception. With it off they stay in conflict; with
+arm A's probabilities and it on, EC177 and EC309 link. At seed 42 the extension accounts for
+193 of E2's 1,507 added links, the donations for 1,278. None of the 286 donated links judged
+over both draws was wrong.
+
+**Census for arm C0** (`entity.census_c0`, seed 42, development roads): rule 4's exception
+makes 2,655 links (removing it also adds 87):
+
+| City | (a) single vs two | (c) both two | (d) other |
+|---|---|---|---|
+| Sydney | 159 | 67 | 167 |
+| São Paulo | 24 | 33 | 20 |
+| Helsinki | 87 | 40 | 227 |
+| London | 58 | 30 | 55 |
+| Hong Kong | 34 | 67 | 35 |
+| Amsterdam | 56 | 122 | 167 |
+| Singapore | 664 | 123 | 52 |
+| Tunis | 6 | 0 | 2 |
+| Boston | 24 | 20 | 49 |
+| Fort Collins | 141 | 12 | 59 |
+| Missoula | 25 | 1 | 29 |
+| All | 1,278 | 515 | 862 |
+
+(b), city carriageways against one Overture line, can't be made by the exception: rule 4
+compares only candidates on one city line. segruns can't run on city lines as written: it pairs
+only opposite one-way lines, and 9 cities carry no one-way data (Boston only "both"; Fort
+Collins 152 one-way lines). C0 was not run, because the second check failed. Under E2, with no
+virtual rows, removing the exception would make a road's two carriageway rows conflict whether or
+not a fit donates, so C0-on-E2 would have no path for (a).
 
 ### What Brad needs to decide
 
