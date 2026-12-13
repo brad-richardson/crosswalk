@@ -56,5 +56,5 @@
     "gers_ids": 58734,
     "sha256": "44c63aeacba36dbbaf9030abac075086eda251791975c23f2a252fb31373c528"
   },
-  "r2": "not uploaded; publishing needs Brad's approval (datasets/licenses.toml: pending_review)"
+  "r2": "uploaded 2026-12-13 to targets/dataset=nz_christchurch_streets/snapshot=2026-12-13/ (data.parquet sha256 0c60747c58b2525d44f65b72634c639887bed70858bf80752ecf641c0135ce5a); ID bridge held (quality_hold scope: bridges)"
 }
