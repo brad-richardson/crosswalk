@@ -1,0 +1,212 @@
+name: Bridges (dry run)
+
+# Builds bridge tables on GitHub's runners, one job per dataset: get the target, clip
+# Overture from its public S3 release (anonymous, by the dataset's bbox plus 1 km), run
+# `crosswalk factory run`, then stage with `crosswalk factory publish --dry-run`. The staged
+# bridge is uploaded as a workflow ARTIFACT. Nothing is written to the R2 bucket: this
+# workflow has no secrets, no R2 credentials and read-only repository permissions.
+#
+# UPLOAD COMES LATER. Publishing will be a separate job that needs `build`, downloads the
+# artifacts and runs `crosswalk factory publish --no-dry-run --site-url ...`. It will run in
+# a protected environment (e.g. `r2-publish`, with a required reviewer) that alone holds the
+# R2_* secrets, passed to that one step through `env:`, never to the build jobs. Until that
+# job exists, `crosswalk factory publish` from a maintainer's machine stays the only way to
+# write the bucket. See docs/PUBLISHING.md.
+#
+# Refused, always: nz_christchurch_streets (reserved held-out region; its bridge is on
+# hold), any dataset whose YAML has a `quality_hold` (whatever its scope), and any dataset
+# whose bridge licence is not approved in datasets/licenses.toml. scripts/ci_bridges.py
+# checks this in `plan` and again in each build job.
+#
+# Never runs on pull requests (there is no pull_request trigger), so a fork cannot start it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: "Comma-separated dataset names, or 'all' (every approved, unheld dataset with a snapshot in the bucket)"
+        type: string
+        required: true
+      overture_release:
+        description: "Overture release (YYYY-MM-DD.N), or 'latest'"
+        type: string
+        required: false
+        default: latest
+      target_source:
+        description: "snapshot: the bucket's normalized targets/ copy (more robust). fetch: re-fetch from the city's source."
+        type: choice
+        required: false
+        default: snapshot
+        options:
+          - snapshot
+          - fetch
+      runner:
+        description: "Runner (16 GB, 4 vCPU either way). x86_64 matches local builds bit for bit; arm64's confidence can differ in the last digits."
+        type: choice
+        required: false
+        default: ubuntu-latest
+        options:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+  # Monthly, a few days after Overture's usual release. Off unless the repository
+  # variable ENABLE_SCHEDULED_BRIDGES is 'true'; builds `all` from snapshots.
+  schedule:
+    - cron: "0 6 26 * *"
+
+permissions:
+  contents: read
+
+# One run per ref and request at a time; a second identical request queues. A later upload
+# job should use a single global group (e.g. `r2-bridges`) so two publishes never interleave.
+concurrency:
+  group: bridges-${{ github.ref }}-${{ inputs.datasets }}-${{ inputs.target_source }}-${{ inputs.overture_release }}-${{ inputs.runner }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_BRIDGES == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      datasets: ${{ steps.plan.outputs.datasets }}
+      release: ${{ steps.plan.outputs.release }}
+      target_source: ${{ steps.plan.outputs.target_source }}
+      runner: ${{ steps.plan.outputs.runner }}
+    steps:
+      # The bundled model is committed in-repo (not LFS); no job here needs labels/.
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Set up Python 3.14
+        run: uv python install 3.14
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.14
+          uv sync --locked
+      - name: Check the datasets and resolve the Overture release
+        id: plan
+        # Inputs reach the shell only through env, never interpolated into the script.
+        env:
+          DATASETS: ${{ inputs.datasets || 'all' }}
+          RELEASE: ${{ inputs.overture_release || 'latest' }}
+          TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
+          RUNNER: ${{ inputs.runner || 'ubuntu-latest' }}
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py plan --datasets "$DATASETS"
+          --release "$RELEASE" --target-source "$TARGET_SOURCE" --runner "$RUNNER"
+
+  build:
+    needs: plan
+    name: build (${{ matrix.dataset }})
+    runs-on: ${{ needs.plan.outputs.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        dataset: ${{ fromJSON(needs.plan.outputs.datasets) }}
+    env:
+      DATASET: ${{ matrix.dataset }}
+      RELEASE: ${{ needs.plan.outputs.release }}
+      TARGET_SOURCE: ${{ needs.plan.outputs.target_source }}
+      RUNNER_LABEL: ${{ needs.plan.outputs.runner }}
+      # Scoring parallelizes across processes (-j); per-process native thread pools would
+      # only oversubscribe the cores (docs/FACTORY.md runbook).
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMBA_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Set up Python 3.14
+        run: uv python install 3.14
+      - name: Install dependencies
+        # ml: polygon-to-centreline targets; os: the OS Data Hub source (fetch mode);
+        # web: `factory publish` imports the stitch gate, which pulls in mercantile.
+        run: |
+          uv venv --python 3.14
+          uv sync --locked --extra ml --extra web --extra os
+      - name: Prepare
+        run: |
+          echo "WORK=$RUNNER_TEMP/bridge" >> "$GITHUB_ENV"
+          # GNU time reports each stage's peak RSS.
+          if [ ! -x /usr/bin/time ]; then sudo apt-get update -qq && sudo apt-get install -y -qq time; fi
+      - name: Add swap
+        # The runner has 16 GB of RAM and is shut down, without an error from the job, when
+        # it runs out. The largest datasets (London roads) need more than that while scoring,
+        # so give them 16 GB of swap: slower, but the job finishes. Skipped without the disk.
+        run: |
+          free -m; swapon --show || true
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -gt 40 ]; then
+            sudo fallocate -l 16G /bridges.swap && sudo chmod 600 /bridges.swap
+            sudo mkswap -q /bridges.swap && sudo swapon /bridges.swap
+          else
+            echo "::warning::Not enough free disk for swap; large datasets may run out of memory"
+          fi
+          free -m
+      - name: Refuse held or reserved datasets
+        run: uv run --no-sync python scripts/ci_bridges.py check "$DATASET"
+
+      - name: Get the target (${{ env.TARGET_SOURCE }})
+        run: |
+          if [ "$TARGET_SOURCE" = fetch ]; then
+            uv run --no-sync python scripts/ci_bridges.py stage target --timings "$WORK/timings" -- \
+              .venv/bin/crosswalk data fetch target "$DATASET" --output "$WORK/raw" --force
+          else
+            uv run --no-sync python scripts/ci_bridges.py stage target --timings "$WORK/timings" -- \
+              .venv/bin/python scripts/ci_bridges.py snapshot "$DATASET" \
+              --raw-dir "$WORK/raw" --meta-out "$WORK/artifact/inputs/target_snapshot.yaml"
+          fi
+      - name: Clip Overture ${{ env.RELEASE }} from public S3
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py stage overture --timings "$WORK/timings" --
+          .venv/bin/python scripts/ci_bridges.py overture "$DATASET"
+          --release "$RELEASE" --raw-dir "$WORK/raw"
+      - name: Build the bridge (score, pick links)
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py stage build --timings "$WORK/timings" --
+          .venv/bin/crosswalk factory run "$DATASET" --workers 1 --jobs-per-dataset "$(nproc)"
+          --release "$RELEASE" --raw-dir "$WORK/raw" --output-dir "$WORK/factory" --force
+      - name: Stage (dry run, nothing uploaded)
+        run: |
+          uv run --no-sync python scripts/ci_bridges.py stage stage --timings "$WORK/timings" -- \
+            .venv/bin/crosswalk factory publish "$DATASET" --release "$RELEASE" \
+            --factory-root "$WORK/factory" --staging-dir "$WORK/staging" --dry-run
+          bridge="$WORK/staging/bridges/release=$RELEASE/dataset=$DATASET/bridge.parquet"
+          if [ ! -f "$bridge" ]; then
+            echo "::error::$DATASET was not staged (excluded by the licence or hold gate?)"
+            exit 1
+          fi
+
+      - name: Collect the artifact
+        # Artifacts on a public repo can be downloaded by anyone signed in to GitHub, so this
+        # takes only what may be public: the staging tree (ID bridge), the manifest, the log
+        # and timings. unmatched.parquet and groups.json carry the target's own geometry and
+        # attributes; they go in only when its geometry_status is approved.
+        if: always()
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py collect "$DATASET" --release "$RELEASE"
+          --factory-root "$WORK/factory" --staging-dir "$WORK/staging"
+          --timings "$WORK/timings" --artifact-dir "$WORK/artifact"
+      - name: Job summary
+        if: always()
+        run: >-
+          uv run --no-sync python scripts/ci_bridges.py summary "$DATASET"
+          --release "$RELEASE" --target-source "$TARGET_SOURCE" --runner "$RUNNER_LABEL"
+          --factory-root "$WORK/factory" --staging-dir "$WORK/staging"
+          --timings "$WORK/timings" --artifact-dir "$WORK/artifact" --raw-dir "$WORK/raw"
+      - name: Upload the staged bridge (workflow artifact, not R2)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bridge-${{ matrix.dataset }}-${{ needs.plan.outputs.release }}-${{ needs.plan.outputs.target_source }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/bridge/artifact/
+          if-no-files-found: error
+          retention-days: 35

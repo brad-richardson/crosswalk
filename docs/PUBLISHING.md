@@ -463,23 +463,98 @@ Exercise: dashboard load, per-dataset browse + pagination, GERS-id reverse looku
 and the SQL box. (Validated this way on the Mac against the 2-published /
 3-excluded staging tree.)
 
-## Open operational question: publish from the box or the Mac?
+## Building bridges in CI (dry run for now)
 
-The scale sweep runs on the always-on 20-core box; the Mac has only a few
-validation-run outputs (`data/factory` here has 5 datasets). Publishing must run
-where the **complete** `data/factory` tree lives, and today that will be the box
-after a full sweep. Two options:
+Bridges are built on GitHub's runners by `.github/workflows/bridges.yml`, one job per
+dataset. **It is a dry run today:** each job matches and stages, then uploads the staged
+bridge as a workflow artifact. Nothing is written to the bucket; the workflow has no
+secrets and read-only permissions. `crosswalk factory publish --no-dry-run` from a
+maintainer's machine is still the only way to write R2.
 
-- **Publish from the box (recommended).** The box holds the authoritative full
-  sweep; publishing there avoids a large `data/factory` sync back to the Mac and
-  keeps "regenerate → publish" a single machine's loop. Put the `R2_*` env vars on
-  the box. The publish step is pipeline-free and cheap (copy + checksum + index),
-  so it adds negligible load.
-- **Publish from the Mac.** Only sensible if `data/factory` is first synced back
-  (rsync/tailscale), which is the very transfer publishing-from-the-box avoids.
-  Prefer this only for one-off manual releases from Mac-local validation outputs.
+Run it from **Actions → Bridges (dry run) → Run workflow**, or:
 
-**Recommendation: publish from the box**, co-located with the factory sweep. The
-tooling is machine-agnostic (`--factory-root`), so the Mac remains fine for
-development, dry-runs, and `--target-dir` validation (as done for this PR).
+```bash
+gh workflow run bridges.yml -f datasets=us_boston_streets,gb_london_roads \
+    -f overture_release=latest -f target_source=snapshot
 ```
+
+| input | meaning |
+|---|---|
+| `datasets` | comma list, or `all` (every approved, unheld dataset with a snapshot in the bucket) |
+| `overture_release` | `YYYY-MM-DD.N`, or `latest` (resolved once per run, so every job uses the same release) |
+| `target_source` | `snapshot` (default) reads the bucket's normalized `targets/` copy, which doesn't depend on a city's portal being up; `fetch` re-fetches from the city's source |
+| `runner` | `ubuntu-latest` (default; x86_64, `confidence` bit-identical to a local x86_64 build) or `ubuntu-24.04-arm`; both are 4 vCPU, 16 GB |
+
+Each job runs the same commands a local build does, via `scripts/ci_bridges.py`:
+
+1. **Target** — `ci_bridges.py snapshot` (the bucket's `targets/dataset=<name>/latest.json`
+   snapshot, row count checked against its `meta.yaml`) or `crosswalk data fetch target`.
+2. **Overture** — `ci_bridges.py overture`: the same clip as `crosswalk data fetch overture`
+   (the dataset YAML's `fetch.bbox` plus 1 km, road subtype, segments and connectors),
+   read anonymously from Overture's public S3 release, pinned to the run's release.
+3. **Build** — `crosswalk factory run <name> --workers 1 --jobs-per-dataset $(nproc)
+   --release <release>` with the bundled model: scores candidates, then picks links.
+4. **Stage** — `crosswalk factory publish <name> --release <release> --dry-run`, the same
+   licence and hold gates as a real publish. The job fails if the bridge isn't staged.
+
+The artifact (`bridge-<name>-<release>-<source>-<arch>`, kept 35 days so one month's run
+can be compared with the next) holds the staging tree, the manifest, `run.log`, per-stage
+timings, and the sha256 and row count of every input. Artifacts on a public repo can be
+downloaded by anyone signed in to GitHub, so `unmatched.parquet` (target lines with their
+geometry and names) and `groups.json` (each target's physical attributes) go in only when
+the dataset's `geometry_status` is `approved`, the gate the `targets/` snapshot passes.
+Otherwise `factory/WITHHELD.txt` says what was left out. The job summary shows target
+lines, Overture segments, bridge rows, links (`match_decision = match`), wall time and peak
+memory per stage, the Overture release and the model's sha256.
+
+**Refused, always:** `nz_christchurch_streets` (the reserved held-out region; its bridge is
+on hold), any dataset with a `quality_hold` of any scope, and any dataset whose bridge
+licence is not approved. `plan` refuses the whole run if one requested dataset is refused;
+`all` skips them with a notice. Each build job checks again before it starts.
+
+**Faithfulness.** The CI bridge should equal a local build from the same inputs and
+Overture release. Compare `inputs/inputs.json` in the artifact with your inputs' sha256,
+then the bridges with `crosswalk factory delta` or a row diff. Builds are deterministic
+for given inputs (see [FACTORY.md § Determinism](FACTORY.md#determinism-note)). Checked
+on 2026-12-13 for `us_boston_streets` against a local x86_64 build: identical inputs
+(the Overture clip too, byte for byte), and the same 14,227 rows and 14,094 links with the
+same `local_id`/`gers_id` pairs, decisions and match types. On x86_64 runners `confidence`
+is bit-identical; on arm64 one row's `confidence` differs by 0.003, no decision changes.
+The `*_frac` columns differ by about 1e-6 on both. Two London runs on arm64 gave identical
+bridges.
+
+### Measured on GitHub's runners (2026-12-13, Overture 2026-11-18.0)
+
+| dataset | lines | runner | target | Overture clip | score | pick links | build total | peak memory | artifact |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `us_boston_streets` (snapshot) | 10,844 | arm64 | 1 s | 11 s | 1m 37s | 8 s | 1m 51s | 4.4 GB | 4.1 MB |
+| `us_boston_streets` (fetch) | 10,844 | arm64 | 9 s | 15 s | 2m 41s | 14 s | 3m 03s | 4.4 GB | 4.1 MB |
+| `us_boston_streets` (snapshot) | 10,844 | x86_64 | 1 s | 12 s | 1m 27s | 9 s | 1m 43s | 4.3 GB | 4.1 MB |
+| `gb_london_roads` (snapshot) | 264,756 | arm64 | 2 s | 41–53 s | 24–44 min | 5–11 min | 31–59 min | 15.5 GB + 13.5 GB swap | 90 MB |
+| `fi_helsinki_roads` (snapshot) | 219,106 | arm64 | 5 s | 37 s | 38 min | 8 min | 49 min | 15.5 GB + 10.0 GB swap | 115 MB |
+
+Peak memory is the runner's memory in use (MemTotal − MemAvailable) plus swap. The
+runners have 16 GB, and one that runs out is shut down with no error from the job
+(London did, twice, before the swap step). So the job adds 16 GB of swap; the largest
+datasets finish, slowly and with run-to-run spread from paging. By scored candidates
+(`n_candidates` in the manifest), London (911k) and Helsinki (725k) need the swap, São
+Paulo (~650k) and Sydney (~600k) probably do too, and the rest (under ~430k) should fit
+in memory; Boston streets (63k) peaked at 4.4 GB. Build jobs time out at 120 min; the slowest measured
+build, London on arm64, took 59. London and Helsinki have not been timed on x86_64. Most of the London and Helsinki artifacts is `groups.json`.
+
+### Turning on real publishing (later)
+
+An upload job is not built yet. When it is, it will:
+
+- `need` the build jobs, download their artifacts, and run
+  `crosswalk factory publish --no-dry-run --site-url <public base URL>`;
+- run in a **protected environment** (e.g. `r2-publish`) with a required reviewer, so
+  every upload waits for a human approval;
+- read `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` from
+  that environment's secrets, passed through `env:` to that one step only;
+- share one global concurrency group, so two publishes never interleave.
+
+What the owner sets up: the four `R2_*` secrets on the environment (not the repo), the
+environment's required reviewer, and the repository variable
+`ENABLE_SCHEDULED_BRIDGES=true` to turn on the monthly scheduled run (the 26th, `all`
+from snapshots). Until then the schedule is a no-op.
