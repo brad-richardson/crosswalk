@@ -127,3 +127,56 @@ if __name__ == "__main__":
 
     folder = Path(sys.argv[1])
     arms(json.loads((folder / "arms.json").read_text()), folder)
+
+
+def e2(rows: list[dict], folder: Path) -> None:
+    """Arm E2 against arm A, mean of seeds, and the audit's stop rule on labels."""
+    T = pd.DataFrame(rows)
+    cols = [
+        "a_no",
+        "no",
+        "a_competing",
+        "competing",
+        "a_match",
+        "match",
+        "added",
+        "lost",
+        "added_all_dev",
+        "lost_all_dev",
+        "links_dev_a",
+        "links_dev",
+        "fits",
+        "donated",
+        "via_donation",
+        "exceptions",
+    ]
+    per_seed = T.groupby("seed")[cols].sum()
+    per_city = T.groupby("dataset")[["a_no", "no", "a_match", "match", "added", "lost"]].mean()
+    out = [
+        "## Arm E2 against arm A",
+        "",
+        per_seed.to_markdown(),
+        "",
+        per_seed.mean().round(1).to_frame("mean").to_markdown(),
+        "",
+        per_city.round(1).to_markdown(),
+    ]
+    moved = T[(T["no"] != T["a_no"]) | (T["match"] != T["a_match"])]
+    out += [
+        "",
+        "## Rows where labels moved",
+        "",
+        moved[
+            ["dataset", "seed", "new_wrong", "gone_wrong", "match_lost", "match_gained"]
+        ].to_markdown(index=False),
+    ]
+    rise = (T.groupby("seed")["no"].sum() > T.groupby("seed")["a_no"].sum()).any()
+    lost = (T.groupby("seed")["a_match"].sum() - T.groupby("seed")["match"].sum()).max()
+    out += [
+        "",
+        f"Stop rule: labelled wrong links rise in a seed: {bool(rise)}; "
+        f"most labelled matches lost in a seed: {int(lost)} (stop above 1)",
+    ]
+    text = "\n".join(out)
+    (folder / "e2.md").write_text(text)
+    print(text)

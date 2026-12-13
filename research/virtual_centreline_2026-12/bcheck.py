@@ -204,6 +204,137 @@ def redraw(folder: Path, ids: list[str]) -> None:
             print(row.case, "redrawn")
 
 
+SEED_E2 = 20261218  # arm E2's draw, after its rule was committed
+
+
+def draw_uniform(
+    cities: list[str],
+    folder: Path,
+    exclude: list[Path],
+    arm: str = "E2",
+    tag: str = "v5",
+    seed: int = SEED_E2,
+    n: dict | None = None,
+) -> None:
+    """``n`` added and lost links of ``arm`` (seed 42), uniform over all cities' pools (no city
+    quota), on development roads inside the footprint both arms are compared on. A link whose
+    context frame holds a test tile is skipped and the next one taken. Cases of both kinds are
+    numbered in one shuffled order (``EC001``...), so a case id doesn't say which kind it is."""
+    import audit2
+    import changes
+    from common import load_networks
+
+    n = n or {"added": 300, "lost": 60}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cases").mkdir(exist_ok=True)
+    seen = pd.concat([pd.read_csv(f, usecols=["dataset", "row"]) for f in exclude])
+    seen = set(zip(seen["dataset"], seen["row"]))
+    pool = []
+    for d in cities:
+        C = changes._changes(d, arm, tag=tag)
+        if not len(C):
+            continue
+        fp = pd.read_parquet(OUT / "entity" / d / f"{arm}_{tag}_42.parquet")["fp"].to_numpy()
+        keep = fp[C["row"].to_numpy()] & ~np.array([(d, r) in seen for r in C["row"]], dtype=bool)
+        pool.append(C[keep])
+    pool = pd.concat(pool, ignore_index=True)
+    print(pool.groupby(["kind", "dataset"]).size().unstack(0).to_string())
+    rng = np.random.default_rng(seed)
+    picked = []
+    ctxs: dict = {}
+    for kind, want in n.items():
+        P = pool[pool["kind"] == kind].reset_index(drop=True)
+        taken = 0
+        for i in rng.permutation(len(P)):
+            if taken >= want:
+                break
+            row = P.iloc[i]
+            d = row["dataset"]
+            if d not in ctxs:
+                c = audit2.context(d)
+                roads, segs = load_networks(d)
+                ctxs[d] = (
+                    c,
+                    {k: x for x, k in enumerate(roads["id"])},
+                    {k: x for x, k in enumerate(segs["id"])},
+                    roads,
+                )
+            c, rp, sp, roads = ctxs[d]
+            r, s = rp[row["road"]], sp[row["segment"]]
+            zoom, ctx = frames(c["road_lines"][r], c["net"].lines[s])
+            if audit2.has_test(c, ctx):
+                continue
+            taken += 1
+            picked.append((row, r, s, zoom, ctx))
+        print(kind, taken)
+    order = rng.permutation(len(picked))
+    rows = []
+    for k, idx in enumerate(order):
+        row, r, s, zoom, ctx = picked[idx]
+        d = row["dataset"]
+        c, _, _, roads = ctxs[d]
+        net = c["net"]
+        case = f"EC{k + 1:03d}"
+        pages = [
+            dict(
+                dataset=d,
+                box=b,
+                title=f"{case} {t}",
+                focus=((s, 0),),
+                focus_roads=(r,),
+                pairs=False,
+            )
+            for b, t in ((ctx, "context"), (zoom, "zoom"))
+        ]
+        audit2.page(pages, folder / "cases" / f"{case}.png", ncol=2, size=6.0)
+        rows.append(
+            {
+                "case": case,
+                "kind": row["kind"],
+                "dataset": d,
+                "row": int(row["row"]),
+                "road": row["road"],
+                "segment": row["segment"],
+                "route": row["route"],
+                "road_names": roads["names"].iat[r] if "names" in roads else None,
+                "road_class": roads["class"].iat[r] if "class" in roads else None,
+                "road_len_m": round(float(shapely.length(c["road_lines"][r])), 1),
+                "seg_names": net.names[s],
+                "seg_class": net.cls[s],
+                "seg_subclass": net.sub[s],
+                "seg_oneway": "one-way (arrows show travel)" if net.travel[s] else "two-way",
+                "seg_len_m": round(float(net.length[s]), 1),
+            }
+        )
+    pd.DataFrame(rows).to_csv(folder / "cases.csv", index=False)
+
+
+def report_e2(cases: Path, verdicts: Path) -> None:
+    """Added links: no_match or unsure counts as wrong (bar 3 of 300). Lost links: a match
+    lost is a right link lost (the audit's bar: at most 6 of 60)."""
+    from scipy.stats import beta
+
+    T = pd.read_csv(cases).merge(pd.read_csv(verdicts), on="case")
+    for kind in ("added", "lost"):
+        K = T[T["kind"] == kind]
+        print(kind, len(K))
+        print(K.groupby("dataset")["final"].value_counts().unstack(fill_value=0).to_string())
+    A = T[T["kind"] == "added"]
+    k, n_ = int((A["final"] != "match").sum()), len(A)
+    upper = beta.ppf(0.975, k + 1, n_ - k) if k < n_ else 1.0
+    print(
+        f"added: wrong {int((A['final'] == 'no_match').sum())}, unsure "
+        f"{int((A['final'] == 'unsure').sum())}, counted wrong {k} of {n_}; "
+        f"95% upper bound {upper:.2%}; bar 3: {'PASS' if k <= 3 else 'FAIL'}"
+    )
+    Lo = T[T["kind"] == "lost"]
+    right = int((Lo["final"] == "match").sum())
+    print(
+        f"lost: {right} of {len(Lo)} were right links (matches); unsure "
+        f"{int((Lo['final'] == 'unsure').sum())}; bar 6: {'PASS' if right <= 6 else 'FAIL'}"
+    )
+
+
 def kept(cities: list[str], arm: str = "B10", base: str = "B") -> pd.DataFrame:
     """Per city and seed: ``base``'s added links ``arm`` keeps, and the added segments' km."""
     from common import SEEDS, load_networks, test_tile_roads

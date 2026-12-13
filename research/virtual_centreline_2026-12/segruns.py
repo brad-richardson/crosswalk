@@ -59,6 +59,7 @@ class Options:
     loops: bool = False  # turning-loop guard (the audit's first revision; see find_loops)
     loops2: bool = False  # also detour loops joined at two nodes (the second revision)
     loop_detour: float = 1.4
+    sides2: bool = False  # colour sides through continuations too (E2; see colour_sides)
     loop_perimeter_m: float = 600.0
     wedge: bool = True
     wedge_deg: float = 45.0
@@ -70,6 +71,7 @@ class Options:
 DEFAULT = Options()
 REVISED = Options(loops=True)  # the audit's first revision
 REVISED2 = Options(loops=True, loops2=True)  # the audit's second revision
+REVISED3 = Options(loops=True, loops2=True, sides2=True)  # E2: sides through continuations
 
 
 @dataclass
@@ -476,6 +478,40 @@ def _back_to(part, pu, owner, first, nc, L) -> np.ndarray:
 # --- runs ------------------------------------------------------------------------------------
 
 
+def colour_sides(facing, same=()) -> tuple[dict, int]:
+    """Two-colour a run's segments: facing pairs take opposite sides, ``same`` pairs (one
+    continuing the other) the same side. Without ``same`` each group of facing pairs is
+    coloured on its own, so two groups of one run can be coloured the other way round; with
+    it the run's sides carry on along each carriageway. Returns the colours and the number
+    of pairs the colouring contradicts (an odd cycle; first colour wins)."""
+    nb: dict = {}
+    for x, y in facing:
+        nb.setdefault(x, []).append((y, 1))
+        nb.setdefault(y, []).append((x, 1))
+    for x, y in same:
+        if x == y:
+            continue
+        nb.setdefault(x, []).append((y, 0))
+        nb.setdefault(y, []).append((x, 0))
+    col: dict = {}
+    bad = 0
+    for s0 in nb:
+        if s0 in col:
+            continue
+        col[s0] = 0
+        todo = [s0]
+        while todo:
+            x = todo.pop()
+            for y, flip in nb[x]:
+                want = col[x] ^ flip
+                if y not in col:
+                    col[y] = want
+                    todo.append(y)
+                elif col[y] != want:
+                    bad += 1
+    return col, bad // 2
+
+
 def build_runs(net: Network, D: dict) -> tuple[pd.DataFrame, ...]:
     """Join mutual paired samples into runs.
 
@@ -585,18 +621,9 @@ def build_runs(net: Network, D: dict) -> tuple[pd.DataFrame, ...]:
         for p_, q_ in zip(mm["p"], mm["q"]):
             adj.setdefault(p_, set()).add(q_)
             adj.setdefault(q_, set()).add(p_)
-        col: dict[int, int] = {}
-        for s0 in adj:
-            if s0 in col:
-                continue
-            col[s0] = 0
-            todo = [s0]
-            while todo:
-                x = todo.pop()
-                for y in adj[x]:
-                    if y not in col:
-                        col[y] = 1 - col[x]
-                        todo.append(y)
+        facing = list(zip(mm["p"], mm["q"]))
+        conts = [(x, y) for x in adj for y in nxt.get(x, ()) if y in adj] if o.sides2 else []
+        col, _ = colour_sides(facing, conts)
         sides += [(c, int(seg[x]), side) for x, side in col.items()]
 
         def carry(members, table, col=col):
@@ -680,8 +707,9 @@ def load_network(dataset: str) -> tuple[Network, object, object, np.ndarray]:
     return net, roads, segments, road_lines
 
 
-# v2: as first audited; v3: with the loop guard; v4: loops joined at two nodes too
-TAGS = {"v2": DEFAULT, "v3": REVISED, "v4": REVISED2}
+# v2: as first audited; v3: with the loop guard; v4: loops joined at two nodes too;
+# v5: v4 with sides coloured through continuations (E2)
+TAGS = {"v2": DEFAULT, "v3": REVISED, "v4": REVISED2, "v5": REVISED3}
 
 
 def city_runs(dataset: str, tag: str = "v4") -> dict:

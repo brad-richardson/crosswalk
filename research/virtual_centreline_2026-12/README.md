@@ -270,6 +270,29 @@ Run on main at e26421b8 (engine 0.6.1), arm A rerun there, mean of seeds 42–46
   networks draw two lines (Sydney, Tunis); 2 pieces straddling a city node (Helsinki,
   Singapore). Verdicts in `b10check_verdicts.csv`.
 
+### Arm E2: virtual fits through rules 0–6 (registered before any run or draw)
+
+From the review folder's AUDIT.md, sections 3–5. That audit read the old 360 judged cases, so
+the rule is fitted to them, and only E2's fresh draw counts as evidence. The rule, exactly as
+registered (`entity.E2_*`, `entity.run_e2`):
+
+1. No virtual row, no absorb, no second pass, no expansion. A fit (gates passed, p ≥ 0.8) gives
+   its probability to its members' own rows (the larger of the two), and `pick_links` runs on
+   the real rows alone, so rules 0–6 apply to every link.
+2. A member row gets the fit's probability only when its own alignment on the road (no padding,
+   nothing from the other side) lies in the fitted stretch for at least 20 m or 80% of the
+   member (`E2_MIN_M`, `E2_MIN_SHARE`, the length gate's own numbers).
+3. The member's own name must not clash with the road's (the fit gate's name test, per member).
+4. Rule 4's carriageway exception also covers two segments facing in one accepted run, for a
+   road whose fit on that run passes the gates (as arm C).
+5. Runs, pieces, scores and gates use detector tag v5: v4 with sides coloured through
+   continuations as well as facing pairs (`segruns.colour_sides`). v4 is reproduced exactly.
+
+Measured against arm A on main e26421b8 (engine 0.6.1), seeds 42–46, on identical footprints:
+roads with a candidate on a run next to a test tile are left out of both arms. The check draws
+300 added and 60 lost links uniformly (seed 20261218), none of the 360 or B10's 300; unsure counts
+as wrong. Bar: at most 3 of 300 added wrong, at most 6 of 60 lost right. One draw.
+
 ### What Brad needs to decide
 
 1. The reading of "open at 45° or less" (at the split, as used, or the island's chords).

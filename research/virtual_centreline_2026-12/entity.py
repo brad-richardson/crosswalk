@@ -47,6 +47,42 @@ EXPAND_M = 3.0
 # mapped span inside the fitted stretch, unless it is the whole of its run side, where B's
 # 3 m or half-the-member rule stays.
 EXPAND_B10_M = 10.0
+# Arm E2 (registered before its draw; from AUDIT.md sections 3-5, which read the old 360
+# cases, so only a fresh draw counts as evidence): no virtual row, absorb or expansion. A fit
+# donates its probability to a member's own row when the member's own alignment lies in the
+# fitted stretch for at least 20 m or 80% of the member, and the member's own name doesn't
+# clash with the road's; then pick_links (rules 0-6) decides. Rule 4's carriageway exception
+# also covers two segments facing in one accepted run, for a road that passes the run's gates.
+E2_MIN_M = 20.0
+E2_MIN_SHARE = 0.8
+E2_TAG = "v5"  # sides coloured through continuations
+
+
+def name_clash(a: str, b: str) -> bool:
+    """Both named, and the names disagree (the fit gate's test, applied to one pair)."""
+    from crosswalk_engine.names import compute_name_numeric_match
+    from rapidfuzz import fuzz
+
+    return bool(a and b) and (
+        fuzz.token_sort_ratio(a, b) / 100 < NAME_MIN or compute_name_numeric_match(a, b) == 0.0
+    )
+
+
+def e2_long(overlap_m, member_len_m):
+    """A member links through a fit only with 20 m, or 80% of itself, in the fitted stretch."""
+    return (np.asarray(overlap_m) >= E2_MIN_M) | (
+        np.asarray(overlap_m) >= E2_MIN_SHARE * np.asarray(member_len_m)
+    )
+
+
+def e2_overlap(row_start, row_end, road_len, fit_t0, fit_t1) -> np.ndarray:
+    """Metres of a member row's own alignment (road fractions) inside the fitted stretch
+    (road metres): no padding, nothing from the other side."""
+    a = np.minimum(row_start, row_end) * road_len
+    b = np.maximum(row_start, row_end) * road_len
+    return np.nan_to_num(np.clip(np.minimum(b, fit_t1) - np.maximum(a, fit_t0), 0.0, None))
+
+
 RIVAL_SHARE = 0.5
 NAME_MIN = 0.5
 ARMS = ("B", "C", "C0", "R")  # also "B10" and "D" (armd.py), run on request
@@ -209,12 +245,31 @@ def swapped(arm: str, owned: dict | None = None, centred: set | None = None):
             compete = compete & ~carr
         return np.stack([a[compete], b[compete]], axis=1)
 
+    def conflicts_e2(segment, road, same_way, left, road_oneway_known):
+        pairs = orig_conf(segment, road, same_way, left, road_oneway_known)
+        if not len(pairs):
+            return pairs
+        a, b = pairs[:, 0], pairs[:, 1]
+        sa, sb = _CTX["segment_ids"][a], _CTX["segment_ids"][b]
+        ra = _CTX["road_ids"][a]
+        carr = np.array(
+            [
+                (c := owned.get((x, y))) is not None and (z, c) in centred
+                for x, y, z in zip(sa, sb, ra)
+            ],
+            dtype=bool,
+        )
+        _CTX["exc"] = _CTX.get("exc", 0) + int(carr.sum())
+        return pairs[~carr]
+
     def no_shift(segment, road, same_way, *a, **k):
         return np.zeros(len(same_way), dtype=bool)
 
     try:
         if arm in ("C", "C0"):
             L._decide, L._find_conflicts = decide, conflicts
+        if arm == "E2":
+            L._decide, L._find_conflicts = decide, conflicts_e2
         if arm == "R":
             L._find_shifted_junctions = no_shift
         yield
@@ -480,3 +535,155 @@ def run_city(
                 folder / f"{arm}_{tag}_{seed}.parquet"
             )
     return results
+
+
+# --- arm E2 ----------------------------------------------------------------------------------
+
+
+def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
+    """Arm E2 against arm A per seed (see ``E2_MIN_M``): fits donate their probability to
+    their members' own rows, and ``pick_links`` decides on the real rows alone."""
+    import segruns
+    import virtual
+    import vscore
+    from chains import _names
+    from common import FLOOR, SEEDS, load_networks, test_tile_roads
+    from crosswalk_engine.links import pick_links
+    from linking import city_context, engine_inputs, measure
+
+    seeds = seeds or SEEDS
+    folder = OUT / "entity" / dataset
+    folder.mkdir(parents=True, exist_ok=True)
+    inputs = engine_inputs(dataset)
+    ctx = city_context(dataset)
+    roads_g, segs_g = load_networks(dataset)
+    S = vscore.city_scores(dataset, tag)
+    G = gates(dataset, tag)
+    MM = virtual.city_virtual(dataset, tag)["members"]
+    seg_ids = segs_g["id"].to_numpy()
+    MM = MM.assign(seg_id=seg_ids[MM["seg"].to_numpy()])
+    mm_by_v = {v: g for v, g in MM.groupby("vid")}
+    owned = _owned(dataset, tag)
+    centred = set(zip(G.loc[G["free_ok"], "id"], G.loc[G["free_ok"], "comp"]))
+    table0 = inputs["table"]
+    n_real = len(table0)
+    row_of = {k: i for i, k in enumerate(zip(table0["id"], table0["base_id"]))}
+    _, roads_s, segs_s, road_lines = segruns.load_network(dataset)
+    road_len = shapely.length(road_lines)
+    rname, sname = _names(roads_s), _names(segs_s)
+    dev_road = ~test_tile_roads(dataset, roads_g)
+    dev_row = (
+        pd.Series(table0["id"]).map(dict(zip(roads_g["id"], dev_road))).fillna(False).to_numpy(bool)
+    )
+    # Identical footprints: leave out roads with a candidate on a member of a run next to a
+    # test tile (such runs are never used), for every arm's added and lost counts.
+    f = segruns.city_runs(dataset, tag=tag)
+    R, SD = f["runs"], f["sides"]
+    shut = R.index[R["accepted"] & R["test_tile"]]
+    shut_segs = set(seg_ids[SD.loc[SD["comp"].isin(shut), "seg"].to_numpy()])
+    shut_roads = set(table0.loc[table0["base_id"].isin(shut_segs), "id"])
+    fp_row = dev_row & ~table0["id"].isin(shut_roads).to_numpy()
+
+    # Each gated fit's donations (seed-free): member rows with a long own overlap and no clash.
+    starts, ends = table0["start"].to_numpy(float), table0["end"].to_numpy(float)
+    give: dict[int, list[int]] = {}
+    refused = {"short": 0, "name": 0, "no_row": 0}
+    for i in np.flatnonzero(G["free_ok"].to_numpy()):
+        g = mm_by_v.get(S["base_id"].iat[i])
+        if g is None:
+            continue
+        r = int(G["road"].iat[i])
+        rows = []
+        for sid, m, ln in zip(g["seg_id"], g["seg"], g["seg_len"], strict=True):
+            j = row_of.get((S["id"].iat[i], sid))
+            if j is None:
+                refused["no_row"] += 1
+                continue
+            ov = float(e2_overlap(starts[j], ends[j], road_len[r], G["t0"].iat[i], G["t1"].iat[i]))
+            if not e2_long(ov, ln):
+                refused["short"] += 1
+                continue
+            if name_clash(rname[r], sname[int(m)]):
+                refused["name"] += 1
+                continue
+            rows.append(j)
+        give[int(i)] = rows
+
+    results = []
+    for seed in seeds:
+        base = pd.read_parquet(OUT / "arm_a" / dataset / f"base_{seed}.parquet")[
+            "reason"
+        ].to_numpy()
+        mA = measure(base, ctx)
+        wA = set(mA.pop("wrong_rows"))
+        p_real = load_engine_probability(dataset, seed)
+        pv = S[f"p_{seed}"].to_numpy()
+        fit = np.flatnonzero(G["free_ok"].to_numpy() & (pv >= FIT_P))
+        p = p_real.copy()
+        donated = np.zeros(n_real, dtype=bool)
+        for i in fit:
+            for j in give.get(int(i), ()):
+                p[j] = max(np.nan_to_num(p[j], nan=0.0), pv[i])
+                donated[j] = True
+        t = table0.copy()
+        t["probability"] = p
+        t["physical_conflict"] = inputs["conflict"]
+        _CTX["exc"] = 0
+        with swapped("E2", owned, centred):
+            every = pick_links(
+                t,
+                FLOOR,
+                roads=inputs["networks"][0],
+                segments=inputs["networks"][1],
+                keep_dropped=True,
+            )
+        real = every["drop_reason"].fillna("linked").to_numpy()
+        # Labels on the shared footprint: rows outside it keep arm A's answer.
+        m = measure(np.where(fp_row, real, base), ctx)
+        w = set(m.pop("wrong_rows"))
+        raw = measure(real, ctx)
+        raw.pop("wrong_rows")
+        lab = ctx["labels"]
+        mrow = lab["row"][lab["label"] == "match"].to_numpy()
+        linked, linked_a = real == "linked", base == "linked"
+        linked_fp = np.where(fp_row, linked, linked_a)
+        via = donated & linked & ~(np.nan_to_num(p_real, nan=0.0) >= FLOOR)
+        results.append(
+            {
+                "dataset": dataset,
+                "seed": seed,
+                "arm": "E2",
+                **m,
+                "links_dev": int((linked & dev_row).sum()),
+                "links_dev_a": int((linked_a & dev_row).sum()),
+                "added": int((linked & ~linked_a & fp_row).sum()),
+                "lost": int((~linked & linked_a & fp_row).sum()),
+                "added_all_dev": int((linked & ~linked_a & dev_row).sum()),
+                "lost_all_dev": int((~linked & linked_a & dev_row).sum()),
+                "fp_rows": int(fp_row.sum()),
+                "dev_rows": int(dev_row.sum()),
+                "fits": len(fit),
+                "donated": int(donated.sum()),
+                "via_donation": int(via.sum()),
+                "exceptions": _CTX.get("exc", 0),
+                **{f"refused_{k}": v for k, v in refused.items()},
+                "new_wrong": sorted(int(x) for x in w - wA),
+                "gone_wrong": sorted(int(x) for x in wA - w),
+                "match_lost": [int(x) for x in mrow[linked_a[mrow] & ~linked_fp[mrow]]],
+                "match_gained": [int(x) for x in mrow[~linked_a[mrow] & linked_fp[mrow]]],
+                **{f"raw_{k}": raw[k] for k in ("no", "match", "competing")},
+                "a_no": mA["no"],
+                "a_match": mA["match"],
+                "a_competing": mA["competing"],
+            }
+        )
+        pd.DataFrame({"reason": real, "via": via, "donated": donated, "fp": fp_row}).to_parquet(
+            folder / f"E2_{tag}_{seed}.parquet"
+        )
+    return results
+
+
+def load_engine_probability(dataset: str, seed: int) -> np.ndarray:
+    from common import load_engine
+
+    return load_engine(dataset, seed)["probability"].to_numpy()

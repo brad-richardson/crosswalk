@@ -31,6 +31,9 @@ Linking through virtual centrelines (after the audit passed):
     nice -n 10 uv run python $V b10_kept             # B's added links that B10 keeps, and km
     nice -n 10 uv run --extra dev python $V b10_draw # 300 added links of B10 (fixed frames)
     uv run python $V b10_report                      # their verdicts against 3 of 300
+    nice -n 10 uv run python $V e2                   # arm E2 x 5 seeds (v5 runs; from AUDIT.md)
+    nice -n 10 uv run --extra dev python $V e2_draw  # 300 added + 60 lost, uniform (seed 20261218)
+    uv run python $V e2_report                       # added against 3 of 300, lost against 6 of 60
 
 Arm D (``armd.py``: E5's twin with the E6 tag, on arm B's linking):
 
@@ -350,6 +353,50 @@ def cmd_b10_report(args: argparse.Namespace) -> None:
     bcheck.report(OUT / "b10check" / "cases.csv", HERE / "b10check_verdicts.csv")
 
 
+def _e2_city(dataset: str) -> list[dict]:
+    import entity
+
+    return entity.run_e2(dataset)
+
+
+def _e2_prep(dataset: str) -> str:
+    import entity
+    import vscore
+
+    vscore.city_scores(dataset, entity.E2_TAG)
+    entity.gates(dataset, entity.E2_TAG)
+    return dataset
+
+
+def cmd_e2(args: argparse.Namespace) -> None:
+    import json
+
+    import report
+
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        list(pool.map(_e2_prep, args.cities))  # v5 runs, pieces, scores, gates (cached)
+        rows = [r for city in pool.map(_e2_city, args.cities) for r in city]
+    (OUT / "entity").mkdir(parents=True, exist_ok=True)
+    (OUT / "entity" / "e2.json").write_text(json.dumps(rows, default=str))
+    report.e2(rows, OUT / "entity")
+
+
+def cmd_e2_draw(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.draw_uniform(
+        args.cities,
+        OUT / "e2check",
+        [HERE / "change_verdicts.csv", HERE / "bcheck_cases.csv", HERE / "b10check_cases.csv"],
+    )
+
+
+def cmd_e2_report(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.report_e2(OUT / "e2check" / "cases.csv", HERE / "e2check_verdicts.csv")
+
+
 def cmd_bcheck_redraw(args: argparse.Namespace) -> None:
     import bcheck
 
@@ -385,6 +432,9 @@ STEPS = {
     "b10_draw": cmd_b10_draw,
     "b10_kept": cmd_b10_kept,
     "b10_report": cmd_b10_report,
+    "e2": cmd_e2,
+    "e2_draw": cmd_e2_draw,
+    "e2_report": cmd_e2_report,
     "bcheck_report": cmd_bcheck_report,
 }
 
