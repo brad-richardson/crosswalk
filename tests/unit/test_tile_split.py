@@ -786,6 +786,30 @@ def test_the_unscored_test_pairs_are_recorded_with_their_reason():
             assert set(map(tuple, group[["dataset", "gers_id", "target_id"]].to_numpy())) <= keys
 
 
+def test_every_test_tile_correction_is_an_unscored_pair():
+    """A ledger row in a test tile was picked for review by a model or a rule, so it must
+    never be scored: each one is listed in the unscored test pairs."""
+    if not (REPO_LABELS / "data").is_dir():
+        pytest.skip("needs labels/data")
+    listed = pd.read_csv(holdout.UNSCORED_TEST_PAIRS_PATH, dtype=str)
+    unscored = set(map(tuple, listed[["dataset", "gers_id", "target_id"]].to_numpy()))
+    ledgers = sorted((REPO_LABELS / "corrections").glob("*.csv"))
+    assert ledgers
+    missing = []
+    for ledger in ledgers:
+        rows = pd.read_csv(ledger, dtype=str, keep_default_na=False)
+        rows = rows[["dataset", "gers_id", "target_id"]]
+        in_test = pairs_in_test_tiles(rows, REPO_LABELS)
+        missing += [
+            ledger.name for key in map(tuple, rows[in_test].to_numpy()) if key not in unscored
+        ]
+    # Counts only: test-tile pair ids aren't printed.
+    assert not missing, (
+        "test-tile corrections missing from the unscored pairs, by ledger: "
+        f"{pd.Series(missing).value_counts().to_dict()}"
+    )
+
+
 def test_no_test_read_scores_an_unscored_pair(labels_dir, tmp_path, monkeypatch):
     pytest.importorskip("xgboost")
     from crosswalk.matching.ml import MLMatcher, model_holdout
