@@ -6,12 +6,35 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import xgboost
 
 from .contract import FEATURE_VERSION, MODEL_FEATURE_NAMES
+
+if TYPE_CHECKING:
+    import xgboost
+
+#: Raised, as an ImportError, when a model is loaded without XGBoost installed.
+MISSING_XGBOOST = (
+    "loading the model needs XGBoost: install crosswalk-engine with the [xgboost] extra "
+    "(the full build) or the [xgboost-cpu] extra (the CPU-only build), not both"
+)
+
+
+def _xgboost():
+    """The xgboost module, imported when a model is loaded, not with this module.
+
+    XGBoost comes from one of two extras, so the engine imports without it; loading a
+    model without it raises an ImportError naming both extras.
+    """
+    try:
+        import xgboost
+    except ModuleNotFoundError as error:
+        if error.name != "xgboost":
+            raise
+        raise ImportError(MISSING_XGBOOST) from error
+    return xgboost
 
 
 @dataclass(frozen=True)
@@ -26,7 +49,7 @@ class MatchModel:
             row carries it.
     """
 
-    booster: xgboost.Booster
+    booster: "xgboost.Booster"
     calibration_scores: np.ndarray
     calibration_probabilities: np.ndarray
     version: str = "unknown"
@@ -49,12 +72,14 @@ class MatchModel:
             manifest: The parsed ``spark_manifest.json``.
 
         Raises:
+            ImportError: If XGBoost isn't installed (``MISSING_XGBOOST``).
             ValueError: If the model file isn't the one the manifest names
                 (``model_sha256``), the model wants other features than this package
                 computes, was trained on another feature version, or was saved by a newer
                 XGBoost, or the calibration isn't a monotone map into [0, 1]. Each would give
                 wrong scores without an error.
         """
+        xgboost = _xgboost()
         _check_digest(model_json, manifest)
         if tuple(manifest["features"]) != MODEL_FEATURE_NAMES:
             raise ValueError(

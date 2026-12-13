@@ -291,7 +291,7 @@ different engine, model or dependency.
 
 The script is in the engine folder (`scripts/`), so a copy of the folder carries it. It
 imports only `crosswalk_engine`, numpy, pandas and shapely, plus pyspark with `--spark`, and
-the engine's tests run it (`tests/test_parity_script.py`). It takes the `examples/` folder as its argument and reads nothing
+the engine's tests run it (`engine/tests/test_parity_script.py`). It takes the `examples/` folder as its argument and reads nothing
 else. In local mode the Spark task shares the driver's environment; pass `--master` to check
 a cluster's executors.
 

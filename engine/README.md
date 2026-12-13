@@ -543,8 +543,12 @@ which isn't published; the `crosswalk-py` wheel includes the package too. Or cop
 The model needs XGBoost, which comes as two distributions of the same `xgboost` module, so
 it is an extra: choose one, never both. `xgboost` is the full build (with GPU support);
 `xgboost-cpu` is the CPU-only build that matchers locks, and takes the full build on macOS,
-which has no CPU-only wheels. Without either the package imports, but loading the model
-fails. The `spark` extra adds pyspark (with PyArrow), Sedona and graphframes-py.
+which has no CPU-only wheels. Without either, every module still imports (the engine imports
+XGBoost only when it loads a model), but `MatchModel.load` and `load_bundled`, which
+scoring needs, raise an ImportError naming both extras. Don't install `crosswalk-engine[xgboost-cpu]`
+beside `crosswalk-py`: crosswalk-py requires the full `xgboost` build, so the environment
+would get both builds, each writing the same module. The `spark` extra adds pyspark (with
+PyArrow), Sedona and graphframes-py.
 
 | | Requirement | Where |
 |---|---|---|

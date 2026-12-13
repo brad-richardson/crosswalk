@@ -70,6 +70,27 @@ def test_either_xgboost_extra_will_do():
             assert rest.split(";")[0].strip() == "=3.2,<4", requirement
 
 
+def test_without_xgboost_it_imports_and_loading_names_both_extras(tmp_path):
+    """XGBoost comes from an extra: without it the engine imports, and loading a model
+    raises an ImportError that names both extras."""
+    code = """
+import sys
+sys.modules["xgboost"] = None  # as if neither extra were installed
+import crosswalk_engine.features, crosswalk_engine.links, crosswalk_engine.scoring
+from crosswalk_engine.model import MatchModel
+try:
+    MatchModel.load_bundled()
+except ImportError as error:
+    message = str(error)
+    assert "[xgboost]" in message and "[xgboost-cpu]" in message, message
+    assert isinstance(error.__cause__, ModuleNotFoundError), error.__cause__
+else:
+    raise AssertionError("the model loaded without xgboost")
+"""
+    env = {**os.environ, "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
+
+
 def test_runs_from_a_copied_folder(tmp_path):
     (tmp_path / "copied").symlink_to(ENGINE / "crosswalk_engine")
     code = """

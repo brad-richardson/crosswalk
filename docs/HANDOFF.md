@@ -79,7 +79,7 @@ hold the expected output. Two ways to check:
 - on the artifact you deploy, on the driver and in a Spark task:
   `engine/scripts/check_parity.py` ([`RUNBOOK.md`](RUNBOOK.md), section 6). It imports only
   the engine and its dependencies (pyspark for `--spark`), and the engine's tests run it
-  (`tests/test_parity_script.py`).
+  (`engine/tests/test_parity_script.py`).
 
 ## 6. The model
 

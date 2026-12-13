@@ -35,7 +35,8 @@ Issues = "https://github.com/brad-richardson/crosswalk/issues"
 # - xgboost: the full build, with GPU support;
 # - xgboost-cpu: the CPU-only build, which OvertureMaps/matchers locks. It has no macOS
 #   wheels, so on macOS this extra takes the full build, as matchers does.
-# Without either the engine still imports, but loading the model fails.
+# Without either, every module imports (XGBoost is imported when a model is loaded), and
+# MatchModel.load raises an ImportError naming both extras.
 xgboost = ["xgboost>=3.2,<4"]
 xgboost-cpu = [
     "xgboost-cpu>=3.2,<4; sys_platform != 'darwin'",
