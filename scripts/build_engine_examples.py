@@ -254,7 +254,7 @@ def find_stable(ref: np.ndarray, target: np.ndarray, pairs: pd.DataFrame, model:
         return shapely.transform(lines, lambda xy: xy + rng.uniform(-size, size, xy.shape))
 
     expected = measure(ref, target)
-    # A third of what tests/engine/test_examples.py allows, for scores and overlaps, then features.
+    # A third of what engine/tests/test_examples.py allows, for scores and overlaps, then features.
     tolerance = np.repeat([3e-7, 3e-5], [5, len(MODEL_FEATURE_NAMES)])
     stable = np.ones(len(pairs), dtype=bool)
     for i in range(DRAWS):

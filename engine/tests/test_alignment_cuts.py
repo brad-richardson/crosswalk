@@ -7,12 +7,13 @@ Each test failed before FEATURE_VERSION 2026-12-10.2.
 import numpy as np
 import pytest
 import shapely
+from shapely import LineString
+
 from crosswalk_engine.alignment import AlignmentResult, create_subline
 from crosswalk_engine.contract import FEATURE_NAMES
 from crosswalk_engine.features import Roads, compute_features, extract_aligned_part
 from crosswalk_engine.geometry import compute_intersection_overlap_features
 from crosswalk_engine.kernels import compute_continuation_along_heading_numba
-from shapely import LineString
 
 
 def _reverse(line: LineString) -> LineString:
@@ -95,4 +96,6 @@ def test_continuation_skips_the_sliver_a_cut_leaves():
 
 def test_continuation_kernel_skips_sub_micrometre_steps():
     coords = np.array([[0.0, 6.5e-7], [0.0, 0.0], [20.0, 0.0]])
-    assert compute_continuation_along_heading_numba(coords, 1.0, 0.0, 0.5) == pytest.approx(20)
+    assert compute_continuation_along_heading_numba(
+        coords, 1.0, 0.0, 0.5
+    ) == pytest.approx(20)

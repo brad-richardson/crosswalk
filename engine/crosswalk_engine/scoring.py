@@ -100,7 +100,11 @@ from .contract import FEATURE_VERSION, ROAD_SUBTYPE
 from .features import PairFeatures, Roads, compute_features
 from .ids import check_one_line_per_id
 from .model import MatchModel
-from .physical import physical_conflict, whole_segment_level_rules, whole_segment_road_flags
+from .physical import (
+    physical_conflict,
+    whole_segment_level_rules,
+    whole_segment_road_flags,
+)
 from .projection import project_pairs_to_metres
 
 # The output's columns, before any pass-through ones.
@@ -166,7 +170,9 @@ def score_pairs(
             "raw_score": raw_scores,
             "engine_version": pd.Series(__version__, index=pairs.index, dtype=object),
             "model_version": pd.Series(model.version, index=pairs.index, dtype=object),
-            "feature_version": pd.Series(FEATURE_VERSION, index=pairs.index, dtype=object),
+            "feature_version": pd.Series(
+                FEATURE_VERSION, index=pairs.index, dtype=object
+            ),
             "physical_conflict": conflict,
             **{column: pairs[column] for column in pass_through},
         },
@@ -179,11 +185,15 @@ def check_pass_through(
 ) -> list[str]:
     """Return the pass-through columns as a list, refusing missing or clashing names."""
     if isinstance(pass_through, str):
-        raise ValueError("pass_through must be a list of column names, not one string")
+        raise ValueError(  # noqa: TRY004 - the error callers get
+            "pass_through must be a list of column names, not one string"
+        )
     pass_through = list(pass_through)
     missing = [c for c in pass_through if c not in columns]
     if missing:
-        raise ValueError(f"pass_through names columns that aren't there: {', '.join(missing)}")
+        raise ValueError(
+            f"pass_through names columns that aren't there: {', '.join(missing)}"
+        )
     clashing = sorted(set(pass_through) & set(taken))
     if clashing:
         raise ValueError(f"pass_through names output columns: {', '.join(clashing)}")
@@ -203,10 +213,14 @@ def pair_features(pairs: pd.DataFrame) -> PairFeatures:
     check_one_line_per_id(pairs["base_id"], ref_lines, "pairs")
     if "base_subtype" in pairs:
         subtype = pairs["base_subtype"]
-        ref_lines[(subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)] = None
+        ref_lines[
+            (subtype.notna() & (subtype != ROAD_SUBTYPE)).to_numpy(dtype=bool)
+        ] = None
     ref_lines, target_lines = project_pairs_to_metres(ref_lines, target_lines)
     return compute_features(
-        _build_roads(pairs, ref_lines, "base_", _SEGMENT_PHYSICAL, _segment_physical(pairs)),
+        _build_roads(
+            pairs, ref_lines, "base_", _SEGMENT_PHYSICAL, _segment_physical(pairs)
+        ),
         _build_roads(pairs, target_lines, "", _ROAD_PHYSICAL),
     )
 
@@ -237,7 +251,9 @@ def _segment_physical(pairs: pd.DataFrame) -> dict[str, list]:
     if "base_layer" in pairs:
         if "base_level_rules" in pairs:
             raise ValueError("give base_level_rules or base_layer, not both")
-        found["level_rules"] = [whole_segment_level_rules(v) for v in pairs["base_layer"]]
+        found["level_rules"] = [
+            whole_segment_level_rules(v) for v in pairs["base_layer"]
+        ]
     return found
 
 
@@ -251,12 +267,15 @@ def _read_lines(wkb: pd.Series) -> np.ndarray:
     values = wkb.to_numpy(dtype=object, na_value=None)
     # Spark's toPandas returns bytearrays when Arrow is off.
     values = [
-        bytes(value) if isinstance(value, bytearray | memoryview) else value for value in values
+        bytes(value) if isinstance(value, bytearray | memoryview) else value
+        for value in values
     ]
     for value in values:
         if value is not None and not isinstance(value, bytes) and not _is_hex(value):
             shown = repr(value)[:40]
-            raise ValueError(f"{wkb.name} must hold WKB bytes or hex (or None), not {shown}")
+            raise ValueError(
+                f"{wkb.name} must hold WKB bytes or hex (or None), not {shown}"
+            )
     return shapely.from_wkb(np.array(values, dtype=object), on_invalid="ignore")
 
 
@@ -277,7 +296,9 @@ def _build_roads(
     def column(name: str):
         if given and name in given:
             return given[name]
-        return pairs[f"{prefix}{name}"].to_list() if f"{prefix}{name}" in pairs else None
+        return (
+            pairs[f"{prefix}{name}"].to_list() if f"{prefix}{name}" in pairs else None
+        )
 
     return Roads(
         lines,

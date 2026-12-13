@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from crosswalk_engine.contract import MODEL_FEATURE_NAMES
+from helpers import ENGINE
 
-from .helpers import ENGINE
+from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 
 MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
 
@@ -30,12 +30,19 @@ def test_contract_matches_the_shipped_model():
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)
 def test_imports_only_declared_dependencies(path):
     project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
-    dependencies = list(project["dependencies"])
+    # Either XGBoost extra gives the `xgboost` module (test_either_xgboost_extra_will_do).
+    dependencies = [
+        *project["dependencies"],
+        *project["optional-dependencies"]["xgboost"],
+    ]
     if path.stem in {"spark", "_spark_fallback"}:
         # py4j is pyspark's own dependency, its bridge to the JVM.
         dependencies += [*project["optional-dependencies"]["spark"], "py4j"]
     # Distributions whose module has another name.
-    modules = {"graphframes-py": "graphframes", "typing-extensions": "typing_extensions"}
+    modules = {
+        "graphframes-py": "graphframes",
+        "typing-extensions": "typing_extensions",
+    }
     declared = {dependency.split(">")[0].split("[")[0] for dependency in dependencies}
     declared = {modules.get(name, name) for name in declared}
     imported = set()
@@ -45,6 +52,43 @@ def test_imports_only_declared_dependencies(path):
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             imported.add(node.module.split(".")[0])
     assert imported - set(sys.stdlib_module_names) <= declared
+
+
+def test_either_xgboost_extra_will_do():
+    """xgboost and xgboost-cpu install the same module: each extra must accept the same
+    versions, and neither may be a plain dependency, which would install both."""
+    project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
+    names = {"xgboost", "xgboost-cpu"}
+    for dependency in project["dependencies"]:
+        assert dependency.split(">")[0] not in names, dependency
+    for extra in ("xgboost", "xgboost-cpu"):
+        requirements = project["optional-dependencies"][extra]
+        assert requirements
+        for requirement in requirements:
+            name, rest = requirement.split(">", 1)
+            assert name in names, requirement
+            assert rest.split(";")[0].strip() == "=3.2,<4", requirement
+
+
+def test_without_xgboost_it_imports_and_loading_names_both_extras(tmp_path):
+    """XGBoost comes from an extra: without it the engine imports, and loading a model
+    raises an ImportError that names both extras."""
+    code = """
+import sys
+sys.modules["xgboost"] = None  # as if neither extra were installed
+import crosswalk_engine.features, crosswalk_engine.links, crosswalk_engine.scoring
+from crosswalk_engine.model import MatchModel
+try:
+    MatchModel.load_bundled()
+except ImportError as error:
+    message = str(error)
+    assert "[xgboost]" in message and "[xgboost-cpu]" in message, message
+    assert isinstance(error.__cause__, ModuleNotFoundError), error.__cause__
+else:
+    raise AssertionError("the model loaded without xgboost")
+"""
+    env = {**os.environ, "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
 
 
 def test_runs_from_a_copied_folder(tmp_path):
@@ -59,7 +103,11 @@ line = Roads([LineString([(0, 0), (100, 0)])])
 assert compute_features(line, line).alignments[0].overture_coverage > 0.99
 assert not {"crosswalk", "crosswalk_engine", "pandas", "geopandas"} & set(sys.modules)
 """
-    env = {**os.environ, "PYTHONPATH": str(tmp_path), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(tmp_path),
+        "NUMBA_CACHE_DIR": str(tmp_path / "numba"),
+    }
     subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
 
 
@@ -72,15 +120,23 @@ assert len(model.version) == 12
 import sys
 assert not {"crosswalk", "crosswalk_engine"} & set(sys.modules)
 """
-    env = {**os.environ, "PYTHONPATH": str(tmp_path), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(tmp_path),
+        "NUMBA_CACHE_DIR": str(tmp_path / "numba"),
+    }
     subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=tmp_path)
 
 
 def test_the_wheel_carries_the_model():
     """The engine's wheel must take its model files along (crosswalk's: tests/unit)."""
     engine = tomllib.loads((ENGINE / "pyproject.toml").read_text())
-    assert engine["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == ["crosswalk_engine"]
-    assert sorted(p.name for p in (ENGINE / "crosswalk_engine" / "_model").iterdir()) == [
+    assert engine["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == [
+        "crosswalk_engine"
+    ]
+    assert sorted(
+        p.name for p in (ENGINE / "crosswalk_engine" / "_model").iterdir()
+    ) == [
         "spark_manifest.json",
         "spark_model.json",
     ]
@@ -118,7 +174,8 @@ def _read_only_home(tmp_path: Path) -> dict[str, str]:
 
 
 needs_permissions = pytest.mark.skipif(
-    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs POSIX permissions, not root",
 )
 
 
@@ -137,6 +194,7 @@ def _score_examples(package: Path, env: dict[str, str], out: Path) -> np.ndarray
         cwd=out.parent,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().startswith(str(package)), result.stdout
@@ -163,7 +221,9 @@ def test_scores_without_any_writable_cache_and_the_cache_changes_nothing(tmp_pat
     off = _score_examples(installed, env, tmp_path / "off.npy")
     # Opting in where nothing is writable warns and compiles in memory.
     unwritable = _score_examples(
-        installed, {**env, "CROSSWALK_ENGINE_NUMBA_CACHE": "1"}, tmp_path / "unwritable.npy"
+        installed,
+        {**env, "CROSSWALK_ENGINE_NUMBA_CACHE": "1"},
+        tmp_path / "unwritable.npy",
     )
     cached_env = {
         **env,
@@ -188,7 +248,10 @@ def test_runs_from_a_zip_with_the_cache_off(tmp_path):
     unpacked = _score_examples(
         _read_only_copy(tmp_path), _read_only_home(tmp_path), tmp_path / "a.npy"
     )
-    env = {**_read_only_home(tmp_path / "zip"), "NUMBA_CACHE_DIR": str(tmp_path / "numba")}
+    env = {
+        **_read_only_home(tmp_path / "zip"),
+        "NUMBA_CACHE_DIR": str(tmp_path / "numba"),
+    }
     zipped = _score_examples(archive, env, tmp_path / "zip.npy")
     assert unpacked.tobytes() == zipped.tobytes()
     assert not (tmp_path / "numba").exists()
@@ -222,8 +285,17 @@ def test_the_engine_uses_no_private_spark_api():
     away once the platform moves to Sedona 1.9.
     """
     allowed = {ENGINE / "crosswalk_engine" / "_spark_fallback.py"}
-    for path in ENGINE.rglob("*"):
-        if path.is_file() and path.suffix in {".py", ".md", ".toml"} and path not in allowed:
+    # What ships: the package, its examples and scripts, the README and pyproject. The tests
+    # may use these names, and a virtual environment in this folder has them throughout.
+    shipped = [ENGINE / "README.md", ENGINE / "pyproject.toml"]
+    for folder in ("crosswalk_engine", "examples", "scripts"):
+        shipped += (ENGINE / folder).rglob("*")
+    for path in shipped:
+        if (
+            path.is_file()
+            and path.suffix in {".py", ".md", ".toml"}
+            and path not in allowed
+        ):
             text = path.read_text(encoding="utf-8")
             for name in ("_jdf", "_jvm", "_jsc"):
                 assert name not in text, f"{path.relative_to(ENGINE)} uses {name}"

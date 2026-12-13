@@ -135,7 +135,10 @@ def dedupe_coords_numba(coords: np.ndarray) -> np.ndarray:
         out[0, c] = coords[0, c]
     m = 1
     for i in range(1, n):
-        if abs(coords[i, 0] - out[m - 1, 0]) > 1e-9 or abs(coords[i, 1] - out[m - 1, 1]) > 1e-9:
+        if (
+            abs(coords[i, 0] - out[m - 1, 0]) > 1e-9
+            or abs(coords[i, 1] - out[m - 1, 1]) > 1e-9
+        ):
             for c in range(coords.shape[1]):
                 out[m, c] = coords[i, c]
             m += 1
