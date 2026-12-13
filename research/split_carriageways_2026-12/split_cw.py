@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -140,12 +141,16 @@ def main() -> None:
     parser.add_argument("cities", nargs="*")
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--variant", default="profile_slip", help="diffs: the variant")
+    parser.add_argument(
+        "--data-dir", type=Path, default=Path("data"), help="e5_tag: a checkout's data/"
+    )
     parser.add_argument("--n", type=int, default=6, help="diffs: links drawn per change")
     args = parser.parse_args()
     args.cities = args.cities or cities()
+    import e5
     import steps
 
-    fn = {"prep": cmd_prep, **steps.STEPS}[args.step]
+    fn = {"prep": cmd_prep, **steps.STEPS, **e5.STEPS}[args.step]
     fn(args)
 
 

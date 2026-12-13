@@ -27,6 +27,7 @@ roads is a plus, not a requirement. "Wrong links" are #574's labelled no-matches
 | E3a + E3b | 6.8 (250 m) | Amsterdam +1; Boston competing +3.2 | No | 304.0 | **Fails** |
 | E2: offset copies, twin test | 5.8 (221 m) | no label measure up; competing links +12 Tunis, +5 Boston (mostly second carriageways the curated groups lack) | No (copy scoring and a twin test added) | 306.4 | **Passes the first part on labels, fails the second**: the match gain is divided-road recall (all Singapore), and it adds machinery. Its competing links can't be judged without new labels |
 | E2, loose twin | 5.8 (221 m) | as E2 | No | 306.4 | As E2 (the loose twin changes 2 links a seed) |
+| **E5: LORO twin without the 109 tagged MI-2 matches** (section 9) | **5.0 (167 m)** | none up (Amsterdam −1) | No | 299.4 | **Fails: the confusion hypothesis isn't supported.** Pair level, like-for-like wrong matches 184.4 → 183.2, not a consistent fall across seeds |
 | Sibling detector (approach 1) | not linked yet | | | | **Can't be judged** without new labels; precision 23 of 24 with one-way data, about 0 of 12 on the pairs only geometry finds |
 
 The labels can't judge most of this: every variant changes hundreds of unlabelled links a seed
@@ -282,28 +283,111 @@ Next step, in order:
 
 1. **Brad settles the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap, and it decides
    about a fifth of the near-threshold cases.
-2. **Test the hypothesis directly with existing labels:** a LORO twin without the
-   centreline-to-carriageway match pairs (IDEAS' E5 twin, research only, no ship). If wrong
-   matches on like-for-like pairs fall, Brad's intuition holds and the simplification route
-   (fewer things the model must learn) opens; if not, the lane is recall only and can stop.
-   This is the only experiment here that can meet the "simplifies the model" part of the bar.
+2. ~~Test the hypothesis directly with existing labels~~: done (section 9). It isn't supported,
+   so the lane is recall only. What remains is Brad's call on whether divided-road recall
+   (about 98 km of missed far carriageways, 80 of them in Singapore) is worth a labelled sample.
 3. **Label the road-level sample** (section 6, or its first 80 roads: divided middles and slip
    lanes) before any linker change is judged. Until then E2-style gains can't be told from
    E2-style errors.
 4. If the detector is used later: add the numeric name test, and use Overture's one-way flags,
    never geometry alone.
 
+## 9. E5: the twin without centreline-to-carriageway pairs
+
+Approved after the first round, research only. Does the model's tolerance for a 2–10 m offset
+come from the MI-2 pairs, and does it let parallel roads through? `e5.py` tags the pairs in code
+(nothing written to `labels/`), trains a leave-one-region-out twin without them with the
+harness's recipe (`harness._fit_fold`: the engine model's 38 features,
+`SPARK_PORTABLE_XGB_PARAMS`, the automatic OSM rows, 8 regions, seeds 42–46), and repeats #574's
+link-level run with calibrated twin models.
+
+**Tagging.** A label row is a centreline-to-carriageway pair when its Overture segment is
+one-way, is one of a sibling pair found by the section 5 detector with Overture's one-way flags
+(run on each dataset's raw network, 150 m around its labelled segments), the city line lies
+between the two siblings (the sibling is on the other side of it), and the pair's
+`lateral_offset_m` is 2–10 m (IDEAS section 2's bands; above 10 m there is 1 match).
+
+| Step | Match | No match |
+|---|---|---|
+| Label rows (development tiles) | 2,031 | 1,730 |
+| Segment and city line found in the raw networks (Sapporo's and Thrissur's ids don't resolve) | 1,987 | 1,710 |
+| Segment one-way | 459 | 445 |
+| In a detected sibling pair | 154 | 110 |
+| City line between the two | 127 | 43 |
+| **Offset 2–10 m: tagged** | **109** | **14** |
+
+Tagged matches by dataset: Singapore 30, Melbourne 24, Fort Collins 18, Salt Lake City 10,
+Sydney 8, Toronto 5, Boston 4, Berlin 3, Hong Kong 2, and one each in five more. IDEAS' upper
+bound was 174.
+
+**Pair level** (raw out-of-fold scores at 0.5, as the CI floor reads them). The baseline
+reproduces the floor's 187 wrong / 288 missed in seed 42. "twin" leaves the 109 tagged matches
+out of training; "twin_all" also leaves out the 14 tagged no-matches.
+
+| Subset | Variant | Wrong, mean (range) | Missed, mean (range) | Wrong by seed 42–46 |
+|---|---|---|---|---|
+| **Like-for-like** (3,638 rows) | base | **184.4** (182–190) | 277.6 (274–280) | 183, 182, 182, 185, 190 |
+| | twin | **183.2** (181–185) | 279.8 (274–283) | 184, 183, 183, 185, 181 |
+| | twin_all | 189.8 (185–195) | 280.0 (274–283) | 191, 195, 187, 191, 185 |
+| Tagged (123 rows) | base | 3.4 (3–4) | 8.8 (8–9) | |
+| | twin | 1.4 (1–2) | 17.2 (14–20) | |
+| | twin_all | 2.0 (2–2) | 15.8 (14–17) | |
+| All | base | 187.8 | 286.4 | |
+| | twin | 184.6 | 297.0 | |
+
+- **Like-for-like wrong matches don't fall.** The twin is one higher in three seeds, equal in one
+  and nine lower in one (seed 46, where the baseline is at its highest). The mean moves by 1.2,
+  inside the baseline's own seed range of 8. Taking out the 14 tagged no-matches as well makes it
+  worse (+5.4).
+- **By offset band** (like-for-like, mean of seeds): wrong at 5–10 m 25.4 → 22.0, at 2–5 m
+  97.6 → 98.2, under 2 m 58.6 → 62.0. The small fall at 5–10 m is paid back under 2 m. The mean
+  score of the 560 like-for-like no-matches at 2–10 m moves by −0.004.
+- **Why:** the tolerance doesn't come from the MI-2 pairs. There are 581 untagged matches at
+  2–10 m (sidewalks, city lines drawn off the centre, one-way streets) against 109 tagged ones.
+  Without the tagged pairs the twin still scores 92 of the 109 as matches.
+- **What the twin loses:** 8.4 of the 109 tagged matches (missed 8.8 → 17.2), mostly Singapore
+  (4.8 → 8.4), Salt Lake City (1.0 → 3.6) and Fort Collins (0 → 1.6). Among the 14 tagged
+  no-matches it makes 2 fewer wrong matches.
+
+**Per dataset** (like-for-like, mean of seeds, base → twin): wrong matches move by at most 2.2
+in any dataset (Boston streets −2.2, Berlin +1.2, Seattle sidewalks +1.2, Sydney +1.0, Amsterdam
+−1.0, Melbourne −1.0), in both directions;
+missed by at most 2.6 (Singapore +2.6, Berlin −2.4, Lolo +1.8). `out/e5/pairs_by_dataset.csv`
+has all 33.
+
+**Link level** (#574's setup, calibrated twin models for the 11 cities' regions, `pick_links`
+unchanged):
+
+| | Wrong links | Wrong m | Competing | Matches | Curated found | Links |
+|---|---|---|---|---|---|---|
+| base | 5.8 (5–7) | 221 | 11.2 (10–12) | 303.0 (298–308) | 926.6 | 162,775 |
+| twin | 5.0 (5–5) | 167 | 11.0 (10–12) | 299.4 (297–302) | 921.6 | 161,274 |
+
+By seed, wrong links 5, 5, 7, 6, 6 → 5, 5, 5, 5, 5; matches 301, 304, 308, 298, 304 → 297,
+302, 297, 301, 300. The wrong-link drop is one labelled no-match in Amsterdam (linked in 4 of 5
+base seeds, never by the twin), with Sydney +0.2. Matches fall in 4 seeds of 5 (Boston −1.2,
+Singapore −0.6, Fort Collins −0.6). The twin's own calibration moves a few hundred to two
+thousand pairs a city across the floor in each direction, so its 1,500 fewer links are mostly
+recalibration, not the tagged pairs.
+
+**Verdict (the stopping rule).** Wrong matches on like-for-like pairs don't fall meaningfully or
+consistently across seeds, so **the confusion hypothesis isn't supported**: the model's
+tolerance for centreline offsets comes from many more pairs than the MI-2 ones. The lane is
+recall only (the far carriageway scoring under the floor, section 1), and nothing here
+simplifies the model.
+
 ## Files
 
-- `split_cw.py`, `steps.py`, `common.py`, `linking.py`: the steps below. Outputs go to `out/`
+- `split_cw.py`, `steps.py`, `common.py`, `linking.py`, `e5.py`: the steps below. Outputs go to `out/`
   (gitignored).
 - `sample_verdicts.csv`: the 60 near-threshold cases with my working verdicts (not labels).
 - `sibling_verdicts.csv`: the 36 detector pairs I looked at.
 
 ## Running it
 
-From the repository root, after #574's script has filled its `out/` (set
-`SPLIT_CW_REEVAL_DIR` to its folder if it isn't `research/picker_reeval_2026-12`):
+From the repository root, after #574's script (`research/picker_reeval_2026-12/picker_reeval.py`)
+has filled its `out/`. To read another checkout's run of it, set `SPLIT_CW_REEVAL_OUT` to that
+`out/` folder.
 
 ```bash
 S=research/split_carriageways_2026-12/split_cw.py
@@ -317,10 +401,13 @@ nice -n 10 uv run python $S e2                 # section 4
 nice -n 10 uv run python $S siblings           # section 5
 uv run python $S sibling_sample
 uv run python $S detector_vs_sample
+nice -n 10 uv run python $S e5_tag --data-dir DATA   # section 9; DATA is a checkout's data/
+nice -n 10 uv run python $S e5_pairs --workers 4     # 120 LORO fits, under a minute
+nice -n 10 uv run python $S e5_links --workers 4     # 35 calibrated twins, then the picks
 ```
 
 Each step uses at most `--workers` processes (default 3), one thread each. On a shared 8-core
-machine: prep and e0 under a minute, e3 about 6 minutes, e2 about 3 minutes.
+machine: prep and e0 under a minute, e3 about 6 minutes, e2 about 3 minutes, e5 about 5 minutes.
 
 ## Caveats
 

@@ -823,16 +823,28 @@ def detect_siblings(dataset: str, use_oneway: bool = True) -> pd.DataFrame:
     ``use_oneway=False`` ignores one-way data entirely (geometry and names only), as for a
     network that has none.
     """
-    from rapidfuzz import fuzz
 
     path = OUT / "siblings" / f"{dataset}{'' if use_oneway else '_geometry'}.parquet"
     if path.exists():
         return pd.read_parquet(path)
     roads, segments = load_networks(dataset)
     _, sl = project(roads, segments)
+    travel = np.load(OUT / "prep" / f"{dataset}_segment_travel.npy")
+    out = find_siblings(segments, sl, travel, use_oneway)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(path)
+    return out
+
+
+def find_siblings(
+    segments, sl: np.ndarray, travel: np.ndarray, use_oneway: bool = True
+) -> pd.DataFrame:
+    """The detector on any Overture network: ``sl`` its lines in metres, ``travel`` from
+    ``common.segment_oneway``. Returns positions ``i``, ``j`` into ``segments``."""
+    from rapidfuzz import fuzz
+
     classes = segments["class"].fillna("").astype(str).str.lower().to_numpy()
     subclass = segments["subclass"].fillna("").astype(str).str.lower().to_numpy()
-    travel = np.load(OUT / "prep" / f"{dataset}_segment_travel.npy")
     explicit = np.array(
         [isinstance(v, (list, np.ndarray)) and len(v) > 0 for v in segments["oneway_lr"]],
         dtype=bool,
@@ -957,10 +969,7 @@ def detect_siblings(dataset: str, use_oneway: bool = True) -> pd.DataFrame:
             "both_named": (names[i] != "") & (names[j] != ""),
         }
     )
-    out = out[~out["third_between"]].reset_index(drop=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(path)
-    return out
+    return out[~out["third_between"]].reset_index(drop=True)
 
 
 def sibling_city(dataset: str) -> dict:

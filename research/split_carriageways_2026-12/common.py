@@ -2,8 +2,10 @@
 
 Everything here reads the cached outputs of the picker re-evaluation (PR #574,
 ``research/picker_reeval_2026-12``): its candidates, the leave-one-region-out models and
-the five seeds' engine picks. Nothing is recomputed that #574 already has. ``REEVAL_DIR``
-points at that folder (set ``SPLIT_CW_REEVAL_DIR`` to use another checkout of it).
+the five seeds' engine picks. Nothing is recomputed that #574 already has. The script is the
+merged ``research/picker_reeval_2026-12/picker_reeval.py``; its outputs are read from
+``REEVAL_OUT``, its own ``out/`` unless ``SPLIT_CW_REEVAL_OUT`` names another folder (a checkout
+that already ran it).
 """
 
 from __future__ import annotations
@@ -26,9 +28,8 @@ import shapely  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
-REEVAL_DIR = Path(
-    os.environ.get("SPLIT_CW_REEVAL_DIR", HERE.parent / "picker_reeval_2026-12")
-).resolve()
+REEVAL_DIR = HERE.parent / "picker_reeval_2026-12"
+_REEVAL_OUT = os.environ.get("SPLIT_CW_REEVAL_OUT")
 
 SEEDS = (42, 43, 44, 45, 46)
 FLOOR = 0.5
@@ -50,11 +51,13 @@ def reeval() -> Any:
     """#574's script as a module (its ``OUT`` is its own ``out/``)."""
     path = REEVAL_DIR / "picker_reeval.py"
     if not path.exists():
-        raise SystemExit(f"{path} not found: set SPLIT_CW_REEVAL_DIR to #574's folder")
+        raise SystemExit(f"{path} not found: this needs #574's script (merged on main)")
     spec = importlib.util.spec_from_file_location("picker_reeval", path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
+    if _REEVAL_OUT:
+        module.OUT = Path(_REEVAL_OUT).resolve()
     return module
 
 
