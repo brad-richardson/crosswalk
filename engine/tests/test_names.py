@@ -40,4 +40,7 @@ def test_rules_that_arent_a_list_are_ignored():
 
 def test_the_best_variant_skips_names_that_normalise_to_nothing():
     ref = {"primary": ".", "common": {"en": "Main St", "fr": "Rue Principale"}}
-    assert resolve_best_name_variant(ref, {"primary": "Main Street"}) == ("Main St", "Main Street")
+    assert resolve_best_name_variant(ref, {"primary": "Main Street"}) == (
+        "Main St",
+        "Main Street",
+    )

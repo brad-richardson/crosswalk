@@ -2,17 +2,22 @@
 
 import json
 
-import crosswalk_engine
 import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.contract import FEATURE_VERSION, PHYSICAL_FEATURE_NAMES
-from crosswalk_engine.model import MatchModel, bundled_model_files, model_digest, model_version
-from crosswalk_engine.scoring import OUTPUT_COLUMNS, pair_features, score_pairs
+from helpers import ENGINE
 from shapely import LineString
 
-from .helpers import ENGINE
+import crosswalk_engine
+from crosswalk_engine.contract import FEATURE_VERSION, PHYSICAL_FEATURE_NAMES
+from crosswalk_engine.model import (
+    MatchModel,
+    bundled_model_files,
+    model_digest,
+    model_version,
+)
+from crosswalk_engine.scoring import OUTPUT_COLUMNS, pair_features, score_pairs
 
 ROAD = LineString([(25.0, 70.0), (25.003, 70.0)])
 SEGMENT = LineString([(25.0, 70.00001), (25.003, 70.00001)])
@@ -38,7 +43,9 @@ def _pairs(n=3, **columns):
 class TestProvenance:
     def test_every_row_says_what_scored_it(self, model):
         pairs = _pairs()
-        pairs.loc[2, "geometry"] = None  # unscored, but still from this engine and model
+        pairs.loc[2, "geometry"] = (
+            None  # unscored, but still from this engine and model
+        )
         scored = score_pairs(pairs, model)
         assert list(scored.columns) == list(OUTPUT_COLUMNS)
         assert set(scored["engine_version"]) == {crosswalk_engine.__version__}
@@ -80,7 +87,9 @@ class TestProvenance:
         project = ENGINE / "pyproject.toml"
         config = tomllib.loads(project.read_text())
         assert config["project"]["dynamic"] == ["version"]
-        assert config["tool"]["hatch"]["version"]["path"] == "crosswalk_engine/__init__.py"
+        assert (
+            config["tool"]["hatch"]["version"]["path"] == "crosswalk_engine/__init__.py"
+        )
         assert crosswalk_engine.__version__.count(".") == 2
 
 
@@ -106,8 +115,15 @@ class TestPassThrough:
             "attributes": pd.Series([{"a": 1}, None, {"b": [1, 2]}], dtype=object),
         }
         pairs = _pairs(source_row=extra["source_row"], attributes=extra["attributes"])
-        scored = score_pairs(pairs, model, pass_through=["source_row", "attributes", "geometry"])
-        assert list(scored.columns) == [*OUTPUT_COLUMNS, "source_row", "attributes", "geometry"]
+        scored = score_pairs(
+            pairs, model, pass_through=["source_row", "attributes", "geometry"]
+        )
+        assert list(scored.columns) == [
+            *OUTPUT_COLUMNS,
+            "source_row",
+            "attributes",
+            "geometry",
+        ]
         for name in ("source_row", "attributes", "geometry"):
             pd.testing.assert_series_equal(scored[name], pairs[name])
         without = score_pairs(pairs, model)
@@ -131,7 +147,9 @@ class TestPassThrough:
 
 def _physical(**columns):
     """Physical features of a road over a whole segment that may be a bridge."""
-    pairs = _pairs(n=len(next(iter(columns.values()))), physical_domains="bridge,tunnel,layer")
+    pairs = _pairs(
+        n=len(next(iter(columns.values()))), physical_domains="bridge,tunnel,layer"
+    )
     pairs = pairs.assign(**columns)
     return pair_features(pairs).model_matrix[:, -len(PHYSICAL_FEATURE_NAMES) :]
 
@@ -143,7 +161,10 @@ class TestWholeSegmentTags:
             ({"base_bridge": "yes"}, {"base_road_flags": [{"values": ["is_bridge"]}]}),
             ({"base_bridge": True}, {"base_road_flags": [{"values": ["is_bridge"]}]}),
             ({"base_bridge": "no"}, {"base_road_flags": None}),
-            ({"base_tunnel": "building_passage"}, {"base_road_flags": [{"values": ["is_tunnel"]}]}),
+            (
+                {"base_tunnel": "building_passage"},
+                {"base_road_flags": [{"values": ["is_tunnel"]}]},
+            ),
             # As Overture reads OSM: a culvert carries water under the road, no tunnel.
             ({"base_tunnel": "culvert"}, {"base_road_flags": []}),
             (
@@ -162,8 +183,12 @@ class TestWholeSegmentTags:
             ),
         ],
     )
-    @pytest.mark.parametrize("road", [{}, {"bridge": "yes", "layer": 1}, {"tunnel": "yes"}])
-    def test_features_are_those_of_the_same_whole_segment_rules(self, tags, rules, road):
+    @pytest.mark.parametrize(
+        "road", [{}, {"bridge": "yes", "layer": 1}, {"tunnel": "yes"}]
+    )
+    def test_features_are_those_of_the_same_whole_segment_rules(
+        self, tags, rules, road
+    ):
         road = {name: [value] for name, value in road.items()}
         as_tags = _physical(**{name: [value] for name, value in tags.items()}, **road)
         as_rules = _physical(**{name: [value] for name, value in rules.items()}, **road)

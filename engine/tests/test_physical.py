@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from crosswalk_engine.contract import FEATURE_NAMES, PHYSICAL_DOMAINS, PHYSICAL_FEATURE_NAMES
+from shapely import LineString
+
+from crosswalk_engine.contract import (
+    FEATURE_NAMES,
+    PHYSICAL_DOMAINS,
+    PHYSICAL_FEATURE_NAMES,
+)
 from crosswalk_engine.features import Roads, compute_features
 from crosswalk_engine.physical import (
     compute_physical_features,
@@ -18,7 +24,6 @@ from crosswalk_engine.physical import (
     tag_is_set,
     tunnel_is_set,
 )
-from shapely import LineString
 
 # A 250 m segment with a bridge at level 1 only over 116-134 m (18 m).
 SEGMENT = LineString([(0, 0), (250, 0)])
@@ -29,22 +34,39 @@ OSM = list(PHYSICAL_DOMAINS)
 
 
 def _physical(
-    road, *, bridge=None, tunnel=None, layer=None, domains=OSM, flags=FLAGS, levels=LEVELS
+    road,
+    *,
+    bridge=None,
+    tunnel=None,
+    layer=None,
+    domains=OSM,
+    flags=FLAGS,
+    levels=LEVELS,
 ):
     result = compute_features(
         Roads([SEGMENT], road_flags=[flags], level_rules=[levels]),
-        Roads([road], bridge=[bridge], tunnel=[tunnel], layer=[layer], physical_domains=[domains]),
+        Roads(
+            [road],
+            bridge=[bridge],
+            tunnel=[tunnel],
+            layer=[layer],
+            physical_domains=[domains],
+        ),
     )
     return dict(zip(PHYSICAL_FEATURE_NAMES, result.physical[0], strict=True))
 
 
 def test_ground_way_over_the_ground_part_agrees():
-    assert _physical(LineString([(0, 1), (100, 1)])) == dict.fromkeys(PHYSICAL_FEATURE_NAMES, 0.0)
+    assert _physical(LineString([(0, 1), (100, 1)])) == dict.fromkeys(
+        PHYSICAL_FEATURE_NAMES, 0.0
+    )
 
 
 def test_bridge_way_over_the_bridge_agrees():
     road = LineString([(116, 1), (134, 1)])
-    assert _physical(road, bridge="yes", layer="1") == dict.fromkeys(PHYSICAL_FEATURE_NAMES, 0.0)
+    assert _physical(road, bridge="yes", layer="1") == dict.fromkeys(
+        PHYSICAL_FEATURE_NAMES, 0.0
+    )
 
 
 def test_ground_way_under_the_bridge_disagrees():
@@ -113,14 +135,28 @@ def test_physical_inputs_never_change_the_other_features():
     )
     np.testing.assert_array_equal(plain.matrix, with_physical.matrix)
     assert np.isnan(plain.physical).all()
-    assert plain.model_matrix.shape == (3, len(FEATURE_NAMES) + len(PHYSICAL_FEATURE_NAMES))
+    assert plain.model_matrix.shape == (
+        3,
+        len(FEATURE_NAMES) + len(PHYSICAL_FEATURE_NAMES),
+    )
     assert np.isnan(with_physical.physical[2]).all()
 
 
 def test_tags():
-    assert [tag_is_set(v) for v in ("yes", "viaduct", "building_passage", True)] == [True] * 4
-    assert [tag_is_set(v) for v in (None, float("nan"), "no", "No", "", False)] == [False] * 6
-    assert [layer_value(v) for v in ("1", "-2", " 2 ", None, "x", 3.0)] == [1, -2, 2, 0, 0, 3]
+    assert [tag_is_set(v) for v in ("yes", "viaduct", "building_passage", True)] == [
+        True
+    ] * 4
+    assert [tag_is_set(v) for v in (None, float("nan"), "no", "No", "", False)] == [
+        False
+    ] * 6
+    assert [layer_value(v) for v in ("1", "-2", " 2 ", None, "x", 3.0)] == [
+        1,
+        -2,
+        2,
+        0,
+        0,
+        3,
+    ]
     with pytest.raises(ValueError, match="unknown physical domains"):
         parse_domains("bridge,level")
 
@@ -139,7 +175,9 @@ def test_overlapping_flag_rules_add_up():
         (0.8, 1.0, frozenset()),
     ]
     bridge_way = LineString([(0.4 * 250, 1), (0.8 * 250, 1)])
-    assert _physical(bridge_way, bridge="yes", flags=flags)["bridge_fraction_delta"] == 0.0
+    assert (
+        _physical(bridge_way, bridge="yes", flags=flags)["bridge_fraction_delta"] == 0.0
+    )
 
 
 def test_overlapping_level_rules_keep_the_earlier():
@@ -209,8 +247,14 @@ def test_physical_conflict(values, conflict):
 
 def test_physical_conflict_on_computed_features():
     """The ground way under the bridge conflicts; along the whole street it doesn't."""
-    rows = [_physical(LineString([(0, 1), (250, 1)])), _physical(LineString([(116, 1), (134, 1)]))]
-    assert physical_conflict(np.array([list(r.values()) for r in rows])).tolist() == [False, True]
+    rows = [
+        _physical(LineString([(0, 1), (250, 1)])),
+        _physical(LineString([(116, 1), (134, 1)])),
+    ]
+    assert physical_conflict(np.array([list(r.values()) for r in rows])).tolist() == [
+        False,
+        True,
+    ]
 
 
 # OSM tags read as Overture's transportation conversion reads them, so that an unchanged OSM
@@ -220,10 +264,12 @@ def test_physical_conflict_on_computed_features():
 def test_a_culvert_or_passage_is_not_a_tunnel():
     """Overture sets is_tunnel for tunnel=yes and building_passage only. A culvert carries
     water under the road; the road itself isn't in a tunnel."""
-    assert [tunnel_is_set(v) for v in ("yes", "building_passage", "Yes", True)] == [True] * 4
-    assert [tunnel_is_set(v) for v in ("culvert", "passage", "no", "", False, "true", "1")] == [
-        False
-    ] * 7
+    assert [tunnel_is_set(v) for v in ("yes", "building_passage", "Yes", True)] == [
+        True
+    ] * 4
+    assert [
+        tunnel_is_set(v) for v in ("culvert", "passage", "no", "", False, "true", "1")
+    ] == [False] * 7
 
 
 @pytest.mark.parametrize("tunnel", ["culvert", "passage"])
@@ -240,7 +286,9 @@ def test_a_multi_valued_layer_is_ground():
     assert row["vertical_sign_delta"] == 0.0
 
 
-@pytest.mark.parametrize("value", ["+1", "1e2", "inf", "-Infinity", "1e400", "1_0", ".5", "nan"])
+@pytest.mark.parametrize(
+    "value", ["+1", "1e2", "inf", "-Infinity", "1e400", "1_0", ".5", "nan"]
+)
 def test_a_layer_that_isnt_a_plain_number_is_ground(value):
     """Overture reads only digits, an optional leading minus and a fraction; never an error."""
     assert layer_value(value) == 0
@@ -251,10 +299,15 @@ def test_a_fractional_layer_is_truncated_like_overture():
 
 
 def test_segment_tags_are_read_the_same_way():
-    from crosswalk_engine.physical import whole_segment_level_rules, whole_segment_road_flags
+    from crosswalk_engine.physical import (
+        whole_segment_level_rules,
+        whole_segment_road_flags,
+    )
 
     assert whole_segment_road_flags(None, "culvert") == []
-    assert whole_segment_road_flags(None, "building_passage") == [{"values": ["is_tunnel"]}]
+    assert whole_segment_road_flags(None, "building_passage") == [
+        {"values": ["is_tunnel"]}
+    ]
     assert whole_segment_level_rules("-1;0") == []
 
 
@@ -291,7 +344,10 @@ def test_two_separate_bridges_add_up():
 
 def test_an_overlap_of_no_length_is_unknown():
     alignment = SimpleNamespace(
-        overture_start_frac=0.5, overture_end_frac=0.5, dataset_start_frac=0.0, dataset_end_frac=1.0
+        overture_start_frac=0.5,
+        overture_end_frac=0.5,
+        dataset_start_frac=0.0,
+        dataset_end_frac=1.0,
     )
     features = compute_physical_features(
         [alignment],

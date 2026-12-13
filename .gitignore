@@ -98,3 +98,7 @@ mbench_results.jsonl
 # keep into research/results/.
 /benchmarks/
 /analysis/
+
+# The engine folder is locked by its consumer (OvertureMaps/matchers runs `uv lock` there),
+# not here: crosswalk's lock is the root uv.lock.
+engine/uv.lock

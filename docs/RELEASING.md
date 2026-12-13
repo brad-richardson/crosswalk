@@ -49,7 +49,7 @@ console script are `crosswalk`. The old `matcher` console script was removed on
    ```bash
    uv run crosswalk export-spark-model --ship   # clean tree required; refits on all labels
    uv run python scripts/build_engine_examples.py   # engine/examples/scored_pairs.json
-   uv run pytest tests/unit/test_shipped_spark_model.py tests/engine -q
+   uv run pytest tests/unit/test_shipped_spark_model.py engine/tests -q
    ```
 
    `scripts/build_engine_link_examples.py` doesn't read the model; run it after a

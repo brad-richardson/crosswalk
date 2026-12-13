@@ -50,3 +50,5 @@ ebb5970a3784,us_philadelphia_sidewalks,c498c333-f043-4756-ac51-9093e52a3008,phil
 bef9b872abf5,us_philadelphia_sidewalks,462d9e2e-0cef-461c-be74-8ffc886af010,phila_sidewalk_837784_882a134a47,labels/corrections/2026-12-10_wide_individual.csv,changed,selected for correction by model or rule
 fc739f95da65,us_philadelphia_sidewalks,4b26e5ee-f0de-4eb9-9050-42321f31292c,phila_sidewalk_899324_882a134a41,labels/corrections/2026-12-10_wide_batch.csv,changed,selected for correction by model or rule
 7025bf81f84c,us_utah_slc_roads,5f448f91-c4fc-4916-8dc4-46d505aaca35,us_utah_slc_roads_198909_88269604b5,labels/corrections/2026-12-07_short_overlap.csv,changed,selected for correction by model or rule
+153d0d973610,hk_hongkong_roads,bd3634d2-a2e1-4cb7-ba88-7cadaeb142ab,hk_hongkong_93446_88411cb8a1,labels/corrections/2026-12-13_junction_leg.csv,changed,selected for correction by model or rule
+308821b0d372,us_boston_streets,f1f4176e-0a2a-4438-ae84-be220290de68,us_boston_streets_9346_882a3066c5,labels/corrections/2026-12-13_junction_leg.csv,changed,selected for correction by model or rule

@@ -57,7 +57,7 @@ jobs:
       - name: Train model
         run: uv run --no-sync crosswalk train
       - name: Run tests
-        run: uv run --no-sync pytest tests/ -v --cov=crosswalk --cov-report=xml
+        run: uv run --no-sync pytest tests/ engine/tests -v --cov=crosswalk --cov-report=xml
       - name: Run performance tests (serial)
         # tests/performance asserts wall-clock budgets, so it self-skips on xdist
         # workers (tests/performance/conftest.py) and is run here on its own with
@@ -151,8 +151,8 @@ jobs:
   engine-compat:
     # The engine's tests on the stacks it is deployed on, which the jobs above
     # don't run. Only the engine and these pins are installed, not crosswalk,
-    # and the tests run from a copy of engine/ and tests/engine/, so this also
-    # checks that they need nothing else.
+    # and the tests run from a copy of engine/ (its tests are in engine/tests),
+    # so this also checks that they need nothing else.
     name: engine-compat (spark ${{ matrix.spark }})
     runs-on: ubuntu-latest
     strategy:
@@ -187,7 +187,7 @@ jobs:
             ivy-dir: "~/.ivy2.5.2"
     env:
       UV_PYTHON: ${{ matrix.python }}
-      # tests/engine/helpers.py reads this.
+      # engine/tests/helpers.py reads this.
       CROSSWALK_SEDONA_PACKAGES: ${{ matrix.sedona-packages }}
     steps:
       - uses: actions/checkout@v7
@@ -203,9 +203,8 @@ jobs:
         run: uv python install ${{ matrix.python }}
       - name: Copy the engine and its tests
         run: |
-          mkdir -p "$RUNNER_TEMP/engine-copy/tests"
+          mkdir -p "$RUNNER_TEMP/engine-copy"
           cp -r engine "$RUNNER_TEMP/engine-copy/engine"
-          cp -r tests/engine "$RUNNER_TEMP/engine-copy/tests/engine"
       - name: Install the engine on the pinned stack
         working-directory: ${{ runner.temp }}/engine-copy
         run: |
@@ -220,7 +219,7 @@ jobs:
           key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
       - name: Run the engine tests
         working-directory: ${{ runner.temp }}/engine-copy
-        run: .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
+        run: .venv/bin/python -m pytest engine/tests -m "not spark" -p no:cacheprovider
       - name: Measure coverage without the JIT
         working-directory: ${{ runner.temp }}/engine-copy
         # numba's compiled code is invisible to coverage, so this run is in plain Python.
@@ -228,16 +227,16 @@ jobs:
         env:
           NUMBA_DISABLE_JIT: "1"
         run: >-
-          .venv/bin/python -m pytest tests/engine -m "not spark" -p no:cacheprovider
+          .venv/bin/python -m pytest engine/tests -m "not spark" -p no:cacheprovider
           --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-report=
       - name: Run the engine's Spark tests, with coverage
         working-directory: ${{ runner.temp }}/engine-copy
         # One process, so a single Spark session serves each module, as in `spark`.
         # COVERAGE_PROCESS_START measures Spark's Python workers too
-        # (tests/engine/spark_coverage_daemon.py).
+        # (engine/tests/spark_coverage_daemon.py).
         run: >-
           COVERAGE_PROCESS_START="$PWD/engine/pyproject.toml"
-          .venv/bin/python -m pytest tests/engine -m spark -p no:cacheprovider -v
+          .venv/bin/python -m pytest engine/tests -m spark -p no:cacheprovider -v
           --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-append --cov-report=
       - name: Check the engine's branch coverage
         working-directory: ${{ runner.temp }}/engine-copy
