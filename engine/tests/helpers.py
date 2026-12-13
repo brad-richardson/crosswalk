@@ -21,8 +21,8 @@ from crosswalk_engine.tiles import DEFAULT_TILE_M, assign_tiles, tile_bounds
 from pyproj import Transformer
 from shapely import LineString
 
-# The engine folder (``engine/``): this file is ``tests/engine/helpers.py`` beside it.
-ENGINE = Path(__file__).parents[2] / "engine"
+# The engine folder (``engine/``), which holds this file as ``tests/helpers.py``.
+ENGINE = Path(__file__).parents[1]
 EXAMPLES = ENGINE / "examples"
 FIXTURES = Path(__file__).parent / "fixtures"
 

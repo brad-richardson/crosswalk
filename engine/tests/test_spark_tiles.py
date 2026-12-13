@@ -12,7 +12,7 @@ from crosswalk_engine.links import pick_links
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.scoring import score_pairs
 
-from .helpers import (
+from helpers import (
     AREAS,
     SPARK,
     antimeridian_pairs,

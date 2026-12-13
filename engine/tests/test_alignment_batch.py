@@ -16,7 +16,7 @@ from crosswalk_engine.features import Roads, compute_features
 from numba.core import config as numba_config
 from shapely import LineString
 
-from .helpers import FIXTURES
+from helpers import FIXTURES
 
 # linestring_alignment on main at 85b72550, for 204 varied pairs (parallel, reversed, crossing,
 # junction, loop, zigzag, far apart, at UTM-sized and larger coordinates), as float.hex.

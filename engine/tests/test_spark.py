@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import shapely
 
-from .helpers import EXAMPLES, NAMES, SPARK, create_roads
+from helpers import EXAMPLES, NAMES, SPARK, create_roads
 
 pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
 pytest.importorskip("sedona", reason="apache-sedona not installed (the engine's spark extra)")

@@ -5,7 +5,7 @@ import pytest
 import shapely
 from crosswalk_engine.links import pick_links
 
-from .helpers import AREAS
+from helpers import AREAS
 
 REGENERATE = "if this change is intended, run scripts/build_engine_link_examples.py"
 

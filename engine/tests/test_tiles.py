@@ -21,7 +21,7 @@ from crosswalk_engine.tiles import (
 )
 from shapely import LineString
 
-from .helpers import (
+from helpers import (
     AREAS,
     antimeridian_pairs,
     bowed_chord_pairs,

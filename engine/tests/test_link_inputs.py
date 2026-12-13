@@ -14,7 +14,7 @@ from crosswalk_engine.links import (
 from crosswalk_engine.projection import project_area_to_metres
 from shapely import LineString
 
-from .helpers import (
+from helpers import (
     AREAS,
     derived_junctions,
     example_pairs,

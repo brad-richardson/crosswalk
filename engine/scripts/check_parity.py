@@ -1,10 +1,10 @@
 """Check a shipped copy of the engine against its parity fixtures, on the driver and on workers.
 
-engine/examples/scored_pairs.json (260 pairs: probability, raw score, overlap,
+examples/scored_pairs.json (260 pairs: probability, raw score, overlap,
 physical_conflict, versions)
-and engine/examples/picked_links.json (3 areas: the links pick_links picks), checked as
-tests/engine/test_examples.py and test_link_examples.py check them, but without the
-repository's test suite: only the engine (from the zip or wheel you ship) and its
+and examples/picked_links.json (3 areas: the links pick_links picks), checked as
+tests/test_examples.py and test_link_examples.py check them, but without the
+engine's test suite: only the engine (from the zip or wheel you ship) and its
 dependencies. With --spark, the pairs are also scored inside a Spark task, with the
 engine shipped by addPyFile. In local mode that task inherits the driver's environment:
 give --master to check a cluster's executors instead.

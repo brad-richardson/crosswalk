@@ -32,7 +32,8 @@ from __future__ import annotations
 
 import pytest
 
-from tests.engine.helpers import SPARK, sedona_session
+# The engine tests' helpers (engine/tests/helpers.py, on the path through pyproject.toml).
+from helpers import SPARK, sedona_session
 
 # --- Skip guards -----------------------------------------------------------
 # Guard the heavy imports so the suite skips (never errors) when the [spark]

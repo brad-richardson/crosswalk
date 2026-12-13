@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from crosswalk_engine.contract import MODEL_FEATURE_NAMES
 
-from .helpers import ENGINE
+from helpers import ENGINE
 
 MODULES = sorted((ENGINE / "crosswalk_engine").glob("*.py"))
 
@@ -30,7 +30,8 @@ def test_contract_matches_the_shipped_model():
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: path.stem)
 def test_imports_only_declared_dependencies(path):
     project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
-    dependencies = list(project["dependencies"])
+    # Either XGBoost extra gives the `xgboost` module (test_either_xgboost_extra_will_do).
+    dependencies = [*project["dependencies"], *project["optional-dependencies"]["xgboost"]]
     if path.stem in {"spark", "_spark_fallback"}:
         # py4j is pyspark's own dependency, its bridge to the JVM.
         dependencies += [*project["optional-dependencies"]["spark"], "py4j"]
@@ -45,6 +46,22 @@ def test_imports_only_declared_dependencies(path):
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             imported.add(node.module.split(".")[0])
     assert imported - set(sys.stdlib_module_names) <= declared
+
+
+def test_either_xgboost_extra_will_do():
+    """xgboost and xgboost-cpu install the same module: each extra must accept the same
+    versions, and neither may be a plain dependency, which would install both."""
+    project = tomllib.loads((ENGINE / "pyproject.toml").read_text())["project"]
+    names = {"xgboost", "xgboost-cpu"}
+    for dependency in project["dependencies"]:
+        assert dependency.split(">")[0] not in names, dependency
+    for extra in ("xgboost", "xgboost-cpu"):
+        requirements = project["optional-dependencies"][extra]
+        assert requirements
+        for requirement in requirements:
+            name, rest = requirement.split(">", 1)
+            assert name in names, requirement
+            assert rest.split(";")[0].strip() == "=3.2,<4", requirement
 
 
 def test_runs_from_a_copied_folder(tmp_path):
@@ -222,7 +239,12 @@ def test_the_engine_uses_no_private_spark_api():
     away once the platform moves to Sedona 1.9.
     """
     allowed = {ENGINE / "crosswalk_engine" / "_spark_fallback.py"}
-    for path in ENGINE.rglob("*"):
+    # What ships: the package, its examples and scripts, the README and pyproject. The tests
+    # may use these names, and a virtual environment in this folder has them throughout.
+    shipped = [ENGINE / "README.md", ENGINE / "pyproject.toml"]
+    for folder in ("crosswalk_engine", "examples", "scripts"):
+        shipped += (ENGINE / folder).rglob("*")
+    for path in shipped:
         if path.is_file() and path.suffix in {".py", ".md", ".toml"} and path not in allowed:
             text = path.read_text(encoding="utf-8")
             for name in ("_jdf", "_jvm", "_jsc"):

@@ -12,7 +12,7 @@ from crosswalk_engine.model import MatchModel, bundled_model_files, model_digest
 from crosswalk_engine.scoring import OUTPUT_COLUMNS, pair_features, score_pairs
 from shapely import LineString
 
-from .helpers import ENGINE
+from helpers import ENGINE
 
 ROAD = LineString([(25.0, 70.0), (25.003, 70.0)])
 SEGMENT = LineString([(25.0, 70.00001), (25.003, 70.00001)])

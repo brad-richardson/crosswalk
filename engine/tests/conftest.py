@@ -5,7 +5,7 @@ from importlib.resources import files
 
 import pytest
 
-from .helpers import make_grid_pairs, sedona_session
+from helpers import make_grid_pairs, sedona_session
 
 
 def pytest_configure(config):

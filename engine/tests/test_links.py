@@ -22,7 +22,7 @@ from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
 from shapely import LineString
 
-from .helpers import (
+from helpers import (
     AREAS,
     example_pairs,
     five_metre_overlap_pairs,

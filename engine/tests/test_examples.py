@@ -12,7 +12,7 @@ from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
 
-from .helpers import EXAMPLES
+from helpers import EXAMPLES
 
 REGENERATE = "if this change is intended, run scripts/build_engine_examples.py"
 OVERLAP = ["start", "end", "base_start", "base_end"]

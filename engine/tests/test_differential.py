@@ -22,7 +22,7 @@ from crosswalk_engine import tiles
 from crosswalk_engine.links import pick_links
 from crosswalk_engine.tiles import pick_links_by_tile
 
-from .helpers import (
+from helpers import (
     class_beyond_the_pairs,
     junction_at_the_reach_pairs,
     junction_beyond_the_pairs_pairs,
