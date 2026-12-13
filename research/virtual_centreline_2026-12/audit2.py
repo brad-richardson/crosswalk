@@ -187,7 +187,9 @@ def _arrow(ax, line, color, box):
         )
 
 
-def panel(ax, dataset, box, title, focus=(), focus_roads=(), comps=None, extra=None, tag="v4"):
+def panel(
+    ax, dataset, box, title, focus=(), focus_roads=(), comps=None, extra=None, tag="v4", pairs=True
+):
     """Overture black (one-way, with arrows) and grey; city lines light blue (``focus_roads``
     darker); ``focus`` segments red and orange by side; paired-sample connectors green for
     ``comps``, yellow for other runs. ``extra``: (line, colour) pairs drawn on top."""
@@ -236,7 +238,7 @@ def panel(ax, dataset, box, title, focus=(), focus_roads=(), comps=None, extra=N
         if net.travel[i] != 0:
             ln = net.lines[i] if net.travel[i] > 0 else shapely.reverse(net.lines[i])
             _arrow(ax, ln, col, box)
-    hit = c["ptree"].query(box, predicate="intersects")
+    hit = c["ptree"].query(box, predicate="intersects") if pairs else np.zeros(0, dtype=int)
     for (x0, y0), (x1, y1), cc in zip(c["xy"][hit], c["foot"][hit], c["comp"][hit]):
         col = "#27ae60" if (comps is not None and cc in comps) else "#f1c40f"
         ax.plot([x0, x1], [y0, y1], color=col, lw=0.7, alpha=0.8, zorder=4)

@@ -24,6 +24,16 @@ Linking through virtual centrelines (after the audit passed):
     nice -n 10 uv run python $V arms                 # arms B, C, C0, R x 5 seeds
     nice -n 10 uv run --extra dev python $V change_draw   # 60 added, 60 lost links (arm C)
     uv run python $V change_report                   # verdicts against stopping rules 3 and 4
+    nice -n 10 uv run --extra dev python $V bcheck_draw   # 300 added links of arm B
+    nice -n 10 uv run --extra dev python $V bcheck_redraw BC051 ...   # cases whose frame cut the overlap
+    uv run python $V bcheck_report                   # their verdicts against 3 of 300
+
+Arm D (``armd.py``: E5's twin with the E6 tag, on arm B's linking):
+
+    nice -n 10 uv run python $V armd_tag --data-dir DATA   # DATA: a checkout's data/
+    nice -n 10 uv run python $V armd_pairs                 # pair level, LORO, 5 seeds
+    nice -n 10 uv run python $V armd_links                 # twin models, #574's linking
+    nice -n 10 uv run python $V armd_arms                  # arm D against arm A
 
 Outputs go to ``out/`` (gitignored). #576's modules (``research/split_carriageways_2026-12``)
 are imported by path and never write here or there: this script calls their functions only.
@@ -297,7 +307,28 @@ def cmd_change_report(args: argparse.Namespace) -> None:
     changes.report(HERE / "change_verdicts.csv", OUT / "changes")
 
 
+def cmd_bcheck_draw(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.draw(args.cities, OUT / "bcheck", HERE / "change_verdicts.csv")
+
+
+def cmd_bcheck_redraw(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.redraw(OUT / "bcheck", args.cities)
+
+
+def cmd_bcheck_report(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.report(OUT / "bcheck" / "cases.csv", HERE / "bcheck_verdicts.csv")
+
+
+import armd  # noqa: E402
+
 STEPS = {
+    **armd.STEPS,
     "reproduce": cmd_reproduce,
     "chains": cmd_chains,
     "census": cmd_census,
@@ -312,6 +343,9 @@ STEPS = {
     "arms": cmd_arms,
     "change_draw": cmd_change_draw,
     "change_report": cmd_change_report,
+    "bcheck_draw": cmd_bcheck_draw,
+    "bcheck_redraw": cmd_bcheck_redraw,
+    "bcheck_report": cmd_bcheck_report,
 }
 
 
@@ -324,6 +358,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--exclude", default="", help="audit2_draw: strata to cut, comma-separated")
     parser.add_argument("--seed", type=int, default=20261213, help="audit_draw: the draw's seed")
+    parser.add_argument("--data-dir", type=Path, default=Path("data"), help="armd_tag: data/")
+    parser.add_argument("--e5-tags", type=Path, default=None, help="armd_tag: E5's tags.parquet")
     args = parser.parse_args()
     args.cities = args.cities or cities()
     STEPS[args.step](args)

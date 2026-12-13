@@ -66,10 +66,16 @@ def _axis_parts(lines: np.ndarray) -> list:
 
 def build_city(dataset: str, tag: str = "v4") -> dict:
     import segruns
-    from chains import _names
 
     found = segruns.city_runs(dataset, tag=tag)
     net, roads, segments, _ = segruns.load_network(dataset)
+    return build(found, net, roads, segments)
+
+
+def build(found: dict, net, roads, segments, lonlat: bool = True) -> dict:
+    """Pieces and member map from ``segruns``' runs on a network (``build_city``'s work)."""
+    from chains import _names
+
     D = found["detect"]
     R, T, SD, TP = found["runs"], found["samples"], found["sides"], found["tapers"]
     seg_of = D["seg"]  # detect index -> network row
@@ -205,7 +211,8 @@ def build_city(dataset: str, tag: str = "v4") -> dict:
     P = pd.DataFrame(pieces)
     MM = pd.DataFrame(mmap)
     if len(P):
-        P["geometry"] = to_lonlat(P["geometry_m"].to_numpy(), roads, segments)
+        if lonlat:
+            P["geometry"] = to_lonlat(P["geometry_m"].to_numpy(), roads, segments)
         P["test_tile"] = R.loc[P["comp"], "test_tile"].to_numpy()
     return {"pieces": P, "members": MM}
 

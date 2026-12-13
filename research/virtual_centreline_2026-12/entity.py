@@ -235,7 +235,11 @@ def _owned(dataset: str, tag: str) -> dict:
     return {(ids[a], ids[b]): int(c) for a, b, c in zip(o["a"], o["b"], o["comp"])}
 
 
-def run_city(dataset: str, tag: str = "v4", arms: tuple = ARMS, seeds=None) -> list[dict]:
+def run_city(
+    dataset: str, tag: str = "v4", arms: tuple = ARMS, seeds=None, probs: dict | None = None
+) -> list[dict]:
+    """Each arm against arm A per seed. ``probs``: seed -> (real pairs, virtual rows) to score
+    with instead of #574's models (arm D's twin)."""
     import virtual
     import vscore
     from common import FLOOR, SEEDS, load_engine, load_networks
@@ -315,6 +319,9 @@ def run_city(dataset: str, tag: str = "v4", arms: tuple = ARMS, seeds=None) -> l
         tie = base != cached
         p_real = load_engine(dataset, seed)["probability"].to_numpy()
         pv = S[f"p_{seed}"].to_numpy()
+        if probs is not None:
+            p_real, pv = probs[seed]
+            assert len(p_real) == n_real and len(pv) == len(S)
         fit = G["free_ok"].to_numpy() & (pv >= FIT_P)
         gate_counts = {
             "v_rows": len(G),

@@ -1,14 +1,17 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: arm B is safe on labels; arm C fails, so E6 is recall-only.** After the first
+**Status: E6 stops. Arm B fails the precision check; arm D fails stopping rule 5.** After the first
 checkpoint (below, from "Bar table so far"), a review of the chain detector's misses proposed a
 second detector that pairs segments instead of chains. Brad approved building it, auditing it
 as the first gate, and then running arms B, C, C0 and R. The audit passed on its third draw
 after two revisions of the loop guard (the second approved by Brad). Arm B adds about 2,400
-links (mostly second carriageways) without moving labelled wrong links. Arm C, which replaces
-rule 4's carriageway exception with run membership plus the centre-fit test, loses 6 labelled
-matches and drops 57 of 60 drawn second carriageways: the exception has to stay. E6 is
-exploratory: its thresholds were set on development data, and no held-aside region was used.
+links a seed without moving labelled wrong links, but a blind check of 300 of its added links
+finds 57 wrong (bar: 3): its expansion step links carriageway pieces that only touch the end of
+a centred city line at a junction. Arm C loses 6 labelled matches and drops 57 of 60 drawn
+second carriageways, so rule 4's exception stays. Arm D (a twin trained without the run-member
+centre pairs) cuts like-for-like wrong matches by 5.2 at 0.5 but none at matched recall, and
+loses 7.4 labelled matches a seed at link level. E6 is exploratory: its thresholds were set on
+development data, and no held-aside region was used.
 
 ## Stage 2: the segment-pairing detector and the arms (2026-12-13)
 
@@ -18,8 +21,9 @@ exploratory: its thresholds were set on development data, and no held-aside regi
 |---|---|
 | 1. Audit: at least 108 of 110 right; unnamed closed runs kept only if their stratum is 90% right | **Pass** on draw 3 (110 of 110; unnamed 100%), after the loop guard's second revision |
 | 2. Labelled wrong links don't rise at all, and no dataset's rises by 2 or more | B, C, C0 **pass** (5.8, as A, every dataset and seed). R **fails** (11.0; Fort Collins up 3 in a seed), as expected; run once for the record |
-| 3. At most 2 of 60 drawn added links wrong | **Pass**: 0 wrong, 2 unsure (both re-chosen by C's rule 4, neither virtual) |
+| 3. At most 2 of 60 drawn added links wrong | Passed on working verdicts (0 wrong, 2 unsure), but **overturned** by the blind 300-link check of arm B (57 wrong; bar at most 3 of 300). 12 of the 60 had under 5 m of along-overlap and were judged right then; MI-3(c), which overrides MI-2 for pieces inside a junction, makes most such pieces wrong |
 | 4. Arm C loses at most 1 labelled match, and at most a third of 60 drawn lost links are true second carriageways | **Fails** on both: 6.0 matches lost a seed; 57 of 60 lost links are second carriageways |
+| 5. Arm D: like-for-like wrong matches fall in at least 4 of 5 seeds and by 5 or more in the mean, with link-level matches held | **Fails**: −5.2 at 0.5 in 5 of 5 seeds, but −0.6 at matched recall, and labelled matches fall 303.0 → 295.6 a seed on arm B's linking |
 
 Rule 4 failing means the exception stays as a fallback and nothing is simplified. Arm C failed,
 so no held-aside check was started (it would only follow a pass).
@@ -151,14 +155,105 @@ links read exactly 1.0 higher. No comparison or verdict changes.
 
 Arm B's added links are C's virtual links, so the added sample also speaks for B.
 
+### Arm B precision check: 300 added links (`bcheck.py`, `bcheck_verdicts.csv`)
+
+300 of arm B's added links in seed 42, development tiles only, drawn with seed 20261216 and none
+of the 60 drawn before: at least 15 a city where the pool allows, the rest by largest remainder
+in proportion to the links added. Each was drawn in the house style (context and zoom panels;
+the city line dark blue, the Overture segment red, no arm, route, score, other links or V lines)
+and judged blind against the canonical rubric (MI-2, MI-3 (a)–(d)): Sonnet first, Opus again on
+every no_match or unsure, Fable a final pass on what was left.
+
+| City | Drawn | Wrong | Unsure |
+|---|---|---|---|
+| Singapore | 110 | 9 | 1 |
+| Tunis | 48 | 4 | 1 |
+| Sydney | 21 | 3 | 0 |
+| Hong Kong | 20 | 13 | 0 |
+| Amsterdam | 18 | 7 | 0 |
+| Helsinki | 18 | 2 | 0 |
+| Fort Collins | 16 | 6 | 0 |
+| London | 15 | 8 | 0 |
+| São Paulo | 13 | 2 | 1 |
+| Boston | 12 | 3 | 0 |
+| Missoula | 9 | 0 | 0 |
+| **All** | **300** | **57** | **3** |
+
+**Bar: at most 3 of 300 wrong. Fails.** Wrong rate 19.0%; 95% upper bound 23.9% (Clopper–Pearson,
+two-sided). Escalation: Sonnet 167 match, 93 no_match, 40 unsure; Opus turned 67 of the 133
+into matches; Fable turned 6 of the remaining 66 into matches and left 57 wrong and 3 unsure.
+
+- **Causes of the 57:** 37 are short pieces straddling a city node with the larger share on the
+  next city line, or near-even shares (MI-3(c)); 15 are end overlaps where the segment has its
+  own city line further on (MI-3(a)); 3 pair with the other carriageway where both networks
+  draw two lines; 2 are a slip lane and a footway (MI-4). 55 came through expansion (via
+  virtual), 2 were re-chosen.
+- **Why:** expansion links a member when 3 m of its mapped span lies inside the fitted stretch.
+  A carriageway piece that crosses the node at the end of a centred city line clears 3 m
+  easily. The wrong links' along-overlap with the city line has median 4.1 m (right: 39.5 m).
+  In this sample a 10 m floor would keep 4 of the wrong links and drop 34 right ones. The
+  sample can't be used to set a floor; a new rule would need a fresh draw.
+- **Redrawn frames:** frames are capped at 400 and 700 m, so on a long city line the plain
+  frame missed a short segment. 30 of the 300 cut the overlap (2 didn't show the segment at
+  all). They were redrawn on the overlap (`bcheck_redraw`; `bcheck.frames` keeps the plain
+  frame wherever it already shows the overlap) and judged again from the start; their first
+  verdicts were discarded.
+
+### Arm D: a twin without the run-member centre pairs (`armd.py`)
+
+**Tag** (design sections 4 and 6): a label row whose segment is a member of an accepted run
+(tag v4; legs and tapers included), whose city line passes the centre gate against a virtual
+piece of that segment, and whose offset is 2–10 m. Runs are detected on each labelled dataset's
+raw network cropped to 600 m around its labelled segments. No model score is used.
+
+| Step | Matches | No-matches |
+|---|---|---|
+| Label rows | 2,031 | 1,730 |
+| Segment and road found | 1,987 | 1,710 |
+| Segment a run member | 250 | 189 |
+| City line passes the centre gate | 132 | 44 |
+| Offset 2–10 m: tagged | **128** | **19** |
+
+**Pair level** (E5's harness and seeds; LORO out-of-fold; "like-for-like" leaves out D's tag):
+
+| | Wrong at 0.5 | By seed | Missed | Wrong at matched recall |
+|---|---|---|---|---|
+| Base | 182.4 | 181, 180, 180, 183, 188 | 272.4 | 181.6 |
+| Twin (128 tagged matches out) | **177.2** | 175, 177, 175, 180, 179 | 281.2 | 181.0 |
+| Twin, all 147 tagged out | 179.8 | | 282.0 | |
+
+**Link level** (arm B's linking with the twin's calibrated scores on the real and virtual rows;
+mean of seeds 42–46, against arm A on the same main):
+
+| Arm | Wrong links | Competing | Matches | Links |
+|---|---|---|---|---|
+| A | 5.8 | 12.2 | 303.0 | |
+| B | 5.8 | 22.2 | 304.0 | 165,063 |
+| **D** | 5.2 | 22.0 | **295.6** (296, 297, 296, 296, 293) | 163,227 |
+
+On #574's linking alone the twin gives 5.2 wrong and 294.6 matches. Matches fall in Sydney,
+Singapore, Fort Collins, Boston, Helsinki, Hong Kong, Tunis and Amsterdam.
+
+**Against E5** (184.4 → 183.2 on E5's like-for-like rows): on the same rows D's twin gives 178.2
+at 0.5 but 185.6 at matched recall (base 183.6, E5's twin 184.6). D's tag removes more matches
+(128 against 109; 74 in both) and they are scored lower (mean −0.12), so the 0.5 cut moves
+further down the score curve: a threshold shift bought with misses (+8.8 like-for-like, +18.4 on
+the tagged matches), as E5's random-drop controls predicted. **Why D's tagging differs:** E5
+needs a sibling pair from #576's detector and a city line lying between the segment and its
+sibling at the segment's midpoint; D needs run membership from the segment-pairing detector
+and the stricter centre gate along the fitted stretch. The 54 matches only D tags are all
+pairs E5's detector didn't find (legs, tapers and runs its sibling test misses); 34 of the 35
+only E5 tags are run members whose city line isn't centred (drawn nearer one carriageway). D
+also tags 19 no-matches against E5's 14.
+
 ### What Brad needs to decide
 
 1. The reading of "open at 45° or less" (at the split, as used, or the island's chords).
-2. Whether to keep arm B as a recall change: about 2,400 more links a seed, mostly second
-   carriageways, with labelled wrong links unchanged. The labels can't judge second
-   carriageways; the 80-road labelling sample (design note section 6) would.
-3. Rule 4's exception stays. Arm D (a model trained without the centre pairs) is the remaining
-   route to the second half of the bar; it was not run.
+2. Arm B can't ship as it stands: about one added link in five is wrong (95% upper bound
+   24%), nearly all junction pieces reached through expansion. Whether to try a stricter
+   expansion rule (judged on a fresh draw), or to stop E6 here.
+3. Rule 4's exception stays, and arm D doesn't earn the "better matches generally" claim:
+   E5's verdict on the confusion hypothesis stands with the fuller tag.
 
 ### Deviations
 
@@ -173,6 +268,14 @@ Arm B's added links are C's virtual links, so the added sample also speaks for B
   from arm C only.
 - Span disagreements, V drop reasons per rule and the "both, one, neither" table (design note
   section 6) weren't reported.
+- The B check has fewer than 15 cases for Missoula (9), Boston (12) and São Paulo (13): they
+  add only 14, 18 and 19 development links in seed 42, less the earlier draw and cases whose
+  frame holds a test tile. Their shortfall went to the largest pools.
+- Arm D's twin is trained on the labels #574's models were trained on (before #580's four
+  flips), as E5's check requires; `armd_tag`, `armd_pairs` and `armd_links` run from a checkout
+  at those labels. Arm D's link measure uses main's labels, as arms A and B do.
+- Arm D's runs come from each dataset's raw network cropped to 600 m around the labelled
+  segments, not the 11 cities' full networks.
 
 ### Running it
 
@@ -186,6 +289,15 @@ Arm B's added links are C's virtual links, so the added sample also speaks for B
     nice -n 10 uv run python $V arms                          # B, C, C0, R x 5 seeds (about 20 min, 2 workers)
     nice -n 10 uv run --extra dev python $V change_draw       # 60 added, 60 lost (arm C, seed 42)
     uv run python $V change_report
+    nice -n 10 uv run --extra dev python $V bcheck_draw       # 300 added links of arm B (seed 42)
+    nice -n 10 uv run --extra dev python $V bcheck_redraw BC051 ...   # cases whose frame cut the overlap
+    uv run python $V bcheck_report                            # verdicts against 3 of 300
+    # arm D, from a checkout at #574's labels (DATA: a checkout's data/)
+    nice -n 10 uv run python $V armd_tag --data-dir DATA
+    nice -n 10 uv run python $V armd_pairs                    # about 2 min, 2 workers
+    nice -n 10 uv run python $V armd_links
+    # then from this checkout
+    nice -n 10 uv run python $V armd_arms                     # arm D x 5 seeds
 
 ## Stage 1 (the first checkpoint)
 
