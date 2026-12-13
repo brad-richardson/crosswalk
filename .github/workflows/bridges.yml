@@ -93,10 +93,10 @@ jobs:
         id: plan
         # Inputs reach the shell only through env, never interpolated into the script.
         env:
-          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'us_boston_streets') || 'all' }}
+          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'gb_london_roads') || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
           TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
-          RUNNER: ${{ inputs.runner || (github.event_name == 'push' && 'ubuntu-latest') || 'ubuntu-24.04-arm' }}
+          RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
         run: >-
           uv run --no-sync python scripts/ci_bridges.py plan --datasets "$DATASETS"
           --release "$RELEASE" --target-source "$TARGET_SOURCE" --runner "$RUNNER"
