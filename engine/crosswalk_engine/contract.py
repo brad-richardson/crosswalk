@@ -73,3 +73,16 @@ PHYSICAL_DOMAINS = ("bridge", "tunnel", "layer")
 # a segment whose subtype is given and isn't this one is dropped: it is never scored, paired
 # or linked. Without that column, callers must pass road segments only.
 ROAD_SUBTYPE = "road"
+
+# Link picking, rule 5 (``links._choose``): sets of links whose total weight (aligned metres
+# times probability above the floor) is within this fraction of the largest are tied, and
+# the one holding the first candidate in key order (segment id, then road id, as text) is
+# kept. Weights equal in theory differ by about 1e-7 of themselves on the ellipsoid, and
+# lengths measured in a UTM zone instead move them by up to about 1e-6. On 55 development
+# runs (11 cities, 5 seeds), 192 of 43,852 sets of competing links had an alternative within
+# 2.7e-6 of the best, none between 2.7e-6 and 8.7e-6; every one within 1e-5 was a candidate
+# at the same probability as the one it competed with, lengths apart by at most 0.21 mm, and
+# the closest whose probabilities differed was 2.0e-5 apart. 5e-6 sits in that empty band:
+# 50 times the rounding, 4 times below the closest choice that differs in probability, and
+# 0.5 mm per 100 m, far below the 1 cm that coordinates are given to.
+RULE_5_TIE_TOLERANCE = 5e-6

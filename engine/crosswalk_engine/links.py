@@ -25,7 +25,11 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    ``oneway`` column is given and is neither ``"forward"`` nor ``"backward"`` for it). Links of different roads never
    compete: parallel roads may all link to one segment.
 5. Among competing links, keep the set with the largest sum of aligned metres times the
-   probability above ``min_probability``. Solved exactly for each connected group.
+   probability above ``min_probability``. Solved exactly for each connected group. Sets
+   within ``contract.RULE_5_TIE_TOLERANCE`` of the largest sum, relative to it, are tied:
+   of those, the one kept holds the first candidate in key order (segment id, then road
+   id, as text) if any does, then the next, and so on, so rounding well inside the
+   tolerance never picks the winner.
 6. Dropped: a chosen link that covers under 10 m of a segment, when a longer chosen link
    covers the same stretch of it (and they share less than half of the longer one). These
    are mostly stubs in junctions. Rule 5 then runs again without them, so their roads can
@@ -80,6 +84,7 @@ another floor, set it from your own labels.
 
 import hashlib
 import re
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import Any
@@ -93,7 +98,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely import LineString
 
-from .contract import ROAD_SUBTYPE
+from .contract import ROAD_SUBTYPE, RULE_5_TIE_TOLERANCE
 from .ids import check_one_line_per_id
 from .projection import (
     MAX_AREA_EASTING_M,
@@ -1630,13 +1635,16 @@ def _choose(
     road_ids: np.ndarray,
     time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> np.ndarray:
-    """Rule 5: return the conflict-free set with the largest total weight.
+    """Rule 5: return the first conflict-free set, in key order, among the best.
+
+    Candidates must be in key order (``_in_key_order``): sets within
+    ``RULE_5_TIE_TOLERANCE`` of the largest total count as tied, and ``_first_of_the_best``
+    picks among them by that order.
 
     Raises:
         RuntimeError: If one set of conflicting candidates takes longer than
             ``time_limit_s`` (None for no limit), naming the set by its smallest road id.
     """
-    options = {} if time_limit_s is None else {"time_limit": time_limit_s}
     chosen = np.ones(len(weight), dtype=bool)
     if len(conflicts) == 0:
         return chosen
@@ -1645,31 +1653,100 @@ def _choose(
     order = np.argsort(group, kind="stable")
     for pairs in np.split(conflicts[order], np.flatnonzero(np.diff(group[order])) + 1):
         nodes, local = np.unique(pairs, return_inverse=True)
-        n = len(pairs)
-        rows = np.repeat(np.arange(n), 2)
-        at_most_one = coo_matrix(
-            (np.ones(2 * n), (rows, local.ravel())), shape=(n, len(nodes))
+        chosen[nodes] = _first_of_the_best(
+            weight[nodes], local.reshape(-1, 2), road_ids[nodes], time_limit_s
         )
+    return chosen
+
+
+def _first_of_the_best(
+    weight: np.ndarray,
+    conflicts: np.ndarray,
+    road_ids: np.ndarray,
+    time_limit_s: float | None,
+) -> np.ndarray:
+    """Rule 5 for one connected set of candidates (``conflicts`` index ``weight``).
+
+    Every conflict-free set whose total weight is within ``RULE_5_TIE_TOLERANCE`` of the
+    largest, relative to it, counts as the best. Of those, the one kept has the first
+    candidate (in the given order) if any has it, then the second if any of those has it,
+    and so on: the lexicographically first of them, so that weights that differ only by
+    rounding (lengths measured another way, another maths library) give the same links.
+    The largest total is found once; each candidate is then settled in order, keeping a
+    set that shows the choice so far is among the best. Most candidates need no new
+    integer program: one already in that set is kept, and one whose neighbours give way to
+    it with the set still among the best, or that can't reach the best total even with
+    every candidate it doesn't conflict with, is settled at once.
+    """
+    deadline = None if time_limit_s is None else time.monotonic() + time_limit_s
+    size = len(weight)
+    rows = np.repeat(np.arange(len(conflicts)), 2)
+    at_most_one = coo_matrix(
+        (np.ones(2 * len(conflicts)), (rows, conflicts.ravel())),
+        shape=(len(conflicts), size),
+    )
+    adjacent = coo_matrix(
+        (np.ones(len(conflicts)), conflicts.T), shape=(size, size)
+    ).tocsr()
+    adjacent = (adjacent + adjacent.T).tocsr()
+    # The solver stops within an absolute gap of 1e-6 of the best (HiGHS' default
+    # mip_abs_gap, which scipy's milp doesn't list among its options): with the heaviest
+    # candidate at 1,000, that is 1e-9 of any total, far inside RULE_5_TIE_TOLERANCE, for
+    # light candidates as for heavy ones. Only a set within about that of the tolerance's
+    # edge could go either way.
+    scaled = weight * (1_000 / weight.max())
+
+    def best(lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+        options: dict[str, float] = {"mip_rel_gap": 0.0}
+        if deadline is not None:
+            options["time_limit"] = max(deadline - time.monotonic(), 0.0)
         solution = milp(
-            -weight[nodes],
+            -scaled,
             constraints=LinearConstraint(at_most_one, -np.inf, 1),
-            integrality=np.ones(len(nodes)),
-            bounds=Bounds(0, 1),
+            integrality=np.ones(size),
+            bounds=Bounds(lower, upper),
             options=options,
         )
         if solution.status == 1:  # the time limit
-            road = min(map(str, road_ids[nodes]))
+            road = min(map(str, road_ids))
             raise RuntimeError(
                 f"rule 5 took longer than milp_time_limit_s ({time_limit_s:g} s) to choose "
-                f"among {len(nodes):,} conflicting candidates, {len(pairs):,} conflicts (road "
+                f"among {size:,} conflicting candidates, {len(conflicts):,} conflicts (road "
                 f"{road!r} is one of them): raise the limit, or pass None for none"
             )
         if solution.x is None:
             raise RuntimeError(
-                f"Link picking failed for {len(nodes)} links: {solution.message}"
+                f"Link picking failed for {size} links: {solution.message}"
             )
-        chosen[nodes] = solution.x > 0.5
-    return chosen
+        return solution.x > 0.5
+
+    lower, upper = np.zeros(size), np.ones(size)
+    witness = best(lower, upper)
+    enough = weight[witness].sum() * (1 - RULE_5_TIE_TOLERANCE)
+    for i in range(size):
+        if lower[i] == upper[i]:
+            continue
+        others = adjacent.indices[adjacent.indptr[i] : adjacent.indptr[i + 1]]
+        if not witness[i]:
+            possible = upper > 0
+            possible[others] = False
+            if weight[possible].sum() < enough:
+                upper[i] = 0
+                continue
+            swapped = witness.copy()
+            swapped[others] = False
+            swapped[i] = True
+            if weight[swapped].sum() < enough:
+                forced_lower, forced_upper = lower.copy(), upper.copy()
+                forced_lower[i], forced_upper[others] = 1, 0
+                swapped = best(forced_lower, forced_upper)
+                if weight[swapped].sum() < enough:
+                    upper[i] = 0
+                    continue
+            witness = swapped
+        lower[i] = 1
+        upper[others] = 0
+    return lower > 0
 
 
 def _choose_without_short_pieces(
