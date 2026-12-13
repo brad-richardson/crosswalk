@@ -148,9 +148,10 @@ def main() -> None:
     args = parser.parse_args()
     args.cities = args.cities or cities()
     import e5
+    import review
     import steps
 
-    fn = {"prep": cmd_prep, **steps.STEPS, **e5.STEPS}[args.step]
+    fn = {"prep": cmd_prep, **steps.STEPS, **e5.STEPS, **review.STEPS}[args.step]
     fn(args)
 
 
