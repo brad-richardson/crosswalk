@@ -27,6 +27,10 @@ Linking through virtual centrelines (after the audit passed):
     nice -n 10 uv run --extra dev python $V bcheck_draw   # 300 added links of arm B
     nice -n 10 uv run --extra dev python $V bcheck_redraw BC051 ...   # cases whose frame cut the overlap
     uv run python $V bcheck_report                   # their verdicts against 3 of 300
+    nice -n 10 uv run python $V arms --arms B,B10 --arms-out arms_b10.json   # the last round
+    nice -n 10 uv run python $V b10_kept             # B's added links that B10 keeps, and km
+    nice -n 10 uv run --extra dev python $V b10_draw # 300 added links of B10 (fixed frames)
+    uv run python $V b10_report                      # their verdicts against 3 of 300
 
 Arm D (``armd.py``: E5's twin with the E6 tag, on arm B's linking):
 
@@ -315,6 +319,37 @@ def cmd_bcheck_draw(args: argparse.Namespace) -> None:
     bcheck.draw(args.cities, OUT / "bcheck", HERE / "change_verdicts.csv")
 
 
+def cmd_b10_draw(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.draw(
+        args.cities,
+        OUT / "b10check",
+        [HERE / "change_verdicts.csv", HERE / "bcheck_cases.csv"],
+        arm="B10",
+        seed=bcheck.SEED_B10,
+        prefix="TC",
+    )
+
+
+def cmd_b10_kept(args: argparse.Namespace) -> None:
+    import bcheck
+
+    K = bcheck.kept(args.cities)
+    (OUT / "b10check").mkdir(parents=True, exist_ok=True)
+    K.to_csv(OUT / "b10check" / "kept.csv", index=False)
+    per_seed = K.groupby("seed").sum(numeric_only=True)
+    print(per_seed.to_string())
+    print(per_seed.mean().round(2).to_string())
+    print(K.groupby("dataset").mean(numeric_only=True).drop(columns="seed").round(1).to_string())
+
+
+def cmd_b10_report(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.report(OUT / "b10check" / "cases.csv", HERE / "b10check_verdicts.csv")
+
+
 def cmd_bcheck_redraw(args: argparse.Namespace) -> None:
     import bcheck
 
@@ -347,6 +382,9 @@ STEPS = {
     "change_report": cmd_change_report,
     "bcheck_draw": cmd_bcheck_draw,
     "bcheck_redraw": cmd_bcheck_redraw,
+    "b10_draw": cmd_b10_draw,
+    "b10_kept": cmd_b10_kept,
+    "b10_report": cmd_b10_report,
     "bcheck_report": cmd_bcheck_report,
 }
 

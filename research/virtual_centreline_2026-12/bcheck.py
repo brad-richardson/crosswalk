@@ -43,24 +43,35 @@ def _quota(avail: dict[str, int]) -> dict[str, int]:
     return q
 
 
-def draw(cities: list[str], folder: Path, exclude: Path) -> None:
+SEED_B10 = 20261217  # arm B10's draw (the last round), after its rule was committed
+
+
+def draw(
+    cities: list[str],
+    folder: Path,
+    exclude: Path | list[Path],
+    arm: str = "B",
+    seed: int = SEED,
+    prefix: str = "BC",
+) -> None:
     import audit2
     import changes
     from common import load_networks
 
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "cases").mkdir(exist_ok=True)
-    seen = pd.read_csv(exclude)
+    files = [exclude] if isinstance(exclude, Path) else exclude
+    seen = pd.concat([pd.read_csv(f, usecols=["dataset", "row"]) for f in files])
     seen = set(zip(seen["dataset"], seen["row"]))
     pools = {}
     for d in cities:
-        C = changes._changes(d, "B")
+        C = changes._changes(d, arm)
         old = np.array([(d, r) in seen for r in C["row"]], dtype=bool)
         C = C[(C["kind"] == "added").to_numpy() & ~old]
         pools[d] = C.reset_index(drop=True)
     q = _quota({d: len(p) for d, p in pools.items()})
     print(pd.Series(q).to_string(), sum(q.values()))
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(seed)
     rows = []
     # a city short of its quota (frames on test tiles) passes the rest to the biggest pools
     order = sorted(cities, key=lambda d: len(pools[d]) - q[d])
@@ -82,7 +93,7 @@ def draw(cities: list[str], folder: Path, exclude: Path) -> None:
             if audit2.has_test(c, ctx):
                 continue
             taken += 1
-            case = f"BC{len(rows) + 1:03d}"
+            case = f"{prefix}{len(rows) + 1:03d}"
             cases = [
                 dict(
                     dataset=d,
@@ -191,6 +202,46 @@ def redraw(folder: Path, ids: list[str]) -> None:
             ]
             audit2.page(cases, folder / "cases" / f"{row.case}.png", ncol=2, size=6.0)
             print(row.case, "redrawn")
+
+
+def kept(cities: list[str], arm: str = "B10", base: str = "B") -> pd.DataFrame:
+    """Per city and seed: ``base``'s added links ``arm`` keeps, and the added segments' km."""
+    from common import SEEDS, load_networks, test_tile_roads
+    from linking import engine_inputs
+
+    rows = []
+    for d in cities:
+        t = engine_inputs(d)["table"]
+        roads, segs = load_networks(d)
+        dev = ~test_tile_roads(d, roads)
+        dev_row = t["id"].map(dict(zip(roads["id"], dev))).fillna(False).to_numpy(bool)
+        seg_len = dict(
+            zip(segs["id"], shapely.length(segs.to_crs(segs.estimate_utm_crs()).geometry))
+        )
+        for s in SEEDS:
+            A = pd.read_parquet(OUT / "arm_a" / d / f"base_{s}.parquet")["reason"].to_numpy()
+            add = {}
+            for name in (base, arm):
+                X = pd.read_parquet(OUT / "entity" / d / f"{name}_v4_{s}.parquet")
+                L = X["reason"].to_numpy() == "linked"
+                add[name] = L & (A != "linked") & dev_row
+            km = {
+                name: sum(seg_len.get(x, 0.0) for x in set(t["base_id"].to_numpy()[m])) / 1000
+                for name, m in add.items()
+            }
+            rows.append(
+                {
+                    "dataset": d,
+                    "seed": s,
+                    f"{base}_added": int(add[base].sum()),
+                    f"{arm}_added": int(add[arm].sum()),
+                    "kept": int((add[base] & add[arm]).sum()),
+                    f"{arm}_only": int((add[arm] & ~add[base]).sum()),
+                    f"{base}_km": round(km[base], 2),
+                    f"{arm}_km": round(km[arm], 2),
+                }
+            )
+    return pd.DataFrame(rows)
 
 
 def report(cases: Path, verdicts: Path) -> None:

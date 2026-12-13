@@ -1,6 +1,6 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: E6 stops. Arm B fails the precision check; arm D fails stopping rule 5.** After the first
+**Status: arm B, B10 and D fail; E2 (from the audit) is the last variant.** Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
 checkpoint (below, from "Bar table so far"), a review of the chain detector's misses proposed a
 second detector that pairs segments instead of chains. Brad approved building it, auditing it
 as the first gate, and then running arms B, C, C0 and R. The audit passed on its third draw
@@ -245,6 +245,30 @@ and the stricter centre gate along the fitted stretch. The 54 matches only D tag
 pairs E5's detector didn't find (legs, tapers and runs its sibling test misses); 34 of the 35
 only E5 tags are run members whose city line isn't centred (drawn nearer one carriageway). D
 also tags 19 no-matches against E5's 14.
+
+### Arm B10: expansion only with 10 m (the last B round; rule committed in 3d2aba07 before any run)
+
+B10 is arm B with one change: a member is expanded only with 10 m of its mapped span inside the
+fitted stretch, or with B's 3 m or half-the-member rule where it is the whole of its run side.
+Run on main at e26421b8 (engine 0.6.1), arm A rerun there, mean of seeds 42–46:
+
+| Arm | Wrong links | Competing | Matches | Added | Lost |
+|---|---|---|---|---|---|
+| A | 5.8 | 11.2 | 303.0 | | |
+| B | 5.8 | 21.2 | 304.0 | 2,387.2 | 98.8 |
+| B10 | 5.8 | 21.2 | 302.0 | 1,824.8 | 438.8 |
+
+- B10 keeps 76.4% of B's added links and adds none of its own; the added segments' length
+  falls from 294.2 to 270.4 km a seed. It loses 2 labelled matches (Singapore rows 12246 and
+  7913) and 340 more of arm A's links than B: rows absorbed at 3 m but no longer expanded.
+- **Precision check** (`b10_draw`, seed 20261217, fixed frames, none of the 360 drawn before;
+  Boston and Missoula had no links left to draw): **10 wrong, 0 unsure of 300. Fails** (bar 3;
+  rate 3.3%, 95% upper bound 6.0%). Sonnet 243 match, Opus turned 45 of 57 back, Fable 2 of 12.
+  Wrong: 4 end touches where the member's own alignment has nothing in the fitted stretch but
+  its padded mapped span passes 10 m (London, two in Hong Kong, Singapore); 2 connectors
+  re-chosen once their neighbours were absorbed (Fort Collins, Sydney); 2 roads where both
+  networks draw two lines (Sydney, Tunis); 2 pieces straddling a city node (Helsinki,
+  Singapore). Verdicts in `b10check_verdicts.csv`.
 
 ### What Brad needs to decide
 
