@@ -7,14 +7,18 @@ near the cuts. Here each road is **owned** by the tile that holds its midpoint. 
 **reach** is the box around its own roads and all their candidate segments, widened by
 ``halo_m``; its call gets every pair of every road that touches the reach, and every network
 line and junction in it. So a long road owned by one tile brings along the streets and
-junctions at its far end, however far into the next tile that is. The call keeps the rows
-of the roads it owns only, so each input row comes out of exactly one tile. Groups are then
-rebuilt over all tiles (``regroup``): a group that crosses a tile edge gets the same id as
-in one call.
+junctions at its far end, however far into the next tile that is. The call runs rules 0 to
+3 only (``links.screen_links``), which read one pair or one road's pairs with the lines
+around them, and keeps the rows of the roads it owns, so each input row comes out of exactly
+one tile. Rules 4 to 6 compare candidates that share a road or a segment; their choices
+chain from road to segment to road, past any halo, so they run over every tile's candidates
+together (``links.decide_links``), as in one call. Groups, which lie within those chains,
+come out as in one call too, a group that crosses a tile edge included.
 
-Each tile's call is projected to its own UTM zone (``links.pick_links``), so over a wide
-area lengths can differ from one call's by up to a few tenths of a percent; a metre
-threshold can tip on a centimetre.
+A pair is measured in its road's UTM zone (``links.pick_links``) whichever call measures it,
+and network classes are resolved over every pair before the tiles get them
+(``with_classes``). Lines are placed by their boxes in degrees, widened by ``chord_pad_m``
+to hold their edges as projected.
 
 Tiles are ``tile_m`` or more on each side: rows of ``tile_m`` metres of latitude, each cut
 into equal columns at least ``tile_m`` wide (fewer columns towards the poles). Ids are
@@ -22,9 +26,7 @@ into equal columns at least ``tile_m`` wide (fewer columns towards the poles). I
 
 The halo must be at least twice the distance within which pairs were found
 (``spark.find_nearby_pairs``' ``radius_m``): another road on one of a tile's segments can
-lie beside it, outside every box of the tile's own. On two cities (Boston's streets and
-Helena, Montana, about 24,000 links) every link and group was the same as one call's, with
-5 km and 1 km tiles. The defaults are 5 km and 250 m. Pass every candidate pair, not only
+lie beside it, outside every box of the tile's own. The defaults are 5 km and 250 m. Pass every candidate pair, not only
 those above the floor: junctions are found among the pairs' lines, so dropping pairs
 changes the answers even in one call.
 """
@@ -36,19 +38,31 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from .ids import check_one_line_per_id
 from .links import (
     DROPPED_COLUMN,
+    MEASURED_COLUMNS,
+    MILP_TIME_LIMIT_S,
     OUTPUT_COLUMNS,
-    _check_columns,
-    _check_ids_found,
+    RULE_2_REACH_M,
     _check_output_columns,
+    _classes_of,
     _components,
     _first_lines,
     _group_ids,
+    _is_other_subtype,
     _read_lines,
     _read_wkb,
-    pick_links,
+    decide_links,
+    read_inputs,
+    screen_links,
+)
+from .projection import (
+    _HALO_M_PER_DEGREE,
+    _halo_box,
+    _unwrap,
+    check_degrees,
+    chord_pad_m,
+    is_finite,
 )
 
 DEFAULT_TILE_M = 5_000.0
@@ -61,7 +75,6 @@ _COLUMN_BITS = 32
 # halo uses a slightly lower one still, so it is never narrower (as spark.find_nearby_pairs).
 _LATITUDE_M = 110_574.0  # a degree of latitude, at the equator (its shortest)
 _LONGITUDE_M = 111_319.0  # a degree of longitude at the equator, on the sphere
-_HALO_M_PER_DEGREE = 110_500.0
 
 
 def assign_tiles(
@@ -134,17 +147,18 @@ def _assign(
     _check_sizes(tile_m, halo_m)
     geometries = np.asarray(geometries, dtype=object)
     n = len(geometries)
-    usable = ~shapely.is_missing(geometries) & ~shapely.is_empty(geometries)
+    usable = is_finite(geometries)
     bounds = shapely.bounds(geometries)
-    usable &= np.isfinite(bounds).all(axis=1)
-    limit = (180 + 1e-6, 90 + 1e-6, 180 + 1e-6, 90 + 1e-6)
-    if check and (np.abs(bounds[usable]) > limit).any():
-        raise ValueError("coordinates must be longitude and latitude in degrees")
+    if check:
+        check_degrees(geometries)  # as one call checks: a line with a NaN too
     owner = np.full(n, NO_TILE, dtype=np.int64)
     geometries = geometries.copy()
     if unwrap:
         geometries[usable] = _unwrap(geometries[usable])
     bounds[usable] = shapely.bounds(geometries[usable])
+    # Rule 2 works on straight lines between projected vertices, not on these boxes'
+    # straight lines between degrees: widen each line's box to hold them (``chord_pad_m``).
+    bounds[usable] = _halo_box(bounds[usable], chord_pad_m(geometries[usable]))
     places = geometries[usable]
     is_line = shapely.get_type_id(places) == shapely.GeometryType.LINESTRING
     middle = places.copy()
@@ -188,27 +202,6 @@ def _assign(
     unique = np.unique(np.column_stack([at, tile]), axis=0)
     bounds[~usable] = np.nan
     return owner, unique[:, 0], unique[:, 1], bounds
-
-
-def _halo_box(bounds: np.ndarray, halo_m: float) -> np.ndarray:
-    """Boxes (x0, y0, x1, y1) in degrees widened by ``halo_m`` on every side, generously."""
-    bounds = np.array(bounds, dtype=float).reshape(-1, 4)
-    dy = halo_m / _HALO_M_PER_DEGREE
-    edge = np.minimum(np.maximum(np.abs(bounds[:, 1]), np.abs(bounds[:, 3])) + dy, 90.0)
-    cos = np.cos(np.radians(edge))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        dx = np.where(cos > 1e-9, halo_m / (_HALO_M_PER_DEGREE * cos), 360.0)
-    out = np.column_stack(
-        [
-            bounds[:, 0] - dx,
-            np.maximum(bounds[:, 1] - dy, -90.0),
-            bounds[:, 2] + dx,
-            np.minimum(bounds[:, 3] + dy, 90.0),
-        ]
-    )
-    whole = out[:, 2] - out[:, 0] >= 360.0
-    out[whole, 0], out[whole, 2] = -180.0, 180.0
-    return out
 
 
 def _near_tile(tile: np.ndarray, bounds: np.ndarray, tile_m: float) -> np.ndarray:
@@ -291,26 +284,6 @@ def _reached(
     return at[keep], reach["tile"].to_numpy(np.int64)[box[keep]]
 
 
-def _unwrap(geometries: np.ndarray) -> np.ndarray:
-    """Lines across the antimeridian, with their western part moved east by 360 degrees.
-
-    The engine takes such lines whole (``projection``). Drawn as they are, they would cross
-    the globe and reach every tile of their rows.
-    """
-    xy, which = shapely.get_coordinates(geometries, return_index=True)
-    jump = (np.abs(np.diff(xy[:, 0])) > 180.0) & (which[1:] == which[:-1])
-    crossing = np.zeros(len(geometries), dtype=bool)
-    crossing[which[1:][jump]] = True
-    if not crossing.any():
-        return geometries
-    geometries = geometries.copy()
-    geometries[crossing] = shapely.transform(
-        geometries[crossing],
-        lambda xy: np.column_stack([np.where(xy[:, 0] < 0, xy[:, 0] + 360.0, xy[:, 0]), xy[:, 1]]),
-    )
-    return geometries
-
-
 def _ranges(first: np.ndarray, last: np.ndarray) -> np.ndarray:
     """first[0]..last[0], first[1]..last[1], ... as one array."""
     counts = last - first + 1
@@ -370,27 +343,30 @@ def pick_links_by_tile(
     allow_physical_conflict: bool = False,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """``pick_links``, one tile at a time (module docstring), in one process.
 
     Takes and returns what ``pick_links`` does, with the same rows in the same order where
     the tiles change nothing. ``spark.pick_links_by_tile`` does the same on Spark's workers.
     A network or junction table's row goes to every tile whose reach it touches, and a
-    network row also to every tile whose pairs name it.
+    network row also to every tile whose pairs name it. Without ``segments``, the pairs'
+    segments are that table (``inferred_segments``): a tile needs every segment near its
+    roads, those whose only pairs are with roads of other tiles included.
     """
-    _check_columns(pairs, ("id", "base_id", "geometry", "base_geometry"), "pairs")
+    _check_halo(halo_m)
+    # One call's checks over the whole area, so the tiles raise what it raises.
+    read_inputs(pairs, roads, segments, road_junctions, segment_junctions, keep_dropped)
     # The tiles' calls always say why rows are dropped, so the column must be free.
     _check_output_columns(pairs, keep_dropped=True)
     work = pairs.reset_index(drop=True)
-    for prefix in ("", "base_"):
-        lines = _read_lines(work[f"{prefix}geometry"])
-        check_one_line_per_id(work[f"{prefix}id"], lines, "pairs")
-    for name, table, ids in (("roads", roads, work["id"]), ("segments", segments, work["base_id"])):
-        if table is not None:
-            _check_columns(table, ("id", "geometry"), name)
-            _check_ids_found(ids, table["id"], name)
     if not len(work):
-        return regroup(_empty_output(work), keep_dropped=keep_dropped)
+        empty = _empty_output(work).drop(columns=list(MEASURED_COLUMNS))
+        return regroup(empty, keep_dropped=keep_dropped)
+    if segments is None:
+        segments = inferred_segments(work)
+    roads = with_classes(roads, work["id"], work.get("class"))
+    segments = with_classes(segments, work["base_id"], work.get("base_class"))
 
     owner, pair_row, pair_tile, reach = _plan(work, tile_m, halo_m)
     tables = {}
@@ -418,19 +394,85 @@ def pick_links_by_tile(
             for name, table in tables.items()
         }
         parts.append(
-            pick_in_tile(
+            screen_in_tile(
                 work.iloc[rows],
                 owned,
                 min_probability,
-                keep_dropped=True,
                 allow_physical_conflict=allow_physical_conflict,
                 **given,
             )
         )
     every = pd.concat(parts) if parts else _empty_output(work)
-    every = every.sort_index()
+    every = decide_links(
+        every.sort_index(),
+        min_probability,
+        keep_dropped=True,
+        milp_time_limit_s=milp_time_limit_s,
+    )
     every.index = pairs.index[every.index.to_numpy()]
     return regroup(every, keep_dropped=keep_dropped)
+
+
+def inferred_segments(pairs: pd.DataFrame) -> pd.DataFrame:
+    """The segment network that ``pick_links`` finds in ``pairs`` without ``segments``: each
+    segment's id and line (WKB) and, where the pairs have ``base_class``, its ``class``.
+
+    A tile gets the pairs of every road near it, not of every segment, so a segment whose
+    only pairs are with roads of other tiles would be missing from its call, and with it the
+    junctions it makes (rule 2). The tiled pickers give this table to the tiles instead.
+    It has one row for each id and line of the pairs, lines without an id included (they
+    still make junctions), leaving out lines whose ``base_subtype`` is given and isn't a road
+    (``pick_links`` leaves those out); a class is the id's own over every row
+    (``with_classes``), a row without a line included, and a line without an id has its
+    own row's class.
+    """
+    names = {"base_id": "id", "base_geometry": "geometry"}
+    table = pairs[list(names)].rename(columns=names)
+    if "base_class" in pairs:
+        # A line without an id has its own row's class; the others their id's, over all pairs.
+        classes = _classes_of(pairs["base_id"], pairs["base_id"], pairs["base_class"])
+        classes = classes.to_numpy(dtype=object)
+        anonymous = table["id"].isna().to_numpy()
+        classes[anonymous] = pairs["base_class"].to_numpy(dtype=object)[anonymous]
+        table["class"] = classes
+    keep = table["geometry"].notna()
+    if "base_subtype" in pairs:
+        keep &= ~_is_other_subtype(pairs["base_subtype"])
+    table = table[keep.to_numpy()]
+    return table.drop_duplicates().reset_index(drop=True)
+
+
+def with_classes(
+    table: pd.DataFrame | None, pair_ids: pd.Series, pair_classes: pd.Series | None
+) -> pd.DataFrame | None:
+    """A network table with each row's class resolved over the whole table, or over all the
+    pairs if it has no ``class`` column, as one ``pick_links`` call resolves it: the id's
+    one class, from any row that gives it. Two classes for one id are a ValueError.
+
+    A tile sees only some of the rows that give an id's class, so the tiled pickers resolve
+    them here, before the rows go to the tiles. A row without an id keeps its own class.
+    Without a ``class`` column or pairs' classes the table is returned as it is.
+    """
+    if table is None:
+        return None
+    if "class" in table:
+        pair_ids, pair_classes = table["id"], table["class"]
+    elif pair_classes is None:
+        return table
+    classes = _classes_of(table["id"], pair_ids, pair_classes).to_numpy(dtype=object)
+    if "class" in table:  # a row without an id keeps its own class (links._first_lines)
+        anonymous = table["id"].isna().to_numpy()
+        classes[anonymous] = table["class"].to_numpy(dtype=object)[anonymous]
+    return table.assign(**{"class": classes})
+
+
+def _check_halo(halo_m: float) -> None:
+    """Rule 2 looks up to ``links.RULE_2_REACH_M`` from a candidate's lines (``links``)."""
+    if not halo_m >= RULE_2_REACH_M:
+        raise ValueError(
+            f"halo_m must be at least {RULE_2_REACH_M:.0f} m, how far rule 2 looks for "
+            "junctions (and at least twice find_nearby_pairs' radius_m)"
+        )
 
 
 def _plan(
@@ -439,7 +481,9 @@ def _plan(
     """The owner of each pair, (row, tile) for every tile whose call gets it, and the reaches.
 
     A pair goes where its road does. A road is placed by its first readable line, a segment
-    measured by its first readable line.
+    measured by its first readable line. A pair whose road has no id is owned by no tile, but
+    goes to every tile whose reach its road's line touches, as a network table's row does:
+    the line still makes junctions there (``links._first_lines``).
     """
     ids = pairs["id"]
     first_ids, first_lines, _ = _first_lines(ids, _read_lines(pairs["geometry"]), None)
@@ -468,14 +512,19 @@ def _plan(
     ).drop_duplicates()
     rows = pd.DataFrame({"row": np.flatnonzero(known), "road": road[known]})
     long = rows.merge(by_road, on="road")
-    pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known)]
-    pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE)]
+    anonymous = np.flatnonzero(ids.isna().to_numpy())
+    at, near = _reached(
+        _assign(_read_lines(pairs["geometry"].iloc[anonymous]), tile_m, 0.0)[3], reach, tile_m
+    )
+    pair_row = np.r_[long["row"].to_numpy(dtype=np.int64), np.flatnonzero(~known), anonymous[at]]
+    pair_tile = np.r_[long["tile"].to_numpy(dtype=np.int64), np.full((~known).sum(), NO_TILE), near]
     return owner, pair_row, pair_tile.astype(np.int64), reach
 
 
 def _positions(ids: pd.Series, first_ids: list) -> np.ndarray:
-    """Each id's position in ``first_ids``, or -1."""
+    """Each id's position in ``first_ids``, or -1. None is no id."""
     key = pd.Series(np.arange(len(first_ids)), index=pd.Index(first_ids, dtype=object))
+    key = key[key.index.notna()]
     found = pd.Series(ids.to_numpy(dtype=object)).map(key)
     return found.fillna(-1).to_numpy(dtype=np.int64)
 
@@ -497,6 +546,7 @@ def _with_tiles(
         # Every row of a named id, as Spark's join gives.
         rows = pd.DataFrame({"id": table["id"].to_numpy(dtype=object), "at": np.arange(len(table))})
         named = pd.DataFrame({"id": named_in[0], "tile": named_in[1]}).drop_duplicates()
+        named = named[named["id"].notna()]  # pandas' merge matches None to None
         found = rows.merge(named, on="id")
         at = np.r_[at, found["at"].to_numpy(dtype=np.int64)]
         tile = np.r_[tile, found["tile"].to_numpy(dtype=np.int64)]
@@ -506,21 +556,22 @@ def _with_tiles(
     return table.iloc[unique[:, 0]].assign(_tile=unique[:, 1])
 
 
-def pick_in_tile(
+def screen_in_tile(
     pairs: pd.DataFrame,
     owned: np.ndarray,
     min_probability: float,
     *,
-    keep_dropped: bool,
     allow_physical_conflict: bool = False,
     roads: pd.DataFrame | None = None,
     segments: pd.DataFrame | None = None,
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """One tile's call: ``pick_links`` on its pairs, keeping the rows it owns (``owned``).
+    """One tile's call: ``links.screen_links`` on its pairs, keeping the rows it owns
+    (``owned``), every one, with ``drop_reason`` missing for candidates.
 
-    The groups are this tile's only; ``regroup`` rebuilds them over every tile.
+    Rules 4 to 6 are left to ``links.decide_links`` over the candidates of every tile: they
+    chain from road to segment to road, which can reach past any halo.
     """
     # pick_links refuses a network holding none of the pairs' ids. Over a whole area that
     # means ids of another type; in a tile it can just mean roads without a table row. A
@@ -532,25 +583,23 @@ def pick_in_tile(
     if unusable and len(pairs):
         every = pairs.assign(group=None, component=pd.NA, drop_reason="unusable")
         every = every.astype({"component": "Int64"})
+        every = every.assign(**dict.fromkeys(MEASURED_COLUMNS, np.nan))
     else:
-        every = pick_links(
+        every = screen_links(
             pairs,
             min_probability,
             roads,
             segments,
             road_junctions=road_junctions,
             segment_junctions=segment_junctions,
-            keep_dropped=True,
             allow_physical_conflict=allow_physical_conflict,
         )
-    every = every[np.asarray(owned, dtype=bool)]
-    return (
-        every if keep_dropped else every[every[DROPPED_COLUMN].isna()].drop(columns=DROPPED_COLUMN)
-    )
+    return every[np.asarray(owned, dtype=bool)]
 
 
 def _empty_output(pairs: pd.DataFrame) -> pd.DataFrame:
     empty = pairs.iloc[:0].assign(group=None, component=pd.NA, drop_reason=None)
+    empty = empty.assign(**dict.fromkeys(MEASURED_COLUMNS, np.nan))
     return empty.astype({"group": object, "component": "Int64", "drop_reason": object})
 
 
@@ -624,8 +673,11 @@ __all__: Sequence[Any] = (
     "NO_TILE",
     "assign_pair_tiles",
     "assign_tiles",
-    "pick_in_tile",
+    "chord_pad_m",
+    "inferred_segments",
     "pick_links_by_tile",
     "regroup",
+    "screen_in_tile",
     "tile_bounds",
+    "with_classes",
 )

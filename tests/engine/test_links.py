@@ -6,9 +6,17 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from crosswalk_engine.links import Network, group_key, pick_links, pick_links_in_metres
+from crosswalk_engine import links
+from crosswalk_engine.links import (
+    MEASURED_COLUMNS,
+    Network,
+    decide_links,
+    group_key,
+    pick_links,
+    pick_links_in_metres,
+)
 from crosswalk_engine.model import MatchModel, bundled_model_files
-from crosswalk_engine.projection import project_area_to_metres
+from crosswalk_engine.projection import line_utm_zones, project_area_to_metres
 from crosswalk_engine.scoring import score_pairs
 from crosswalk_engine.tiles import pick_links_by_tile
 from pyproj import Transformer
@@ -16,6 +24,9 @@ from shapely import LineString
 
 from .helpers import (
     AREAS,
+    example_pairs,
+    five_metre_overlap_pairs,
+    footway_class_in_one_row_pairs,
     make_pairs,
     metric_line,
     missing_road_in_another_tile,
@@ -345,6 +356,48 @@ def test_an_area_may_reach_1000_km_from_the_central_meridian(east_km, fits):
             project_area_to_metres(lines)
 
 
+def test_zones_hold_their_western_edge():
+    """Each pair is measured in its road's zone, the zone of the road's first point: a point
+    on a zone's edge is in the zone east of it, both 180 and -180 are in zone 1, and the
+    equator is in the north."""
+    starts = [(6.0, 1.0), (5.999999, 1.0), (180.0, 1.0), (-180.0, 1.0), (179.9, 1.0), (3.0, 0.0)]
+    starts += [(3.0, -0.0), (3.0, -1.0)]
+    lines = np.array([LineString([p, (p[0] + 0.001 * (p[0] < 180), p[1])]) for p in starts])
+    assert line_utm_zones(np.r_[lines, [None]]).tolist() == [32, 31, 1, 1, 60, 31, 31, -31, 0]
+
+
+def test_one_call_may_span_many_zones():
+    """Each pair is measured in its own road's zone, so one call may span the globe; the
+    links are those of calls over each place apart."""
+    apart = []
+    for n, area in enumerate(AREAS):
+        pairs = example_pairs(area)
+        for column in ("id", "base_id"):
+            pairs[column] = f"{n}:" + pairs[column].astype(str)
+        apart.append(pairs)
+    together = pd.concat(apart, ignore_index=True)
+    picked = pick_links(together, 0.5, keep_dropped=True)
+    expected = pd.concat([pick_links(p, 0.5, keep_dropped=True) for p in apart], ignore_index=True)
+    pd.testing.assert_frame_equal(
+        picked.drop(columns="component"), expected.drop(columns="component")
+    )
+
+
+def test_a_line_too_far_from_its_zone_is_named():
+    """A pair is measured in its road's zone, where a line reaching more than 1,000 km east
+    or west of the central meridian would be stretched by more than 1.2%: refused, named."""
+    near, _ = _two_lines(0)
+    _, far = _two_lines(1_050)
+    reaching = LineString([*near.coords[:1], *far.coords[-1:]])
+    pairs = make_pairs([("t", "s", 0.9, 0, 1, 0, 1)], {"t": near}, {"s": reaching})
+    with pytest.raises(
+        ValueError,
+        match=r"segment 's' reaches 1,05\d km east or west of the "
+        r"central meridian of UTM zone 33N",
+    ):
+        pick_links(pairs)
+
+
 def test_a_tile_across_the_antimeridian_fits():
     lines = np.array(
         [LineString([(179.9, -16.8), (180, -16.8)]), LineString([(-180, -16.8), (-179.9, -16.8)])]
@@ -612,3 +665,140 @@ def test_pandas_nullable_columns(tiled):
     found = pick(nullable, keep_dropped=True)
     assert found["drop_reason"].tolist() == expected["drop_reason"].tolist() == [None, None]
     assert found["group"].tolist() == expected["group"].tolist()
+
+
+class TestMeasuredTheSameEverywhere:
+    """From the review of #573: what the rules read mustn't hang on the rows' order or on
+    the call's projection."""
+
+    def test_a_class_given_in_one_row_is_the_ids_class(self):
+        pairs = footway_class_in_one_row_pairs()
+        forward = pick_links(pairs, 0.5, keep_dropped=True)
+        backward = pick_links(pairs.iloc[::-1], 0.5, keep_dropped=True)
+        pd.testing.assert_frame_equal(backward.sort_index(), forward)
+        assert forward["drop_reason"].tolist() == [None, "below_floor"]  # both foot ways
+
+    def test_an_id_with_two_classes_is_refused(self):
+        pairs = footway_class_in_one_row_pairs().assign(**{"class": ["footway", "primary"]})
+        with pytest.raises(ValueError, match="'R' has the classes footway, primary"):
+            pick_links(pairs, 0.5)
+        roads = pd.DataFrame(
+            {"id": ["R", "R"], "geometry": [pairs["geometry"][0]] * 2, "class": ["A", "a"]}
+        )
+        # "A" and "a" are one class, after _normal_classes; a road class, so a sliver.
+        assert len(pick_links(pairs.drop(columns="class"), 0.5, roads=roads)) == 0
+
+    def test_lengths_are_the_ellipsoids(self):
+        """A 5 m overlap is 5.00002 m on the ellipsoid, wherever the call's zone is: UTM zone
+        31 makes it 4.998 m (a sliver), zone 32 5.026 m."""
+        pairs = five_metre_overlap_pairs()
+        alone = pick_links(pairs.iloc[:1], 0.5, keep_dropped=True)
+        together = pick_links(pairs, 0.5, keep_dropped=True)
+        assert alone["drop_reason"].tolist() == [None]
+        assert together["drop_reason"].tolist() == [None, None]
+
+    def test_metres_without_lengths_are_the_projections(self):
+        """pick_links_in_metres without ``Network.lengths`` measures as before."""
+        roads = {"t": LineString([(0, 0), (20, 0)])}
+        segments = {"a": LineString([(15, 1), (35, 1)])}
+        pairs = make_pairs([("t", "a", 0.9, 0.76, 1.0, 0.0, 0.24)], roads, segments)
+        road_net = Network(["t"], [roads["t"]])
+        segment_net = Network(["a"], [segments["a"]])
+        picked = pick_links_in_metres(pairs, road_net, segment_net, keep_dropped=True)
+        assert picked["drop_reason"].tolist() == ["sliver"]  # 4.8 m
+        longer = Network(["t"], [roads["t"]], lengths=[22.0])
+        picked = pick_links_in_metres(pairs, longer, segment_net, keep_dropped=True)
+        assert picked["drop_reason"].tolist() == [None]  # 5.28 m of the road
+
+
+def test_pairs_on_one_line_are_those_that_meet():
+    """The same pairs, in the same order, as every pair on a line kept where they share 0 m
+    or more: the rules only count those."""
+    rng = np.random.default_rng(5)
+    for trial in range(500):
+        n = int(rng.integers(0, 30))
+        row = rng.integers(0, 4, n)
+        if trial % 2:
+            start = rng.choice([0.0, 1.0, 2.0, 5.0], n)
+            end = start + rng.choice([0.0, 1.0, 3.0], n)
+        else:
+            start = rng.random(n) * 10
+            end = start + rng.random(n) * 4
+        side = links._Side.of(row, start, end, np.zeros(n, dtype=int))
+        expected = []
+        for line in np.unique(row):
+            at = np.flatnonzero(row == line)
+            for i, a in enumerate(at):
+                for b in at[i + 1 :]:
+                    shared = min(end[a], end[b]) - max(start[a], start[b])
+                    if shared >= 0:
+                        expected.append((a, b, shared))
+        a, b, shared = links._pairs_on_one_line(side)
+        assert list(zip(a.tolist(), b.tolist(), shared.tolist(), strict=True)) == expected
+
+
+def _chain(n: int, on_one_segment: bool = False) -> pd.DataFrame:
+    """Screened candidates of one connected component: road i on segments i and i + 1
+    (each 100 m, the road's halves), or every road on one long segment, side by side."""
+    rows = []
+    for i in range(n):
+        if on_one_segment:
+            rows.append((f"r{i}", "s", i * 100.0, i * 100.0 + 100.0))
+        else:
+            rows.append((f"r{i}", f"s{i}", 50.0, 100.0))
+            rows.append((f"r{i}", f"s{i + 1}", 0.0, 50.0))
+    frame = pd.DataFrame(rows, columns=["id", "base_id", "segment_start", "segment_end"])
+    half = frame["segment_end"] - frame["segment_start"]
+    road_start = np.where(frame["segment_start"] == 0.0, 50.0, 0.0) if not on_one_segment else 0
+    measured = {
+        "road_start": road_start,
+        "road_end": road_start + half,
+        "segment_start": frame["segment_start"],
+        "segment_end": frame["segment_end"],
+        "same_way": 1.0,
+        "left": 0.5,
+        "road_travel": 0.0,
+        "segment_travel": 0.0,
+        "confidence": 0.9,
+    }
+    screened = frame[["id", "base_id"]].assign(drop_reason=None)
+    for name, column in zip(MEASURED_COLUMNS, measured.values(), strict=True):
+        screened[name] = column
+    return screened
+
+
+@pytest.mark.parametrize("on_one_segment", [False, True])
+def test_a_large_component_is_decided(on_one_segment):
+    """A component of 20,000 candidates, a corridor of short links or 20,000 roads on one
+    segment, is decided at once (the second used to make 200 million pairs)."""
+    picked = decide_links(_chain(10_000) if not on_one_segment else _chain(20_000, True))
+    assert len(picked) == 20_000
+    assert picked["component"].nunique() == 1  # every link, in one group
+
+
+def test_stacked_lines_find_junctions_in_bounded_batches(monkeypatch):
+    """From the review of f28bc926: the junction search asked for every line within reach
+    of every line end at once, which for N stacked lines is 2N^2 answers: 200 million for
+    10,000, gigabytes before anything else. It asks in batches of ends now, each giving at
+    most ``JUNCTION_HITS_PER_BATCH`` answers (or one line's worth), and finds the same."""
+    stack = [LineString([(0, 0), (100, 0)])] * 200
+    crossing = [LineString([(50, -50), (50, 0)]), LineString([(0, 0), (0, 70)])]
+    lines = np.array(stack + crossing, dtype=object)
+    found = links.find_junctions(lines)
+    assert found.tolist() == [[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]]
+    answers = []
+    query = shapely.STRtree.query
+
+    def counted(self, *args, **kwargs):
+        result = query(self, *args, **kwargs)
+        answers.append(np.shape(result)[-1])
+        return result
+
+    monkeypatch.setattr(shapely.STRtree, "query", counted)
+    monkeypatch.setattr(links, "JUNCTION_HITS_PER_BATCH", 1_000)
+    assert links.find_junctions(lines).tolist() == found.tolist()
+    assert len(answers) > 1 and max(answers) <= 1_000
+    answers.clear()
+    monkeypatch.setattr(links, "JUNCTION_HITS_PER_BATCH", 10)  # less than one line's worth
+    assert links.find_junctions(lines).tolist() == found.tolist()
+    assert max(answers) <= len(lines)

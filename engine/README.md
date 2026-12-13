@@ -198,10 +198,44 @@ Things to know:
   scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
-- **One projection per call.** The lines are projected to the UTM zone of the area's middle,
-  because the junction rules compare ends of different lines. UTM stretches lengths away from
-  its central meridian (0.27% at 500 km, 1.2% at 1,000 km), so an area reaching more than
-  1,000 km east or west of it is refused: split it into tiles.
+- **Each pair is measured in its road's UTM zone.** Rules 2 and 4 work on the lines' shapes,
+  in metres, so each pair is measured with every line projected to the zone of its road's
+  first point, the rule `score_pairs` uses for its own line (`projection.line_utm_zones`).
+  A zone holds its western edge: a road starting at exactly 6 degrees east is in zone 32,
+  and 180 and -180 are both zone 1. Norway's and Svalbard's exceptions aren't made. The
+  projection depends on the pair alone, so any call that has the lines around a pair, one
+  over a whole area or a tile's, measures it alike, and one call may span many zones.
+  UTM stretches lengths away from its central meridian (0.27% at 500 km, 1.2% at
+  1,000 km), so a pair whose road or segment reaches more than 1,000 km east or west of its
+  zone's central meridian is refused, with the line's id and distance. Only pairs that may
+  be links are measured: at or above the floor, with lines that can be read. A zone gets
+  only the lines and junctions within 103 m (`links.RULE_2_REACH_M`) of the boxes of the
+  lines measured in it, as a tile does: a zone draws a line 180 degrees from its central
+  meridian in the wrong place, and one that crosses the equator there runs 40,000 km
+  across it. Positions along a line (`start`, `end` and the others) are fractions of its
+  length on the WGS84 ellipsoid, the same in every projection. All since engine 0.6.0;
+  before, a call projected every line to the zone of the area's middle and refused an area
+  over 1,000 km from it.
+- **A broken line is never linked.** A road or segment with a NaN or infinite coordinate
+  can't be measured. Its pairs read `no_probability` if they have no probability, as
+  `score_pairs` gives them, and `unusable` if they have one. They don't stop the call.
+- **A line without an id still makes junctions.** A road or segment whose id is missing
+  (None or NaN), in the pairs or in a network table, names no pair: its own pairs are
+  `unusable`, never links. Its ends still count in rule 2's junctions, like any other
+  line's, with its own row's class (a footway without an id makes no junction). Copies of
+  one such line count once, with the first of their classes in alphabetical order. That
+  rule is arbitrary (footway beats primary, but residential beats service); it only has to
+  be the same everywhere, whatever the rows' order. The tiles place it by its geometry, as a network table's row: one
+  call and every tile see it alike, in pandas and Spark. Before #573, one call kept only
+  the first line without an id of each network, whatever its shape.
+- **One class per id.** A road or segment whose class is given in some rows and missing in
+  others takes the given one, whatever the rows' order, a row without a line included; two
+  different classes for one id (after trimming and lower-casing) are a `ValueError`, like
+  two different lines.
+- **Rule 5 has a time limit.** Its integer program stops after `milp_time_limit_s` (600 s
+  by default) on one set of conflicting candidates, and the call raises a `RuntimeError`
+  naming the set's size and one of its roads, rather than return a choice that may not be
+  the best. Pass None for no limit. 1,000 candidates on one stretch of a road took 12 s.
 - **Pass whole networks if you can.** Junctions are found among the lines in the table, so
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more
@@ -252,7 +286,10 @@ are what the rules compute anyway. Without the flag the output is as before.
 
 `tiles.pick_links_by_tile` (one process) and `spark.pick_links_by_tile` (one Spark task per
 tile) give what one `pick_links` call over the whole area would, without holding it all at
-once or projecting a continent to one UTM zone:
+once or projecting a continent to one UTM zone. They pick in two steps. Rules 0 to 3 read one
+pair, or one road's pairs, with the lines and junctions around them: those run per tile
+(`links.screen_links`). Rules 4 to 6 compare candidates that share a road or a segment, and
+need no lines: those run over the candidates of every tile (`links.decide_links`).
 
 - **Each road is owned by the tile of its midpoint.** Tiles are at least `tile_m` on each
   side (5 km by default), in rows of latitude cut into equal columns (`tiles.assign_tiles`
@@ -262,27 +299,100 @@ once or projecting a continent to one UTM zone:
   candidate segments, widened by `halo_m` (250 m by default). It gets every pair of every
   road that touches the reach, and every network line and junction in it, so it sees its
   roads' neighbours, their candidates and junctions, even at the far end of a road that
-  runs well into the next tile. It keeps the rows of the roads it owns, so each input row
-  comes out once.
-- **Groups are rebuilt over all tiles** (`tiles.regroup`; in Spark by GraphFrames' connected
-  components over the links), so a group that crosses a tile edge has the same `group` as in
-  one call. `component` numbers the groups over the whole run.
+  runs well into the next tile. Without a `segments` table, the pairs' segments are that
+  table (`tiles.inferred_segments`), so a tile also gets a segment whose only pairs are
+  with roads elsewhere. Each network row's class is resolved over every pair (or the whole
+  table) before the rows go to the tiles (`tiles.with_classes`), so a tile knows a
+  segment's class even when only a pair in another tile gives it, and two classes for one
+  id are refused even when the rows giving them never meet. A tile keeps the rows of the
+  roads it owns, so each input row comes out once.
+- **Rule 2 looks no farther than the halo.** It counts two drawings of a junction only up
+  to `JUNCTION_GAP_MAX_M` (100 m) apart, so every junction it reads lies within
+  `links.RULE_2_REACH_M` (103 m) of a candidate's lines, and a junction there depends only
+  on lines within 0.6 m of it. A halo of at least that gives a tile every such line;
+  `halo_m` below it is a `ValueError`. Rule 2 reads a line as straight edges between its
+  projected vertices, which can bow out of the line's box in degrees: a 2.4 degree edge at
+  60 degrees north passes 607 m north of it in UTM zone 31. So a line is placed by its box
+  widened by `tiles.chord_pad_m`, a bound on that bow (its docstring derives it; for an edge
+  under 500 m it is a few centimetres).
+- **Rules 4 to 6 run per connected component of candidates.** Candidates join roads to
+  segments. A road's choice (rules 4 and 5) can hang on a segment's (rule 6), which hangs on
+  another road's, and so on, past any halo: the external review found a link that a tile
+  kept because a road 1 km away, outside its call, made a piece short. A candidate in one
+  component never affects one in another, so deciding each component apart gives one call's
+  answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
+  finds the components and each is decided in one task, given only what rules 4 to 6 read.
+  Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
+  70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
+  segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a
+  road or segment with more than 1,000 pairs at or above the floor
+  (`max_line_candidates`) before any tile screens them, since rules 3 and 4 compare a
+  line's candidates pair by pair, and a component of more than 200,000 candidates
+  (`max_component_candidates`) before any task holds it; pass larger limits, or None, for
+  workers that can hold more. Made-up worst cases: a corridor of 500,000 candidates took
+  8 s and 600 MB; 1,000 candidates on one stretch of one road took 12 s, and 3,000 took 7
+  minutes and 3.6 GB (rule 4's integer program). Rule 2's junction search over lines
+  stacked on one another asks for at most a million (line end, line) answers at a time
+  (`links.JUNCTION_HITS_PER_BATCH`): 10,000 stacked streets give 200 million, which cost
+  time, not memory.
+- **Integer ids stay exact.** Every time Spark hands rows to pandas and back (scoring, the
+  tiles' boxes, the classes, screening and deciding; `spark.py` lists them), each 64-bit
+  integer goes as text, at the top of a column or inside an array, a map's values or a
+  struct, so ids past 2^53 (9007199254740993, say) come back as they went in. Arrow gives
+  pandas a 64-bit integer column with a missing value as floats, which round such ids.
+  Map keys cross as they are: Spark can't cast them back from text, and a key is never
+  missing. A column keeps its metadata. It may come back more nullable: a 64-bit field,
+  and every field, element and map value inside a column that holds one, is nullable in
+  the output, whatever the input said (Spark 3.5 won't cast text into a non-nullable
+  nested integer). The values are the same.
+- **Groups lie within a component**, so they come out as in one call, a group that crosses
+  a tile edge included. `component` numbers the groups over the whole run.
 - **Pass every candidate pair, not only those above the floor.** Junctions are found among the
   pairs' lines; with only the likely pairs, rule 2 sees fewer of them and keeps links it
   should drop (13 more and 3 fewer in Boston). Network tables and junction tables can be
   given too: a row goes to every tile whose reach it touches, and a network row also to
   every tile whose pairs name it.
 
-How close it comes: on two cities (Boston's streets and Helena, 371,781 and 110,458
-candidate pairs, 23,703 links) every link and group was the same as one call's, with tiles
-of 5 km and of 1 km and the 250 m halo. Only reaching around a tile's roads makes that so:
-a halo around the tile itself still left 1 to 4 links different with 1 km tiles. Keep
-`halo_m` at least twice the distance within which pairs were found (`radius_m` of
-`find_nearby_pairs`): another road on one of a tile's segments can lie beside it, outside
-the boxes of the tile's own roads and segments. The tests check equality on the examples (with tiles of 200 m), on a grid of
-streets across tile edges and on a long road whose far end is in the next tile, row for
-row. It isn't a proof (a chain of rules reaching beyond the halo would still differ), so
-keep the defaults. Each tile is one task, held in one Python worker: at 500
+How close it comes: the same links, reasons and groups as one call's. Each pair is measured
+in its road's zone from the same lines, junctions and classes as in one call, and rules 4
+to 6 read only those measurements and positions on the ellipsoid, over the same candidates.
+That rests on these conditions, which the tests check but which aren't proofs:
+
+- every line within 103 m of a candidate's lines is in its tile and in its zone, in one
+  call and in a tile alike: the halo covers rule 2's reach, and `tiles.chord_pad_m` covers
+  a projected edge's bow under its assumption (an edge within 2,000 km of its zone's
+  central meridian; near the poles the pad needs none);
+- a junction depends only on lines within 0.6 m of it, and the nearest junction to a line's
+  end only on junctions within rule 2's reach;
+- projecting a line to a zone gives the same coordinates in every call, as pyproj does for
+  each point;
+- `halo_m` is at least twice the distance within which pairs were found (`radius_m` of
+  `find_nearby_pairs`; not checked): another road on one of a tile's segments can lie
+  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3 need
+  it.
+
+Rows of one pair tied on probability and on everything rule 1 reads give the same links,
+but which row is kept follows the input order, in a tile as in one call. On six cities
+(Helena, Boston's streets and sidewalks, Berlin, Toronto and São Paulo: 6.3 million
+candidate pairs, 415,264 links) every row's reason and group was the same as one call's,
+with tiles of 5 km and of 1 km; the reviews' cases are made up, and rare. The tests check equality on the examples
+(with tiles of 200 m), on a grid of streets across tile edges, on a long road whose far end
+is in the next tile and on each of the reviews' cases, row for row. A seeded test
+(`tests/engine/test_differential.py`, 120 seeds in CI, three of them also through Spark)
+builds random areas and asks one call and `tiles.pick_links_by_tile` for the same rows or
+the same error: street clusters and rule 2's junction cases (the junction that decides
+lies just outside the pairs' boxes, or on a segment whose only pair is in another tile),
+across zones, the antimeridian and the poles, with network and junction tables, huge and
+missing ids, lines without ids, NaN coordinates, partial and clashing classes, rail and
+physical conflicts. It checks only the areas it makes. To show it has some power, it
+plants faults in the tiles (a 20 m halo, a 90 m halo, half the halo, no class
+resolution, no own class for lines without ids, no inferred segments, lines without ids
+left out) and checks that some of its seeds, or a made-up case, catch each one. Random
+areas rarely put a deciding junction near the halo's bound, so a made-up case does: three
+roads meeting 95 m beyond a tile's boxes (`helpers.junction_at_the_reach_pairs`). The
+tiles run one call's input checks over the whole area first, so a faulty input raises
+one call's error. Spark checks classes on the driver and lines in its tasks: where
+an input has several faults, its error may name another one. Each tile is one task, held in one Python worker: at 500
 candidate pairs per km of road (dense sidewalk networks), a 5 km tile with 1,000 km of
 lines holds half a million pairs, a few seconds of link picking at 100,000 or more pairs a
 second. A very long road widens its owner's reach, and so its task. Size the workers for the densest tile. In Spark, give
@@ -416,10 +526,10 @@ pick the Sedona jars for your Spark and Scala versions (`tests/engine/helpers.py
 `find_nearby_pairs`: `ST_XMin`, `ST_XMax`, `ST_YMin`, `ST_YMax`, `ST_MakeEnvelope`,
 `ST_Intersects`, `ST_Distance` and `ST_AsBinary` (and `pick_links_by_tile` uses `ST_AsBinary`
 for network tables given as Sedona geometry). Sedona 1.7 has every one of them with the same
-meaning. `pick_links_by_tile` rebuilds its groups over all tiles in one of two ways, with the
-same groups, ids and numbers:
+meaning. `pick_links_by_tile` finds the connected components of candidates over all tiles in
+one of two ways, with the same links, groups, ids and numbers:
 
-| Sedona jars | Grouping | Runs on |
+| Sedona jars | Components | Runs on |
 |---|---|---|
 | 1.9 or later | GraphFrames 0.11's connected components, through graphframes-py's public API. Sedona 1.9.0 and 1.9.1's shaded jars bundle GraphFrames 0.11.0 (`graphframes-spark3_2.12` for Spark 3.5, `graphframes-spark4_2.13` for 4.1) | classic PySpark and Spark Connect (4.0 or later); the only way with Spark Connect |
 | 1.7 or 1.8 | The engine's own loop (`_spark_fallback.py`), with a warning saying why | classic PySpark only |

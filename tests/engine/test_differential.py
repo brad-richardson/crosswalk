@@ -1,0 +1,233 @@
+"""Random areas, picked whole and by tile: the same links, or the same error.
+
+Each seed makes a small area (``helpers.random_area``) across UTM zones, the antimeridian
+and the poles: clusters of streets, rule 2's junction cases with the junction that decides
+just outside the pairs' boxes or on a segment whose only pair is in another tile, network
+and junction tables, huge and missing ids, lines without ids, NaN coordinates and
+probabilities, stacked lines, classes in some rows only or clashing, rail and physical
+conflicts, and a random tile size and halo. One ``pick_links`` call and
+``tiles.pick_links_by_tile`` must return the same frame, or raise the same error (type and
+text). ``test_spark_tiles`` runs a few seeds through Spark too.
+
+The test is only as strong as the areas it makes. ``test_the_seeds_catch_planted_faults``
+plants faults in the tiles (short halos, near rule 2's 103 m bound too; classes; inferred
+segments; lines without ids) and checks that some of the seeds below, or made-up cases
+such as ``helpers.junction_at_the_reach_pairs``, catch each one. Random areas rarely put a
+deciding junction near the halo's bound, so the made-up case covers it.
+"""
+
+import pandas as pd
+import pytest
+from crosswalk_engine import tiles
+from crosswalk_engine.links import pick_links
+from crosswalk_engine.tiles import pick_links_by_tile
+
+from .helpers import (
+    class_beyond_the_pairs,
+    junction_at_the_reach_pairs,
+    junction_beyond_the_pairs_pairs,
+    own_class_cases,
+    random_area,
+    without_ids_cases,
+)
+
+SEEDS = range(120)
+
+
+def outcome(pick):
+    """What ``pick()`` returns, or the type and text of the error it raises."""
+    try:
+        return pick()
+    except Exception as error:  # noqa: BLE001 - any error must be the same error
+        return type(error).__name__, str(error)
+
+
+def same_outcome(actual, expected):
+    if isinstance(expected, tuple):
+        assert actual == expected
+    else:
+        assert not isinstance(actual, tuple), actual
+        pd.testing.assert_frame_equal(actual, expected)
+
+
+def differs(seed, halo_m=None):
+    """Whether one call and the tiles disagree on the seed's area."""
+    pairs, floor, tile_m, own_halo_m, tables = random_area(seed)
+    expected = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    actual = outcome(
+        lambda: pick_links_by_tile(
+            pairs,
+            floor,
+            tile_m=tile_m,
+            halo_m=own_halo_m if halo_m is None else halo_m,
+            keep_dropped=True,
+            **tables,
+        )
+    )
+    try:
+        same_outcome(actual, expected)
+    except AssertionError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_random_area_comes_out_the_same_by_tile(seed):
+    pairs, floor, tile_m, halo_m, tables = random_area(seed)
+    for keep in (True, False):
+        expected = outcome(lambda keep=keep: pick_links(pairs, floor, keep_dropped=keep, **tables))
+        actual = outcome(
+            lambda keep=keep: pick_links_by_tile(
+                pairs, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=keep, **tables
+            )
+        )
+        same_outcome(actual, expected)
+
+
+def _without_anonymous_roads(plan):
+    """``tiles._plan`` that sends pairs whose road has no id to no tile but their own."""
+
+    def planned(pairs, tile_m, halo_m):
+        owner, row, tile, reach = plan(pairs, tile_m, halo_m)
+        keep = ~(pairs["id"].isna().to_numpy()[row] & (tile != tiles.NO_TILE))
+        return owner, row[keep], tile[keep], reach
+
+    return planned
+
+
+def _reach_of(change):
+    """``tiles._reach`` with its halo changed by ``change``, past ``_check_halo``."""
+    reach = tiles._reach
+
+    def changed(owner, *bounds, halo_m, tile_m):
+        return reach(owner, *bounds, halo_m=change(halo_m), tile_m=tile_m)
+
+    return changed
+
+
+def _without_own_classes(with_classes):
+    """``tiles.with_classes`` that gives rows without an id no class."""
+
+    def resolved(table, ids, classes):
+        table = with_classes(table, ids, classes)
+        if table is not None and "class" in table:
+            table = table.assign(**{"class": table["class"].where(table["id"].notna())})
+        return table
+
+    return resolved
+
+
+def _named_segments_only(inferred):
+    def named(pairs):
+        table = inferred(pairs)
+        return table[table["id"].notna()]
+
+    return named
+
+
+def _set(name, value):
+    return lambda mp: mp.setattr(tiles, name, value)
+
+
+def same_outcome_or_not(pairs, floor, tile_m, halo_m, tables):
+    expected = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    actual = outcome(
+        lambda: pick_links_by_tile(
+            pairs, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **tables
+        )
+    )
+    try:
+        same_outcome(actual, expected)
+    except AssertionError:
+        return True
+    return False
+
+
+def _at_the_reach():
+    return junction_at_the_reach_pairs(), {}
+
+
+def _class_beyond():
+    pairs, segments = class_beyond_the_pairs()
+    return pairs, {"segments": segments}
+
+
+def _beyond():
+    return junction_beyond_the_pairs_pairs(), {}
+
+
+def _road_without_an_id():
+    pairs, tables, _ = without_ids_cases()[2]  # D's id missing
+    return pairs, tables
+
+
+def _own_class():
+    pairs, tables, _ = own_class_cases()[1]  # T without an id, footway in a table
+    return pairs, tables
+
+
+# Faults planted in the tiles: how; a halo to use instead of the seed's; the seeds of SEEDS
+# that catch it, found when the generator last changed (a change to it can move them: find
+# them with ``differs``); and made-up cases that catch it, in tiles of 100 m with a 103 m
+# halo (or the fault's).
+FAULTS = {
+    "a 20 m halo": (
+        _set("_check_halo", lambda halo_m: None),
+        20.0,
+        [12, 40, 52, 101],
+        [_at_the_reach],
+    ),
+    "a 90 m halo": (_set("_check_halo", lambda halo_m: None), 90.0, [52], [_at_the_reach]),
+    "half the halo": (_set("_reach", _reach_of(lambda h: h / 2)), None, [52], [_at_the_reach]),
+    "the halo less 60 m": (
+        _set("_reach", _reach_of(lambda h: h - 60)),
+        None,
+        [52],
+        [_at_the_reach],
+    ),
+    "no class resolution": (
+        _set("with_classes", lambda table, ids, classes: table),
+        None,
+        [22],
+        [_class_beyond],
+    ),
+    "no own class for lines without ids": (
+        _set("with_classes", _without_own_classes(tiles.with_classes)),
+        None,
+        [40, 56],
+        [_own_class],
+    ),
+    "no inferred segments": (
+        _set("inferred_segments", lambda pairs: None),
+        None,
+        [5, 52, 69, 86],
+        [_beyond],
+    ),
+    "segments without ids left out of the inferred ones": (
+        _set("inferred_segments", _named_segments_only(tiles.inferred_segments)),
+        None,
+        [69, 106],
+        [],
+    ),
+    "roads without ids left out of the tiles": (
+        _set("_plan", _without_anonymous_roads(tiles._plan)),
+        None,
+        [],
+        [_road_without_an_id],
+    ),
+}
+
+
+@pytest.mark.parametrize("fault", list(FAULTS))
+def test_the_seeds_catch_planted_faults(monkeypatch, fault):
+    """With the fault planted, each of its seeds and made-up cases comes out differently by
+    tile."""
+    plant, halo_m, seeds, cases = FAULTS[fault]
+    assert set(seeds) <= set(SEEDS)
+    assert seeds or cases
+    plant(monkeypatch)
+    assert [seed for seed in seeds if not differs(seed, halo_m)] == []
+    for case in cases:
+        pairs, tables = case()
+        halo = 103.0 if halo_m is None else halo_m
+        assert same_outcome_or_not(pairs, 0.5, 100.0, halo, tables), case.__name__
