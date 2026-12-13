@@ -108,6 +108,14 @@ A flyover runs above a street, so on a flat map the two lines lie side by side o
 - **Now:** different roads, so no match (MI-1). When reviewing, check the level, the bridge flag and whether both networks have both roads.
 - **Example:** Chatham Road North and the East Kowloon Corridor above it, Hong Kong. Overture has the corridor as a bridge on level 2. The city has both roads too, but puts them on the same level.
 
+### 12. A single centreline the whole way (not in the picture)
+The city draws one centreline down the middle of a divided road, through its junctions, and Overture draws the two carriageways. This is the main case for city networks that draw their arterials as single lines, and the one Christchurch's held-out data tests; case 7 is the variant where the city's carriageways merge into a short piece at each junction.
+
+- **Why it's hard:** along the middle, MI-2 says the centreline matches both carriageways. At each junction the centreline is split, and a carriageway leg can overlap the end of the next centreline piece by a few metres.
+- **Labels (2026-12-13, Brad):** a leg that overlaps only the end of a centreline piece matches it when the leg has no centreline piece of its own between the carriageways (MI-3(d)); a leg that does have one is a next-block shift, no match (MI-3(a)). A leg straddling the node between two pieces is decided by its larger share (MI-3(c)).
+- **Now:** link picking links a single line to both carriageways (rule 4's exception), but rule 2 drops the short junction-end links.
+- **Examples:** none labelled yet.
+
 ### Short overlaps between footpaths
 Brad kept two overlaps under 5 m as matches, both between footpaths. One reason was that "there's nothing else here it would possibly match to". Making that a general rule for roads didn't work: it mostly kept roundabout spokes and pieces between carriageways. Instead, pairs of foot or cycle ways have a lower coverage limit. See [the study](../research/sliver_span_2026-12/README.md).
 
