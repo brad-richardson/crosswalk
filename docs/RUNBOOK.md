@@ -14,7 +14,13 @@ were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physica
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
-hashed and checks the inputs more strictly. None of these was rehearsed at scale.
+hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
+tile, then rules 4 to 6 per connected component of candidates, one task each, and measures
+each pair in its road's UTM zone. It refuses a road or segment with more than 1,000 pairs
+above the floor, before screening, and a component of more than 200,000 candidates
+(`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
+stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the job. None of
+these was rehearsed at scale.
 The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment
@@ -123,14 +129,17 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
 - **Use an engine with the rehearsal's fix** (this repository's main after it, or a later
   release). Before it, `pick_links_by_tile` ran the driver out of heap in query planning once
   its cross-tile grouping needed about 20 rounds, at 12 million pairs (section 7).
-- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints its cross-tile grouping:
+- **Set a checkpoint directory.** `pick_links_by_tile` checkpoints its cross-tile components:
   reliably with a checkpoint directory (its `checkpoint_dir` argument, the context's, or
   `spark.checkpoint.dir`), otherwise on the executors' local disks, where a lost executor
   fails the job. In the rehearsal its own loop ran 24 rounds on the 10 areas (12 million
   pairs) and 15 on the Netherlands (51 million). Since engine 0.5.0 the grouping is
   GraphFrames' connected components with Sedona 1.9's jars, and that loop with 1.7's (table
   above). Both give the same groups on the examples and a street grid; GraphFrames hasn't
-  been rehearsed at this scale.
+  been rehearsed at this scale. Since 0.6.0 the components join candidates (rows that rules
+  0 to 3 keep), not links, so they are larger and may take more rounds: on Toronto's roads
+  the largest held 2,367 of 70,772 candidates. Candidates were 3 to 11% of the pairs on six
+  cities.
 - **Repartition the pairs before scoring**, to about 50,000 pairs a partition, by road:
   `pairs.repartition(n, "id").sortWithinPartitions("id", "base_id")`. `find_nearby_pairs`
   leaves a few large partitions (the spatial join's), so cores sit idle without it. Keeping a
@@ -268,7 +277,7 @@ probability, raw score, overlap, `physical_conflict` and versions) and
 copy you deploy, on the driver and inside a Spark task:
 
 ```bash
-PYTHONPATH=crosswalk_engine.zip python research/scale_rehearsal_2026-12/check_parity.py \
+PYTHONPATH=crosswalk_engine.zip python engine/scripts/check_parity.py \
     engine/examples --spark --engine-zip crosswalk_engine.zip
 # driver: scored_pairs: OK
 # driver: picked_links: OK
@@ -280,9 +289,9 @@ It needs only the engine and its dependencies, not crosswalk's test suite: run i
 the artifact you deploy, and after any dependency upgrade. A difference beyond 1e-6 means a
 different engine, model or dependency.
 
-The script lives outside `engine/`, so a copy of the engine folder doesn't carry it. Copy it
-too: it is one file, and imports only `crosswalk_engine`, numpy, pandas and shapely, plus
-pyspark with `--spark`. It takes the `examples/` folder as its argument and reads nothing
+The script is in the engine folder (`scripts/`), so a copy of the folder carries it. It
+imports only `crosswalk_engine`, numpy, pandas and shapely, plus pyspark with `--spark`, and
+the engine's tests run it (`engine/tests/test_parity_script.py`). It takes the `examples/` folder as its argument and reads nothing
 else. In local mode the Spark task shares the driver's environment; pass `--master` to check
 a cluster's executors.
 
@@ -306,13 +315,13 @@ a cluster's executors.
 Bad rows were put next to good ones, in pandas (`score_pairs`, `pick_links`) and through the
 whole Spark pipeline (`failure_modes.py`). Each gives an error naming the problem, an unscored row,
 or no pair; none links silently. Two still fail the whole Spark job: truncated WKB (in
-Sedona, before the engine) and a line too wide to project (under "Other limits"). A road
+Sedona, before the engine) and a line too long to project (under "Other limits"). A road
 with a NaN coordinate failed it too, before the rehearsal's fix.
 
 | Bad input | `score_pairs` / `pick_links` | Spark pipeline |
 |---|---|---|
 | Null geometry, empty line | unscored row / `unusable` | not paired (no row) |
-| NaN coordinate, all-NaN line | unscored row / `no_probability` | road: not paired (it failed the job; fixed). Segment with one NaN: unscored row, `no_probability`; all-NaN: not paired |
+| NaN coordinate, all-NaN line | unscored row / `no_probability` (`unusable` if given a probability) | road: not paired (it failed the job; fixed). Segment with one NaN: unscored row, `no_probability`; all-NaN: not paired |
 | Infinite coordinate, zero-length line | unscored row / `no_probability` | road with an infinite coordinate: not paired (it paired across its latitude band; fixed). Segment: unscored row, `no_probability`. Zero-length: unscored row, `no_probability` |
 | Multi-part line, point, polygon | unscored row / `unusable` | unscored row, `unusable` |
 | Self-crossing line | scored (a valid line) | scored |
@@ -340,8 +349,9 @@ size and one from bad input, and a cost problem:
 
 Other limits:
 
-- **A line reaching more than about 1,000 km east or west of its tile's UTM zone** can't be
-  projected for link picking: its tile raises "the area is too wide for one projection",
+- **A line reaching more than 1,000 km east or west of its pair's UTM zone** (the zone of
+  the pair's road's first point) can't be measured for link picking: the task raises "road
+  (or segment) ... reaches ... km east or west of the central meridian of UTM zone ...",
   which fails the job. The widest Overture road segments of 2026-07-22.0 (540–600 km across,
   in Antarctica and Australia) passed. OSM ways can be longer than segments: split any way
   over 1,000 km before the run.

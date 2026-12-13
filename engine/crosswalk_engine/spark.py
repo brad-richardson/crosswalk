@@ -13,8 +13,9 @@ Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
 ``base_oneway``): ``"forward"`` or ``"backward"`` relative to the line, as ``links``
 describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
 
-``pick_links_by_tile`` picks links over any area on the workers (``tiles``), and rebuilds the
-groups with GraphFrames' connected components.
+``pick_links_by_tile`` picks links over any area on the workers (``tiles``): it screens the
+pairs one tile per task, then decides the candidates one connected component per task, found
+with GraphFrames' connected components.
 
 The Sedona SQL functions used are ``ST_AsBinary``, ``ST_Distance``, ``ST_Intersects``,
 ``ST_MakeEnvelope``, ``ST_XMax``, ``ST_XMin``, ``ST_YMax`` and ``ST_YMin``, all in Sedona
@@ -31,19 +32,22 @@ from typing import TYPE_CHECKING
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
+    ArrayType,
     BinaryType,
     BooleanType,
+    DataType,
     DoubleType,
     FloatType,
     IntegralType,
     LongType,
+    MapType,
     StringType,
     StructField,
     StructType,
 )
 
 from .contract import ROAD_SUBTYPE
-from .links import GROUP_ID_HEX_DIGITS
+from .links import MEASURED_COLUMNS, MILP_TIME_LIMIT_S, decide_links
 from .model import MatchModel
 from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
 from .tiles import (
@@ -52,9 +56,10 @@ from .tiles import (
     NO_TILE,
     _assign,
     _cells,
+    _check_halo,
     _halo_box,
     _near_tile,
-    pick_in_tile,
+    screen_in_tile,
 )
 
 if TYPE_CHECKING:
@@ -116,7 +121,9 @@ def find_nearby_pairs(
         segments = segments.where(subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE)))
     degrees = radius_m / _METRES_PER_DEGREE
     widest_latitude = F.expr("greatest(abs(ST_YMin(geometry)), abs(ST_YMax(geometry)))")
-    margin = F.lit(degrees) / F.cos(F.radians(F.least(widest_latitude + degrees, F.lit(89.0))))
+    margin = F.lit(degrees) / F.cos(
+        F.radians(F.least(widest_latitude + degrees, F.lit(89.0)))
+    )
     # Sedona fails building the box of a road with a NaN bound ("Points of LinearRing do not
     # form a closed linestring"), which would fail the whole job, and an infinite bound
     # gives a box that pairs the road with every segment in its latitude band. Spark orders
@@ -144,8 +151,13 @@ def find_nearby_pairs(
     # few metres apart over tens of kilometres.
     pairs = (
         boxes.alias("road")
-        .join(segments.alias("segment"), F.expr("ST_Intersects(road._box, segment.geometry)"))
-        .where(F.expr("ST_Distance(road.geometry, segment.geometry) <= 2 * road._margin"))
+        .join(
+            segments.alias("segment"),
+            F.expr("ST_Intersects(road._box, segment.geometry)"),
+        )
+        .where(
+            F.expr("ST_Distance(road.geometry, segment.geometry) <= 2 * road._margin")
+        )
         .select(
             *_select_side(roads, "road", "", _OPTIONAL_ROAD_COLUMNS),
             *_select_side(segments, "segment", "base_", _OPTIONAL_SEGMENT_COLUMNS),
@@ -156,7 +168,9 @@ def find_nearby_pairs(
     # Checked now, not lazily: an error raised while computing a row is skipped by any use
     # that drops the row or its id column (a count, a filter or a join).
     for name, table in (("roads", roads), ("segments", segments)):
-        repeated = table.groupBy("id").count().where(F.col("count") > 1).limit(1).collect()
+        repeated = (
+            table.groupBy("id").count().where(F.col("count") > 1).limit(1).collect()
+        )
         if repeated:
             raise ValueError(
                 f"{name} give the id {repeated[0]['id']!r} to more than one row; "
@@ -166,7 +180,10 @@ def find_nearby_pairs(
 
 
 def score_nearby_pairs(
-    pairs: "DataFrame", model_json: str, manifest_json: str, pass_through: Sequence[str] = ()
+    pairs: "DataFrame",
+    model_json: str,
+    manifest_json: str,
+    pass_through: Sequence[str] = (),
 ) -> "DataFrame":
     """Run ``score_pairs`` on the workers.
 
@@ -188,7 +205,7 @@ def score_nearby_pairs(
         for batch in batches:
             yield score_pairs(batch, model, pass_through)
 
-    return pairs.mapInPandas(score_batches, schema)
+    return _map_in_pandas(pairs, score_batches, schema)
 
 
 @lru_cache(maxsize=1)
@@ -197,8 +214,11 @@ def _load_model(model_json: str, manifest_json: str) -> MatchModel:
 
 
 def _id_as_string(table: "DataFrame", alias: str):
-    """``id`` as a string. A floating-point NaN id is missing (null), not the string "NaN",
-    which the link pickers would take for a real id."""
+    """``id`` as a string.
+
+    A floating-point NaN id is missing (null), not the string "NaN", which the link pickers
+    would take for a real id.
+    """
     column = F.col(f"{alias}.id")
     if isinstance(table.schema["id"].dataType, (DoubleType, FloatType)):
         column = F.when(~F.isnan(column), column)
@@ -236,7 +256,9 @@ def _ids_like_pairs(table: "DataFrame", name: str, scored: "DataFrame", column: 
     )
 
 
-def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]) -> list:
+def _select_side(
+    table: "DataFrame", alias: str, prefix: str, physical: tuple[str, ...]
+) -> list:
     return [
         _id_as_string(table, alias).alias(f"{prefix}id"),
         F.expr(f"ST_AsBinary({alias}.geometry)").alias(f"{prefix}geometry"),
@@ -250,6 +272,21 @@ def _select_side(table: "DataFrame", alias: str, prefix: str, physical: tuple[st
 
 # Columns pick_links_by_tile adds while it works; the scored table must not have them.
 _KIND, _TILE, _OWNER = "__crosswalk_kind", "__crosswalk_tile", "__crosswalk_owner"
+_OWN_CLASS = (
+    "__crosswalk_own_class"  # a network row's own class, for rows without an id
+)
+_VERTEX, _LABEL, _GROUP_LABEL = (
+    "__crosswalk_vertex",
+    "__crosswalk_label",
+    "__crosswalk_group_label",
+)
+_WORKING = (_KIND, _TILE, _OWNER, _OWN_CLASS, _VERTEX, _LABEL, _GROUP_LABEL)
+# pick_links_by_tile's default limit on one connected component of candidates, which one
+# task decides in one Python worker (see the engine README, "Large areas, by tile").
+MAX_COMPONENT_CANDIDATES = 200_000
+# ... and on the candidates of one road or segment, which rules 4 and 6 compare pair by pair.
+MAX_LINE_CANDIDATES = 1_000
+
 _TABLE_COLUMNS = {
     "roads": ("id", "geometry", "class"),
     "segments": ("id", "geometry", "class", "subtype"),
@@ -271,15 +308,21 @@ def pick_links_by_tile(
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
     checkpoint_dir: str | None = None,
+    max_component_candidates: int | None = MAX_COMPONENT_CANDIDATES,
+    max_line_candidates: int | None = MAX_LINE_CANDIDATES,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> "DataFrame":
     """``links.pick_links`` over any area, one tile per task (``tiles``).
 
     Each road is owned by the tile of its midpoint. A tile's task gets every pair of every
     road that touches its reach (the box around its roads and their candidate segments,
-    widened by ``halo_m``), runs ``pick_links`` and keeps its own roads' rows; the groups
-    are then rebuilt over all tiles, so a group that crosses a tile edge has the
-    same ``group`` as in one call. ``component`` numbers the groups of the result 0, 1, ...
-    in an order of its own (not one call's): it tells groups apart, as in ``pick_links``.
+    widened by ``halo_m``), runs rules 0 to 3 (``links.screen_links``) and keeps its own
+    roads' rows. Rules 4 to 6 compare candidates that share a road or a segment, and can
+    chain past any halo, so they run over the candidates of every tile, one connected
+    component of roads and segments per task (``links.decide_links``). A link and its
+    ``group`` are as in one call, a group that crosses a tile edge included. ``component``
+    numbers the groups of the result 0, 1, ... in an order of its own (not one call's): it
+    tells groups apart, as in ``pick_links``.
 
     Args:
         scored: Every candidate pair, scored, not only those above the floor: the columns
@@ -287,41 +330,61 @@ def pick_links_by_tile(
             ``find_nearby_pairs`` gives them; ``score_nearby_pairs`` can pass them through).
             Every other column is carried to the output as it is.
         min_probability: As for ``pick_links``.
-        roads, segments: Optional network tables, as for ``pick_links`` (geometry as WKB or
-            Sedona geometry). A row goes to every tile whose reach it touches and every
-            tile whose pairs name it. Their ids must have the type of ``scored``'s ``id`` and
-            ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
+        roads: An optional network table, as for ``pick_links`` (geometry as WKB or
+            Sedona geometry). In it and in ``segments``, a row goes to every tile whose
+            reach it touches and every tile whose pairs name it. Their ids must have the
+            type of ``scored``'s ``id`` and ``base_id``. Where those are strings, as ``find_nearby_pairs`` gives them, other
             ids are made strings as it makes them; narrower integers are widened; any
             other difference, wider integers included, is a ``ValueError``.
-        road_junctions, segment_junctions: Optional junction points, as for
-            ``pick_links``, instead of finding them among the lines.
+        segments: An optional network table, as ``roads``.
+        road_junctions: Optional junction points, as for ``pick_links``, instead of
+            finding them among the lines.
+        segment_junctions: As ``road_junctions``, for the segments.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
         allow_physical_conflict: As for ``pick_links``: link stacked ways too.
-        tile_m, halo_m: The tiles' smallest side and the halo, in metres. Keep the halo
-            at least twice ``find_nearby_pairs``' ``radius_m``.
-        checkpoint_dir: Where to checkpoint while rebuilding the groups (below). With
+        tile_m: The tiles' smallest side, in metres.
+        halo_m: The halo, in metres. Keep it at least twice ``find_nearby_pairs``'
+            ``radius_m``; under ``links.RULE_2_REACH_M`` (103 m) it is a ValueError.
+        checkpoint_dir: Where to checkpoint while finding the components (below). With
             classic PySpark it becomes the Spark context's checkpoint directory, as
             ``SparkContext.setCheckpointDir`` would make it. A Spark Connect session can't
             change the server's ``spark.checkpoint.dir``, so there it must be that
             directory or None.
+        max_component_candidates: The most candidates one connected component may hold
+            (``MAX_COMPONENT_CANDIDATES``, 200,000, by default). One task decides each
+            component, so a larger one is refused with a ValueError before any task holds
+            it. None skips the check.
+        max_line_candidates: The most pairs at or above ``min_probability`` one road or
+            segment may have (``MAX_LINE_CANDIDATES``, 1,000, by default), checked before
+            the tiles screen them: rules 3 and 4 compare a line's candidates pair by pair,
+            and rule 4 solves an integer program over a road's candidates that share a
+            stretch, whose time grows faster than their square (12 s for 1,000 on one
+            stretch). A ValueError names the line; None skips the check.
+        milp_time_limit_s: As for ``pick_links``: past it, a component's task fails with
+            a RuntimeError naming it, and with it the job.
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
         ``drop_reason``.
 
-    The groups are rebuilt with GraphFrames' connected components (``graphframes-py``, and
+    The components are found with GraphFrames' connected components (``graphframes-py``, and
     GraphFrames 0.11 on the JVM, which Sedona 1.9's shaded jar bundles), or without them by
     the engine's own loop, on classic PySpark only, with a warning. It checkpoints its
-    steps, and the tiles' result is checkpointed once. Reliable checkpoints, which a job
+    steps, and the tiles' and the components' results are checkpointed once each. Reliable checkpoints, which a job
     that can lose executors needs, go to ``checkpoint_dir``, else to the Spark context's
     checkpoint directory, else to the session's ``spark.checkpoint.dir``. Without any of
     them the checkpoints are local, on the executors, and a lost executor fails the job;
     a warning says so.
     """
-    missing = [c for c in ("id", "base_id", "geometry", "base_geometry") if c not in scored.columns]
+    _check_halo(halo_m)
+    missing = [
+        c
+        for c in ("id", "base_id", "geometry", "base_geometry")
+        if c not in scored.columns
+    ]
     if missing:
         raise ValueError(f"scored is missing the columns {', '.join(missing)}")
-    taken = [c for c in (_KIND, _TILE, _OWNER) if c in scored.columns]
+    taken = [c for c in (*_WORKING, *MEASURED_COLUMNS) if c in scored.columns]
     if taken:
         raise ValueError(f"scored has columns this function uses: {', '.join(taken)}")
     output = ["group", "component", "drop_reason"]
@@ -330,8 +393,11 @@ def pick_links_by_tile(
         raise ValueError(f"scored already has the output columns {', '.join(clashing)}")
     for column in ("geometry", "base_geometry"):
         if not isinstance(scored.schema[column].dataType, BinaryType):
-            raise ValueError(f"scored's {column} must be WKB (binary), as find_nearby_pairs gives")
+            raise ValueError(  # noqa: TRY004 - the error callers get for bad input
+                f"scored's {column} must be WKB (binary), as find_nearby_pairs gives"
+            )
 
+    _check_line_workload(scored, min_probability, max_line_candidates)
     roads_placed, reach_cells = _plan(scored, tile_m, halo_m)
     pairs = (
         scored.join(roads_placed, on="id", how="left")
@@ -339,35 +405,79 @@ def pick_links_by_tile(
         .withColumn(_OWNER, F.coalesce(F.col(_OWNER), F.lit(NO_TILE)))
         .withColumn(_KIND, F.lit("pairs"))
     )
-    parts = [pairs]
+    # As tiles._plan: a pair whose road has no id is owned by no tile (NO_TILE above), but
+    # goes to every tile whose reach its road's line touches, where the line makes junctions.
+    anonymous = scored.where(F.col("id").isNull() & F.col("geometry").isNotNull())
+    lines = _boxes(anonymous.select("geometry").distinct(), tile_m)
+    placed = _reached(_with_cells(lines, tile_m), reach_cells, ["geometry"])
+    near = (
+        anonymous.join(placed, on="geometry")
+        .withColumn(_OWNER, F.lit(NO_TILE).cast("long"))
+        .withColumn(_KIND, F.lit("pairs"))
+    )
+    parts = [pairs.unionByName(near)]
     given = {
         "roads": roads,
         "segments": segments,
         "road_junctions": road_junctions,
         "segment_junctions": segment_junctions,
     }
+    if segments is None:
+        # As tiles.inferred_segments: every segment near a tile, not only its roads' ones,
+        # lines without an id included.
+        inferred = scored.where(F.col("base_geometry").isNotNull())
+        if "base_subtype" in scored.columns:
+            subtype = F.col("base_subtype")
+            inferred = inferred.where(
+                subtype.isNull() | (subtype == F.lit(ROAD_SUBTYPE))
+            )
+        columns = [
+            F.col("base_id").alias("id"),
+            F.col("base_geometry").alias("geometry"),
+        ]
+        if (
+            "base_class" in scored.columns
+        ):  # a line without an id has its own row's class
+            own = F.when(F.col("base_id").isNull(), F.col("base_class"))
+            columns.append(own.alias(_OWN_CLASS))
+        given["segments"] = inferred.select(*columns).distinct()
     given = {name: table for name, table in given.items() if table is not None}
-    for name, table in given.items():
+    if roads is None and "class" in scored.columns:
+        # As one call: the roads' classes are checked first, then the segments'.
+        _with_classes(scored.select("id").distinct(), scored, "id", "class")
+    for name, table in list(given.items()):
         named = None
         if name in ("roads", "segments"):
             pair_id = "id" if name == "roads" else "base_id"
             table = _ids_like_pairs(table, name, scored, pair_id)
-            named = pairs.select(F.col(pair_id).alias("id"), _TILE).distinct()
+            table = _with_classes(
+                table, scored, pair_id, "class" if name == "roads" else "base_class"
+            )
+            # As the pandas tiles: the pairs each tile gets, those whose road has no id too.
+            named = parts[0].select(F.col(pair_id).alias("id"), _TILE).distinct()
+        given[name] = table  # the tasks read the columns it has now
         parts.append(_place_table(name, table, named, tile_m, reach_cells))
     packed = parts[0]
     for part in parts[1:]:
         packed = packed.unionByName(part, allowMissingColumns=True)
-
+    # Nullable, whatever scored says: pandas gives Arrow a NaN as null.
     schema = StructType(
-        [*scored.schema.fields]
+        [
+            StructField(f.name, f.dataType, True, f.metadata)
+            for f in scored.schema.fields
+        ]
         + [
             StructField("group", StringType()),
             StructField("component", LongType()),
             StructField("drop_reason", StringType()),
         ]
+        + [StructField(name, DoubleType()) for name in MEASURED_COLUMNS]
     )
     columns = [field.name for field in scored.schema.fields]
-    tables = {name: [f"__{name}__{c}" for c in _columns_of(name, t)] for name, t in given.items()}
+    tables = {
+        name: [f"__{name}__{c}" for c in _columns_of(name, t)]
+        for name, t in given.items()
+    }
 
     def pick(frame: "pd.DataFrame") -> "pd.DataFrame":
         import pandas as pd
@@ -384,18 +494,267 @@ def pick_links_by_tile(
             )
             for name, names in tables.items()
         }
-        every = pick_in_tile(
+        every = screen_in_tile(
             pairs[columns].reset_index(drop=True),
             owned,
             min_probability,
-            keep_dropped=True,
             allow_physical_conflict=allow_physical_conflict,
             **found,
         )
         return _plain(every.reindex(columns=schema.fieldNames()))
 
-    picked = packed.groupBy(_TILE).applyInPandas(pick, schema)
-    return _regroup(picked, columns, keep_dropped, checkpoint_dir)
+    # The union puts nulls in every table's columns: the tasks get them exactly (above).
+    screened = _apply_in_pandas(packed, _TILE, pick, schema, small=(_TILE, _OWNER))
+    return _decide(
+        screened,
+        scored.schema,
+        min_probability,
+        keep_dropped,
+        checkpoint_dir,
+        max_component_candidates,
+        milp_time_limit_s,
+    )
+
+
+def _with_classes(
+    table: "DataFrame", scored: "DataFrame", pair_id: str, pair_class: str
+) -> "DataFrame":
+    """``tiles.with_classes`` over the whole table, before the rows go to the tiles.
+
+    Each row's class is its id's one class, from the table's ``class`` column or else from
+    every pair's; the tiles see only some of the rows that give it. Two classes for one id
+    are a ValueError, raised here on the driver. A row without an id keeps its own class:
+    the table's, or ``_OWN_CLASS`` (``tiles.with_classes``).
+    """
+    if "class" in table.columns:
+        given = table.select("id", "class")
+        table = table.withColumnRenamed("class", _OWN_CLASS)
+    elif pair_class in scored.columns:
+        given = scored.select(
+            F.col(pair_id).alias("id"), F.col(pair_class).alias("class")
+        )
+    else:
+        return table
+    schema = StructType([given.schema["id"], StructField("class", StringType())])
+
+    def normal(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        from .links import _normal_classes
+
+        for batch in batches:
+            classes = _normal_classes(batch["class"].to_numpy(dtype=object), len(batch))
+            yield _plain(batch.assign(**{"class": classes}))
+
+    found = (
+        _map_in_pandas(given.where(F.col("id").isNotNull()), normal, schema)
+        .where(F.col("class") != "")
+        .groupBy("id")
+        .agg(F.sort_array(F.collect_set("class")).alias("classes"))
+    )
+    clash = found.where(F.size("classes") > 1).limit(1).collect()
+    if clash:
+        raise ValueError(
+            f"id {clash[0]['id']!r} has the classes {', '.join(clash[0]['classes'])}: "
+            "give each id one class"
+        )
+    found = found.select("id", F.col("classes")[0].alias("class"))
+    resolved = table.join(found, on="id", how="left")
+    if _OWN_CLASS not in table.columns:
+        return resolved
+    own = F.when(F.col("id").isNull(), F.col(_OWN_CLASS)).otherwise(F.col("class"))
+    return resolved.withColumn("class", own).drop(_OWN_CLASS)
+
+
+# Every crossing from Spark to pandas and back goes through _map_in_pandas or
+# _apply_in_pandas, which keep 64-bit integers exact. Arrow gives pandas a 64-bit integer
+# column with a missing value as floats, which can't hold integers past 2**53:
+# 9007199254740993 would come back as 9007199254740992, a different id, and within an array
+# or a struct even without a missing value at the top. So every column whose type holds a
+# LongType anywhere travels as text (StringType in its place), the function sees exact
+# Python ints, and Spark casts the text back, keeping the column's metadata. Map keys are
+# the exception: Spark won't cast a map's keys from text back to integers, and a key is
+# never missing, so keys cross as they are. Only nullability changes: the 64-bit parts of a
+# column come back nullable (see _nullable). The crossings: scoring (score_nearby_pairs),
+# the tiles' boxes (_measure, _plan's near_tile and widen, _with_cells, _place_table), the
+# classes (_with_classes), screening (pick_links_by_tile's pick) and deciding (_decide).
+
+
+def _has_long(kind: DataType) -> bool:
+    if isinstance(kind, LongType):
+        return True
+    if isinstance(kind, ArrayType):
+        return _has_long(kind.elementType)
+    if isinstance(kind, MapType):
+        return _has_long(kind.keyType) or _has_long(kind.valueType)
+    if isinstance(kind, StructType):
+        return any(_has_long(f.dataType) for f in kind.fields)
+    return False
+
+
+def _as_text(kind: DataType) -> DataType:
+    """``kind`` with StringType in place of every LongType but those in map keys."""
+    if isinstance(kind, LongType):
+        return StringType()
+    if isinstance(kind, ArrayType):
+        return ArrayType(_as_text(kind.elementType), kind.containsNull)
+    if isinstance(kind, MapType):
+        return MapType(kind.keyType, _as_text(kind.valueType), kind.valueContainsNull)
+    if isinstance(kind, StructType):
+        return StructType(
+            [
+                StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata)
+                for f in kind
+            ]
+        )
+    return kind
+
+
+def _nullable(kind: DataType) -> DataType:
+    """``kind`` with every nested field, element and map value nullable.
+
+    Spark 3.5 won't cast text into a non-nullable nested integer (a cast from text can give
+    null), so the text comes back to this; only the nullability flags differ, not the
+    values.
+    """
+    if isinstance(kind, ArrayType):
+        return ArrayType(_nullable(kind.elementType), True)
+    if isinstance(kind, MapType):
+        return MapType(kind.keyType, _nullable(kind.valueType), True)
+    if isinstance(kind, StructType):
+        return StructType(
+            [StructField(f.name, _nullable(f.dataType), True, f.metadata) for f in kind]
+        )
+    return kind
+
+
+def _int_of(value):
+    import pandas as pd
+
+    return None if value is None or pd.isna(value) else int(value)
+
+
+def _text_of(value):
+    import pandas as pd
+
+    return None if value is None or pd.isna(value) else str(int(value))
+
+
+def _convert(value, kind: DataType, leaf):
+    """``value``, as pandas holds a value of type ``kind``, with ``leaf`` applied.
+
+    ``leaf`` is applied to each 64-bit integer in it. pyspark gives an array as a list or
+    NumPy array, a map as a dict or (key, value) pairs and a struct as a dict or Row; the
+    result has lists, the same kind of map and dicts. Map keys keep their type (see
+    _as_text): their integers become Python ints either way.
+    """
+    if not _has_long(kind):
+        return value
+    if isinstance(kind, LongType):
+        return leaf(value)
+    if value is None:
+        return None
+    if isinstance(kind, ArrayType):
+        return [_convert(v, kind.elementType, leaf) for v in value]
+    if isinstance(kind, MapType):
+        items = [
+            (_convert(k, kind.keyType, _int_of), _convert(v, kind.valueType, leaf))
+            for k, v in (value.items() if isinstance(value, dict) else value)
+        ]
+        return dict(items) if isinstance(value, dict) else items
+    return {f.name: _convert(value[f.name], f.dataType, leaf) for f in kind.fields}
+
+
+def _exactly(
+    frame: "pd.DataFrame", columns: dict[str, StructField], leaf
+) -> "pd.DataFrame":
+    """``frame`` with ``leaf`` applied to every 64-bit integer of ``columns``."""
+    import pandas as pd
+
+    found = {
+        name: pd.Series(
+            [
+                _convert(v, field.dataType, leaf)
+                for v in frame[name].to_numpy(dtype=object)
+            ],
+            index=frame.index,
+            dtype=object,
+        )
+        for name, field in columns.items()
+        if name in frame.columns
+    }
+    return frame.assign(**found) if found else frame
+
+
+def _exact_plan(given: StructType, schema: StructType, small: Sequence[str]):
+    """The columns of ``given`` and ``schema`` that travel as text, and the text schema.
+
+    Columns named in ``small`` are left out. The schema returned has the columns that
+    travel as text as text.
+    """
+    inputs = {f.name: f for f in given if _has_long(f.dataType) and f.name not in small}
+    outputs = {
+        f.name: f for f in schema if _has_long(f.dataType) and f.name not in small
+    }
+    text_schema = StructType(
+        [
+            StructField(f.name, _as_text(f.dataType), f.nullable, f.metadata)
+            if f.name in outputs
+            else f
+            for f in schema
+        ]
+    )
+    return inputs, outputs, text_schema
+
+
+def _cast(
+    frame: "DataFrame", columns: dict[str, StructField], text: bool
+) -> "DataFrame":
+    """``frame`` with ``columns`` cast to text, or back from it, keeping their metadata."""
+    if not columns:
+        return frame
+
+    def cast(field: StructField):
+        kind = _as_text(field.dataType) if text else _nullable(field.dataType)
+        return F.col(field.name).cast(kind).alias(field.name, metadata=field.metadata)
+
+    return frame.select(
+        *(cast(columns[c]) if c in columns else F.col(c) for c in frame.columns)
+    )
+
+
+def _map_in_pandas(
+    frame: "DataFrame", function, schema: StructType, small: Sequence[str] = ()
+) -> "DataFrame":
+    """``frame.mapInPandas(function, schema)``, keeping 64-bit integers exact (above).
+
+    ``small`` names integer columns whose values are known to stay under 2**53, such as
+    tile numbers, which may cross as they are.
+    """
+    inputs, outputs, text_schema = _exact_plan(frame.schema, schema, small)
+
+    def run(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        restored = (_exactly(batch, inputs, _int_of) for batch in batches)
+        for out in function(restored):
+            yield _exactly(out, outputs, _text_of)
+
+    return _cast(
+        _cast(frame, inputs, True).mapInPandas(run, text_schema), outputs, False
+    )
+
+
+def _apply_in_pandas(
+    frame: "DataFrame", by: str, function, schema: StructType, small: Sequence[str] = ()
+) -> "DataFrame":
+    """``frame.groupBy(by).applyInPandas(function, schema)``, as ``_map_in_pandas``.
+
+    Keeps 64-bit integers exact (above).
+    """
+    inputs, outputs, text_schema = _exact_plan(frame.schema, schema, small)
+
+    def run(group: "pd.DataFrame") -> "pd.DataFrame":
+        return _exactly(function(_exactly(group, inputs, _int_of)), outputs, _text_of)
+
+    grouped = _cast(frame, inputs, True).groupBy(by)
+    return _cast(grouped.applyInPandas(run, text_schema), outputs, False)
 
 
 def _plain(frame: "pd.DataFrame") -> "pd.DataFrame":
@@ -429,12 +788,17 @@ _BOX = ("x0", "y0", "x1", "y1")
 _BOX_FIELDS = [StructField(c, DoubleType()) for c in _BOX]
 
 
-def _measure(table: "DataFrame", id_column: str, geometry: str, tile_m: float) -> "DataFrame":
+def _measure(
+    table: "DataFrame", id_column: str, geometry: str, tile_m: float
+) -> "DataFrame":
     """(``id``, owner tile, box) of each id's readable line, one row per id (``tiles._plan``)."""
     from .links import _read_lines
 
     schema = StructType(
-        [StructField("id", table.schema[id_column].dataType), StructField(_OWNER, LongType())]
+        [
+            StructField("id", table.schema[id_column].dataType),
+            StructField(_OWNER, LongType()),
+        ]
         + _BOX_FIELDS
     )
 
@@ -452,7 +816,9 @@ def _measure(table: "DataFrame", id_column: str, geometry: str, tile_m: float) -
     lines = table.select(id_column, geometry).where(
         F.col(id_column).isNotNull() & F.col(geometry).isNotNull()
     )
-    measured = lines.dropDuplicates([id_column, geometry]).mapInPandas(measure, schema)
+    measured = _map_in_pandas(
+        lines.dropDuplicates([id_column, geometry]), measure, schema, small=(_OWNER,)
+    )
     # One line per id (pick_links checks that), so any readable row places it.
     return measured.groupBy("id").agg(
         F.min(_OWNER).alias(_OWNER),
@@ -472,7 +838,7 @@ def _with_cells(table: "DataFrame", tile_m: float) -> "DataFrame":
             at, cell = _cells(batch[list(_BOX)].to_numpy(dtype=float), tile_m)
             yield _plain(batch.iloc[at].assign(cell=cell))
 
-    return table.mapInPandas(explode, schema)
+    return _map_in_pandas(table, explode, schema, small=(_TILE, _OWNER, "cell"))
 
 
 def _overlaps(a: str, b: str):
@@ -484,22 +850,31 @@ def _overlaps(a: str, b: str):
     y = (col(a, "y0") <= col(b, "y1")) & (col(a, "y1") >= col(b, "y0"))
     x = F.lit(False)
     for shift in (-360.0, 0.0, 360.0):
-        x = x | ((col(a, "x0") + shift <= col(b, "x1")) & (col(a, "x1") + shift >= col(b, "x0")))
+        x = x | (
+            (col(a, "x0") + shift <= col(b, "x1"))
+            & (col(a, "x1") + shift >= col(b, "x0"))
+        )
     return x & y
 
 
-def _reached(boxes: "DataFrame", reach_cells: "DataFrame", keep: list[str]) -> "DataFrame":
+def _reached(
+    boxes: "DataFrame", reach_cells: "DataFrame", keep: list[str]
+) -> "DataFrame":
     """``keep`` and the tile, for every tile whose reach a row's box overlaps."""
     return (
         boxes.alias("a")
         .join(reach_cells.alias("b"), on="cell")
         .where(_overlaps("a", "b"))
-        .select(*(F.col(f"a.{c}").alias(c) for c in keep), F.col(f"b.{_TILE}").alias(_TILE))
+        .select(
+            *(F.col(f"a.{c}").alias(c) for c in keep), F.col(f"b.{_TILE}").alias(_TILE)
+        )
         .dropDuplicates([*keep, _TILE])
     )
 
 
-def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame", "DataFrame"]:
+def _plan(
+    scored: "DataFrame", tile_m: float, halo_m: float
+) -> tuple["DataFrame", "DataFrame"]:
     """(``id``, tile, owner) for every tile each road goes to, and the reaches' cells.
 
     As ``tiles._plan``: a tile's reach is the box around its roads and their candidate
@@ -507,7 +882,9 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
     """
     roads = _measure(scored, "id", "geometry", tile_m)
     segments = _measure(scored, "base_id", "base_geometry", tile_m).drop(_OWNER)
-    candidates = scored.select("id", "base_id").where(F.col("base_id").isNotNull()).distinct()
+    candidates = (
+        scored.select("id", "base_id").where(F.col("base_id").isNotNull()).distinct()
+    )
     segment_boxes = (
         candidates.join(roads.select("id", _OWNER), on="id")
         .join(segments.withColumnRenamed("id", "base_id"), on="base_id")
@@ -518,12 +895,15 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
 
     def near_tile(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
         for batch in batches:
-            box = _near_tile(batch[_TILE].to_numpy(), batch[list(_BOX)].to_numpy(float), tile_m)
+            box = _near_tile(
+                batch[_TILE].to_numpy(), batch[list(_BOX)].to_numpy(float), tile_m
+            )
             yield batch.assign(**{c: box[:, i] for i, c in enumerate(_BOX)})
 
     boxes = (
-        road_boxes.unionByName(segment_boxes)
-        .mapInPandas(near_tile, schema)
+        _map_in_pandas(
+            road_boxes.unionByName(segment_boxes), near_tile, schema, small=(_TILE,)
+        )
         .groupBy(_TILE)
         .agg(
             F.min("x0").alias("x0"),
@@ -542,11 +922,30 @@ def _plan(scored: "DataFrame", tile_m: float, halo_m: float) -> tuple["DataFrame
             frame.insert(0, _TILE, batch[_TILE].to_numpy())
             yield frame
 
-    reach_cells = _with_cells(boxes.mapInPandas(widen, schema), tile_m)
+    reach_cells = _with_cells(
+        _map_in_pandas(boxes, widen, schema, small=(_TILE,)), tile_m
+    )
     reached = _reached(_with_cells(roads, tile_m), reach_cells, ["id"])
     own = roads.select("id", F.col(_OWNER).alias(_TILE))
     tiles = reached.unionByName(own).distinct()
     return tiles.join(roads.select("id", _OWNER), on="id"), reach_cells
+
+
+def _boxes(table: "DataFrame", tile_m: float) -> "DataFrame":
+    """``table`` with the box (``x0`` ... ``y1``) of each row's ``geometry`` (WKB)."""
+    from .links import _read_wkb
+
+    schema = StructType([*table.schema.fields, *_BOX_FIELDS])
+
+    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        import pandas as pd
+
+        for batch in batches:
+            bounds = _assign(_read_wkb(batch["geometry"], None), tile_m, 0.0)[3]
+            box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
+            yield _plain(pd.concat([batch, box], axis=1))
+
+    return _map_in_pandas(table, measure, schema)
 
 
 def _place_table(
@@ -561,21 +960,10 @@ def _place_table(
     A row goes to every tile whose reach its geometry touches, and to every tile whose
     pairs name its id (``named``).
     """
-    from .links import _read_wkb
-
     table = _as_wkb(table).select(*_columns_of(name, table))
-    schema = StructType([*table.schema.fields, *_BOX_FIELDS])
-
-    def measure(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
-        import pandas as pd
-
-        for batch in batches:
-            bounds = _assign(_read_wkb(batch["geometry"], None), tile_m, 0.0)[3]
-            box = pd.DataFrame(bounds, columns=list(_BOX), index=batch.index)
-            yield _plain(pd.concat([batch, box], axis=1))
-
-    measured = _with_cells(table.mapInPandas(measure, schema), tile_m)
-    placed = _reached(measured, reach_cells, table.columns)
+    placed = _reached(
+        _with_cells(_boxes(table, tile_m), tile_m), reach_cells, table.columns
+    )
     if named is not None:
         placed = placed.unionByName(table.join(named, on="id")).dropDuplicates(
             [*table.columns, _TILE]
@@ -590,7 +978,7 @@ def _place_table(
 # "two_phase" ignores max_iter in GraphFrames 0.11. It is passed anyway, because
 # graphframes-py 0.11's default is written ``2 ^ 31 - 2``, which Python reads as 31.
 _MAX_ROUNDS = 2**31 - 2
-# Tests only: set to 1 to rebuild the groups without GraphFrames, as on Sedona 1.7.
+# Tests only: set to 1 to find the components without GraphFrames, as on Sedona 1.7.
 _FORCE_FALLBACK = "CROSSWALK_ENGINE_TEST_GROUPING_FALLBACK"
 # The parameters of graphframes-py 0.11's connectedComponents this module passes.
 _GRAPHFRAMES_PARAMETERS = {"algorithm", "use_local_checkpoints", "max_iter"}
@@ -650,7 +1038,7 @@ def _check_spark_connect(session: "SparkSession") -> None:
 
 
 def _why_not_graphframes(session: "SparkSession") -> str | None:
-    """Why GraphFrames 0.11 can't rebuild the groups here, or None if it can.
+    """Why GraphFrames 0.11 can't find the components here, or None if it can.
 
     Checked before any work: the Python module's API, and with classic PySpark the JVM's
     classes. Sedona 1.7 and 1.8's jars carry an older GraphFrames (1.8.1's is 0.10), and
@@ -698,7 +1086,9 @@ def _graphframes_labels(edges: "DataFrame", reliable: bool) -> "DataFrame":
     )
     names = _materialize(names, reliable)  # the numbers must not change between uses
     numbered = (
-        edges.join(names.select(F.col("vertex").alias("src"), F.col("id").alias("a")), "src")
+        edges.join(
+            names.select(F.col("vertex").alias("src"), F.col("id").alias("a")), "src"
+        )
         .join(names.select(F.col("vertex").alias("dst"), F.col("id").alias("b")), "dst")
         .select(F.col("a").alias("src"), F.col("b").alias("dst"))
     )
@@ -732,9 +1122,13 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     range is numbered in its own task, and each range starts after the rows of the ranges
     before it.
     """
-    ranged = _materialize(  # the split must not change between the counts and the numbers
-        frame.repartitionByRange(column).withColumn("_range", F.spark_partition_id()),
-        reliable,
+    ranged = (
+        _materialize(  # the split must not change between the counts and the numbers
+            frame.repartitionByRange(column).withColumn(
+                "_range", F.spark_partition_id()
+            ),
+            reliable,
+        )
     )
     offsets, start = [], 0
     for row in sorted(ranged.groupBy("_range").count().collect()):
@@ -749,39 +1143,93 @@ def _number_in_order(frame: "DataFrame", column: str, reliable: bool) -> "DataFr
     )
 
 
-def _key_side(column: str):
-    """One side of ``links.group_key``: the distinct ids, sorted, each prefixed by its length.
+def _check_line_workload(
+    scored: "DataFrame", min_probability: float, limit: int | None
+) -> None:
+    """Refuse a road or segment with more than ``limit`` pairs at or above the floor.
 
-    Spark sorts strings by their UTF-8 bytes, which is the order of their code points, as
-    Python's; ``length`` counts characters, as ``len`` does.
+    This runs before any tile screens them: rules 3 and 4 compare a line's candidates pair
+    by pair, and 10,000 on one line would make some 50 million comparisons before the check
+    on the candidates (``_check_component_sizes``) ran. Screening only drops pairs, so this
+    count is at least the candidates'.
     """
-    return F.concat_ws(
-        "",
-        F.transform(
-            F.array_sort(F.collect_set(column)),
-            lambda i: F.concat(F.length(i).cast("string"), F.lit(":"), i),
-        ),
+    if limit is None:
+        return
+    # Spark orders NaN above every number; an unscored pair is never above the floor.
+    probability = F.col("probability")
+    above = scored.where(
+        ~F.isnan(probability) & (probability >= F.lit(float(min_probability)))
+    )
+    above = above.where(F.col("id").isNotNull() & F.col("base_id").isNotNull())
+    above = above.select("id", "base_id").distinct()
+    for column, kind in (("id", "road"), ("base_id", "segment")):
+        biggest = (
+            above.groupBy(column).count().orderBy(F.desc("count")).limit(1).collect()
+        )
+        if biggest and biggest[0]["count"] > limit:
+            raise ValueError(
+                f"{kind} {biggest[0][column]!r} has {biggest[0]['count']:,} pairs at or above "
+                f"min_probability, more than max_line_candidates ({limit:,}). The candidates "
+                "of one line are compared pair by pair: give the workers more time and raise "
+                "the limit, or pass None to skip this check"
+            )
+
+
+def _check_component_size(labelled: "DataFrame", limit: int | None) -> None:
+    """Refuse a component of more than ``limit`` candidates before any task holds it.
+
+    (Each line's pairs were checked before screening, ``_check_line_workload``.)
+    """
+    if limit is None:
+        return
+    biggest = (
+        labelled.groupBy(_LABEL).count().orderBy(F.desc("count")).limit(1).collect()
+    )
+    if not biggest or biggest[0]["count"] <= limit:
+        return
+    count, key = biggest[0]["count"], biggest[0][_LABEL]
+    raise ValueError(
+        f"one connected component of candidates (road {str(key)[1:]!r} is in it) holds "
+        f"{count:,} candidates, more than max_component_candidates ({limit:,}). One task "
+        "decides each connected component, in one Python worker: give the workers more "
+        "memory and time and raise the limit, or pass None to skip this check"
     )
 
 
-def _regroup(
-    picked: "DataFrame", columns: list[str], keep_dropped: bool, checkpoint_dir: str | None
+def _decide(
+    screened: "DataFrame",
+    scored_schema: StructType,
+    min_probability: float,
+    keep_dropped: bool,
+    checkpoint_dir: str | None,
+    max_component_candidates: int | None,
+    milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> "DataFrame":
-    """Groups over all tiles: the connected components of the links, by GraphFrames, or
-    without it by the engine's own loop (``_spark_fallback``)."""
-    session = picked.sparkSession
+    """Rules 4 to 6 over the tiles' candidates, then the groups and their numbers.
+
+    The candidates are split by the connected components of roads and segments that they
+    join, found by GraphFrames or without it by the engine's own loop (``_spark_fallback``).
+    Rules 4 to 6 only compare candidates that share a road or a segment, so each component
+    is decided in one task by ``links.decide_links``, as one call over the whole area would
+    decide it, and its links' groups lie within it. The groups are numbered in the order of
+    their smallest road id, as text.
+    """
+    session = screened.sparkSession
     _check_spark_connect(session)
     reliable = _checkpoint_dir(session, checkpoint_dir) is not None
     why_not = _why_not_graphframes(session)
     if why_not is not None and _context(session) is None:
-        raise ValueError(f"pick_links_by_tile needs GraphFrames with Spark Connect: {why_not}")
-    # Computed once: the edges and the result both read it.
-    picked = _materialize(picked, reliable)
-    is_link = F.col("drop_reason").isNull()
-    links = picked.where(is_link)
+        raise ValueError(
+            f"pick_links_by_tile needs GraphFrames with Spark Connect: {why_not}"
+        )
+    # Computed once: the edges, the candidates and the dropped rows all read it.
+    screened = _materialize(screened, reliable)
+    is_candidate = F.col("drop_reason").isNull()
+    candidates = screened.where(is_candidate)
     road, segment = F.col("id").cast("string"), F.col("base_id").cast("string")
-    edges = links.select(
-        F.concat(F.lit("r"), road).alias("src"), F.concat(F.lit("s"), segment).alias("dst")
+    edges = candidates.select(
+        F.concat(F.lit("r"), road).alias("src"),
+        F.concat(F.lit("s"), segment).alias("dst"),
     ).distinct()
     if why_not is None:
         label = _graphframes_labels(edges, reliable)
@@ -789,34 +1237,84 @@ def _regroup(
         from ._spark_fallback import labels
 
         _LOG.warning(
-            "pick_links_by_tile: rebuilding the groups without GraphFrames, as %s. The same "
-            "groups, by a slower loop that needs classic PySpark; Sedona 1.9's jars and "
+            "pick_links_by_tile: finding the components without GraphFrames, as %s. The same "
+            "components, by a slower loop that needs classic PySpark; Sedona 1.9's jars and "
             "graphframes-py 0.11 give GraphFrames.",
             why_not,
         )
         label = labels(edges)
-    # Each group is labelled by its smallest vertex, which orders the groups' numbers.
-    member = links.select(
-        road.alias("_road"), segment.alias("_segment"), F.concat(F.lit("r"), road).alias("vertex")
-    ).join(label, on="vertex")
-    groups = member.groupBy("label").agg(
-        F.substring(
-            F.sha2(F.concat(_key_side("_segment"), F.lit("/"), _key_side("_road")), 256),
-            1,
-            GROUP_ID_HEX_DIGITS,
-        ).alias("group")
+    label = label.select(F.col("vertex").alias(_VERTEX), F.col("label").alias(_LABEL))
+    labelled = candidates.withColumn(_VERTEX, F.concat(F.lit("r"), road)).join(
+        label, on=_VERTEX
     )
-    numbered = _number_in_order(groups, "label", reliable)
-    by_road = (
-        label.where(F.col("vertex").startswith("r"))
-        .join(numbered, on="label")
-        .select(F.expr("substring(vertex, 2)").alias("_road"), "group", "component")
+    _check_component_size(labelled, max_component_candidates)
+
+    # A component's task gets what rules 4 to 6 read, not the candidates' other columns
+    # (geometries among them); its answers are joined back by pair, which is one candidate.
+    columns = scored_schema.fieldNames()
+    read = [
+        "id",
+        "base_id",
+        *(["oneway"] if "oneway" in columns else []),
+        "drop_reason",
+    ]
+    decided_schema = StructType(
+        [scored_schema["id"], scored_schema["base_id"]]
+        + [
+            StructField("drop_reason", StringType()),
+            StructField("group", StringType()),
+            StructField(_GROUP_LABEL, StringType()),
+        ]
     )
-    result = picked.drop("group", "component").withColumn("_road", road)
-    result = result.join(by_road, on="_road", how="left").select(
+
+    def decide(frame: "pd.DataFrame") -> "pd.DataFrame":
+        every = decide_links(
+            frame[[*read, *MEASURED_COLUMNS]].reset_index(drop=True),
+            min_probability,
+            keep_dropped=True,
+            milp_time_limit_s=milp_time_limit_s,
+        )
+        # Each group's label: its smallest road id, as text, as numbering wants it.
+        linked = every["drop_reason"].isna()
+        roads = "r" + every["id"].astype(str)
+        every[_GROUP_LABEL] = (
+            roads[linked].groupby(every["component"][linked]).transform("min")
+        )
+        return _plain(every.reindex(columns=decided_schema.fieldNames()))
+
+    decided = _materialize(
+        _apply_in_pandas(
+            labelled.select(*read, *MEASURED_COLUMNS, _LABEL),
+            _LABEL,
+            decide,
+            decided_schema,
+        ),
+        reliable,
+    )
+    groups = (
+        decided.where(F.col("group").isNotNull())
+        .select(_GROUP_LABEL, "group")
+        .distinct()
+    )
+    numbered = _number_in_order(groups, _GROUP_LABEL, reliable).select(
+        _GROUP_LABEL, "component"
+    )
+    output = [*columns, "group", "component", "drop_reason"]
+    decided = (
+        candidates.drop("group", "component", "drop_reason", *MEASURED_COLUMNS)
+        .join(decided, on=["id", "base_id"])
+        .join(numbered, on=_GROUP_LABEL, how="left")
+        .select(*output)
+    )
+    dropped = screened.where(~is_candidate).select(
         *columns,
-        F.when(is_link, F.col("group")).alias("group"),
-        F.when(is_link, F.col("component")).alias("component"),
+        F.lit(None).cast("string").alias("group"),
+        F.lit(None).cast("long").alias("component"),
         "drop_reason",
     )
-    return result if keep_dropped else result.where(is_link).drop("drop_reason")
+    result = decided.unionByName(dropped)
+    return (
+        result
+        if keep_dropped
+        else result.where(F.col("drop_reason").isNull()).drop("drop_reason")
+    )

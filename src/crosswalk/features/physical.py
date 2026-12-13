@@ -8,7 +8,7 @@ exact numeric levels, whose scale and semantics vary across providers.
 
 The engine model reads the same four features since 2026-12-10. It computes them
 with ``crosswalk_engine.physical``, not with this module; a parity test
-(``tests/engine/test_physical.py``) keeps the two equal. The lab's 83-feature
+(``engine/tests/test_physical.py``) keeps the two equal. The lab's 83-feature
 model doesn't use them: they stay out of ``config.FEATURE_COLUMNS``, which
 ``tests/unit/test_physical_features.py`` enforces.
 

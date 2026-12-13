@@ -9,11 +9,13 @@ import sys
 import warnings
 
 import pytest
-from crosswalk_engine import _jit
 from numba.core import config
 
+from crosswalk_engine import _jit
+
 needs_permissions = pytest.mark.skipif(
-    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions, not root"
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs POSIX permissions, not root",
 )
 
 

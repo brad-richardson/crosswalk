@@ -23,6 +23,7 @@ presence (40 of 43 newly missed matches had all four deltas at 0), so other sour
 """
 
 import functools
+import itertools
 import json
 import math
 import re
@@ -65,7 +66,9 @@ def parse_domains(value: Any) -> frozenset[str]:
     domains = frozenset(str(n).strip().lower() for n in names if not _missing(n)) - {""}
     unknown = domains - set(PHYSICAL_DOMAINS)
     if unknown:
-        raise ValueError(f"unknown physical domains {sorted(unknown)}; use {PHYSICAL_DOMAINS}")
+        raise ValueError(
+            f"unknown physical domains {sorted(unknown)}; use {PHYSICAL_DOMAINS}"
+        )
     return domains
 
 
@@ -153,7 +156,9 @@ def compute_physical_features(
         alignments: Each pair's ``AlignmentResult``, or None for a pair without one.
         segment_road_flags: The segments' Overture ``road_flags``, or None without the column.
         segment_level_rules: The segments' Overture ``level_rules``, or None without it.
-        bridge, tunnel, layer: The roads' tags, or None without the column.
+        bridge: The roads' ``bridge`` tags, or None without the column.
+        tunnel: The roads' ``tunnel`` tags, or None without the column.
+        layer: The roads' ``layer`` tags, or None without the column.
         domains: What each road declares (``parse_domains``), or None without the column.
     """
     n = len(alignments)
@@ -168,7 +173,9 @@ def compute_physical_features(
         road_span = (alignment.dataset_start_frac, alignment.dataset_end_frac)
         if segment_road_flags is not None:
             ref_flags = _clip(segment_flag_ranges(segment_road_flags[i]), *ref_span)
-            for k, (domain, tags) in enumerate((("bridge", bridge), ("tunnel", tunnel))):
+            for k, (domain, tags) in enumerate(
+                (("bridge", bridge), ("tunnel", tunnel))
+            ):
                 if domain not in declared:
                     continue
                 flag = _FLAG_OF_DOMAIN[domain]
@@ -189,7 +196,9 @@ def compute_physical_features(
     return out
 
 
-def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float, float, Any]]:
+def _ranges(
+    rules: Any, default: Any, extract, combine=None
+) -> list[tuple[float, float, Any]]:
     """Disjoint ranges over [0, 1], gaps getting ``default``.
 
     Where rules overlap, ``combine`` merges their values (in rule order); without it the
@@ -201,7 +210,9 @@ def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float
         except ValueError as error:
             raise ValueError(f"unreadable Overture rules {rules!r:.80}") from error
         if rules is not None and not isinstance(rules, list):
-            raise ValueError(f"Overture rules must be a list, got {type(rules).__name__}")
+            raise ValueError(
+                f"Overture rules must be a list, got {type(rules).__name__}"
+            )
     found = []
     for rule in map(as_struct, _plain_list(rules)):
         if not isinstance(rule, Mapping):
@@ -220,7 +231,7 @@ def _ranges(rules: Any, default: Any, extract, combine=None) -> list[tuple[float
         return [(0.0, 1.0, default)]
     cuts = sorted({0.0, 1.0, *(r[0] for r in found), *(r[1] for r in found)})
     pieces: list[tuple[float, float, Any]] = []
-    for start, end in zip(cuts, cuts[1:], strict=False):
+    for start, end in itertools.pairwise(cuts):
         covering = [v for s, e, v in found if s <= start and end <= e]  # in rule order
         if not covering:
             value = default
@@ -358,7 +369,9 @@ def physical_conflict(physical: np.ndarray) -> np.ndarray:
     Args:
         physical: One row per pair, columns in ``PHYSICAL_FEATURE_NAMES`` order.
     """
-    physical = np.asarray(physical, dtype=np.float64).reshape(-1, len(PHYSICAL_FEATURE_NAMES))
+    physical = np.asarray(physical, dtype=np.float64).reshape(
+        -1, len(PHYSICAL_FEATURE_NAMES)
+    )
     with np.errstate(invalid="ignore"):
         off_ground = np.fmax.reduce(physical[:, :3], axis=1) > PHYSICAL_CONFLICT_SHARE
         opposite_sides = physical[:, 3] > PHYSICAL_CONFLICT_SHARE

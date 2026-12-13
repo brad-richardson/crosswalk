@@ -36,7 +36,9 @@ def njit(function: Callable | None = None, **options: Any) -> Any:
     isn't one of them.
     """
     if "cache" in options:
-        raise TypeError("the engine sets numba's cache itself (CROSSWALK_ENGINE_NUMBA_CACHE)")
+        raise TypeError(
+            "the engine sets numba's cache itself (CROSSWALK_ENGINE_NUMBA_CACHE)"
+        )
 
     def decorate(func: Callable) -> Any:
         use_cache = cache_requested() and _cache_usable(func.__code__.co_filename)
