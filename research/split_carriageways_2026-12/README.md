@@ -106,10 +106,9 @@ scaled to #574's 854, about 280–440 a seed).
   name (8: a tunnel, an expressway, a cross street), a stacked flyover (3), the city drawing two
   lines (4), MI-3 shift overlaps a few metres long (4), a cycleway (2), a service lay-by and a
   ramp. 8 of the 23 have a different name from the city line.
-- **The unsure ones are almost all short pieces in junctions** (9 of 11): a city stub 5–11 m
-  long between two splitter legs at a roundabout or junction. MI-2 says the single line matches
-  both carriageways "including the short pieces inside a junction"; MI-3(a) and (c) say a short
-  overlap carried on by other lines is no match. The rubric gives two answers here (section 7).
+- **The unsure ones are almost all short pieces in junctions** (9 of 11): a city line meeting
+  two carriageway legs at a roundabout or junction. Read strictly, the rubric gives two answers
+  in only 5 of the 9 (section 7); in the other 4 it says both carriageways match.
 - **By city:** Singapore 7 of 7, Fort Collins 5 of 5, Tunis 4 of 4 matches; Hong Kong 0 of 6,
   Helsinki 0 of 5, Amsterdam 0 of 4.
 - **Offset and position don't separate them.** Matches and no-matches spread over every offset
@@ -258,10 +257,16 @@ once the rubric question in section 7 is settled.
 
 ## 7. What needs Brad
 
-- **The rubric conflict for junction pieces.** MI-2 says a single line matches both carriageways
-  "including the short pieces inside a junction"; MI-3(a)/(c) make a short overlap carried on by
-  other lines no match. 9 of my 11 unsure cases are this. Labels can't be consistent until one
-  wins.
+- **The rubric conflict for junction pieces, narrower than it first looked.** MI-3 raises the
+  shift question only when an overlap is under 10 m and under half of both lines. That holds in
+  5 of the 9 unsure junction cases (3, 8, 11, 16, 24): in each, one Overture carriageway leg
+  overlaps just the end of a single city line, by 4–6 m. There MI-2's junction clause ("including
+  the short pieces inside a junction") says match, and MI-3(a) says no match, because other lines
+  carry both on past the overlap. In the other 4 (10, 12, 20, 28) both carriageways cover 75–96%
+  of a short city piece, MI-3 isn't raised, and MI-2 and MI-3(c) agree that both match. The
+  questions for Brad: which rule wins for a leg overlapping the end of a single city line, and
+  whether the 50% edge should decide it (in case 16 one leg overlaps 54% of its length, so isn't
+  raised and matches, and the other 43%, so is raised and doesn't).
 - **A city road with a one-way column that is empty reads as known two-way** (`engine_stitch`
   passes `oneway` whenever the network has `oneway_lr`, and missing values mean both ways). So
   rule 4's exception runs in all 11 cities, though the cities have almost no one-way data. The
@@ -287,8 +292,8 @@ detectable MI-2 pairs, so the lane is recall only and is **parked**. Nothing bel
 unless Brad decides divided-road recall (about 98 km of missed far carriageways, 80 of them in
 Singapore) is worth the labelled sample. If he does:
 
-1. **Settle the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap, and it decides about a
-   fifth of the near-threshold cases. It matters for labelling consistency either way.
+1. **Settle the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap; it decides 5 of the 60
+   sample cases, and it matters for labelling consistency either way.
 2. **Label the road-level sample** (section 6, or its first 80 roads: divided middles and slip
    lanes) before any linker change is judged. Until then E2-style gains can't be told from
    E2-style errors.
