@@ -478,7 +478,7 @@ def test_latest_json_and_index_json_layout(raw_dir, tmp_path, empty_datasets_dir
     }
 
     idx = json.loads((staging / TARGETS_PREFIX / TARGETS_INDEX_FILENAME).read_text())
-    assert idx["generated_from"] == str(raw_dir)
+    assert idx["generated_from"] == "raw"  # public: never a local absolute path
     entry = idx["datasets"]["us_ok_targets"]
     assert entry["latest_snapshot"] == ok.snapshot
     assert entry["display_name"] == "OK Targets"
