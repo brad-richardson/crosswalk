@@ -38,7 +38,9 @@ _NON_VEHICLE_TIERS = {
 }
 
 # Who uses the road. Classes in different tiers rarely describe the same road.
-TRAFFIC_TIERS = {name: _NON_VEHICLE_TIERS.get(name, "vehicle") for name in ROAD_CLASS_HIERARCHY}
+TRAFFIC_TIERS = {
+    name: _NON_VEHICLE_TIERS.get(name, "vehicle") for name in ROAD_CLASS_HIERARCHY
+}
 
 # Class similarity across tiers, in either order.
 TIER_PENALTIES = {
@@ -80,7 +82,9 @@ def get_expected_half_width(road_class: str | None) -> float:
     """Return half the typical road width in metres."""
     if not isinstance(road_class, str):
         return DEFAULT_EXPECTED_HALF_WIDTH_M
-    return EXPECTED_HALF_WIDTH_BY_CLASS_M.get(road_class.lower(), DEFAULT_EXPECTED_HALF_WIDTH_M)
+    return EXPECTED_HALF_WIDTH_BY_CLASS_M.get(
+        road_class.lower(), DEFAULT_EXPECTED_HALF_WIDTH_M
+    )
 
 
 def compute_class_similarity(

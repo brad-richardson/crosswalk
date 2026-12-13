@@ -143,8 +143,11 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501", "B008", "E402", "B905", "SIM102", "SIM108"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "engine"]
+# The engine's tests live in its own folder (engine/tests), as a package of
+# OvertureMaps/matchers keeps them. engine/tests is on the path for the helpers that
+# crosswalk's Spark test shares with them (tests/integration/test_spark_sedona_e2e.py).
+testpaths = ["tests", "engine/tests"]
+pythonpath = ["src", "engine", "engine/tests"]
 # --dist loadscope keeps a test group on one xdist worker so class- and
 # module-scoped fixtures run ONCE, not once per worker. Without it, expensive
 # fixtures (model training in test_export_spark_model.py, the LOO sweep in

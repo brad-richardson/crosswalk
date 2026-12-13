@@ -181,6 +181,6 @@ Found, not fixed:
 | `prepare_inputs.py` | OSM ways (from a .osm.pbf) and Overture segments (from the release, by box and optional polygon) to the two input tables |
 | `rehearse.py` | The three Spark stages with their measurements: wall time, rows, peak memory (JVM and Python workers, sampled with psutil), shuffle, spill and task time (Spark's REST API), the probability distribution and link counts |
 | `check_small.py` | Two runs identical; tiled link picking equals one `pick_links` call; Spark scores equal pandas `score_pairs` |
-| `check_parity.py` | The parity fixtures against a shipped engine copy, on the driver and in a Spark task |
+| `check_parity.py` | The parity fixtures against a shipped engine copy, on the driver and in a Spark task. Moved to `engine/scripts/check_parity.py` on 2026-12-13 |
 | `failure_modes.py` | Bad input through pandas and Spark |
 | `profile_scoring.py` | Where one worker's scoring time goes |

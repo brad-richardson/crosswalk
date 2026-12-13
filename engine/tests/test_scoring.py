@@ -6,12 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
+from pyproj import Geod
+from shapely import LineString
+
 from crosswalk_engine.contract import FEATURE_NAMES, MODEL_FEATURE_NAMES
 from crosswalk_engine.model import MatchModel, bundled_model_files, model_digest
 from crosswalk_engine.projection import project_pairs_to_metres
 from crosswalk_engine.scoring import score_pairs
-from pyproj import Geod
-from shapely import LineString
 
 ROAD = LineString([(0, 0), (0.001, 0)])
 # Filled in on every row, scored or not.
@@ -33,7 +34,9 @@ def _lines(*lines):
 def _pairs(roads, segments, **columns):
     ids = range(len(roads))
     wkb = {"geometry": roads, "base_geometry": segments}
-    wkb = {name: [shapely.to_wkb(line) for line in lines] for name, lines in wkb.items()}
+    wkb = {
+        name: [shapely.to_wkb(line) for line in lines] for name, lines in wkb.items()
+    }
     return pd.DataFrame({"id": ids, "base_id": ids, **wkb, **columns})
 
 
@@ -42,7 +45,11 @@ class TestModel:
         matrix = np.zeros((3, len(MODEL_FEATURE_NAMES)))
         matrix[1] = np.nan
         matrix[2, 5] = np.nan
-        assert np.isnan(model.calibrate(model.predict_raw_scores(matrix))).tolist() == [0, 1, 0]
+        assert np.isnan(model.calibrate(model.predict_raw_scores(matrix))).tolist() == [
+            0,
+            1,
+            0,
+        ]
         assert np.isnan(model.predict_raw_scores(matrix[1:2])).all()
 
     def test_rejects_other_features(self):
@@ -53,8 +60,12 @@ class TestModel:
 
     @pytest.mark.parametrize("version", [[99, 0, 0], [3, 99, 0], [2, 1, 0]])
     def test_rejects_unreadable_xgboost_versions(self, version):
-        model_json = json.dumps(json.loads(bundled_model_files()[0]) | {"version": version})
-        manifest = bundled_model_files()[1] | {"model_sha256": model_digest(model_json.encode())}
+        model_json = json.dumps(
+            json.loads(bundled_model_files()[0]) | {"version": version}
+        )
+        manifest = bundled_model_files()[1] | {
+            "model_sha256": model_digest(model_json.encode())
+        }
         with pytest.raises(ValueError, match="can't safely read"):
             MatchModel.load(model_json.encode(), manifest)
 
@@ -66,10 +77,14 @@ class TestModel:
         trees = other["learner"]["gradient_booster"]["model"]["trees"]
         trees[0]["base_weights"][0] += 1.0  # still a booster of 38 features
         other = json.dumps(other).encode()
-        with pytest.raises(ValueError, match="isn't the one its manifest was written for"):
+        with pytest.raises(
+            ValueError, match="isn't the one its manifest was written for"
+        ):
             MatchModel.load(other, manifest)
         rebound = manifest | {"model_sha256": model_digest(other)}
-        assert MatchModel.load(other, rebound).booster.num_features() == len(MODEL_FEATURE_NAMES)
+        assert MatchModel.load(other, rebound).booster.num_features() == len(
+            MODEL_FEATURE_NAMES
+        )
         with pytest.raises(ValueError, match="isn't the one"):
             MatchModel.load(model_json + b"\n", manifest)  # the file's bytes, exactly
 
@@ -100,12 +115,17 @@ class TestModel:
             (None, "lists of numbers"),
         ],
     )
-    def test_rejects_calibration_that_isnt_a_monotone_map_into_0_1(self, knots, message):
+    def test_rejects_calibration_that_isnt_a_monotone_map_into_0_1(
+        self, knots, message
+    ):
         model_json, manifest = bundled_model_files()
         if knots is None:
             del manifest["calibration"]["y_thresholds"]
         else:
-            manifest["calibration"]["x_thresholds"], manifest["calibration"]["y_thresholds"] = knots
+            (
+                manifest["calibration"]["x_thresholds"],
+                manifest["calibration"]["y_thresholds"],
+            ) = knots
         with pytest.raises(ValueError, match=message):
             MatchModel.load(model_json, manifest)
 
@@ -130,7 +150,7 @@ class _Row(tuple):
         row._fields = fields
         return row
 
-    def asDict(self, recursive=False):  # noqa: N802
+    def asDict(self, recursive=False):
         def plain(value):
             if recursive and isinstance(value, _Row):
                 return value.asDict(True)
@@ -146,12 +166,18 @@ class TestSparkRows:
         names = {"primary": "中央大街", "common": {"en": "Main Street"}}
         as_dict = _pairs([ROAD], [ROAD], names=["Main St"], base_names=[names])
         as_row = _pairs([ROAD], [ROAD], names=["Main St"], base_names=[_Row(**names)])
-        pd.testing.assert_frame_equal(score_pairs(as_dict, model), score_pairs(as_row, model))
+        pd.testing.assert_frame_equal(
+            score_pairs(as_dict, model), score_pairs(as_row, model)
+        )
 
     def test_physical_rules_as_rows(self):
         from crosswalk_engine.scoring import pair_features
 
-        columns = {"bridge": ["yes"], "layer": ["1"], "physical_domains": [["bridge", "layer"]]}
+        columns = {
+            "bridge": ["yes"],
+            "layer": ["1"],
+            "physical_domains": [["bridge", "layer"]],
+        }
         as_dict = _pairs(
             [ROAD],
             [ROAD],
@@ -174,12 +200,22 @@ class TestSparkRows:
 class TestProjection:
     @pytest.mark.parametrize(
         "start",
-        [(0, 0), (179.9995, 10), (180, 10), (-179.9999, -40), (25, 71), (25, 83.9), (-70, -79)],
+        [
+            (0, 0),
+            (179.9995, 10),
+            (180, 10),
+            (-179.9999, -40),
+            (25, 71),
+            (25, 83.9),
+            (-70, -79),
+        ],
     )
     def test_lengths_are_metres_everywhere(self, start):
         longitudes = [(start[0] + step + 180) % 360 - 180 for step in (0.001, 0.002)]
         longitudes = [start[0], *longitudes]
-        line = LineString(zip(longitudes, (start[1], start[1], start[1] + 0.001), strict=True))
+        line = LineString(
+            zip(longitudes, (start[1], start[1], start[1] + 0.001), strict=True)
+        )
         projected, _ = project_pairs_to_metres(_lines(line), _lines(line))
         true_length = sum(Geod(ellps="WGS84").line_lengths(*np.array(line.coords).T))
         assert projected[0].length == pytest.approx(true_length, rel=0.0011)
@@ -199,8 +235,14 @@ class TestProjection:
 
 class TestScorePairs:
     def test_ids_and_subclasses_reach_the_right_place(self, model):
-        columns = {"class": "footway", "base_class": "footway", "base_subclass": "sidewalk"}
-        pairs = _pairs([ROAD] * 2, [ROAD] * 2, subclass=["sidewalk", "crosswalk"], **columns)
+        columns = {
+            "class": "footway",
+            "base_class": "footway",
+            "base_subclass": "sidewalk",
+        }
+        pairs = _pairs(
+            [ROAD] * 2, [ROAD] * 2, subclass=["sidewalk", "crosswalk"], **columns
+        )
         pairs["id"], pairs["base_id"] = ["a", "b"], ["x", "y"]
         seen = {}
         with pytest.MonkeyPatch.context() as patch:
@@ -210,8 +252,14 @@ class TestScorePairs:
                 lambda self, m: seen.update(m=m) or np.zeros(len(m)),
             )
             result = score_pairs(pairs, model)
-        assert (result["id"].tolist(), result["base_id"].tolist()) == (["a", "b"], ["x", "y"])
-        assert seen["m"][:, FEATURE_NAMES.index("class_similarity")].tolist() == [1.0, 0.85]
+        assert (result["id"].tolist(), result["base_id"].tolist()) == (
+            ["a", "b"],
+            ["x", "y"],
+        )
+        assert seen["m"][:, FEATURE_NAMES.index("class_similarity")].tolist() == [
+            1.0,
+            0.85,
+        ]
 
     def test_overlap_follows_each_lines_own_direction(self, model):
         half = LineString([(0.0005, 0.00001), (0, 0.00001)])
@@ -223,8 +271,14 @@ class TestScorePairs:
     def test_optional_columns(self, model):
         roads, segments = [ROAD, ROAD], [ROAD, ROAD]
         bare = score_pairs(_pairs(roads, segments), model)
-        empty = {f"{p}{c}": None for p in ("", "base_") for c in ("names", "class", "subclass")}
-        pd.testing.assert_frame_equal(bare, score_pairs(_pairs(roads, segments, **empty), model))
+        empty = {
+            f"{p}{c}": None
+            for p in ("", "base_")
+            for c in ("names", "class", "subclass")
+        }
+        pd.testing.assert_frame_equal(
+            bare, score_pairs(_pairs(roads, segments, **empty), model)
+        )
 
     def test_physical_columns_without_a_declaration_change_nothing(self, model):
         """A table with the physical columns but no declared domain scores as one without."""
@@ -245,7 +299,9 @@ class TestScorePairs:
     def test_physical_columns_reach_the_model(self, model, monkeypatch):
         seen = {}
         monkeypatch.setattr(
-            MatchModel, "predict_raw_scores", lambda self, m: seen.update(m=m) or np.zeros(len(m))
+            MatchModel,
+            "predict_raw_scores",
+            lambda self, m: seen.update(m=m) or np.zeros(len(m)),
         )
         pairs = _pairs(
             [ROAD, ROAD],
@@ -268,7 +324,12 @@ class TestScorePairs:
             [ROAD, ROAD, ROAD, ROAD],
             bridge=["yes", None, "yes", "yes"],
             layer=["1", None, "1", "1"],
-            physical_domains=[["bridge", "tunnel", "layer"], "bridge,tunnel,layer", None, OSM_ALL],
+            physical_domains=[
+                ["bridge", "tunnel", "layer"],
+                "bridge,tunnel,layer",
+                None,
+                OSM_ALL,
+            ],
             base_road_flags=[None] * 4,
             base_level_rules=[None] * 4,
         )
@@ -279,13 +340,16 @@ class TestScorePairs:
         assert result["physical_conflict"].tolist() == [True, False, False, pd.NA]
         assert str(result["physical_conflict"].dtype) == "boolean"
         np.testing.assert_array_equal(
-            result["probability"][:3], model.calibrate(result["raw_score"][:3].to_numpy())
+            result["probability"][:3],
+            model.calibrate(result["raw_score"][:3].to_numpy()),
         )
 
     def test_names_reach_the_right_side(self, model, monkeypatch):
         seen = {}
         monkeypatch.setattr(
-            MatchModel, "predict_raw_scores", lambda self, m: seen.update(m=m) or np.zeros(len(m))
+            MatchModel,
+            "predict_raw_scores",
+            lambda self, m: seen.update(m=m) or np.zeros(len(m)),
         )
         score_pairs(_pairs([ROAD], [ROAD], names=["Main St"]), model)
         row = dict(zip(MODEL_FEATURE_NAMES, seen["m"][0], strict=True))
@@ -296,18 +360,32 @@ class TestScorePairs:
         pairs["geometry"] = [b"junk", pairs["geometry"][1], float("nan")]
         result = score_pairs(pairs, model)
         assert result["probability"].isna().tolist() == [True, False, True]
-        assert result.drop(columns=["id", "base_id", *VERSIONS]).iloc[[0, 2]].isna().all(axis=None)
+        assert (
+            result.drop(columns=["id", "base_id", *VERSIONS])
+            .iloc[[0, 2]]
+            .isna()
+            .all(axis=None)
+        )
 
     def test_only_road_segments_are_compared(self, model):
-        pairs = _pairs([ROAD] * 4, [ROAD] * 4, base_subtype=["road", "rail", "water", None])
+        pairs = _pairs(
+            [ROAD] * 4, [ROAD] * 4, base_subtype=["road", "rail", "water", None]
+        )
         result = score_pairs(pairs, model)
         assert result["probability"].isna().tolist() == [False, True, True, False]
-        assert result.drop(columns=["id", "base_id", *VERSIONS]).iloc[[1, 2]].isna().all(axis=None)
+        assert (
+            result.drop(columns=["id", "base_id", *VERSIONS])
+            .iloc[[1, 2]]
+            .isna()
+            .all(axis=None)
+        )
 
     def test_one_bad_coordinate_only_affects_its_own_row(self, model):
         infinite = LineString([(0, 0), (np.inf, 0)])
         past_180 = LineString([(179.999, 0), (180.0000001, 0)])
-        result = score_pairs(_pairs([infinite, past_180, ROAD], [ROAD, past_180, ROAD]), model)
+        result = score_pairs(
+            _pairs([infinite, past_180, ROAD], [ROAD, past_180, ROAD]), model
+        )
         assert result["probability"].isna().tolist() == [True, False, False]
 
     def test_reads_bytearrays_and_leaves_the_input_alone(self, model):
@@ -325,7 +403,10 @@ class TestScorePairs:
     @pytest.mark.parametrize("side", ["id", "base_id"])
     def test_one_id_with_two_lines_is_refused(self, model, side):
         """A line split at the antimeridian that kept its id: the overlaps would mean either."""
-        east, west = LineString([(179.99, 0), (180, 0)]), LineString([(-180, 0), (-179.99, 0)])
+        east, west = (
+            LineString([(179.99, 0), (180, 0)]),
+            LineString([(-180, 0), (-179.99, 0)]),
+        )
         pairs = _pairs([east, west], [east, west])
         pairs[side] = ["split", "split"]
         with pytest.raises(ValueError, match="'split' two different lines"):
@@ -334,7 +415,9 @@ class TestScorePairs:
     def test_a_line_with_nan_coordinates_under_one_id_is_left_unscored(self, model):
         """From the review: NaN never equals itself, so this was two lines and failed the batch."""
         broken = LineString([(0, np.nan), (0.001, 0)])
-        pairs = _pairs([broken, broken], [ROAD, LineString([(0, 0.00001), (0.001, 0.00001)])])
+        pairs = _pairs(
+            [broken, broken], [ROAD, LineString([(0, 0.00001), (0.001, 0.00001)])]
+        )
         pairs["id"] = ["r", "r"]
         result = score_pairs(pairs, model)
         assert result["probability"].isna().all()
@@ -355,7 +438,12 @@ class TestScorePairs:
 def test_geometry_that_isnt_wkb_is_an_error(model, convert, error):
     """From the engine review: WKT text left every row unscored instead of failing."""
     pairs = pd.DataFrame(
-        {"id": ["a"], "base_id": ["b"], "geometry": [convert(ROAD)], "base_geometry": [None]}
+        {
+            "id": ["a"],
+            "base_id": ["b"],
+            "geometry": [convert(ROAD)],
+            "base_geometry": [None],
+        }
     )
     with pytest.raises(ValueError, match=error):
         score_pairs(pairs, model)
@@ -364,5 +452,9 @@ def test_geometry_that_isnt_wkb_is_an_error(model, convert, error):
 def test_geometry_may_be_hex_wkb(model):
     segment = LineString([(0, 0.00001), (0.001, 0.00001)])
     as_bytes = _pairs([ROAD], [segment])
-    as_hex = as_bytes.assign(**{c: [as_bytes[c][0].hex()] for c in ("geometry", "base_geometry")})
-    pd.testing.assert_frame_equal(score_pairs(as_hex, model), score_pairs(as_bytes, model))
+    as_hex = as_bytes.assign(
+        **{c: [as_bytes[c][0].hex()] for c in ("geometry", "base_geometry")}
+    )
+    pd.testing.assert_frame_equal(
+        score_pairs(as_hex, model), score_pairs(as_bytes, model)
+    )

@@ -1,6 +1,6 @@
 """The engine against the lab: what the engine's own tests can't check without crosswalk.
 
-The engine's tests (``tests/engine``) need only the engine. These compare it with
+The engine's tests (``engine/tests``) need only the engine. These compare it with
 crosswalk's code and packaging, so they live with the lab's tests.
 """
 

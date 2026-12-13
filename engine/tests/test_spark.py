@@ -6,11 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
+from helpers import EXAMPLES, NAMES, SPARK, create_roads
 
-from .helpers import EXAMPLES, NAMES, SPARK, create_roads
-
-pytest.importorskip("pyspark", reason="pyspark not installed (the engine's spark extra)")
-pytest.importorskip("sedona", reason="apache-sedona not installed (the engine's spark extra)")
+pytest.importorskip(
+    "pyspark", reason="pyspark not installed (the engine's spark extra)"
+)
+pytest.importorskip(
+    "sedona", reason="apache-sedona not installed (the engine's spark extra)"
+)
 pytestmark = SPARK
 
 spark_functions = pytest.importorskip("crosswalk_engine.spark")
@@ -50,7 +53,11 @@ def test_finds_and_scores_pairs(sedona, model_files):
         "base_subclass": "link",
     }
     (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
-    assert (score["id"], score["base_id"], score["is_reversed"]) == ("same", "segment", True)
+    assert (score["id"], score["base_id"], score["is_reversed"]) == (
+        "same",
+        "segment",
+        True,
+    )
     assert score["probability"] > 0.5
 
 
@@ -58,7 +65,10 @@ def test_pairs_only_road_segments(sedona):
     roads = create_roads(
         sedona, [("road", "LINESTRING (25 70.00001, 25.003 70.00001)", *[None] * 4)]
     )
-    rows = [(name, "LINESTRING (25 70, 25.003 70)", *[None] * 4) for name in ("road", "rail", "x")]
+    rows = [
+        (name, "LINESTRING (25 70, 25.003 70)", *[None] * 4)
+        for name in ("road", "rail", "x")
+    ]
     segments = create_roads(sedona, rows).selectExpr("*", "nullif(id, 'x') AS subtype")
     pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
     assert sorted(row["base_id"] for row in pairs.collect()) == ["road", "x"]
@@ -69,7 +79,9 @@ def test_physical_columns_reach_the_workers(sedona, model_files):
     from crosswalk_engine.scoring import pair_features
 
     road = "LINESTRING (25 70.00001, 25.003 70.00001)"
-    roads = create_roads(sedona, [("road", road, None, None, "primary", None)]).selectExpr(
+    roads = create_roads(
+        sedona, [("road", road, None, None, "primary", None)]
+    ).selectExpr(
         "*",
         "'yes' AS bridge",
         "CAST(NULL AS string) AS tunnel",
@@ -77,7 +89,8 @@ def test_physical_columns_reach_the_workers(sedona, model_files):
         "array('bridge', 'tunnel', 'layer') AS physical_domains",
     )
     segments = create_roads(
-        sedona, [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
+        sedona,
+        [("segment", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)],
     ).selectExpr(
         "*",
         "array(named_struct('values', array('is_bridge'), 'between', array(0.0D, 0.5D)))"
@@ -90,7 +103,9 @@ def test_physical_columns_reach_the_workers(sedona, model_files):
     for arrow in ("true", "false"):  # without Arrow, structs arrive as Rows
         sedona.conf.set("spark.sql.execution.arrow.pyspark.enabled", arrow)
         physical = pair_features(pairs.toPandas()).physical
-        np.testing.assert_allclose(physical, [[0.5, 0.0, 0.0, 0.0]], atol=1e-6, err_msg=arrow)
+        np.testing.assert_allclose(
+            physical, [[0.5, 0.0, 0.0, 0.0]], atol=1e-6, err_msg=arrow
+        )
     (score,) = spark_functions.score_nearby_pairs(pairs, *model_files).collect()
     assert score["probability"] == score["probability"]  # scored
 
@@ -107,13 +122,17 @@ def test_radius_is_in_metres_on_every_side(sedona, latitude):
             rows.append((f"{side}{metres}", wkt, None, None, None, None))
     point = f"LINESTRING (25 {latitude}, 25.0000001 {latitude})"
     roads = create_roads(sedona, [("road", point, None, None, None, None)])
-    pairs = spark_functions.find_nearby_pairs(roads, create_roads(sedona, rows), radius_m=50)
+    pairs = spark_functions.find_nearby_pairs(
+        roads, create_roads(sedona, rows), radius_m=50
+    )
     assert {row["base_id"] for row in pairs.collect()} == {"n40", "s40", "e40", "w40"}
 
 
 def test_matches_the_published_examples(sedona, model_files):
     path = EXAMPLES / "scored_pairs.json"
-    examples = [e for e in json.loads(path.read_text()) if e["case"] != "unusable/missing"]
+    examples = [
+        e for e in json.loads(path.read_text()) if e["case"] != "unusable/missing"
+    ]
     rows = []
     for example in examples:
         row = dict(example["input"])
@@ -124,7 +143,9 @@ def test_matches_the_published_examples(sedona, model_files):
                 row[column] = {"primary": row[column], "common": None}
         # The physical inputs, where an example has them (one Spark type per column).
         domains = row.get("physical_domains")
-        row["physical_domains"] = domains.split(",") if isinstance(domains, str) else domains
+        row["physical_domains"] = (
+            domains.split(",") if isinstance(domains, str) else domains
+        )
         for column in (*PHYSICAL_ROAD, "base_road_flags", "base_level_rules"):
             row.setdefault(column, None)
         rows.append(row)
@@ -147,7 +168,10 @@ def test_matches_the_published_examples(sedona, model_files):
             if isinstance(expected, str):
                 assert value == expected, (example["case"], column)
             else:
-                assert value == pytest.approx(expected, abs=1e-6), (example["case"], column)
+                assert value == pytest.approx(expected, abs=1e-6), (
+                    example["case"],
+                    column,
+                )
 
 
 def test_pairs_carry_oneway(sedona):
@@ -180,19 +204,29 @@ def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):
     rows, distance = [], {}
     for k in range(300):
         x0 = rng.uniform(start[0], lon)
-        y0 = rng.uniform(start[1], lat) if k % 3 == 0 else np.interp(x0, *zip(start, (lon, lat)))
+        y0 = (
+            rng.uniform(start[1], lat)
+            if k % 3 == 0
+            else np.interp(x0, *zip(start, (lon, lat), strict=True))
+        )
         x0, y0, _ = geod.fwd(x0, y0, rng.uniform(0, 360), rng.uniform(0, 100))
         segment = shapely.LineString([(x0, y0), (x0 + 1e-4, y0 + 1e-4)])
         # On the ground: both lines in a projection centred on the segment.
-        local = Transformer.from_crs(4326, f"+proj=aeqd +lon_0={x0} +lat_0={y0}", always_xy=True)
+        local = Transformer.from_crs(
+            4326, f"+proj=aeqd +lon_0={x0} +lat_0={y0}", always_xy=True
+        )
         on_ground = [
-            shapely.LineString(np.column_stack(local.transform(*shapely.get_coordinates(line).T)))
+            shapely.LineString(
+                np.column_stack(local.transform(*shapely.get_coordinates(line).T))
+            )
             for line in (shapely.segmentize(road, 1e-4), segment)
         ]
         distance[f"s{k}"] = shapely.distance(*on_ground)
         rows.append((f"s{k}", segment.wkt, None, None, None, None))
     roads = create_roads(sedona, [("road", road.wkt, *[None] * 4)])
-    pairs = spark_functions.find_nearby_pairs(roads, create_roads(sedona, rows), radius_m)
+    pairs = spark_functions.find_nearby_pairs(
+        roads, create_roads(sedona, rows), radius_m
+    )
     paired = {row["base_id"] for row in pairs.collect()}
     near = {k for k, metres in distance.items() if metres <= radius_m}
     assert near <= paired, sorted(near - paired)
@@ -202,7 +236,9 @@ def test_a_long_diagonal_road_pairs_only_with_what_is_near_it(sedona, latitude):
     # degrees a little short of their length on the ground.
     slack = 2.02 * radius_m / np.cos(np.radians(abs(latitude) + 0.2))
     assert max(distance[k] for k in paired) <= slack
-    assert sum(metres > 1000 for metres in distance.values()) > 50  # in the box, now left out
+    assert (
+        sum(metres > 1000 for metres in distance.values()) > 50
+    )  # in the box, now left out
 
 
 @pytest.mark.parametrize("table", ["roads", "segments"])
@@ -214,11 +250,17 @@ def test_a_repeated_id_is_refused(sedona, table):
     tables = {"roads": [east, west], "segments": [other]}
     if table == "segments":
         tables = {"roads": [other], "segments": [east, west]}
-    roads, segments = (create_roads(sedona, tables[name]) for name in ("roads", "segments"))
+    roads, segments = (
+        create_roads(sedona, tables[name]) for name in ("roads", "segments")
+    )
     # Raised when called: a lazy error was skipped by a count, a filter or a join (review).
-    with pytest.raises(ValueError, match=f"{table} give the id 'split' to more than one row"):
+    with pytest.raises(
+        ValueError, match=f"{table} give the id 'split' to more than one row"
+    ):
         spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
-    unchecked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    unchecked = spark_functions.find_nearby_pairs(
+        roads, segments, radius_m=50, check_ids=False
+    )
     assert len(unchecked.collect()) == 1
 
 
@@ -232,13 +274,17 @@ def test_a_nan_id_is_missing_not_the_string_nan(sedona, model_files, side):
     ).selectExpr("id", "ST_GeomFromWKT(wkt) AS geometry")
     other = create_roads(sedona, [("other", near[side == "roads"], *[None] * 4)])
     roads, segments = (numbered, other) if side == "roads" else (other, numbered)
-    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    pairs = spark_functions.find_nearby_pairs(
+        roads, segments, radius_m=50, check_ids=False
+    )
     column = "id" if side == "roads" else "base_id"
     assert {row[column] for row in pairs.collect()} == {None, "1.0"}
     scored = spark_functions.score_nearby_pairs(
         pairs, *model_files, pass_through=["geometry", "base_geometry"]
     )
-    picked = spark_functions.pick_links_by_tile(scored, 0.0, keep_dropped=True).collect()
+    picked = spark_functions.pick_links_by_tile(
+        scored, 0.0, keep_dropped=True
+    ).collect()
     reasons = {row[column]: row["drop_reason"] for row in picked}
     assert reasons[None] == "unusable" and reasons["1.0"] is None
 
@@ -248,7 +294,9 @@ def test_unique_ids_add_no_rows(sedona):
     segment = ("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)
     roads, segments = create_roads(sedona, [road]), create_roads(sedona, [segment])
     checked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
-    unchecked = spark_functions.find_nearby_pairs(roads, segments, radius_m=50, check_ids=False)
+    unchecked = spark_functions.find_nearby_pairs(
+        roads, segments, radius_m=50, check_ids=False
+    )
     assert checked.collect() == unchecked.collect()
     assert checked.columns == unchecked.columns
 
@@ -260,11 +308,18 @@ def test_a_pair_without_a_line_keeps_its_row_as_in_pandas(sedona, model_files):
 
     segment = ("segment", "LINESTRING (25 70, 25.003 70)", *[None] * 4)
     roads = create_roads(sedona, [("nothing", None, *[None] * 4)])
-    pairs = spark_functions.find_nearby_pairs(roads, create_roads(sedona, [segment]), 50)
+    pairs = spark_functions.find_nearby_pairs(
+        roads, create_roads(sedona, [segment]), 50
+    )
     assert pairs.collect() == []
     line = bytearray(shapely.to_wkb(shapely.from_wkt(segment[1])))
     given = pd.DataFrame(
-        {"id": ["nothing"], "base_id": ["segment"], "geometry": [None], "base_geometry": [line]}
+        {
+            "id": ["nothing"],
+            "base_id": ["segment"],
+            "geometry": [None],
+            "base_geometry": [line],
+        }
     )
     schema = "id string, base_id string, geometry binary, base_geometry binary"
     (spark_row,) = spark_functions.score_nearby_pairs(
@@ -282,7 +337,9 @@ def test_a_road_with_a_coordinate_that_is_not_finite_is_not_paired(sedona, bad):
     infinite one's box paired it with every segment in its latitude band."""
     lines = {
         "good": shapely.LineString([(25, 70.00001), (25.003, 70.00001)]),
-        "bad": shapely.LineString([(25, 70.00001), (bad, 70.00001), (25.003, 70.00001)]),
+        "bad": shapely.LineString(
+            [(25, 70.00001), (bad, 70.00001), (25.003, 70.00001)]
+        ),
         "segment": shapely.LineString([(25, 70), (25.003, 70)]),
     }
     rows = [(name, bytearray(shapely.to_wkb(line))) for name, line in lines.items()]
@@ -291,4 +348,6 @@ def test_a_road_with_a_coordinate_that_is_not_finite_is_not_paired(sedona, bad):
     )
     roads, segments = table.where("id != 'segment'"), table.where("id = 'segment'")
     pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50)
-    assert [(row["id"], row["base_id"]) for row in pairs.collect()] == [("good", "segment")]
+    assert [(row["id"], row["base_id"]) for row in pairs.collect()] == [
+        ("good", "segment")
+    ]

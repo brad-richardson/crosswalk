@@ -126,9 +126,14 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
     ref_lines, target_lines = _to_line_array(ref.lines), _to_line_array(target.lines)
     usable = np.flatnonzero(_is_usable(ref_lines) & _is_usable(target_lines))
     if not len(usable):
-        return PairFeatures(alignments, matrix, np.full((n, len(PHYSICAL_FEATURE_NAMES)), np.nan))
+        return PairFeatures(
+            alignments, matrix, np.full((n, len(PHYSICAL_FEATURE_NAMES)), np.nan)
+        )
 
-    ref_parts, target_parts = np.empty(len(usable), object), np.empty(len(usable), object)
+    ref_parts, target_parts = (
+        np.empty(len(usable), object),
+        np.empty(len(usable), object),
+    )
     usable_alignments = align_line_arrays(ref_lines[usable], target_lines[usable])
     for k, i in enumerate(usable):
         alignment = alignments[i] = usable_alignments[k]
@@ -156,7 +161,9 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
             "buffer_iou_15m": shapes.buffer_iou_15m[k],
             "heading_delta": shapes.heading_deltas[k],
             "collinear_gap_ratio": compute_collinear_gap_ratio(ref_part, target_part),
-            "edge_distance_rmse_m": _cap(compute_edge_distance_rmse(ref_part, target_part)),
+            "edge_distance_rmse_m": _cap(
+                compute_edge_distance_rmse(ref_part, target_part)
+            ),
             "class_similarity": compute_class_similarity(
                 ref_class, target_class, ref_subclasses[i], target_subclasses[i]
             ),
@@ -172,7 +179,9 @@ def compute_features(ref: Roads, target: Roads) -> PairFeatures:
             "aligned_length_m": ref_lines[i].length * alignment.overture_coverage,
         }
         row |= compute_coverage_features(alignment)
-        row |= compute_intersection_overlap_features(ref_lines[i], target_lines[i], alignment)
+        row |= compute_intersection_overlap_features(
+            ref_lines[i], target_lines[i], alignment
+        )
         row |= _compute_name_features(ref_names[i], target_names[i])
         matrix[i] = [row[name] for name in FEATURE_NAMES]
     physical = compute_physical_features(
