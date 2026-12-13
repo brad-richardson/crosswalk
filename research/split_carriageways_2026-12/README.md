@@ -1,5 +1,8 @@
 # Split carriageways and centrelines in link picking (2026-12-13)
 
+**Status: parked.** The lane is recall-only; nothing proceeds unless Brad decides divided-road
+recall is worth the labelled sample (section 6).
+
 Research only, approved by Brad as an exception to the parked phase 3. Nothing here changes
 `engine/`, a model, a label, `FEATURE_VERSION` or the LORO pin. The question is Brad's: one
 network draws a centreline where the other draws two carriageways, and that seems to confuse the
@@ -27,7 +30,7 @@ roads is a plus, not a requirement. "Wrong links" are #574's labelled no-matches
 | E3a + E3b | 6.8 (250 m) | Amsterdam +1; Boston competing +3.2 | No | 304.0 | **Fails** |
 | E2: offset copies, twin test | 5.8 (221 m) | no label measure up; competing links +12 Tunis, +5 Boston (mostly second carriageways the curated groups lack) | No (copy scoring and a twin test added) | 306.4 | **Passes the first part on labels, fails the second**: the match gain is divided-road recall (all Singapore), and it adds machinery. Its competing links can't be judged without new labels |
 | E2, loose twin | 5.8 (221 m) | as E2 | No | 306.4 | As E2 (the loose twin changes 2 links a seed) |
-| **E5: LORO twin without the 109 tagged MI-2 matches** (section 9) | **5.0 (167 m)** | none up (Amsterdam −1) | No | 299.4 | **Fails: the confusion hypothesis isn't supported.** Pair level, like-for-like wrong matches 184.4 → 183.2, not a consistent fall across seeds |
+| **E5: LORO twin without the 109 tagged MI-2 matches** (section 9) | **5.0 (167 m)** | none up (Amsterdam −1) | No | 299.4 (−3.6) | **Bar:** wrong links pass; simplification fails (no rule or feature goes, and matches fall). **Hypothesis** (separate verdict, section 9): not supported for the detectable MI-2 pairs |
 | Sibling detector (approach 1) | not linked yet | | | | **Can't be judged** without new labels; precision 23 of 24 with one-way data, about 0 of 12 on the pairs only geometry finds |
 
 The labels can't judge most of this: every variant changes hundreds of unlabelled links a seed
@@ -72,7 +75,7 @@ Development-tile roads only, mean of 5 seeds:
   15% of the both-linked metres. The misses sit along steady parallel stretches. The midpoint test
   doesn't see tapers at all, though: a pair whose middle is under 2 m off isn't in this table
   (E3 measures how many the profile would add).
-- **Against IDEAS' threshold** (go on if missed sibling metres exceed 1% of linked divided-road
+- **Against the design note's threshold** (the design note is not in this repo) (go on if missed sibling metres exceed 1% of linked divided-road
   metres): 98 km of 562 km of linked carriageway metres is 17%, or 3% without Singapore. Far
   past the threshold, but most of it sits in one city.
 - **Neither linked** (199 km): the road links neither carriageway. Not studied here; Amsterdam,
@@ -165,7 +168,7 @@ on its original score too.
 
 Copies are scored on 33,000 candidates (all cities). The copy scores almost every one-way
 neighbour as a match (median 0.99 in London): with the offset gone, parallel roads look alike,
-as IDEAS warned. The twin test is the only guard. It accepts about 9,000 rows a seed and lifts
+as the design note warned. The twin test is the only guard. It accepts about 9,000 rows a seed and lifts
 about 4,100 of them over the floor.
 
 | Variant | Wrong links | Wrong m | Competing | Competing m | Matches | Curated found | Links | Added / removed |
@@ -189,10 +192,10 @@ Seed ranges: matches 298–308 → 303–311, competing 10–12 → 28–30, wro
   opposite travel, shared stretch) and adds a model call per candidate, so letting rule 4's
   exception go in favour of it would swap one rule for a costlier one. The only simplification
   in reach is the model's: if copies or a detector own the centreline cases, the model needn't
-  learn to accept a 2–10 m offset (MI-2 pairs out of training, IDEAS' E5). That needs a retrain
-  to judge.
-- **The platform wouldn't see it:** it keeps one top sequence per record, so it never links a
-  line to both carriageways. E2's gain is second carriageways.
+  learn to accept a 2–10 m offset (MI-2 pairs out of training). Section 9 tests that retrain
+  (E5): it doesn't support it for the MI-2 pairs the detector can find.
+- E2's gain is second carriageways, which matters only where links may be one-to-many; some
+  consumers resolve links one-to-one.
 
 ## 5. Sibling detector (approach 1, prototype)
 
@@ -279,17 +282,17 @@ carriageway under the floor along steady middles** (98 km, 80 of them in Singapo
 ends, and not rule 4. A third to a half of the near-threshold siblings are true; the rest are
 mostly other roads with other names, stacked roads and junction stubs.
 
-Next step, in order:
+E5 (section 9) then tested the model-confusion hypothesis directly; it isn't supported for the
+detectable MI-2 pairs, so the lane is recall only and is **parked**. Nothing below proceeds
+unless Brad decides divided-road recall (about 98 km of missed far carriageways, 80 of them in
+Singapore) is worth the labelled sample. If he does:
 
-1. **Brad settles the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap, and it decides
-   about a fifth of the near-threshold cases.
-2. ~~Test the hypothesis directly with existing labels~~: done (section 9). It isn't supported,
-   so the lane is recall only. What remains is Brad's call on whether divided-road recall
-   (about 98 km of missed far carriageways, 80 of them in Singapore) is worth a labelled sample.
-3. **Label the road-level sample** (section 6, or its first 80 roads: divided middles and slip
+1. **Settle the junction-piece rubric** (MI-2 vs MI-3, section 7). Cheap, and it decides about a
+   fifth of the near-threshold cases. It matters for labelling consistency either way.
+2. **Label the road-level sample** (section 6, or its first 80 roads: divided middles and slip
    lanes) before any linker change is judged. Until then E2-style gains can't be told from
    E2-style errors.
-4. If the detector is used later: add the numeric name test, and use Overture's one-way flags,
+3. If the detector is used later: add the numeric name test, and use Overture's one-way flags,
    never geometry alone.
 
 ## 9. E5: the twin without centreline-to-carriageway pairs
@@ -305,7 +308,7 @@ link-level run with calibrated twin models.
 one-way, is one of a sibling pair found by the section 5 detector with Overture's one-way flags
 (run on each dataset's raw network, 150 m around its labelled segments), the city line lies
 between the two siblings (the sibling is on the other side of it), and the pair's
-`lateral_offset_m` is 2–10 m (IDEAS section 2's bands; above 10 m there is 1 match).
+`lateral_offset_m` is 2–10 m (the design note's offset bands; above 10 m there is 1 match).
 
 | Step | Match | No match |
 |---|---|---|
@@ -317,8 +320,10 @@ between the two siblings (the sibling is on the other side of it), and the pair'
 | **Offset 2–10 m: tagged** | **109** | **14** |
 
 Tagged matches by dataset: Singapore 30, Melbourne 24, Fort Collins 18, Salt Lake City 10,
-Sydney 8, Toronto 5, Boston 4, Berlin 3, Hong Kong 2, and one each in five more. IDEAS' upper
-bound was 174.
+Sydney 8, Toronto 5, Boston 4, Berlin 3, Hong Kong 2, and one each in five more. The design
+note's upper bound was 174, so the tag covers at most two thirds of the MI-2 pairs: it is the
+**detectable subset**. Against the near-threshold sample the detector found 15 of the 26 true
+siblings (section 5), and the automatic OSM training rows were kept as they are.
 
 **Pair level** (raw out-of-fold scores at 0.5, as the CI floor reads them). The baseline
 reproduces the floor's 187 wrong / 288 missed in seed 42. "twin" leaves the 109 tagged matches
@@ -339,12 +344,18 @@ out of training; "twin_all" also leaves out the 14 tagged no-matches.
   and nine lower in one (seed 46, where the baseline is at its highest). The mean moves by 1.2,
   inside the baseline's own seed range of 8. Taking out the 14 tagged no-matches as well makes it
   worse (+5.4).
-- **By offset band** (like-for-like, mean of seeds): wrong at 5–10 m 25.4 → 22.0, at 2–5 m
+- **By offset band** (like-for-like, mean of seeds; `e5_report` writes these to
+  `out/e5/pairs_by_band.csv` and the counts below to `out/e5/band_counts.json`): wrong at 5–10 m 25.4 → 22.0, at 2–5 m
   97.6 → 98.2, under 2 m 58.6 → 62.0. The small fall at 5–10 m is paid back under 2 m. The mean
   score of the 560 like-for-like no-matches at 2–10 m moves by −0.004.
-- **Why:** the tolerance doesn't come from the MI-2 pairs. There are 581 untagged matches at
-  2–10 m (sidewalks, city lines drawn off the centre, one-way streets) against 109 tagged ones.
-  Without the tagged pairs the twin still scores 92 of the 109 as matches.
+- **What this does and doesn't show:** taking out the *detectable* MI-2 pairs doesn't reduce
+  wrong matches. It doesn't show that MI-2 pairs in general don't matter. 581 untagged matches
+  remain at 2–10 m against 109 tagged ones; 164 of them are on one-way Overture segments (154
+  the detector didn't pair, 10 paired but without the city line between the siblings), so some
+  are MI-2 pairs the tag missed. The twin still scores 92 of the 109 tagged pairs as matches. A
+  working explanation, never measured: the other 2–10 m matches (sidewalks, city lines drawn off
+  the centre, one-way streets) teach the same tolerance. A stronger test would need a fuller
+  tagging (the missed one-way pairs, and the OSM rows).
 - **What the twin loses:** 8.4 of the 109 tagged matches (missed 8.8 → 17.2), mostly Singapore
   (4.8 → 8.4), Salt Lake City (1.0 → 3.6) and Fort Collins (0 → 1.6). Among the 14 tagged
   no-matches it makes 2 fewer wrong matches.
@@ -370,18 +381,28 @@ Singapore −0.6, Fort Collins −0.6). The twin's own calibration moves a few h
 thousand pairs a city across the floor in each direction, so its 1,500 fewer links are mostly
 recalibration, not the tagged pairs.
 
-**Verdict (the stopping rule).** Wrong matches on like-for-like pairs don't fall meaningfully or
-consistently across seeds, so **the confusion hypothesis isn't supported**: the model's
-tolerance for centreline offsets comes from many more pairs than the MI-2 ones. The lane is
-recall only (the far carriageway scoring under the floor, section 1), and nothing here
-simplifies the model.
+**The stopping rule, set before the run:** "If wrong matches on like-for-like pairs don't fall
+meaningfully across seeds, say the confusion hypothesis isn't supported and the lane is recall
+only. If they do fall, say by how much, and what a split step would have to recover."
+
+**Verdicts.**
+
+- **Hypothesis:** wrong matches on like-for-like pairs don't fall meaningfully or consistently
+  across seeds (184.4 → 183.2; by seed +1, +1, +1, 0, −9), so **the confusion hypothesis isn't
+  supported for the detectable MI-2 pairs**. A fuller tagging could still test it more strongly
+  (above).
+- **Brad's bar:** wrong links pass (5.8 → 5.0, no dataset up); simplification fails (the twin
+  drops training rows but no rule or feature, and loses 3.6 matches).
+- Under the stopping rule the lane is recall only (the far carriageway scoring under the floor,
+  section 1).
 
 ## Files
 
 - `split_cw.py`, `steps.py`, `common.py`, `linking.py`, `e5.py`: the steps below. Outputs go to `out/`
   (gitignored).
-- `sample_verdicts.csv`: the 60 near-threshold cases with my working verdicts (not labels).
-- `sibling_verdicts.csv`: the 36 detector pairs I looked at.
+- `sample_verdicts.csv`: the 60 near-threshold cases with my working verdicts
+  (`working_verdict`). These are working judgements for sizing, **not labels**.
+- `sibling_verdicts.csv`: the 36 detector pairs I looked at, same caveat (`working_verdict`).
 
 ## Running it
 
@@ -404,6 +425,7 @@ uv run python $S detector_vs_sample
 nice -n 10 uv run python $S e5_tag --data-dir DATA   # section 9; DATA is a checkout's data/
 nice -n 10 uv run python $S e5_pairs --workers 4     # 120 LORO fits, under a minute
 nice -n 10 uv run python $S e5_links --workers 4     # 35 calibrated twins, then the picks
+uv run python $S e5_report                           # pair tables, bands and counts again
 ```
 
 Each step uses at most `--workers` processes (default 3), one thread each. On a shared 8-core

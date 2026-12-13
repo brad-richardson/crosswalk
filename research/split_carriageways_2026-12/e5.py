@@ -7,6 +7,7 @@ roads through. The twin is trained without those pairs; everything else is #574'
     python research/split_carriageways_2026-12/split_cw.py e5_tag --data-dir DATA
     python research/split_carriageways_2026-12/split_cw.py e5_pairs
     python research/split_carriageways_2026-12/split_cw.py e5_links
+    python research/split_carriageways_2026-12/split_cw.py e5_report   # tables again, no fits
 
 ``DATA`` is a checkout's ``data/`` (raw networks of every labelled dataset). Nothing is written
 to ``labels/``: the tags are a research table in ``out/e5/``.
@@ -25,7 +26,7 @@ import shapely
 from common import OUT, SEEDS, lateral, log, reeval, segment_oneway
 
 E5 = OUT / "e5"
-TAG_OFFSET_M = (2.0, 10.0)  # IDEAS section 2: matches at 2-5 and 5-10 m; none above 10 m
+TAG_OFFSET_M = (2.0, 10.0)  # the design note's bands: matches at 2-5 and 5-10 m, none above 10 m
 CROP_M = 150.0  # segments this close to a labelled segment are enough to find its sibling
 VARIANTS = {"base": None, "twin": "match", "twin_all": "all"}  # which tagged rows leave training
 
@@ -35,8 +36,24 @@ def eval_frame():
     from crosswalk.evaluation.harness import engine_osm_rows, load_eval_frame
 
     frame = load_eval_frame("labels", feature_names=[*FEATURE_COLUMNS, *ENGINE_PHYSICAL_FEATURES])
+    check_labels(frame)
     extra = engine_osm_rows("labels", frame.feature_names)
     return frame, extra
+
+
+def check_labels(frame) -> None:
+    """The labels must be the ones #574's models were trained on (its ``models/frame.json``)."""
+    from common import reeval_out
+
+    from crosswalk.evaluation.report import labels_fingerprint
+
+    pinned = json.loads((reeval_out() / "models" / "frame.json").read_text())
+    found = labels_fingerprint(frame.meta)
+    if found != pinned["labels_sha256"] or len(frame.y) != pinned["n_rows"]:
+        raise SystemExit(
+            f"labels {found[:12]} ({len(frame.y)} rows) differ from #574's "
+            f"{pinned['labels_sha256'][:12]} ({pinned['n_rows']} rows): rerun #574 first"
+        )
 
 
 # --- tagging --------------------------------------------------------------------------------------
@@ -145,7 +162,7 @@ def report_tags(tags: pd.DataFrame) -> None:
     print(pd.DataFrame(rows).to_string(index=False))
     t = tags[tags["tag"]]
     print(t.groupby(["dataset", "label"]).size().unstack(fill_value=0).to_string())
-    # IDEAS section 2's offset bands for one-way segments in a sibling pair, for comparison.
+    # The design note's offset bands for one-way segments in a sibling pair, for comparison.
     s = tags[tags["oneway"] & tags["in_sibling_pair"]]
     bands = pd.cut(s["offset_m"], [-np.inf, 2, 5, 10, np.inf], labels=["<2", "2-5", "5-10", ">10"])
     print(s.groupby([bands, "label"], observed=False).size().unstack(fill_value=0).to_string())
@@ -260,6 +277,7 @@ def report_pairs(table: pd.DataFrame) -> None:
         .unstack()
     )
     P.to_csv(E5 / "pairs_by_dataset.csv")
+    report_bands(table)
     print(P.round(1).to_string())
 
 
@@ -365,4 +383,70 @@ def _link_city(dataset: str) -> dict:
     return result
 
 
-STEPS = {"e5_tag": cmd_e5_tag, "e5_pairs": cmd_e5_pairs, "e5_links": cmd_e5_links}
+def report_bands(table: pd.DataFrame) -> None:
+    """Like-for-like errors by offset band, and what the tag leaves in the 2-10 m band."""
+    tags = pd.read_parquet(E5 / "tags.parquet")
+    y = table["label_y"].to_numpy() == 1
+    tag = table["tag"].to_numpy(bool)
+    band = pd.cut(
+        tags["offset_m"].to_numpy(),
+        [-np.inf, 2, 5, 10, np.inf],
+        labels=["<2", "2-5", "5-10", ">10"],
+    ).astype(str)
+    recs = []
+    for name in VARIANTS:
+        for seed in SEEDS:
+            p = table[f"{name}_{seed}"].to_numpy() >= 0.5
+            for b in ("<2", "2-5", "5-10", ">10"):
+                m = (band == b) & ~tag
+                recs.append(
+                    {
+                        "variant": name,
+                        "seed": seed,
+                        "band": b,
+                        "wrong": int((p & ~y & m).sum()),
+                        "missed": int((~p & y & m).sum()),
+                    }
+                )
+    B = pd.DataFrame(recs).groupby(["band", "variant"])[["wrong", "missed"]].mean().unstack()
+    B.to_csv(E5 / "pairs_by_band.csv")
+    print(B.round(1).to_string())
+    mid = np.isin(band, ["2-5", "5-10"])
+    oneway = tags["oneway"].to_numpy(bool)
+    paired = tags["in_sibling_pair"].to_numpy(bool)
+    counts = {
+        "like_for_like_no_match_2_10m": int((mid & ~tag & ~y).sum()),
+        "untagged_match_2_10m": int((mid & ~tag & y).sum()),
+        "untagged_match_2_10m_oneway_not_paired": int((mid & ~tag & y & oneway & ~paired).sum()),
+        "untagged_match_2_10m_oneway_paired": int((mid & ~tag & y & oneway & paired).sum()),
+        "untagged_match_2_10m_two_way": int((mid & ~tag & y & ~oneway).sum()),
+    }
+    for name in ("twin", "twin_all"):
+        shift = np.mean(
+            [table[f"{name}_{s}"].to_numpy() - table[f"base_{s}"].to_numpy() for s in SEEDS], axis=0
+        )
+        counts[f"{name}_score_shift_like_for_like_no_match_2_10m"] = round(
+            float(shift[mid & ~tag & ~y].mean()), 4
+        )
+        counts[f"{name}_score_shift_tagged_match"] = round(float(shift[tag & y].mean()), 4)
+        counts[f"{name}_tagged_matches_still_accepted_mean"] = round(
+            float(
+                np.mean([(table[f"{name}_{s}"].to_numpy()[tag & y] >= 0.5).sum() for s in SEEDS])
+            ),
+            1,
+        )
+    (E5 / "band_counts.json").write_text(json.dumps(counts, indent=1))
+    print(json.dumps(counts, indent=1))
+
+
+def cmd_e5_report(args: argparse.Namespace) -> None:
+    """The pair-level tables again from ``out/e5/oof.parquet``, without refitting."""
+    report_pairs(pd.read_parquet(E5 / "oof.parquet"))
+
+
+STEPS = {
+    "e5_tag": cmd_e5_tag,
+    "e5_pairs": cmd_e5_pairs,
+    "e5_links": cmd_e5_links,
+    "e5_report": cmd_e5_report,
+}

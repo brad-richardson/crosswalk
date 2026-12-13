@@ -1,4 +1,4 @@
-case,dataset,seed,p_hi,p_lo,lo_offset,band,position,lo_covered,shared_m,verdict,kind,note,road_id,hi_segment,lo_segment
+case,dataset,seed,p_hi,p_lo,lo_offset,band,position,lo_covered,shared_m,working_verdict,kind,note,road_id,hi_segment,lo_segment
 0,au_sydney_roads,42,1.0,0.34782608695652173,5.842673053327186,4-8,middle,True,167.72609790922544,N,other_road,lo is the Cross City Tunnel (motorway) beside Harbour Street,au_sydney_830531_88be0e3437,b8f01b88-dcdb-4d5f-8dea-66b00d04f162,fd0b2fa8-0a32-43ea-bfc0-aa5a74c6a4fd
 1,au_sydney_roads,42,0.5555555555555556,0.34782608695652173,9.463243215358931,8+,middle,True,107.92766248895133,N,other_road,lo is Cahill Expressway beside the Harbour Tunnel,au_sydney_831623_88be0e35c1,800be405-a940-484b-a5ad-dbf0914dd606,18a734bf-9a18-4465-aca1-ac08cd156875
 2,au_sydney_roads,42,0.875,0.34782608695652173,7.141876867184725,4-8,middle,False,33.48557411516062,M,carriageway,Pennant Street; city single line nearer one carriageway,au_sydney_834180_88be0e26b5,e804d8d2-b626-43de-ae4f-249eb816549c,ad5293d1-7806-4654-abd0-a009ee9facc7

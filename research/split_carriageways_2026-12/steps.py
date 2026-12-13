@@ -430,7 +430,10 @@ STEPS["sample"] = cmd_sample
 def cmd_estimate(args: argparse.Namespace) -> None:
     """Weight the sample's verdicts (out/sample/verdicts.csv) up to seed 42's population."""
     sample = pd.read_csv(OUT / "sample" / "sample.csv", index_col="case")
-    verdicts = pd.read_csv(OUT / "sample" / "verdicts.csv", index_col="case")
+    # Working judgements, not labels; either column name is read.
+    verdicts = pd.read_csv(OUT / "sample" / "verdicts.csv", index_col="case").rename(
+        columns={"working_verdict": "verdict"}
+    )
     s = sample.join(verdicts)
     s["stratum"] = list(zip(s["lo_covered"], s["band"], s["position"], strict=True))
     weight = s["stratum_n"] / s["stratum_draws"]
@@ -474,6 +477,7 @@ def cmd_estimate(args: argparse.Namespace) -> None:
                 }
             )
     out = s[keep].join(pd.DataFrame(ids).set_index("case"))
+    out = out.rename(columns={"verdict": "working_verdict"})  # judgements for sizing, not labels
     out.to_csv(OUT / "sample" / "sample_with_verdicts.csv")
 
 
@@ -1105,7 +1109,9 @@ STEPS["sibling_sample"] = cmd_sibling_sample
 
 def cmd_detector_vs_sample(args: argparse.Namespace) -> None:
     """How the sibling detector reads the 60 near-threshold cases judged by eye."""
-    s = pd.read_csv(OUT / "sample" / "sample_with_verdicts.csv", index_col="case")
+    s = pd.read_csv(OUT / "sample" / "sample_with_verdicts.csv", index_col="case").rename(
+        columns={"working_verdict": "verdict"}
+    )
     rows = []
     for dataset, group in s.groupby("dataset"):
         c = load_prep(dataset)
