@@ -1,0 +1,319 @@
+case,sonnet,opus,fable,final,rule,reason
+EC001,match,,,match,MI-2 single line vs carriageway,City line lies between red and the black carriageway of the same road; red runs along it.
+EC002,match,,,match,MI-2 single line vs carriageway,Single city line runs between the two drawn carriageways; red is the nearer-side carriageway beside it.
+EC003,match,,,match,MI-2 single line vs carriageway,"City single line between the carriageways; red is one carriageway running parallel, same name."
+EC004,unsure,match,,match,MI-2 single line vs carriageway,City draws one AYE centreline between Overture's two motorway carriageways (both outer lines are service roads that both networks draw). Red is the eastbound carriageway running alongside the city line over its full length.
+EC005,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the short carriageway start beside it at the junction.
+EC006,match,,,match,MI-2 single line vs carriageway,City single line between red and the opposite carriageway; red runs alongside it.
+EC007,no_match,match,,match,MI-2 single line vs carriageway,"Red is a 2 m piece of the SW-bound East Coast Rd carriageway between the side street's two one-way legs. The 99 m city single line continues unsplit past the side-street junction, so the piece lies alongside it inside the junction."
+EC008,no_match,no_match,no_match,no_match,MI-1 role / MI-6 turn link,"Red is an 11.6 m unnamed link running diagonally through the junction box (continuing a dashed turn link) and only clipping the end of the expressway centreline at an angle; a turning connector, not the through road."
+EC009,match,,,match,MI-2 single line vs carriageway,Single city line; red is the eastbound carriageway along it
+EC010,match,,,match,MI-2 single line vs carriageway,Red is a short piece of the left carriageway of the dual road that the single city line stands for; slip link is separate.
+EC011,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the south-east carriageway.
+EC012,match,,,match,MI-2 single line vs carriageway,Single city line between split one-way carriageways; red is the nearer one and runs along it
+EC013,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC014,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the westbound carriageway running alongside.
+EC015,match,,,match,MI-2 single line vs carriageway,"City single line between two carriageways; red is the one-way carriageway beside it, same name."
+EC016,unsure,match,,match,MI-2 / MI-3(d) split entry carriageway,"Overture splits New McLean Street into one-way entry/exit flares before the roundabout; red is the eastbound entry, running ~20 m alongside the end of the city single line (no other city line there) before curving onto the ring."
+EC017,no_match,match,,match,MI-2 single line vs carriageway / MI-3(c),"Red is a 4 m piece of the eastbound AMK Ave 5 carriageway inside the junction with the dual cross road. Most of it lies west of the city node where the dark-blue line ends, alongside that single line."
+EC018,unsure,match,,match,MI-2 single line vs carriageway,"City draws one Tampines Rd line midway between Overture's NE-bound (red) and SW-bound carriageways, each ~10 m away. The red begins ~12 m north of the cross street and runs ~28 m beside the dark blue before the city's next segment. That is too long for a shift overlap, so it is a genuine carriageway overlap."
+EC019,match,,,match,MI-2 single line vs carriageway,City single line beside red northbound carriageway; opposite carriageway also drawn; same road.
+EC020,match,,,match,MI-2 single line vs carriageway,City line between the carriageways; dark blue piece lies fully alongside the red eastbound carriageway.
+EC021,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC022,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the west carriageway alongside it.
+EC023,match,,,match,MI-2 single line vs carriageway,City single line beside red northbound carriageway with the southbound one on the other side; same road.
+EC024,match,,,match,MI-2 single line vs carriageway,City single line between two carriageways; red is the westbound one.
+EC025,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the eastbound one.
+EC026,match,,,match,MI-2 single line vs carriageway,City line between the carriageways; red is the southbound one.
+EC027,no_match,no_match,no_match,no_match,MI-1 role (ACROSS vs ALONG),"Red is a staggered crosswalk stepping across the two carriageways and the city centreline; transverse pedestrian crossing, not the road."
+EC028,no_match,no_match,no_match,no_match,MI-4 slip/link (MI-6),"Red is a 13 m right-turn link peeling off the eastbound carriageway to the southbound carriageway of the cross road; the carriageway itself carries on to the junction beside the city line, so the red is a turn connector diverging from it, not a carriageway."
+EC029,match,,,match,MI-2 single line vs carriageway,Red is the SW-bound carriageway beside the single city line near the junction end.
+EC030,no_match,no_match,no_match,no_match,MI-1 role (ACROSS vs ALONG),"Red is a staggered footway crossing that zigzags across both carriageways and the median; a pedestrian crossing, not the roadway."
+EC031,match,,,match,MI-2 single line vs carriageway,"City single line between red and black one-way carriageways, running alongside."
+EC032,no_match,no_match,no_match,no_match,MI-1 role / MI-4 separate cycleway,"Red is a staggered cycle crossing: it crosses both carriageways with a short median leg beside the end of the city line; a transverse crossing facility, not the road."
+EC033,match,,,match,MI-2 single line vs carriageway,"City single line on the road; red is the northbound carriageway of the same trunk road, ~8 m off."
+EC034,match,,,match,MI-2 single line vs carriageway,City line sits between the two motorway carriageways; red is the NW carriageway.
+EC035,match,,,match,MI-2 single line vs carriageway,City single line lies between the two carriageways; red is the left carriageway alongside.
+EC036,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC037,match,,,match,MI-2 single line vs carriageway,Red is the eastbound carriageway end alongside the city single line.
+EC038,match,,,match,MI-2 single line vs carriageway,City single line runs between the two Overture carriageways; red is one of them with the same name.
+EC039,match,,,match,MI-2 single line vs carriageway,Single city line runs between two one-way carriageways; red is the northbound carriageway along it.
+EC040,match,,,match,MI-2 single line vs carriageway,Single city line runs between the two carriageways; red is the short end piece of one carriageway
+EC041,match,,,match,MI-2 single line vs carriageway,Red is the northbound carriageway; city single line continues beside it and the southbound one.
+EC042,no_match,match,,match,MI-2 single line vs carriageway,"Overture splits the road's approach into two opposite one-way secondary legs (black SW-bound, red NE-bound) that meet on the city line; the city's single line runs between them and red flanks it for its length; not tagged as a link"
+EC043,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red is the westbound one alongside it.
+EC044,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC045,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red carriageway spans the dark blue piece.
+EC046,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the left carriageway running along it.
+EC047,match,,,match,MI-2 single line vs carriageway,Single city line between two carriageways; red is the south one running along it
+EC048,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC049,unsure,match,,match,MI-2 single line vs carriageway (junction piece),"City draws one 6.6 m median-crossing piece of the side street between Haarlemmerweg's carriageways; Overture draws two one-way median pieces sharing the city line's south node, and red is the northbound one spanning the same median gap."
+EC050,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the eastbound one alongside it.
+EC051,match,,,match,MI-2 single line vs carriageway,City line lies on the red carriageway; the other one-way carriageway runs parallel beside it.
+EC052,match,,,match,MI-2 single line vs carriageway,City line is single between the red and the opposite carriageway; red tracks the city line through the bend.
+EC053,match,,,match,MI-2 single line vs carriageway,Red is the northbound carriageway end beside the single city line into the junction.
+EC054,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC055,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC056,match,,,match,MI-2 single line vs carriageway,City single line between the eastbound red and westbound black carriageways of the same road.
+EC057,match,,,match,MI-2 single line vs carriageway,"City single line between red and the opposing carriageway, running parallel over the dark blue stretch."
+EC058,match,,,match,MI-2 single line vs carriageway,"City single line along the dual road; red is the south-east carriageway, same name."
+EC059,match,,,match,MI-2 single line vs carriageway,Red carriageway runs parallel to and with the city line over its length
+EC060,match,,,match,MI-3(d) leg,Red is the northbound carriageway leg at the junction end of the single city line; no line of its own
+EC061,match,,,match,MI-2 single line vs carriageway,City single line between red northbound and black southbound carriageways of Sembawang Rd.
+EC062,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the eastbound one alongside it.
+EC063,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the westbound carriageway alongside it.
+EC064,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the left carriageway parallel to it.
+EC065,match,,,match,MI-2 single line vs carriageway,"Red southbound carriageway runs along the city line for about 30 m at its end with the same road and name; same way, not a mere touch."
+EC066,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the eastbound carriageway running parallel.
+EC067,match,,,match,MI-2 single line vs carriageway,Short city piece at a mini roundabout lies between the red one-way leg and the opposite one-way leg of the same road.
+EC068,unsure,match,,match,MI-2 single line vs carriageway,City draws one centreline for the national road between Overture's two one-way carriageways; the dark blue lies between the westbound black line and red (eastbound) and red runs alongside it; ramps have their own city lines.
+EC069,match,,,match,MI-2 single line vs carriageway,"Red is the southeast-bound carriageway end beside the city line on the same road, with two carriageways against one city line."
+EC070,match,,,match,MI-2 single line vs carriageway,City line between the eastbound carriageway and the red westbound carriageway.
+EC071,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the westbound carriageway running parallel.
+EC072,match,,,match,MI-2 single line vs carriageway,City single line with two diverging one-way carriageways; red is the lower one running along the end of the city line.
+EC073,match,,,match,MI-2 single line vs carriageway,City line between the carriageways; red is the northbound one beside it.
+EC074,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the southeast-bound carriageway running parallel.
+EC075,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red is the upper one.
+EC076,match,,,match,MI-2 single line vs carriageway,Red eastbound carriageway overlaps about 45 m of the city line and continues onto the next city piece of the same road.
+EC077,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC078,match,,,match,MI-2 single line vs carriageway,Red is the short left carriageway piece at the junction beside the city single line.
+EC079,match,,,match,MI-2 single line vs carriageway,Short city piece of the single line sits between the eastbound carriageway and the red westbound one.
+EC080,match,,,match,MI-2 single line vs carriageway,"Red northbound carriageway runs beside the city line for about 30 m, then continues along its next piece; same road with the same name."
+EC081,match,,,match,MI-2 single line vs carriageway,City line lies between two one-way carriageways (black and red) running along it; single line stands for the road.
+EC082,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the northbound carriageway leg beside it.
+EC083,unsure,match,,match,MI-2 single line vs carriageway,"City single line between Yio Chu Kang Rd carriageways; red (SB carriageway) starts at the link merge about 22 m north of the city node and runs alongside the city line's south end; the overlap is over 10 m so it is not a shift overlap. Its larger share is with the next city line, so this is M:N"
+EC084,match,,,match,MI-2 single line vs carriageway,City line runs between the two carriageways; red is the eastbound one.
+EC085,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the southbound carriageway beside it.
+EC086,unsure,match,,match,MI-2 single line vs carriageway,"For this block the city draws one line midway between Overture's two opposite one-way carriageways (black SW-bound, red NE-bound), and the red runs beside the city line along its whole ~42 m"
+EC087,match,,,match,MI-2 single line vs carriageway,City single line between eastbound red and westbound black carriageways.
+EC088,match,,,match,MI-2 single line vs carriageway,City single line between the eastbound and westbound carriageways; red is the westbound one.
+EC089,unsure,unsure,no_match,no_match,MI-3 endpoint touch / MI-1 different facility,"Red is the two-way top side of a triangle junction heading east; the city line only starts on it and diverges ~25 degrees to the south-east, running between the two one-way legs that are its real counterparts; ~25 m apart at the red end."
+EC090,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red is the upper one.
+EC091,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the nearer one-way carriageway overlapping along the road.
+EC092,unsure,match,,match,MI-2 single line vs carriageway,"Overture draws Scheldeplein as a one-way pair through the junction. Red, the southbound side, runs about 1-2 m west of the whole 8.9 m city junction piece, with the northbound line on the other side. The city line is the single centreline for both."
+EC093,match,,,match,MI-2 single line vs carriageway,City N-S line between carriageways; red is the northbound carriageway piece inside the junction.
+EC094,match,,,match,MI-2 single line vs carriageway,"City single line between red (eastbound) and the westbound carriageway, same extent."
+EC095,match,,,match,MI-2 single line vs carriageway,City single line sits between the two one-way carriageways; red is the southbound one.
+EC096,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the upper one overlapping it.
+EC097,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the right (southbound) carriageway beside it.
+EC098,unsure,no_match,no_match,no_match,"MI-3(c) straddles node, near-even","Red 8 m eastbound carriageway piece between the two side-road legs straddles the node where the dark city line starts; about 45-55% lies beside the dark line and the rest beside the light-blue line to the west, near-even, so neither matches."
+EC099,match,,,match,MI-2 single line vs carriageway,Single city line along a split road; red is the eastbound carriageway running with it
+EC100,match,,,match,MI-2 single line vs carriageway,"City line sits between the red one-way carriageway and the opposite one at the road split, same name."
+EC101,match,,,match,MI-2 single line vs carriageway,City line at the roundabout approach lies between the red outbound carriageway and the black inbound one; red follows it.
+EC102,no_match,match,,match,MI-2 single line vs carriageway,"The SE-bound Tuas Ave 3 carriageway ends in the red link. Red's first ~20 m lies on the city single line before it curves into the main road's NE-bound carriageway. It is the only Overture line carrying SE-bound Tuas Ave 3 to the junction (the free-left slip is a separate dashed link), so the link tag is a class difference."
+EC103,match,,,match,MI-2 single line vs carriageway,City single line between two opposed one-way carriageways; red is the nearer upper one.
+EC104,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the one on the other side of the line.
+EC105,match,,,match,MI-2 single line vs carriageway,City line follows the road beside the red southbound carriageway; red only bends away at the very end.
+EC106,no_match,match,,match,MI-2 single line vs carriageway / MI-3(c),"Red is the northbound carriageway's through piece past the side-road junction triangle, parallel to the city single line. About 75% of its length lies along the dark-blue line past the city's side-road node, so this line clearly carries the larger share."
+EC107,match,,,match,MI-2 single line vs carriageway,Single city line lies between the red outer carriageway and the opposite black carriageway; red runs along its whole length.
+EC108,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC109,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the eastbound one.
+EC110,match,,,match,MI-2 single line vs carriageway,City single line with two Overture carriageways either side; red is the westbound carriageway end beside it.
+EC111,no_match,no_match,no_match,no_match,MI-1 role / MI-4 separate footway,"Red is a staggered pedestrian crossing across both carriageways with a short median jog over the city line; a footway crossing, not the roadway."
+EC112,match,,,match,MI-2 single line vs carriageway,City single line between red northbound and black southbound carriageways of the same road.
+EC113,match,,,match,MI-2 single line vs carriageway,City single line lies between the eastbound and westbound carriageways; red is the westbound one.
+EC114,match,,,match,MI-2 single line vs carriageway,"City draws one line along the dual road; red is one one-way carriageway running beside it, same name."
+EC115,match,,,match,MI-2 single line vs carriageway,City single line between red and black one-way carriageways of Upper Bukit Timah Rd.
+EC116,match,,,match,MI-2 single line vs carriageway,"Red is the short one-way carriageway end piece inside the junction, paired with the opposite carriageway; city draws one centreline."
+EC117,match,,,match,MI-2 single line vs carriageway,City line sits between red and the other carriageway for about 60 m before diverging at the roundabout.
+EC118,match,,,match,MI-2 single line vs carriageway,City line between red northbound carriageway and black southbound one; red runs alongside it.
+EC119,match,,,match,MI-2 single line vs carriageway,City single line between red and black opposite carriageways.
+EC120,match,,,match,MI-2 single line vs carriageway,Single city centreline between two carriageways; red is the east carriageway piece at the junction running along it.
+EC121,no_match,no_match,no_match,no_match,MI-1 role / MI-4 separate cycleway,"Red is the staggered cycle crossing at the south end of the city line, crossing both carriageways with a short median jog; a transverse crossing, not the road."
+EC122,match,,,match,MI-2 single line vs carriageway,"City single line between the two carriageways; red overlaps its lower end alongside, about 25 m."
+EC123,match,,,match,MI-2 single line vs carriageway,City single line lies between two one-way carriageways; red is the westbound one.
+EC124,match,,,match,MI-2 single line vs carriageway,City line between eastbound and westbound carriageways; red is the eastbound one.
+EC125,match,,,match,MI-3(d) leg,Red is the carriageway leg at the junction end of the single city line; opposite carriageway on the other side
+EC126,match,,,match,MI-2 single line vs carriageway,City single line between two opposite one-way carriageways; red is the upper one.
+EC127,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the eastbound one.
+EC128,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red is one of them running parallel.
+EC129,match,,,match,MI-2 loop stub,City stub stands for the small loop around the cul-de-sac island; red is one side of the loop
+EC130,unsure,match,,match,MI-3(c) straddle,"Red is the 12 m SE-bound Upper Paya Lebar carriageway piece inside the junction box; most of it (~75-85%) lies on the dark blue side of the city node, so its clearly larger share is on this city line, and the names agree"
+EC131,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the southbound carriageway leg approaching the junction.
+EC132,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC133,unsure,match,,match,MI-2 single line vs carriageway,City draws one AYE line between the two Overture expressway carriageways (service roads on both sides have their own city lines); red is the westbound AYE carriageway running alongside the full city line.
+EC134,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the right (southbound) carriageway.
+EC135,match,,,match,MI-2 single line vs carriageway,Motorway drawn as single city line beside red eastbound carriageway; opposite carriageway is a short distance away; same road.
+EC136,match,,,match,MI-2 single line vs carriageway,City line between red southbound carriageway and black northbound one; red runs alongside the city line.
+EC137,match,,,match,MI-2 single line vs carriageway,City line between the red southbound carriageway and the northbound one; red runs along its length to the junction.
+EC138,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the lower one-way carriageway.
+EC139,match,,,match,MI-2 single line vs carriageway,"Red is the one-way carriageway piece at the junction end, paired opposite carriageway; city single line between."
+EC140,match,,,match,MI-2 single line vs carriageway,Red is the eastbound carriageway beside the city single line between the two carriageways.
+EC141,match,,,match,MI-2 single line vs carriageway,Motorway single city line sits between the black and red carriageways; the other lower line is a separate parallel road.
+EC142,match,,,match,MI-2 single line vs carriageway,City single line between the two one-way carriageways; red is the upper eastbound piece at the junction.
+EC143,match,,,match,MI-3(d) leg,Red is the left carriageway leg next to the single city line near the junction
+EC144,match,,,match,MI-2 single line vs carriageway,Red is the continuation of one carriageway of the road the single city line runs between
+EC145,match,,,match,MI-2 single line vs carriageway,City single line between the dual carriageways; red is the upper eastbound carriageway largely beneath it.
+EC146,no_match,no_match,no_match,no_match,MI-1 role / MI-6 connector,"Red is a 21 m link cutting across the median from the side-road mouth to the far carriageway, roughly perpendicular to the city centreline; a transverse turn connector, not a carriageway of Yio Chu Kang Road."
+EC147,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the northbound carriageway alongside.
+EC148,match,,,match,MI-2 single line vs carriageway,"City single line along the road; red is the westbound carriageway beside it, same name."
+EC149,match,,,match,MI-2 single line vs carriageway,City line stands for the split road; red carriageway follows it
+EC150,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the southern carriageway alongside it.
+EC151,match,,,match,MI-2 single line vs carriageway,City single line between northbound black and southbound red carriageways.
+EC152,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the upper carriageway.
+EC153,match,,,match,MI-2 single line vs carriageway,City line lies between the two carriageways; red is the one-way carriageway running along it.
+EC154,unsure,match,,match,MI-2 single line vs carriageway,City draws the AYE as one line between Overture's eastbound (red) and westbound motorway carriageways; the outer one-way collector roads have their own city lines. Red runs beside the dark blue for its full ~356 m
+EC155,match,,,match,MI-2 single line vs carriageway,City single line along the west carriageway; red is the east carriageway of the same road
+EC156,match,,,match,MI-2 single line vs carriageway,City single line follows the same curving road as the red one-way carriageway of a split road
+EC157,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the upper carriageway coincident along it.
+EC158,match,,,match,MI-2 single line vs carriageway,City line between red southbound carriageway and black northbound one; red runs alongside about 24 m of it with same road.
+EC159,match,,,match,MI-2 single line vs carriageway,City single line with two carriageways either side; red is the northbound one between side streets.
+EC160,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the northbound carriageway curving into the roundabout approach.
+EC161,match,,,match,MI-2 single line vs carriageway,City piece of the single line between the two one-way carriageways; red is the NE-bound one.
+EC162,match,,,match,MI-2 single line vs carriageway,City single line runs between the two one-way carriageways; red is one of them over the same stretch
+EC163,match,,,match,MI-2 single line vs carriageway,City line runs between red carriageway and the opposite one-way line; red covers the city line's length.
+EC164,match,,,match,MI-2 single line vs carriageway,City single line between black and red opposite carriageways.
+EC165,match,,,match,MI-2 single line vs carriageway,City single line runs between the two carriageways; red is the end of the one carriageway beside it at the junction.
+EC166,match,,,match,MI-2 single line vs carriageway,City single line between red and the opposing carriageway over the dark blue stretch.
+EC167,match,,,match,MI-2 single line vs carriageway,"City line lies between red southbound carriageway and northbound black one, red aligned along it."
+EC168,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the westbound one over about 37 m.
+EC169,no_match,unsure,match,match,MI-2 single line vs carriageway (junction piece),"The 7 m city stub is the shared trunk where the city joins its two legs; Overture keeps the two one-way legs apart up to the top node, so the red northbound leg runs its last ~7 m beside the whole stub, within ~4 m, same direction and name."
+EC170,match,,,match,MI-2 single line vs carriageway,"Short city piece sits between the red northbound trunk carriageway and the southbound one, along the red for its whole length."
+EC171,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red one-way carriageway parallels it
+EC172,match,,,match,MI-2 single line vs carriageway,Red one-way segment runs along the city line over the whole aligned stretch beside the opposite carriageway
+EC173,match,,,match,MI-2 single line vs carriageway,Red westbound carriageway runs along the city line with the opposite black line beside it; single line between.
+EC174,match,,,match,MI-2 single line vs carriageway,City single line sits between the two one-way carriageways; red is one of them over the aligned stretch.
+EC175,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the northbound carriageway leg beside it.
+EC176,match,,,match,MI-2 single line vs carriageway,City single line with two carriageways; red is the northbound one over its top 24 m.
+EC177,unsure,no_match,no_match,no_match,MI-3(c) straddles node,"Red 13 m northwest-bound carriageway piece straddles the node where the dark city line starts; only about 40-45% of it lies beside the dark line, the larger share beside the light-blue line continuing north-west, so the dark line does not carry the clearly larger share."
+EC178,match,,,match,MI-2 single line vs carriageway,City single line between the two one-way carriageways; red runs along it.
+EC179,match,,,match,MI-3(d) leg,Red is a carriageway leg of the split road at the junction; city line is the single line standing for it
+EC180,match,,,match,MI-2 single line vs carriageway,City single line runs between the carriageways north of the junction; red is the northbound carriageway leg beside it.
+EC181,match,,,match,MI-2 single line vs carriageway,"City line runs between red northbound carriageway and the black southbound carriageway, aligned along the red."
+EC182,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the opposite-direction one running parallel.
+EC183,match,,,match,MI-2 single line vs carriageway,Red is the start of the eastbound carriageway running parallel to the city line at the corner.
+EC184,match,,,match,MI-2 single line vs carriageway,City single line between two one-way carriageways; red is one carriageway along the first 30 m.
+EC185,match,,,match,MI-2 single line vs carriageway,City single line between two carriageways; red is the northbound one overlapping the junction end.
+EC186,match,,,match,MI-2 single line vs carriageway,City line between the carriageways; red is the eastbound carriageway piece at the junction end.
+EC187,match,,,match,MI-2 single line vs carriageway,City single line runs between the two one-way carriageways; red is the NE-bound carriageway beside it.
+EC188,match,,,match,MI-2 single line vs carriageway,"City piece lies between the red westbound carriageway and the opposite black one, aligned over its whole length."
+EC189,no_match,no_match,no_match,no_match,MI-1 role / MI-4 separate footway,"Red is a staggered footway crossing: two legs across the carriageways joined by a median leg lying along the city line; a pedestrian facility, not the roadway."
+EC190,match,,,match,MI-2 single line vs carriageway,City single line between the two one-way carriageways; red is the southbound one.
+EC191,match,,,match,MI-2 single line vs carriageway,City line runs between red southbound carriageway and the black northbound one over the full red stretch.
+EC192,match,,,match,MI-2 both draw two lines,City draws two lines for the expressway; dark blue is nearer the red carriageway.
+EC193,match,,,match,MI-2 single line vs carriageway,City line between the two carriageways; red is the eastbound carriageway alongside it.
+EC194,match,,,match,MI-2 single line vs carriageway,"Short city piece of a single line sits between the two one-way carriageways; red is the southbound one, same name."
+EC195,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the southbound carriageway overlapping the dark line's lower end (~30 m).
+EC196,match,,,match,MI-2 single line vs carriageway,City line between the motorway carriageways along red's whole length; red is the NW carriageway.
+EC197,unsure,match,,match,MI-2 single line vs carriageway,"Overture splits Park Crescent's mouth into two short opposite one-way legs at the junction; the city's single line runs along the inbound leg and red is the outbound leg about 4 m away, so the single line matches both"
+EC198,match,,,match,MI-2 single line vs carriageway,City line runs between the red northbound carriageway and the southbound one; red follows it for the overlap with same road and name.
+EC199,match,,,match,MI-2 single line vs carriageway,Red is the southwest carriageway alongside the city line (between the two carriageways) along its whole length.
+EC200,match,,,match,MI-2 single line vs carriageway,Single city line along a split road; red is one of the two carriageways running alongside it
+EC201,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC202,unsure,match,,match,MI-2 single line vs carriageway,"Same layout as the other AYE case: the city's single motorway line lies between Overture's eastbound and westbound carriageways, outside the outer service roads and links. Red is the westbound carriageway alongside it."
+EC203,match,,,match,MI-2 single line vs carriageway,Gyratory: city single line lies between the two drawn arcs; red is the northern arc beside it.
+EC204,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC205,unsure,match,,match,MI-2 single line vs carriageway,"City draws Henderson Road as one centreline between two Overture one-way carriageways; red (SW-bound carriageway) runs ~25 m alongside the south end of the dark blue line past the junction node, well over a shift-overlap length."
+EC206,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC207,match,,,match,MI-2 single line vs carriageway,Red is the westbound carriageway just south of the city single line; eastbound carriageway is the other.
+EC208,match,,,match,MI-2 single line vs carriageway,City draws a single line over the expressway; red is one of the two one-way carriageways alongside it.
+EC209,match,,,match,MI-2 single line vs carriageway,"City single line between carriageways; red is the nearer southern carriageway, same name."
+EC210,match,,,match,MI-2 single line vs carriageway,"Short red one-way piece at the road end runs alongside the city line, with its opposite carriageway next to it; same road."
+EC211,match,,,match,MI-2 single line vs carriageway,Red one-way follows the city line along the road; opposite carriageway alongside
+EC212,match,,,match,MI-2 single line vs carriageway,City line between the eastbound red and westbound black carriageways.
+EC213,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the southbound carriageway beside it.
+EC214,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the northbound carriageway beside it.
+EC215,match,,,match,MI-2 single line vs carriageway,City single line with paired carriageways; red is one of them along the same stretch
+EC216,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC217,match,,,match,MI-2 single line vs carriageway,City single line between the eastbound carriageway and the red westbound one.
+EC218,match,,,match,MI-2 single line vs carriageway,City single line between red and black opposite carriageways of Pioneer Rd North.
+EC219,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the northbound one.
+EC220,unsure,match,,match,MI-2 single line vs carriageway,"City draws one unnamed line between Overture's two motorway carriageways, with ramps drawn separately along the purple links. Red is the SW-bound carriageway running alongside the full length of the city line."
+EC221,match,,,match,MI-2 single line vs carriageway,Single city line along the split road; red one-way carriageway runs with it
+EC222,no_match,match,,match,MI-2 single line vs carriageway,"Red is a 20.5 m piece of the SW-bound Tampines Rd carriageway between the two median U-turn links. The 564 m city single line runs unsplit through the median beside it. Red is the carriageway itself, not a link."
+EC223,match,,,match,MI-2 single line vs carriageway,"Red is a short westbound carriageway piece at the corner lying along the city line, with opposite carriageway beside; single line for the road."
+EC224,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the westbound leg inside the junction (MI-3(d)-style leg).
+EC225,match,,,match,MI-2 single line vs carriageway,City line between carriageways; red is the northbound carriageway leg beside it near the junction.
+EC226,unsure,match,,match,MI-2 single line vs carriageway,"City draws one Upper Serangoon Rd line, closer to the NE-bound side; red is the SW-bound carriageway about 9 m away between the side street and the link divergence; there is no second city line"
+EC227,no_match,match,,match,MI-2 single line vs carriageway,"Upper Serangoon Rd: city single line between the two Overture carriageways; red is the NE-bound carriageway piece between the side street and the link merge, lying fully alongside the city line"
+EC228,match,,,match,MI-2 single line vs carriageway,City line between red eastbound carriageway and the opposite one; red covers the city line's whole length with same name.
+EC229,match,,,match,MI-2 single line vs carriageway,Red is the northbound carriageway end beside the city single line at the junction.
+EC230,match,,,match,MI-2 single line vs carriageway,City line lies on/between the paired one-way carriageways; red is the end of the southbound one.
+EC231,match,,,match,MI-2 single line vs carriageway,City line sits between red and the opposing black carriageway over its whole length.
+EC232,match,,,match,MI-2 single line vs carriageway,Red is the end of the north carriageway lying along the single city line of the split road
+EC233,match,,,match,MI-2 single line vs carriageway,Red is the northbound carriageway alongside the city single line that runs between the two carriageways.
+EC234,match,,,match,MI-2 single line vs carriageway,"City draws one line, Overture two carriageways; red is the southern westbound one."
+EC235,no_match,unsure,match,match,MI-2 single line vs one-way legs,"The city stem is one line where Overture has already split into two one-way legs; red runs along about 15 m (most) of the 19 m stem within 3 m, same name, and the rest of red has its own city line beyond the node, so this is not a short shift overlap."
+EC236,match,,,match,MI-2 single line vs carriageway,City single line lies between the two one-way carriageways; red is the northbound one alongside it.
+EC237,match,,,match,MI-2 single line vs carriageway,Red one-way segment lies on the city line along the bend of the split road
+EC238,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the westbound carriageway leg near the junction.
+EC239,match,,,match,MI-2 single line vs carriageway,"City line between red northbound carriageway and black southbound one; red runs alongside it, same road and name."
+EC240,no_match,match,,match,MI-2 single line vs carriageway,Within the interchange the city draws a single trunk centreline between the two one-way Overture carriageways; the dark blue overpass piece lies between them and red (NW-bound carriageway) runs right alongside it.
+EC241,match,,,match,MI-2 single line vs carriageway,City single line between red and black opposite one-way carriageways.
+EC242,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC243,match,,,match,MI-2 single line vs carriageway,"City single line between red and the opposing carriageway, following the same alignment."
+EC244,no_match,match,,match,MI-3(c) straddle / MI-2,"Red is the 9 m westbound carriageway piece inside the junction box of the divided N-S road; it runs E-W directly along the city Toa Payoh East line, and the only other city line at that node runs perpendicular, so all of red's share is with this line"
+EC245,match,,,match,MI-2 single line vs carriageway,City single line between the two diagonal carriageways; red is the upper one.
+EC246,match,,,match,MI-2 single line vs carriageway,"Red is the upper carriageway's end curve inside the junction, beside the city single line."
+EC247,match,,,match,MI-2 single line vs carriageway,City single line along the dual one-way pair to the roundabout; red is the left carriageway.
+EC248,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the short northbound carriageway piece beside it at the junction.
+EC249,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the westbound carriageway.
+EC250,match,,,match,MI-2 single line vs carriageway,Red is the last piece of the SE-bound carriageway beside the single city line into the junction.
+EC251,match,,,match,MI-2 single line vs carriageway,City single line stands for the dual carriageway; red is the northbound carriageway beside it.
+EC252,no_match,match,,match,MI-2 single line vs carriageway,"Overture draws the street as a one-way pair. Red is the southbound carriageway's 8.5 m piece between the side street's two legs, beside the city single line. It ends just short of the city's side-street node, so it lies wholly along the dark-blue line."
+EC253,match,,,match,MI-2 single line vs carriageway,City line between the two carriageways from the roundabout; red is the southbound carriageway.
+EC254,no_match,no_match,no_match,no_match,"MI-3(c) straddles node, near-even","Red 12 m carriageway piece inside the junction straddles the end of the dark city line; roughly half lies beside the dark line and half beside the light-blue continuation to the south-west, so shares are near-even and neither matches."
+EC255,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the left (northbound) carriageway running parallel.
+EC256,match,,,match,MI-2 single line vs carriageway,City single line runs between the southbound red carriageway and the northbound ones of the same road; no line of its own for red.
+EC257,unsure,match,,match,MI-2 single line vs carriageway,"City draws one unnamed line between the two long paired one-way Overture carriageways of a divided road; red is the northbound carriageway alongside the upper half of the dark blue line, with no other city line along it."
+EC258,unsure,match,,match,MI-2 single line vs carriageway,City draws one line down the median of the motorway; red is the northeast-bound mainline carriageway alongside it for about 280 m; the purple dashed lines beside it are separate links
+EC259,no_match,match,,match,MI-2 single line vs carriageway,City draws Upper Jurong Rd as one line; Overture draws two one-way primary carriageways that flare apart toward the junction. Red is the named eastbound carriageway running beside the city line for ~118 m; the slip roads are purple and separate
+EC260,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the northbound carriageway leg at the junction.
+EC261,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the northbound carriageway alongside it.
+EC262,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the northbound carriageway piece at the junction overlapping its end.
+EC263,unsure,match,,match,MI-2 single line vs carriageway,"City draws Maxwell Road as one line between the two Overture one-way carriageways; red is the SE-bound carriageway running alongside the dark blue for its whole 67 m, with no other city line along it."
+EC264,match,,,match,MI-2 single line vs carriageway,City single line runs between carriageways; red is the NE-bound carriageway along it for its whole length.
+EC265,unsure,match,,match,MI-2 single line vs carriageway,"City draws one line between Overture's two opposite one-way carriageways; red is the eastbound (southern) carriageway running alongside the city line, and the purple link branches off at red's end so it is not part of red"
+EC266,match,,,match,MI-2 single line vs carriageway,Red one-way runs along the city line over its full length with the paired opposite carriageway alongside
+EC267,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways after the junction; red is the eastbound carriageway beside it.
+EC268,match,,,match,MI-1 same facility,"Red follows the same single road line along its whole length, same name."
+EC269,no_match,match,,match,MI-2 single line vs carriageway,"City draws Farrer Rd as one line between Overture's NE-bound and SW-bound carriageways; red is the 24 m NE-bound carriageway piece between the junction and the slip merge, lying wholly beside the dark blue past the city node"
+EC270,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC271,match,,,match,MI-2 single line vs carriageway,City single line between northbound red and southbound black carriageways.
+EC272,match,,,match,MI-2 single line vs carriageway,"City piece sits between red southbound carriageway and the black northbound one on the same road, fully overlapped."
+EC273,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC274,match,,,match,MI-2 single line vs carriageway,Red is the end of a carriageway at the junction; the single city line stands for both carriageways of the same road.
+EC275,match,,,match,MI-2 single line vs carriageway,City single line between southbound red and northbound black carriageways of Benoi Rd.
+EC276,match,,,match,MI-2 single line vs carriageway,City single line between two carriageways; red is the southbound one running alongside.
+EC277,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the west one following it
+EC278,match,,,match,MI-2 single line vs carriageway,Red is the eastbound carriageway start beside the city line that runs between the two carriageways.
+EC279,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC280,match,,,match,MI-2 single line vs carriageway,City line between carriageways; red is the short northbound carriageway leg at the junction.
+EC281,match,,,match,MI-2 single line vs carriageway,Red one-way carriageway follows the city line around the curve
+EC282,unsure,match,,match,MI-2 single line vs carriageway,City draws East Coast Parkway as one line between Overture's eastbound (red) and westbound motorway carriageways; red runs beside the dark blue for roughly 80 m past the city node (M:N with the city's western piece). The southern parallel road is a separate service road that both networks draw
+EC283,match,,,match,MI-2 single line vs carriageway,One city line for the expressway lying on the eastbound carriageway; red is the parallel westbound carriageway of the same road.
+EC284,match,,,match,MI-2 single line vs carriageway,City line runs alongside the red one-way carriageway; the opposite carriageway is the other side.
+EC285,match,,,match,MI-2 single line vs carriageway,Single city line runs along the road with an eastbound and a westbound carriageway; red is the eastbound one over the same stretch.
+EC286,unsure,match,,match,MI-2 single line vs carriageway,"Buangkok Green: city single line between the Overture carriageways; red is the SW-bound carriageway piece from the cross street to the link merge, within the city line's span and not just an end touch"
+EC287,match,,,match,MI-2 single line vs carriageway,"City single line sits on the northbound carriageway; red is the paired southbound carriageway a few metres east, same name."
+EC288,match,,,match,MI-2 single line vs carriageway,City single line between the left and right carriageways; red is the right carriageway alongside it.
+EC289,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC290,no_match,no_match,no_match,no_match,MI-1 role (MI-6 connector),Red is a short U-turn link curving across the median between the two carriageways; it crosses the city centreline rather than running along it.
+EC291,no_match,no_match,no_match,no_match,MI-1 role / MI-6 connector,"Red is a curved U-turn link through the median joining the two carriageways and crossing the city centreline; a turn connector, not one of the road's carriageways."
+EC292,match,,,match,MI-2 single line vs carriageway,"City line on the one carriageway; red is the opposite SW-bound mainline carriageway, links are separate purple lines."
+EC293,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways over the lower stretch; red is one carriageway running beside it.
+EC294,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways at the junction; red is the westbound carriageway leg beside it.
+EC295,match,,,match,MI-2 single line vs carriageway,City draws one line between two one-way carriageways; red is the westbound carriageway running the full length with the same name.
+EC296,match,,,match,MI-2 single line vs carriageway,Single city line between the dual carriageways; red is the upper carriageway running parallel.
+EC297,match,,,match,MI-2 single line vs carriageway,City single line between the motorway carriageways; red is the other carriageway ~8 m off; lower city line is a separate road.
+EC298,match,,,match,MI-2 single line vs carriageway,City single line on the motorway between the carriageways; red is the nearer northbound carriageway.
+EC299,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is one carriageway running parallel.
+EC300,match,,,match,MI-2 single line vs carriageway,City line between red westbound carriageway and eastbound one; red follows it along its length.
+EC301,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the westbound one.
+EC302,match,,,match,MI-2 single line vs carriageway,"City single line between red and the opposite carriageway, running parallel with the same extent."
+EC303,match,,,match,MI-2 single line vs carriageway,City single line between carriageways; red is the left carriageway parallel to it.
+EC304,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the southbound one alongside it.
+EC305,no_match,no_match,no_match,no_match,MI-1 role / MI-4 separate footway,"Red is a staggered pedestrian crossing (Z shape): two legs cross the carriageways and the middle leg sits on the median along the city line; a footway crossing, not the roadway the city line stands for."
+EC306,match,,,match,MI-2 single line vs carriageway,City single line between the red one-way and the opposite one-way of the same short street.
+EC307,match,,,match,MI-2 single line vs carriageway,Red is the short westbound carriageway piece in the junction; city draws a single line for the road between the carriageways.
+EC308,match,,,match,MI-2 single line vs carriageway,"Single city line drawn between/alongside two one-way carriageways; red is one carriageway of the same road, same name/direction of travel"
+EC309,no_match,unsure,unsure,unsure,MI-3(c) straddles node,"Red is a 6.7 m one-way carriageway piece inside the split-island junction that straddles the city node where the dark line ends; about 60% lies beside the dark line and 40% beside the next city line (the bend makes the share ambiguous), and its name follows the other street, so the larger share is not clear."
+EC310,unsure,match,,match,MI-2 single line vs carriageway,"City draws a single KPE line hugging the red northbound KPE mainline for its whole length; the southbound black carriageway has no city line of its own; red is the named mainline, not one of the purple links"
+EC311,match,,,match,MI-2 single line vs carriageway,City single line runs along Joo Chiat Rd; red is the one-way carriageway end piece beside a paired opposite carriageway at the junction.
+EC312,match,,,match,MI-2 single line vs carriageway,"Red is the carriageway piece inside the junction beside the city single line, not a separate link."
+EC313,match,,,match,MI-2 single line vs carriageway,"City single line between the carriageways; red is the left carriageway running parallel, same name."
+EC314,match,,,match,MI-2 single line vs carriageway,City single line between the two carriageways; red is the northbound one at the junction.
+EC315,unsure,match,,match,MI-2 single line vs carriageway,"City draws Dalsteindreef as one line, Overture as a one-way pair. Red is the westbound carriageway's 6 m piece across the median of the dual N-S road, about 2-3 m north of and co-extensive with the city's 7.2 m median-crossing piece (a junction piece of the single line)."
+EC316,match,,,match,MI-2 single line vs carriageway,City line centred between red and black one-way carriageways of Yio Chu Kang Rd.
+EC317,match,,,match,MI-2 single line vs carriageway,"Red is the northbound carriageway piece inside the junction, beside the single city line."
+EC318,match,,,match,MI-2 single line vs carriageway,City single line between the carriageways; red is the right carriageway running alongside it.

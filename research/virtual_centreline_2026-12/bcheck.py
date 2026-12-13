@@ -328,10 +328,10 @@ def report_e2(cases: Path, verdicts: Path) -> None:
         f"95% upper bound {upper:.2%}; bar 3: {'PASS' if k <= 3 else 'FAIL'}"
     )
     Lo = T[T["kind"] == "lost"]
-    right = int((Lo["final"] == "match").sum())
+    right = int((Lo["final"] != "no_match").sum())
     print(
-        f"lost: {right} of {len(Lo)} were right links (matches); unsure "
-        f"{int((Lo['final'] == 'unsure').sum())}; bar 6: {'PASS' if right <= 6 else 'FAIL'}"
+        f"lost: {right} of {len(Lo)} were right links or unsure ({right / max(len(Lo), 1):.0%}); "
+        f"the audit's bar is 6 of 60 (10%)"
     )
 
 

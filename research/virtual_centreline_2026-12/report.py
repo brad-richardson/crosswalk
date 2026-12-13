@@ -155,11 +155,11 @@ def e2(rows: list[dict], folder: Path) -> None:
     out = [
         "## Arm E2 against arm A",
         "",
-        per_seed.to_markdown(),
+        per_seed.to_string(),
         "",
-        per_seed.mean().round(1).to_frame("mean").to_markdown(),
+        per_seed.mean().round(1).to_frame("mean").to_string(),
         "",
-        per_city.round(1).to_markdown(),
+        per_city.round(1).to_string(),
     ]
     moved = T[(T["no"] != T["a_no"]) | (T["match"] != T["a_match"])]
     out += [
@@ -168,7 +168,7 @@ def e2(rows: list[dict], folder: Path) -> None:
         "",
         moved[
             ["dataset", "seed", "new_wrong", "gone_wrong", "match_lost", "match_gained"]
-        ].to_markdown(index=False),
+        ].to_string(index=False),
     ]
     rise = (T.groupby("seed")["no"].sum() > T.groupby("seed")["a_no"].sum()).any()
     lost = (T.groupby("seed")["a_match"].sum() - T.groupby("seed")["match"].sum()).max()

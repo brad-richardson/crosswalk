@@ -1,6 +1,6 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: arm B, B10 and D fail; E2 (from the audit) is the last variant.** Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
+**Status: E2 passes its precision check (2 of 300); arms B, B10 and D fail.** No engine PR: that is Brad's call. Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
 checkpoint (below, from "Bar table so far"), a review of the chain detector's misses proposed a
 second detector that pairs segments instead of chains. Brad approved building it, auditing it
 as the first gate, and then running arms B, C, C0 and R. The audit passed on its third draw
@@ -292,6 +292,28 @@ Measured against arm A on main e26421b8 (engine 0.6.1), seeds 42–46, on identi
 roads with a candidate on a run next to a test tile are left out of both arms. The check draws
 300 added and 60 lost links uniformly (seed 20261218), none of the 360 or B10's 300; unsure counts
 as wrong. Bar: at most 3 of 300 added wrong, at most 6 of 60 lost right. One draw.
+
+**E2 results** (mean of seeds 42–46; labels on the shared footprint):
+
+| Arm | Wrong links | Competing | Matches | Added | Lost |
+|---|---|---|---|---|---|
+| A | 5.8 | 11.2 | 303.0 | | |
+| E2 | 5.8 | 18.2 | 303.0 | 1,486.6 | 16.8 |
+
+- Labelled wrong links and matches are identical to arm A in every seed; no labelled row moves.
+  Over whole cities (footprint not applied) matches are 304.0. About 4,363 member rows a seed
+  take a fit's probability; 4,572 are refused as short overlaps and 10 by the member name check.
+- **Check** (`e2_draw`, seed 20261218): 300 added links, uniform, none of the 660 drawn before;
+  Singapore 215, Tunis 69, Sydney 10. Blind Sonnet → Opus → Fable on what stayed doubtful (55, then
+  19). **2 counted wrong of 300: 1 no_match, 1 unsure. Passes** (bar 3; 95% upper bound 2.4%).
+  Both are pieces of about 7 m straddling a city node (MI-3(c)), linked by rules 0–6 once the
+  extended rule 4 exception freed them (route `rechosen`); neither is a two-line road. Every one of
+  the 272 links that came through a donation was judged right.
+- **Lost links:** only 18 exist at seed 42 on the footprint after earlier draws, so all were
+  judged, not 60. 15 were right to lose (crossings, U-turn and slip links, node straddles); 3
+  were right links (2 Fort Collins carriageways in a run, 1 Singapore link-tagged carriageway).
+  That is 17%, above the audit's 10% ratio, on 3 links a seed.
+- Verdicts in `e2check_verdicts.csv`; cases in `e2check_cases.csv`.
 
 ### What Brad needs to decide
 
