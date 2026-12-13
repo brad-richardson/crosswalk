@@ -31,6 +31,7 @@ from helpers import (
     own_class_cases,
     random_area,
     segment_in_two_zones_pairs,
+    tied_area,
     with_a_broken_line,
     without_ids_cases,
 )
@@ -281,11 +282,12 @@ def test_unscored_pairs_are_not_counted_above_the_floor(sedona):
     assert {r["drop_reason"] for r in picked} == {"no_probability"}
 
 
-def same_random_area_outcome(session, seed):
+def same_random_area_outcome(session, seed, area=random_area):
     """``test_differential``'s check through Spark: the rows of one ``pick_links`` call,
     with their groups and drop reasons (components numbering the same groups), or an error
-    that says what its error says."""
-    pairs, floor, tile_m, halo_m, tables = random_area(seed)
+    that says what its error says. ``area`` makes the area (``helpers.random_area`` or
+    ``helpers.tied_area``)."""
+    pairs, floor, tile_m, halo_m, tables = area(seed)
     try:
         expected = pick_links(pairs, floor, keep_dropped=True, **tables)
     except ValueError as error:
@@ -337,6 +339,14 @@ def test_a_random_area_comes_out_the_same_by_tile(sedona, seed):
     junction tables and huge ids (29, 32), rail, physical conflicts, lines without ids and
     rule 2's junction cases."""
     same_random_area_outcome(sedona, seed)
+
+
+@pytest.mark.parametrize("seed", [12, 13, 32])
+def test_a_random_area_with_ties_comes_out_the_same_by_tile(sedona, seed):
+    """A few of ``test_differential``'s areas with rule 5's exact and near ties, by Spark:
+    huge ids (12, 32), a roads table (13) and a junction table (32), each with ties that
+    rounding in the lengths decided before RULE_5_TIE_TOLERANCE."""
+    same_random_area_outcome(sedona, seed, tied_area)
 
 
 def test_an_oversized_component_is_refused(sedona, grid_pairs):
