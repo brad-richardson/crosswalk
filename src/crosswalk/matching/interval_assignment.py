@@ -26,6 +26,8 @@ from .optimizer import _create_group_results, _match_result_rank
 from .types import MatchDecision, MatchResult, MatchType
 
 MIN_CONFIDENCE = 0.5
+# The Overture segments' subclass (sidewalk, crosswalk, ...), which rule 3b reads.
+SUBCLASS_COLUMN = "subclass"
 
 
 def _network(frame: gpd.GeoDataFrame, id_column: str) -> Network:
@@ -74,6 +76,7 @@ def assign_links_by_interval(
     target: gpd.GeoDataFrame,
     ref_id_column: str = "id",
     target_id_column: str = "local_id",
+    network_kind: str = "roads",
 ) -> list[MatchResult]:
     """Pick links so that each stretch of road gets its best one.
 
@@ -83,6 +86,8 @@ def assign_links_by_interval(
         target: Target lines, in the same CRS
         ref_id_column: Column name for reference ids
         target_id_column: Column name for target ids
+        network_kind: What the target network holds (the engine's ``network_kind``,
+            rule 3b): the dataset's declaration (``datasets.schema.network_kind_of``)
 
     Returns:
         The chosen links, all with decision MATCH and tagged with their group
@@ -122,11 +127,16 @@ def assign_links_by_interval(
     ):
         if candidates and (directions := _directions(frame, id_column, ids, spans)) is not None:
             pairs[name] = column(directions, object)
+    if SUBCLASS_COLUMN in reference.columns:
+        keys = reference[ref_id_column] if ref_id_column in reference.columns else reference.index
+        subclass = dict(zip(keys, reference[SUBCLASS_COLUMN].to_numpy(), strict=True))
+        pairs["base_subclass"] = column([subclass.get(i) for i in ref_ids], object)
     links = pick_links_in_metres(
         pairs,
         _network(target, target_id_column),
         _network(reference, ref_id_column),
         min_probability=MIN_CONFIDENCE,
+        network_kind=network_kind,
     )
     logger.info(
         f"  Interval assignment: {len(candidates)} candidates at or above {MIN_CONFIDENCE}, "

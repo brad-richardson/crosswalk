@@ -9,12 +9,12 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.6.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
+The engine is 0.7.0 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
 were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physical_conflict`
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
-hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
+hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 (3b since 0.7.0) per
 tile, then rules 4 to 6 per connected component of candidates, one task each, and measures
 each pair in its road's UTM zone. It refuses a road or segment with more than 1,000 pairs
 above the floor, before screening, and a component of more than 200,000 candidates
@@ -60,7 +60,7 @@ EOF
 )
 
 # Or a wheel, for a read-only install into the executors' environment:
-uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.6.1-py3-none-any.whl
+uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.7.0-py3-none-any.whl
 ```
 
 ```python
@@ -268,7 +268,7 @@ combination; a second means two engine copies on the cluster:
 
 ```python
 links.select("engine_version", "model_version", "feature_version").distinct().show()
-# 0.6.1 | fc219b16a704 | 2026-12-10.3   (this release)
+# 0.7.0 | fc219b16a704 | 2026-12-10.3   (this release)
 ```
 
 **Parity fixtures.** `engine/examples/scored_pairs.json` (260 made-up pairs with the expected

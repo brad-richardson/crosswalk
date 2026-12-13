@@ -21,10 +21,12 @@ import pandas as pd
 import pytest
 from helpers import (
     class_beyond_the_pairs,
+    foot_cycle_area,
     junction_at_the_reach_pairs,
     junction_beyond_the_pairs_pairs,
     own_class_cases,
     random_area,
+    road_beside_paired_far,
     tied_area,
     without_ids_cases,
 )
@@ -36,6 +38,8 @@ from crosswalk_engine.tiles import pick_links_by_tile
 SEEDS = range(120)
 # Random areas with rule 5's exact and near ties (``helpers.tied_area``).
 TIED_SEEDS = range(40)
+# Random areas with rule 3b's cases and a network kind (``helpers.foot_cycle_area``).
+FOOT_CYCLE_SEEDS = range(80)
 
 
 def outcome(pick):
@@ -196,6 +200,10 @@ def _beyond():
     return junction_beyond_the_pairs_pairs(), {}
 
 
+def _road_beside_far():
+    return road_beside_paired_far(), {}
+
+
 def _road_without_an_id():
     pairs, tables, _ = without_ids_cases()[2]  # D's id missing
     return pairs, tables
@@ -251,7 +259,7 @@ FAULTS = {
         _set("inferred_segments", lambda pairs: None),
         None,
         [5, 52, 69, 86],
-        [_beyond],
+        [_beyond, _road_beside_far],
     ),
     "segments without ids left out of the inferred ones": (
         _set("inferred_segments", _named_segments_only(tiles.inferred_segments)),
@@ -281,3 +289,70 @@ def test_the_seeds_catch_planted_faults(monkeypatch, fault):
         pairs, tables = case()
         halo = 103.0 if halo_m is None else halo_m
         assert same_outcome_or_not(pairs, 0.5, 100.0, halo, tables), case.__name__
+
+
+@pytest.mark.parametrize("seed", FOOT_CYCLE_SEEDS)
+def test_a_random_area_with_foot_and_cycle_ways_comes_out_the_same_by_tile(seed):
+    """Rule 3b's cases in random areas, under a random network kind: the pandas tiles give
+    one call's rows, or its error (a wrong kind among them)."""
+    pairs, floor, tile_m, halo_m, tables = foot_cycle_area(seed)
+    expected = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    actual = outcome(
+        lambda: pick_links_by_tile(
+            pairs, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **tables
+        )
+    )
+    same_outcome(actual, expected)
+
+
+def test_the_foot_and_cycle_areas_cover_rule_3b():
+    """Every kind and every reason of rule 3b comes up in the seeds, and errors too."""
+    kinds, found, errors = set(), set(), 0
+    for seed in FOOT_CYCLE_SEEDS:
+        pairs, floor, _, _, tables = foot_cycle_area(seed)
+        kinds.add(tables["network_kind"])
+        every = outcome(
+            lambda pairs=pairs, floor=floor, tables=tables: pick_links(
+                pairs, floor, keep_dropped=True, **tables
+            )
+        )
+        if isinstance(every, tuple):
+            errors += 1
+            continue
+        found |= set(every["drop_reason"].dropna())
+    assert kinds >= {*links.NETWORK_KINDS, "streets"}
+    assert found >= {
+        "sidewalk_network",
+        "sidewalk_segment",
+        "roadway_beside",
+        "sidewalk",
+    }
+    assert errors
+
+
+def _tiles_without_the_network_kind(screen):
+    """``tiles.screen_in_tile`` that screens every tile as a network of roads."""
+
+    def screened(*args, network_kind="roads", **kwargs):
+        return screen(*args, **kwargs)
+
+    return screened
+
+
+# Faults planted in the tiles for rule 3b, as FAULTS: how, and the seeds of
+# FOOT_CYCLE_SEEDS that catch it (found with ``foot_cycle_area``).
+FOOT_CYCLE_FAULTS = {
+    "tiles that ignore the network kind": (
+        _set("screen_in_tile", _tiles_without_the_network_kind(tiles.screen_in_tile)),
+        [3, 4, 5, 9, 10, 11],
+    ),
+}
+
+
+@pytest.mark.parametrize("fault", list(FOOT_CYCLE_FAULTS))
+def test_the_foot_and_cycle_seeds_catch_planted_faults(monkeypatch, fault):
+    """With the fault planted, each of its seeds comes out differently by tile."""
+    plant, seeds = FOOT_CYCLE_FAULTS[fault]
+    assert seeds and set(seeds) <= set(FOOT_CYCLE_SEEDS)
+    plant(monkeypatch)
+    assert [s for s in seeds if not same_outcome_or_not(*foot_cycle_area(s))] == []

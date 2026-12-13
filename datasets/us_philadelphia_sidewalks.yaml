@@ -1,6 +1,7 @@
 name: us_philadelphia_sidewalks
 display_name: Philadelphia Sidewalks
 type: sidewalk
+network_kind: sidewalks
 description: Regional pedestrian network from DVRPC (sidewalks, crosswalks, curb ramps)
 source:
   type: arcgis

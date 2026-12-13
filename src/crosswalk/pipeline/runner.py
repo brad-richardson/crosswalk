@@ -2003,6 +2003,7 @@ def optimize_and_export(
     glue_min_confidence = _effective_glue_min_confidence(active_model_path)
     interval = settings.link_assignment == "interval"
     if interval:
+        from ..datasets.schema import network_kind_of
         from ..matching.interval_assignment import assign_links_by_interval
 
         logger.info("Step 4: Picking links by interval assignment...")
@@ -2012,6 +2013,7 @@ def optimize_and_export(
             target=target,
             ref_id_column=ref_id_column,
             target_id_column=target_id_column,
+            network_kind=network_kind_of(prune_dataset_key),
         )
     else:
         logger.info(

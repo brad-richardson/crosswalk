@@ -3,7 +3,7 @@
 For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
 This page is an index: each section says where the full answer is. Read it in order.
 
-The engine is 0.6.1, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
+The engine is 0.7.0, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
 frozen 2026-12-11).
 
 ## 1. What the engine does and doesn't do
@@ -115,6 +115,13 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   today means OSM ways. A city road can still link to a segment on a bridge above it.
   [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What a link doesn't promise";
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md), decision 7.
+- **Declare what each network holds.** Since 0.7.0, `pick_links` takes `network_kind`
+  (`roads` by default, `sidewalks`, `routes` or `mixed`), and a foot or cycle line never
+  links to a street or sidewalk where Overture has the road beside it (rule 3b). A sidewalk
+  inventory passed as `roads` can still link sidewalks to streets, and a route network
+  passed as `roads` loses route lines drawn on streets that have a footway beside them.
+  Engine README, "Picking links"; [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What one
+  link promises".
 - **No relation targets.** Pass ways. Same section of the contract; engine README,
   "Bridges, tunnels and levels".
 - **No per-city calibration.** `probability` goes through one global map, and the best cutoff

@@ -35,6 +35,15 @@
         "transit"
       ]
     },
+    "network_kind": {
+      "description": "What the lines are, for the engine's link picking (rule 3b; crosswalk_engine.contract.NETWORK_KINDS): roads (the default), sidewalks (a sidewalk inventory, whose lines never link to a street), routes (walking or cycling routes and lanes, which may be drawn on a street) or mixed.",
+      "enum": [
+        "roads",
+        "sidewalks",
+        "routes",
+        "mixed"
+      ]
+    },
     "description": {
       "type": "string"
     },

@@ -86,6 +86,12 @@ def build_keys(
     )
     model_fp = manifest_mod.model_fingerprint(model_path)
     snapshot = manifest_mod.settings_snapshot()
+    if snapshot["link_assignment"] == "interval":
+        # The interval picker reads the dataset's declared network kind (the engine's rule
+        # 3b), so a changed declaration re-runs it; the grouping optimizer doesn't read it.
+        from ..datasets.schema import network_kind_of
+
+        snapshot = {**snapshot, "network_kind": network_kind_of(pair.name)}
 
     scoring_settings = {
         key: snapshot[key]

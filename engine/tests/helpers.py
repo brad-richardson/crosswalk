@@ -1085,6 +1085,186 @@ def random_area(seed):
     return pairs, floor, tile_m, halo_m, tables
 
 
+def road_beside_paired_far():
+    """R with a footway 5 m off and Overture's road 1 m off, whose only pair is with a road
+    Q 2 km north, in another tile: a tile of R must have the segments of other tiles'
+    pairs (``tiles.inferred_segments``) to see the road beside R."""
+    roads = {
+        "R": metric_line((0, 0), (60, 0)),
+        "Q": metric_line((0, 2_000), (60, 2_000)),
+    }
+    segments = {
+        "road": metric_line((0, 1), (60, 1)),
+        "walk": metric_line((0, 5), (60, 5)),
+    }
+    rows = [("R", "walk", 0.9, 0, 1, 0, 1), ("Q", "road", 0.1, 0, 1, 0, 1)]
+    pairs = make_pairs(rows, roads, segments)
+    pairs["class"] = "residential"
+    pairs["base_class"] = pairs["base_id"].map(
+        {"road": "residential", "walk": "footway"}
+    )
+    return pairs
+
+
+def _foot_cycle_scene(rng, new_id, far):
+    """One rule 3b scene, in metres (``foot_cycle_area``): a road R, an Overture road
+    segment beside it (moved, cut, turned or not there) and a foot or cycle way segment
+    near it, with their pairs as ``(road, segment, probability)``. The road segment's only
+    pair is sometimes with a road ``far`` metres away, in another tile, so that R's tile
+    needs the segments of other tiles' pairs to see it."""
+    angle = rng.uniform(0, 2 * np.pi)
+    shift = rng.uniform(-500, 500, 2)
+
+    def place(line):
+        turned = shapely.affinity.rotate(line, angle, origin=(0, 0), use_radians=True)
+        return shapely.affinity.translate(turned, *shift)
+
+    length = rng.uniform(20, 150)
+    road_kind = rng.choice(
+        ["residential", "primary", "unknown", "service", "footway", "pedestrian", None]
+    )
+    roads = [(new_id("r"), place(LineString([(0, 0), (length, 0)])), road_kind)]
+    segments, rows = [], []
+    side = rng.choice([-1, 1])
+    if rng.random() < 0.85:  # the road segment, within some 12 m, over part of R or all
+        offset = side * rng.uniform(0, 12)
+        start = rng.uniform(-0.3, 0.6) * length
+        end = start + rng.uniform(0.2, 1.3) * length
+        line = LineString([(start, offset), (end, offset)])
+        if rng.random() < 0.4:  # turned, around the threshold's 30 degrees
+            line = shapely.affinity.rotate(line, rng.uniform(-50, 50))
+        kind = rng.choice(
+            ["residential", "primary", "service", "unknown", None, "path"]
+        )
+        segments.append((new_id("s"), place(line), kind, None))
+        if rng.random() < 0.3:
+            away = LineString([(0, far), (length, far)])
+            roads.append((new_id("r"), place(away), "residential"))
+            rows.append((len(roads) - 1, len(segments) - 1, 0.1))
+        else:
+            # Mostly under the floor, so that rule 3 (a road candidate on the stretch)
+            # leaves the foot ways to rule 3b.
+            likely = rng.random() < 0.3
+            rows.append(
+                (0, len(segments) - 1, rng.uniform(*(0.5, 1) if likely else (0, 0.45)))
+            )
+    if rng.random() < 0.25:  # a street across R, near it
+        x = rng.uniform(0, length)
+        across = LineString([(x, -rng.uniform(0, 20)), (x, rng.uniform(0, 20))])
+        segments.append((new_id("s"), place(across), "residential", None))
+        rows.append((0, len(segments) - 1, rng.uniform(0.0, 0.6)))
+    for _ in range(rng.integers(1, 3)):  # foot or cycle ways
+        offset = -side * rng.uniform(0, 15) if rng.random() < 0.7 else side * 3
+        start, end = rng.uniform(-0.2, 0.3) * length, rng.uniform(0.6, 1.2) * length
+        kind = rng.choice(["footway", "cycleway", "path", "steps", "residential"])
+        subclass = rng.choice(
+            [
+                None,
+                None,
+                "sidewalk",
+                "crosswalk",
+                "cycle_crossing",
+                " Sidewalk",
+                "alley",
+            ]
+        )
+        line = LineString([(start, offset), (end, offset)])
+        segments.append((new_id("s"), place(line), kind, subclass))
+        rows.append((0, len(segments) - 1, rng.uniform(0.3, 1.0)))
+    return roads, segments, rows
+
+
+def foot_cycle_area(seed):
+    """``random_area(seed)`` with rule 3b's cases, for differential tests: returns what
+    ``random_area`` returns, and ``tables`` also holds ``network_kind`` (one of
+    ``contract.NETWORK_KINDS``, now and then a wrong one, which every call refuses).
+
+    Adds a few scenes (``_foot_cycle_scene``) at random places: roads with foot and cycle
+    way segments beside them, Overture road segments within some 12 m of the road or
+    farther, over part of it or all, sometimes turned past 30 degrees or across it, and
+    ``base_subclass`` on some rows (sidewalks and crossings, in any case). Their lines join
+    the network tables when the area has them.
+    """
+    from crosswalk_engine.contract import NETWORK_KINDS
+
+    pairs, floor, tile_m, halo_m, tables = random_area(seed)
+    rng = np.random.default_rng([seed, 3])
+    big = any(isinstance(i, int) for i in [*pairs["id"], *pairs["base_id"]])
+    names = iter(range(10**6))
+
+    def new_id(prefix):
+        n = next(names)
+        if big:
+            return 2**53 + 2 * (5 * 10**6 + n) + (prefix == "s")
+        return f"f{prefix}{n}"
+
+    rows, road_lines, segment_lines = [], [], []
+    for _ in range(rng.integers(1, 5)):
+        centre = _random_place(rng)
+        roads, segments, scene = _foot_cycle_scene(rng, new_id, rng.uniform(600, 1500))
+
+        def wkb(line, centre=centre):
+            return shapely.to_wkb(
+                LineString(_to_degrees(shapely.get_coordinates(line), centre))
+            )
+
+        road_wkb = [wkb(line) for _, line, _ in roads]
+        segment_wkb = [wkb(line) for _, line, _, _ in segments]
+        road_lines += [(i, w, k) for (i, _, k), w in zip(roads, road_wkb, strict=True)]
+        segment_lines += [
+            (i, w, k) for (i, _, k, _), w in zip(segments, segment_wkb, strict=True)
+        ]
+        for r, s, probability in scene:
+            ends = _span(roads[r][1], segments[s][1])
+            base = _span(segments[s][1], roads[r][1])
+            rows.append(
+                {
+                    "id": roads[r][0],
+                    "base_id": segments[s][0],
+                    "geometry": road_wkb[r],
+                    "base_geometry": segment_wkb[s],
+                    "probability": probability,
+                    "start": min(ends),
+                    "end": max(ends),
+                    "base_start": min(base),
+                    "base_end": max(base),
+                    "class": roads[r][2],
+                    "base_class": segments[s][2],
+                    "base_subclass": segments[s][3],
+                }
+            )
+    added = pd.DataFrame(
+        {c: pd.Series([r[c] for r in rows], dtype=object) for c in rows[0]}
+    ).astype(
+        {c: float for c in ("probability", "start", "end", "base_start", "base_end")}
+    )
+    if "base_subtype" in pairs:
+        added["base_subtype"] = "road"
+    if "physical_conflict" in pairs:
+        added["physical_conflict"] = False
+    if "base_subclass" not in pairs:  # the random area's own foot ways, now and then
+        foot = pairs["base_class"].isin(["footway"]).to_numpy()
+        pairs["base_subclass"] = np.where(
+            foot & (rng.random(len(pairs)) < 0.5), "sidewalk", None
+        )
+    pairs = pd.concat([pairs, added], ignore_index=True)
+    pairs = pairs.iloc[rng.permutation(len(pairs))].reset_index(drop=True)
+    for name, lines in (("roads", road_lines), ("segments", segment_lines)):
+        if name in tables:
+            table = tables[name]
+            extra = pd.DataFrame(
+                lines, columns=["id", "geometry", "class"], dtype=object
+            )
+            if "class" not in table:
+                extra = extra.drop(columns="class")
+            if "subtype" in table:
+                extra["subtype"] = "road"
+            tables[name] = pd.concat([table, extra], ignore_index=True)
+    kinds = [*NETWORK_KINDS, "streets"]
+    tables["network_kind"] = str(rng.choice(kinds, p=[0.38, 0.3, 0.15, 0.15, 0.02]))
+    return pairs, floor, tile_m, halo_m, tables
+
+
 # Rule 5's near ties, as multiples of RULE_5_TIE_TOLERANCE by which a copy's weight is off:
 # well inside it, at its edge either side, well outside it.
 _NEAR_TIES = (0.5, 0.999, 1.001, 2.0)

@@ -32,7 +32,7 @@ is missing.
 - link one stretch of a road to two segments;
 - keep slivers, where a road end only touches another road at a junction;
 - keep overlaps that exist only because the two networks draw a junction a few metres apart;
-- link a sidewalk as well as the street beside it;
+- link a sidewalk as well as the street beside it, or a footway in place of a street;
 - link stacked ways (a bridge over the road it crosses), unless you also drop rows whose
   `physical_conflict` is true.
 
@@ -79,6 +79,23 @@ names, and the lab's with a different model:
   opposite directions, and `start` lies beside `base_end`. Flip one-way direction, per-direction
   speed limits and side-of-street values before copying them.
 - **One row per pair.** `pick_links` keeps at most one row for each (`id`, `base_id`).
+- **A foot or cycle way isn't a street's link where the street has its road** (rule 3b,
+  since engine 0.7.0). You declare what your network holds with `network_kind`, and the
+  promise depends on it:
+  - `roads` (the default) or `mixed`: a street (or a line of unknown class) never links to
+    an Overture sidewalk or crossing (`subclass` `sidewalk`, `crosswalk` or
+    `cycle_crossing`), nor to a foot or cycle way where an Overture road runs alongside the
+    street over at least half its stretch (within 8 m, parallel). Where Overture has only the
+    footway, or its road ends and a footway carries the street on in line, the link can
+    stand;
+  - `sidewalks`: a line of a sidewalk inventory never links to a street, only to foot and
+    cycle ways and segments of unknown class;
+  - `routes`: no such rule. A route line matches what it is drawn on: the road where it is
+    drawn on the road, even with a footway alongside, and the footway only where it is
+    drawn on the footway.
+
+  Declare the kind per dataset: the engine can't tell from the lines. Before 0.7.0 none of
+  this held, so a sidewalk inventory could link to the streets beside it.
 
 [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md) ("The answer depends on the use") says which unclear
 cases to leave unlinked for which use.

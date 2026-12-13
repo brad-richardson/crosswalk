@@ -19,6 +19,26 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    three or more streets meet in both networks).
 3. Dropped: a foot or cycle way segment for a street that also has a road segment on the
    same stretch. If the road's class is unknown, the road segment must be about as likely.
+   In a network of sidewalks (below) no line is a street, so this never applies there.
+3b. Dropped, by the kind of network the roads are, which the caller declares
+   (``network_kind``, one of ``contract.NETWORK_KINDS``; the default is ``roads``):
+
+   - In a network of ``sidewalks`` (a sidewalk inventory), a segment whose class is known
+     and isn't a foot or cycle way's: a sidewalk line never links to the street beside it
+     (``sidewalk_network``).
+   - In a network of ``roads`` or ``mixed``, a foot or cycle way segment for a road whose
+     class isn't a foot or cycle way's (a street, or unknown) when the segment's
+     ``base_subclass`` is a sidewalk or crossing (``contract.SIDEWALK_SUBCLASSES``;
+     ``sidewalk_segment``), or when an Overture road runs beside the road: at points every
+     3 m along the road's stretch, a road segment within 8 m, parallel within 30 degrees
+     and alongside the point (not ending before it), at half of them or more (``contract.ROADWAY_BESIDE_M`` and the constants with
+     it; ``roadway_beside``). A path that a city draws as a street, with no road beside
+     it, is still linked.
+   - A network of ``routes`` (walking or cycling routes and lanes, which may be drawn on a
+     street) is left to the model: a route line matches what it is drawn on.
+
+   The dropped rows say why (``keep_dropped``), so a caller who wants the street beside a
+   sidewalk can find it there.
 4. Two links compete when they cover the same stretch of one road, unless they are two
    one-way segments in opposite directions, each at least 2 m to either side of it (one
    centreline for two carriageways), and the road is known to run both ways (an
@@ -45,6 +65,8 @@ The input is the scoring table, after ``score_pairs`` has filled in its columns:
 ``base_subtype``                       Optional. The segment's Overture subtype. A segment
                                        whose subtype is given and isn't ``road`` is never
                                        chosen, nor used to find junctions
+``base_subclass``                      Optional. The segment's Overture subclass, read by
+                                       rule 3b. Missing means none
 ``probability``                        From ``score_pairs``. Rows without one are never
                                        chosen
 ``physical_conflict``                  Optional. From ``score_pairs``: true for stacked
@@ -98,7 +120,17 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely import LineString
 
-from .contract import ROAD_SUBTYPE, RULE_5_TIE_TOLERANCE
+from .contract import (
+    DEFAULT_NETWORK_KIND,
+    NETWORK_KINDS,
+    ROAD_SUBTYPE,
+    ROADWAY_BESIDE_M,
+    ROADWAY_BESIDE_MAX_ANGLE_DEG,
+    ROADWAY_BESIDE_SHARE,
+    ROADWAY_BESIDE_STEP_M,
+    RULE_5_TIE_TOLERANCE,
+    SIDEWALK_SUBCLASSES,
+)
 from .ids import check_one_line_per_id
 from .projection import (
     MAX_AREA_EASTING_M,
@@ -178,6 +210,12 @@ DROP_REASONS = {
     "sliver": "the overlap is a junction sliver (rule 1)",
     "shifted_junction": "the overlap is one junction drawn in two places (rule 2)",
     "sidewalk": "a foot or cycle way beside a street that has a road segment (rule 3)",
+    "sidewalk_network": "the road is in a network declared as sidewalks and the segment "
+    "is a street (rule 3b)",
+    "sidewalk_segment": "the segment is an Overture sidewalk or crossing and the road isn't "
+    "a foot or cycle way (rule 3b)",
+    "roadway_beside": "the segment is a foot or cycle way, the road isn't, and an Overture "
+    "road runs beside the road (rule 3b)",
     "conflict": "a better link has this stretch of the road (rules 4 and 5)",
     "short_piece": "a short piece of a segment that a longer link covers (rule 6)",
 }
@@ -231,6 +269,7 @@ def pick_links(
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
@@ -273,6 +312,10 @@ def pick_links(
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: Let stacked ways (``physical_conflict``) be linked like
             any other pair, instead of dropping them (rule 0).
+        network_kind: What the roads' network holds, as the caller knows it (rule 3b):
+            ``roads`` (the default), ``sidewalks`` (a sidewalk inventory), ``routes``
+            (walking or cycling routes and lanes, which may be drawn on a street) or
+            ``mixed`` (``contract.NETWORK_KINDS``).
         milp_time_limit_s: The most seconds rule 5 may spend on one set of conflicting
             candidates (``MILP_TIME_LIMIT_S``, 600, by default); None for no limit. Past it
             the call raises a RuntimeError naming the set, rather than return a choice that
@@ -283,13 +326,15 @@ def pick_links(
         every row, with ``drop_reason`` too.
 
     Raises:
-        ValueError: If a column is missing or already taken by the output, a geometry isn't
+        ValueError: If ``network_kind`` isn't one of ``contract.NETWORK_KINDS``, a column
+            is missing or already taken by the output, a geometry isn't
             WKB, a coordinate isn't a longitude and latitude in degrees, a pair's line
             reaches over 1,000 km from its zone's central meridian, one id has two
             different lines (in ``pairs``, in a network, or between the two) or two
             different classes, or ``pairs`` isn't empty but none of its ids is in ``roads``
             or ``segments``.
     """
+    check_network_kind(network_kind)
 
     def pick(
         usable: pd.DataFrame, road_network: Network, segment_network: Network, frames
@@ -303,6 +348,7 @@ def pick_links(
             allow_physical_conflict,
             milp_time_limit_s,
             frames,
+            network_kind,
         )
 
     return _in_degrees(
@@ -326,14 +372,15 @@ def screen_links(
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> pd.DataFrame:
-    """The first half of ``pick_links``: rules 0 to 3. ``decide_links`` does the rest.
+    """The first half of ``pick_links``: rules 0 to 3b. ``decide_links`` does the rest.
 
-    Rules 0 to 3 read one pair or one road at a time with the lines around it.
+    Rules 0 to 3b read one pair or one road at a time with the lines around it.
 
     Takes what ``pick_links`` does. Returns every row, as ``pick_links(...,
     keep_dropped=True)`` does, but with ``drop_reason`` missing for every **candidate**: a
-    row that rules 0 to 3 keep, which rules 4 to 6 may still drop. Candidates carry what
+    row that rules 0 to 3b keep, which rules 4 to 6 may still drop. Candidates carry what
     those rules read of them in the ``MEASURED_COLUMNS``, so ``decide_links`` needs neither
     the lines nor the projection. ``group`` and ``component`` are missing.
 
@@ -342,6 +389,7 @@ def screen_links(
     joined by candidates) can be decided apart from the rest. A tile screens the rows of
     the roads it owns, and the candidates of all tiles are decided together.
     """
+    check_network_kind(network_kind)
 
     def screen(
         usable: pd.DataFrame, road_network: Network, segment_network: Network, frames
@@ -356,6 +404,7 @@ def screen_links(
             min_probability,
             allow_physical_conflict,
             frames,
+            network_kind,
         )
         every = _output(
             usable, np.empty(0, dtype=int), np.empty(0, dtype=int), [], reasons
@@ -554,7 +603,7 @@ def _in_degrees(
     )
     probability = _numbers(pairs, "probability")
     usable &= finite | np.isnan(probability)
-    # Only a pair that rules 0 to 3 may keep is measured in a zone (``_measuring_frames``).
+    # Only a pair that rules 0 to 3b may keep is measured in a zone (``_measuring_frames``).
     with np.errstate(invalid="ignore"):
         measured = (usable & finite & (probability >= min_probability))[usable]
     frames = _measuring_frames(
@@ -855,19 +904,22 @@ def pick_links_in_metres(
     *,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick links, with the lines already in one metric projection.
 
     Args:
         pairs: Scored pairs, as for ``pick_links``. Geometry, class and subtype columns are
-            ignored: they come from ``roads`` and ``segments``.
+            ignored: they come from ``roads`` and ``segments``. ``base_subclass`` is read,
+            as ``pick_links`` reads it.
         roads: Every road of the area, found by ``id``.
         segments: Every road segment of the area, found by ``base_id``. Leave out rail and
             water segments: nothing here checks the subtype.
         min_probability: The lowest probability a link may have.
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: As for ``pick_links``.
+        network_kind: As for ``pick_links``.
         milp_time_limit_s: As for ``pick_links``.
 
     Returns:
@@ -878,9 +930,11 @@ def pick_links_in_metres(
     (``unusable``), even if a network holds a missing id.
 
     Raises:
-        ValueError: If a column is missing or already taken by the output, or a pair that
-            could be chosen has an id that isn't in its network.
+        ValueError: If ``network_kind`` isn't one of ``contract.NETWORK_KINDS``, a column is
+            missing or already taken by the output, or a pair that could be chosen has an
+            id that isn't in its network.
     """
+    check_network_kind(network_kind)
     _check_columns(pairs, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
     _check_output_columns(pairs, keep_dropped)
     return _pick_in_metres(
@@ -892,6 +946,7 @@ def pick_links_in_metres(
         allow_physical_conflict,
         milp_time_limit_s,
         None,
+        network_kind,
     )
 
 
@@ -904,6 +959,7 @@ def _pick_in_metres(
     allow_physical_conflict: bool,
     milp_time_limit_s: float | None,
     frames: _Frames | None,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> pd.DataFrame:
     """``pick_links_in_metres``, measuring each pair in its own zone with ``frames``.
 
@@ -911,7 +967,13 @@ def _pick_in_metres(
     pair is measured in its own zone's networks.
     """
     reasons, candidates, measured = _screen(
-        pairs, roads, segments, min_probability, allow_physical_conflict, frames
+        pairs,
+        roads,
+        segments,
+        min_probability,
+        allow_physical_conflict,
+        frames,
+        network_kind,
     )
     road_ids = pairs["id"].to_numpy(dtype=object)[candidates]
     segment_ids = pairs["base_id"].to_numpy(dtype=object)[candidates]
@@ -968,17 +1030,18 @@ def _screen(
     min_probability: float,
     allow_physical_conflict: bool,
     frames: _Frames | None = None,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> tuple[np.ndarray, np.ndarray, _Measured]:
-    """Rules 0 to 3: why each row isn't a candidate, and the candidates.
+    """Rules 0 to 3b: why each row isn't a candidate, and the candidates.
 
     Gives why each row isn't a candidate (None if it is), the candidates' positions, sorted
     by segment id then road id as text, and what rules 4 to 6 read of them.
 
     Each of these rules reads one pair, or the pairs of one road, and the lines and junctions
     around it; rules 4 to 6 compare candidates that share a road or a segment (``_decide``).
-    Only ``_compare_lines`` and rule 2 work on the lines' shapes: with ``frames`` each pair
-    does in its own zone's networks; the rest reads lengths, positions and classes, which
-    ``roads`` and ``segments`` give.
+    Only ``_compare_lines``, rule 2 and rule 3b's roadway beside work on the lines' shapes:
+    with ``frames`` each pair does in its own zone's networks; the rest reads lengths,
+    positions and classes, which ``roads`` and ``segments`` give.
     """
     probability = _numbers(pairs, "probability")
     road_ids = pairs["id"].to_numpy(dtype=object)
@@ -1053,8 +1116,10 @@ def _screen(
     same_way = np.zeros(len(candidates), dtype=bool)
     left = np.full(len(candidates), np.nan)
     shifted = np.zeros(len(candidates), dtype=bool)
+    in_zones = []  # each zone's candidates, and their sides in its projection
     for at, zone_roads, zone_segments in groups:
         here = sides(_Lines.build(zone_segments), _Lines.build(zone_roads), at)
+        in_zones.append((at, here))
         same_way[at], left[at] = _compare_lines(*here)
         shifted[at] = _find_shifted_junctions(
             *here,
@@ -1066,10 +1131,24 @@ def _screen(
     confidence = probability[candidates]
     unshifted = np.flatnonzero(~shifted)
     fallback = _find_sidewalk_fallbacks(
-        segment.take(unshifted), road.take(unshifted), confidence[unshifted]
+        segment.take(unshifted),
+        road.take(unshifted),
+        confidence[unshifted],
+        streets=network_kind != "sidewalks",
     )
     reasons[candidates[unshifted[fallback]]] = "sidewalk"
     kept = unshifted[~fallback]
+    subclasses = (
+        _normal_classes(pairs["base_subclass"].to_numpy(dtype=object), len(pairs))
+        if "base_subclass" in pairs
+        else np.full(len(pairs), "", dtype=object)
+    )
+    refused = _refuse_by_network_kind(
+        kept, segment, road, subclasses[candidates], network_kind, in_zones
+    )
+    hit = pd.notna(refused)
+    reasons[candidates[kept[hit]]] = refused[hit]
+    kept = kept[~hit]
     measured = _Measured(
         road.start[kept],
         road.end[kept],
@@ -1539,12 +1618,15 @@ def _share_a_stretch(
 
 
 def _find_sidewalk_fallbacks(
-    segment: _Side, road: _Side, confidence: np.ndarray
+    segment: _Side, road: _Side, confidence: np.ndarray, streets: bool = True
 ) -> np.ndarray:
-    """Rule 3: foot and cycle ways offered to a street that has a road on the same stretch."""
+    """Rule 3: foot and cycle ways offered to a street that has a road on the same stretch.
+
+    Without ``streets`` (a network of sidewalks) no road is a street.
+    """
     unknown = np.isin(road.classes[road.row], list(UNKNOWN_CLASSES))
     foot = np.isin(segment.classes[segment.row], list(FOOT_BIKE_CLASSES))
-    street = ~np.isin(road.classes[road.row], list(FOOT_BIKE_CLASSES))
+    street = ~np.isin(road.classes[road.row], list(FOOT_BIKE_CLASSES)) & streets
     found = np.zeros(len(foot), dtype=bool)
     a, b, shared = _pairs_on_one_line(road)
     for way, other in ((a, b), (b, a)):
@@ -1556,6 +1638,127 @@ def _find_sidewalk_fallbacks(
         )
         found[way[hit]] = True
     return found
+
+
+def check_network_kind(network_kind: Any) -> None:
+    """Refuse a ``network_kind`` that isn't one of ``contract.NETWORK_KINDS``."""
+    if not isinstance(network_kind, str) or network_kind not in NETWORK_KINDS:
+        raise ValueError(
+            f"network_kind must be one of {', '.join(NETWORK_KINDS)}: got {network_kind!r}"
+        )
+
+
+def _is_street_class(classes: np.ndarray) -> np.ndarray:
+    """Classes (``_normal_classes``) that are known and aren't a foot or cycle way's."""
+    return ~np.isin(classes, list(UNKNOWN_CLASSES | FOOT_BIKE_CLASSES))
+
+
+def _refuse_by_network_kind(
+    kept: np.ndarray,
+    segment: _Side,
+    road: _Side,
+    subclasses: np.ndarray,
+    network_kind: str,
+    in_zones: list[tuple[np.ndarray, tuple[_Side, _Side]]],
+) -> np.ndarray:
+    """Rule 3b: why each kept candidate (positions in ``segment`` and ``road``) is refused.
+
+    Gives None where it isn't. ``subclasses`` are every candidate's ``base_subclass``
+    (``_normal_classes``); ``in_zones`` holds the candidates of each zone and their sides
+    in its projection, where the roadway-beside test measures them.
+    """
+    refused = np.full(len(kept), None, dtype=object)
+    segment_classes = segment.classes[segment.row[kept]]
+    road_classes = road.classes[road.row[kept]]
+    if network_kind == "sidewalks":
+        refused[_is_street_class(segment_classes)] = "sidewalk_network"
+        return refused
+    if network_kind not in ("roads", "mixed"):
+        return refused
+    foot_for_street = np.isin(segment_classes, list(FOOT_BIKE_CLASSES)) & ~np.isin(
+        road_classes, list(FOOT_BIKE_CLASSES)
+    )
+    sidewalk = foot_for_street & np.isin(subclasses[kept], list(SIDEWALK_SUBCLASSES))
+    refused[sidewalk] = "sidewalk_segment"
+    tested = np.zeros(len(segment.row), dtype=bool)
+    tested[kept[foot_for_street & ~sidewalk]] = True
+    beside = np.zeros(len(segment.row), dtype=bool)
+    for at, (zone_segment, zone_road) in in_zones:
+        here = tested[at]
+        if here.any():
+            beside[at[here]] = _roadway_beside(
+                zone_segment.take(here), zone_road.take(here)
+            )
+    refused[beside[kept]] = "roadway_beside"
+    return refused
+
+
+# A point's nearest place on a segment closer than this to one of its ends is that end
+# (``_roadway_beside``): positions along a line and its length are sums of the same
+# pieces, which may round apart by far less.
+_ALONGSIDE_MARGIN_M = 1e-3
+
+
+def _headings(lines: np.ndarray, at: np.ndarray, length: np.ndarray) -> np.ndarray:
+    """Each line's heading at ``at`` metres along it, in radians from 0 to pi (no sense)."""
+    ahead = shapely.line_interpolate_point(lines, np.minimum(at + 1.0, length))
+    behind = shapely.line_interpolate_point(lines, np.maximum(at - 1.0, 0.0))
+    dx, dy = (shapely.get_coordinates(ahead) - shapely.get_coordinates(behind)).T
+    return np.arctan2(dy, dx) % np.pi
+
+
+def _roadway_beside(segment: _Side, road: _Side) -> np.ndarray:
+    """Rule 3b: whether an Overture road runs beside each candidate's road.
+
+    Points every ``ROADWAY_BESIDE_STEP_M`` along the road's aligned stretch (at least its
+    two ends; a stretch under a micrometre is widened to a metre) are beside a road where
+    a segment whose class is a street's lies within ``ROADWAY_BESIDE_M`` of them, runs
+    parallel within ``ROADWAY_BESIDE_MAX_ANGLE_DEG`` there (headings over 2 m, sense
+    ignored), and runs alongside the point: the point's nearest place on the segment
+    isn't one of its ends. A segment that ends near the road, as where Overture's road
+    stops and a footway carries the street on in line, is beside none of the points past
+    its end. The road has one beside it when at least ``ROADWAY_BESIDE_SHARE`` of its
+    points are. Only the segments' network is read, not the candidates, so a road segment
+    that isn't a candidate for the road counts too. Distances are in the sides' projection.
+    """
+    found = np.zeros(len(road.row), dtype=bool)
+    streets = segment.lines[
+        _is_street_class(segment.classes) & ~shapely.is_missing(segment.lines)
+    ]
+    if not len(road.row) or not len(streets):
+        return found
+    lines = road.lines[road.row]
+    length = shapely.length(lines)
+    low = np.clip(road.start * road.scale, 0.0, length)
+    high = np.clip(road.end * road.scale, 0.0, length)
+    point = high - low < 1e-6
+    low = np.where(point, np.maximum(low - 0.5, 0.0), low)
+    high = np.where(point, np.minimum(high + 0.5, length), high)
+    count = np.maximum(2, np.ceil((high - low) / ROADWAY_BESIDE_STEP_M).astype(int) + 1)
+    of = np.repeat(np.arange(len(lines)), count)
+    step = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+    at = low[of] + (high - low)[of] * step / (count[of] - 1)
+    points = shapely.line_interpolate_point(lines[of], at)
+    heading = _headings(lines[of], at, length[of])
+    near, hit = shapely.STRtree(streets).query(
+        points, predicate="dwithin", distance=ROADWAY_BESIDE_M
+    )
+    other = streets[hit]
+    along, other_length = (
+        shapely.line_locate_point(other, points[near]),
+        shapely.length(other),
+    )
+    other_heading = _headings(other, along, other_length)
+    turn = np.abs(heading[near] - other_heading)
+    turn = np.minimum(turn, np.pi - turn)
+    alongside = (along > _ALONGSIDE_MARGIN_M) & (
+        along < other_length - _ALONGSIDE_MARGIN_M
+    )
+    parallel = near[alongside & (np.degrees(turn) <= ROADWAY_BESIDE_MAX_ANGLE_DEG)]
+    beside = np.zeros(len(points))
+    beside[parallel] = 1.0
+    share = np.bincount(of, weights=beside, minlength=len(lines)) / count
+    return share >= ROADWAY_BESIDE_SHARE
 
 
 def _directions(line: np.ndarray, middle: np.ndarray, reach: np.ndarray) -> np.ndarray:

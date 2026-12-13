@@ -179,6 +179,22 @@ them apart even if two hashes collide. The rules, in plain words:
 2. An overlap that exists only because the two networks draw the same junction a few
    metres apart isn't a link.
 3. A street that has a road segment doesn't also get the sidewalk beside it.
+3b. A foot or cycle line never stands in for a street, and a sidewalk never for the street
+   beside it, by what you declare the roads' network to be (`network_kind`, since engine
+   0.7.0; below, "Say what your network holds"):
+   - in a network of `sidewalks`, a line never links to a road segment (one whose class is
+     known and isn't a foot or cycle way's);
+   - in a network of `roads` (the default) or `mixed`, a foot or cycle way segment never
+     links to a road whose class isn't a foot or cycle way's (a street, or unknown) when its
+     `base_subclass` is `sidewalk`, `crosswalk` or `cycle_crossing`, or when an Overture road
+     runs alongside the road: at half or more of the points every 3 m along the road's
+     stretch, a road segment lies within 8 m, parallel within 30 degrees, and the point's
+     nearest place on it isn't one of its ends (the `ROADWAY_BESIDE_*` constants in
+     `contract`). So a path that a city draws as a street, with no road beside it, keeps its
+     link, and so does a city line that runs on past the end of Overture's road onto the
+     footway that carries the street on;
+   - a network of `routes` is left to the model: a route line matches what it is drawn on,
+     the road where it is drawn on the road, even where a footway runs alongside.
 4. Each stretch of a road gets one segment, except that a two-way centreline may link to
    both one-way carriageways of a divided road, when each is at least 2 m to its side. A
    road drawn on one carriageway is a few decimetres off it, which says nothing about its
@@ -197,6 +213,20 @@ Things to know:
 - **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
   conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
   tunnels and levels").
+- **Say what your network holds.** `network_kind` is `roads` (the default), `sidewalks`
+  (a sidewalk inventory: physical sidewalk and crossing lines), `routes` (walking or cycling
+  routes and lanes, which may be drawn on a street) or `mixed` (streets and paths, told
+  apart by class; the same as `roads` here) (`contract.NETWORK_KINDS`; anything else is a
+  `ValueError`). The engine can't tell from the lines: city files map classes unreliably,
+  and Geneva's pedestrian network marks routes drawn on streets as sidewalks. Rule 3b
+  drops what it refuses with a reason of its own, so `keep_dropped=True` still shows the
+  street beside each sidewalk (`sidewalk_network`). In a network of sidewalks no line is a
+  street, so rule 3 doesn't apply there either. Rule 3b reads Overture's road segments
+  within 8 m of a road, whether or not they are its candidates, so pass the segments'
+  network (or every candidate pair) as for rule 2; tiles carry them, and the pandas
+  tiles, Spark and one call give the same rows. Before 0.7.0 no rule kept a sidewalk line
+  from the street beside it, and a footway segment kept a street when the road segment
+  beside it scored under the floor.
 - **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
   v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
   numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
@@ -287,7 +317,8 @@ found.
 `drop_reason`: missing for a link, otherwise one of `links.DROP_REASONS`, in the order the
 rules apply: `unusable` (a line missing or unreadable, a segment that isn't a road, or an id
 missing or not in its network), `no_probability`, `physical_conflict` (stacked ways, rule 0), `below_floor`, `repeated_pair` (another row of the
-same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3), `conflict`
+same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3),
+`sidewalk_network`, `sidewalk_segment` and `roadway_beside` (rule 3b, in that order), `conflict`
 (another link won this stretch of the road, rules 4 and 5) and `short_piece` (rule 6). The
 carriageway exception of rule 4 only ever lets a second link stand, so a candidate on the
 other carriageway that still loses says `conflict`. Dropped rows have no `group` or
@@ -381,7 +412,7 @@ That rests on these conditions, which the tests check but which aren't proofs:
   each point;
 - `halo_m` is at least twice the distance within which pairs were found (`radius_m` of
   `find_nearby_pairs`; not checked): another road on one of a tile's segments can lie
-  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3 need
+  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3b need
   it.
 
 Rows of one pair tied on probability and on everything rule 1 reads give the same links,

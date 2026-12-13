@@ -8,7 +8,7 @@ near the cuts. Here each road is **owned** by the tile that holds its midpoint. 
 ``halo_m``; its call gets every pair of every road that touches the reach, and every network
 line and junction in it. So a long road owned by one tile brings along the streets and
 junctions at its far end, however far into the next tile that is. The call runs rules 0 to
-3 only (``links.screen_links``), which read one pair or one road's pairs with the lines
+3b only (``links.screen_links``), which read one pair or one road's pairs with the lines
 around them, and keeps the rows of the roads it owns, so each input row comes out of exactly
 one tile. Rules 4 to 6 compare candidates that share a road or a segment; their choices
 chain from road to segment to road, past any halo, so they run over every tile's candidates
@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from .contract import DEFAULT_NETWORK_KIND
 from .links import (
     DROPPED_COLUMN,
     MEASURED_COLUMNS,
@@ -52,6 +53,7 @@ from .links import (
     _is_other_subtype,
     _read_lines,
     _read_wkb,
+    check_network_kind,
     decide_links,
     read_inputs,
     screen_links,
@@ -359,6 +361,7 @@ def pick_links_by_tile(
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
@@ -370,8 +373,10 @@ def pick_links_by_tile(
     A network or junction table's row goes to every tile whose reach it touches, and a
     network row also to every tile whose pairs name it. Without ``segments``, the pairs'
     segments are that table (``inferred_segments``): a tile needs every segment near its
-    roads, those whose only pairs are with roads of other tiles included.
+    roads, those whose only pairs are with roads of other tiles included. Rule 3b's roadway
+    beside reads segments within 8 m of a road, well inside any halo.
     """
+    check_network_kind(network_kind)
     _check_halo(halo_m)
     # One call's checks over the whole area, so the tiles raise what it raises.
     read_inputs(pairs, roads, segments, road_junctions, segment_junctions, keep_dropped)
@@ -420,6 +425,7 @@ def pick_links_by_tile(
                 owned,
                 min_probability,
                 allow_physical_conflict=allow_physical_conflict,
+                network_kind=network_kind,
                 **given,
             )
         )
@@ -597,6 +603,7 @@ def screen_in_tile(
     min_probability: float,
     *,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     roads: pd.DataFrame | None = None,
     segments: pd.DataFrame | None = None,
     road_junctions: pd.DataFrame | None = None,
@@ -629,6 +636,7 @@ def screen_in_tile(
             road_junctions=road_junctions,
             segment_junctions=segment_junctions,
             allow_physical_conflict=allow_physical_conflict,
+            network_kind=network_kind,
         )
     return every[np.asarray(owned, dtype=bool)]
 
