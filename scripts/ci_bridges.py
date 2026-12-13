@@ -246,10 +246,16 @@ def cmd_stage(args: argparse.Namespace) -> int:
     done = threading.Event()
 
     def sample() -> None:
+        # A runner that runs out of memory is shut down without a word, so log the
+        # memory in use every 30 s: the last line before the cut shows how close it got.
+        ticks = 0
         while not done.wait(1.0):
             used = _used_mb()
             if used is not None and used > peak[0]:
                 peak[0] = used
+            ticks += 1
+            if used is not None and ticks % 30 == 0:
+                print(f"[{args.name}] memory in use {used / 1024:.2f} GB", flush=True)
 
     sampler = threading.Thread(target=sample, daemon=True)
     sampler.start()
