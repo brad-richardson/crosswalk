@@ -540,9 +540,13 @@ def run_city(
 # --- arm E2 ----------------------------------------------------------------------------------
 
 
-def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
+def run_e2(
+    dataset: str, seeds=None, tag: str = E2_TAG, extend: bool = True, donate: bool = True
+) -> list[dict]:
     """Arm E2 against arm A per seed (see ``E2_MIN_M``): fits donate their probability to
-    their members' own rows, and ``pick_links`` decides on the real rows alone."""
+    their members' own rows, and ``pick_links`` decides on the real rows alone.
+    ``extend``/``donate`` off are diagnostics only (rule 4's extension, the donations); their
+    rows go to ``E2_{tag}_{seed}_ext{0|1}_don{0|1}.parquet``."""
     import segruns
     import virtual
     import vscore
@@ -621,7 +625,7 @@ def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
         fit = np.flatnonzero(G["free_ok"].to_numpy() & (pv >= FIT_P))
         p = p_real.copy()
         donated = np.zeros(n_real, dtype=bool)
-        for i in fit:
+        for i in fit if donate else ():
             for j in give.get(int(i), ()):
                 p[j] = max(np.nan_to_num(p[j], nan=0.0), pv[i])
                 donated[j] = True
@@ -629,7 +633,7 @@ def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
         t["probability"] = p
         t["physical_conflict"] = inputs["conflict"]
         _CTX["exc"] = 0
-        with swapped("E2", owned, centred):
+        with swapped("E2" if extend else "A", owned, centred):
             every = pick_links(
                 t,
                 FLOOR,
@@ -652,7 +656,7 @@ def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
             {
                 "dataset": dataset,
                 "seed": seed,
-                "arm": "E2",
+                "arm": "E2" if extend and donate else f"E2_ext{extend:d}_don{donate:d}",
                 **m,
                 "links_dev": int((linked & dev_row).sum()),
                 "links_dev_a": int((linked_a & dev_row).sum()),
@@ -677,8 +681,9 @@ def run_e2(dataset: str, seeds=None, tag: str = E2_TAG) -> list[dict]:
                 "a_competing": mA["competing"],
             }
         )
+        name = f"E2_{tag}_{seed}" + ("" if extend and donate else f"_ext{extend:d}_don{donate:d}")
         pd.DataFrame({"reason": real, "via": via, "donated": donated, "fp": fp_row}).to_parquet(
-            folder / f"E2_{tag}_{seed}.parquet"
+            folder / f"{name}.parquet"
         )
     return results
 

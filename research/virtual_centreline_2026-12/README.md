@@ -315,6 +315,24 @@ as wrong. Bar: at most 3 of 300 added wrong, at most 6 of 60 lost right. One dra
   That is 17%, above the audit's 10% ratio, on 3 links a seed.
 - Verdicts in `e2check_verdicts.csv`; cases in `e2check_cases.csv`.
 
+### E2's second check (registered before its draw)
+
+E2 unchanged (bdb3a53b). The first draw was 95% Singapore and Tunis, so this one looks at the
+other cities (`bcheck.draw_e2b`, `e2b_draw`):
+
+- **Population:** E2's added links over seeds 42–46 (a row counts once), on development roads in
+  the shared footprint, outside Singapore and Tunis, less every link drawn before (the first 60,
+  B's 300, B10's 300 and E2's 318; `e2bcheck_population.csv` after the draw).
+- **Draw:** 100 links, seed 20261219, stratified by city in proportion to its share of the
+  population, at least 5 a city where the pool allows (`_quota_n`). If the pool holds 100 or
+  fewer, all of it is judged. A link whose frame holds a test tile is skipped for the city's next.
+- **Judging:** fixed frames, blind Sonnet → Opus on every no_match or unsure → Fable on what stays
+  doubtful; unsure counts as wrong. (Every case is an added link, so there are no lost-link match
+  calls to send up.)
+- **Bar:** at most 1 wrong of 100; for a smaller pool, 1% of it rounded down (`e2b_bar`). One draw.
+- **Diagnosis only** (`e2_diag`, seed 42): rule 4's extended exception switched off with E2's
+  probabilities, and switched on with arm A's, to see whether it freed E2's two failures.
+
 ### What Brad needs to decide
 
 1. The reading of "open at 45° or less" (at the split, as used, or the island's chords).

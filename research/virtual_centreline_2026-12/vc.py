@@ -34,6 +34,9 @@ Linking through virtual centrelines (after the audit passed):
     nice -n 10 uv run python $V e2                   # arm E2 x 5 seeds (v5 runs; from AUDIT.md)
     nice -n 10 uv run --extra dev python $V e2_draw  # 300 added + 60 lost, uniform (seed 20261218)
     uv run python $V e2_report                       # added against 3 of 300, lost against 6 of 60
+    nice -n 10 uv run --extra dev python $V e2b_draw # second check: 100 outside SG/TN (20261219)
+    uv run python $V e2b_report                      # against 1 of 100
+    nice -n 10 uv run python $V e2_diag              # rule 4 extension on/off (diagnosis only)
 
 Arm D (``armd.py``: E5's twin with the E6 tag, on arm B's linking):
 
@@ -397,6 +400,44 @@ def cmd_e2_report(args: argparse.Namespace) -> None:
     bcheck.report_e2(OUT / "e2check" / "cases.csv", HERE / "e2check_verdicts.csv")
 
 
+def _e2b_exclude() -> list[Path]:
+    return [
+        HERE / "change_verdicts.csv",
+        HERE / "bcheck_cases.csv",
+        HERE / "b10check_cases.csv",
+        HERE / "e2check_cases.csv",
+    ]
+
+
+def cmd_e2b_draw(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.draw_e2b(args.cities, OUT / "e2bcheck", _e2b_exclude())
+
+
+def cmd_e2b_report(args: argparse.Namespace) -> None:
+    import bcheck
+
+    bcheck.report_e2b(OUT / "e2bcheck" / "cases.csv", HERE / "e2bcheck_verdicts.csv")
+
+
+def _e2_diag_city(job) -> list[dict]:
+    import entity
+
+    dataset, extend, donate = job
+    return entity.run_e2(dataset, seeds=(42,), extend=extend, donate=donate)
+
+
+def cmd_e2_diag(args: argparse.Namespace) -> None:
+    """Rule 4's extended exception on and off, with arm A's and E2's probabilities (seed 42)."""
+    import json
+
+    jobs = [(d, e, p) for d in args.cities for e, p in ((True, False), (False, True))]
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        rows = [r for city in pool.map(_e2_diag_city, jobs) for r in city]
+    (OUT / "entity" / "e2_diag.json").write_text(json.dumps(rows, default=str))
+
+
 def cmd_bcheck_redraw(args: argparse.Namespace) -> None:
     import bcheck
 
@@ -435,6 +476,9 @@ STEPS = {
     "e2": cmd_e2,
     "e2_draw": cmd_e2_draw,
     "e2_report": cmd_e2_report,
+    "e2b_draw": cmd_e2b_draw,
+    "e2b_report": cmd_e2b_report,
+    "e2_diag": cmd_e2_diag,
     "bcheck_report": cmd_bcheck_report,
 }
 
