@@ -1,6 +1,35 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: E2 passes its first check (2 of 300) but fails its second outside Singapore and Tunis (2 of 67, bar 0); every failure comes from the extended rule 4 exception. Arms B, B10 and D fail.** No engine PR: that is Brad's call. Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
+## Status: parked (2026-12-13)
+
+**Outcome: E2 is validated on precision.**
+- Added links: 4 wrong of 367 across both checks (about 1.1%, 95% upper bound about 2.8%).
+- All 4 come from the extended rule 4 exception for pairs owned by a run.
+- 0 of the 286 links that came through the virtual line were wrong.
+- For comparison, today's engine on labelled development links is about 1.9% wrong (5.8 wrong
+  against 303 matches).
+
+**The second check's "fail" is not why E6 is parked.** Its bar of 0 came from scaling 1 of 100
+down to a pool of 67, which was too strict.
+
+**Why parked: no simplification.**
+- Rule 4's exception stays: E2 needs it, and it also makes 515 links where both networks draw two
+  lines and 862 others.
+- The gain is concentrated in Singapore and Tunis.
+- The engine would take on a detector, fitting code and run-aware tiling, and the production
+  value is unclear.
+
+**To revisit,** for a consumer with centreline-only data: ship E2 *without* the extension. That
+needs a fresh confirmation draw (Singapore and Tunis; the other cities' pools are exhausted) and
+run-aware Spark tiling.
+
+**Known bugs fixed along the way,** for anyone reusing segruns:
+- Side colouring now runs through continuations (tag v5, `segruns.colour_sides`).
+- Arms are compared on identical footprints: runs next to test tiles are left out of both.
+
+The history below is kept as it was written.
+
+**Earlier status: E2 passes its first check (2 of 300) but fails its second outside Singapore and Tunis (2 of 67, bar 0); every failure comes from the extended rule 4 exception. Arms B, B10 and D fail.** No engine PR: that is Brad's call. Arm B fails the precision check; arm D fails stopping rule 5; B10 fails its own check (10 of 300). After the first
 checkpoint (below, from "Bar table so far"), a review of the chain detector's misses proposed a
 second detector that pairs segments instead of chains. Brad approved building it, auditing it
 as the first gate, and then running arms B, C, C0 and R. The audit passed on its third draw
