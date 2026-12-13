@@ -1,0 +1,17 @@
+name,west,south,east,north,margin_m
+# targeted: densest cells, the UTM zone edge at 6E, motorway knots, a border town, rural, and
+# the largest connected component of candidates in the country (148 candidates, Zeeland)
+den_haag,4.25,52.03,4.40,52.10,2000
+amsterdam,4.82,52.32,4.97,52.42,2000
+rotterdam,4.40,51.87,4.55,51.95,2000
+utrecht,5.05,52.05,5.20,52.12,2000
+apeldoorn_6e,5.90,52.17,6.06,52.25,2000
+enschede_far_east,6.80,52.18,6.95,52.26,2000
+maastricht_border,5.63,50.82,5.75,50.89,2000
+friesland_rural,5.60,53.00,5.80,53.10,2000
+largest_component,3.70,51.41,3.82,51.47,2000
+# random: boxes of 0.1 x 0.06 degrees around road midpoints drawn with seed 20261213
+random_0,5.701,51.382,5.801,51.442,2000
+random_1,4.655,51.989,4.755,52.049,2000
+random_2,4.709,52.168,4.809,52.228,2000
+random_3,6.796,53.021,6.896,53.081,2000

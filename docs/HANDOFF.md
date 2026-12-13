@@ -142,10 +142,19 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
   has run the engine. Engine README, "Install and versions" ("Running on Databricks").
-- **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
-  GraphFrames on Sedona 1.9, and since 0.6.0 it decides rules 4 to 6 per connected component
-  of candidates; the scale rehearsal ran the older loop on links.
-  [`RUNBOOK.md`](RUNBOOK.md), section 3.
+- **The 0.6.0 link stage costs 4.6 times as much as 0.2.0's.** The Netherlands was rerun
+  on 0.6.0 on 2026-12-13, with Sedona 1.7.2's loop and with GraphFrames (Sedona 1.9.1).
+  - Both gave identical output on all 51 million rows, and Spark's tiles equalled one
+    `pick_links` call on the 13 areas checked.
+  - The link stage took 0.37 ms a pair, against 0.08 ms on 0.2.0. Half of it is deciding
+    rules 4 to 6 in one `applyInPandas` group per component, about 4.8 ms each.
+  - Shuffle grew 9% with GraphFrames and 29% with the loop.
+  - The planet is now estimated at 1,200–3,600 vCPU-hours and 4.9–16 TB of link-stage
+    shuffle.
+  - Deciding many components per call is the open fix.
+
+  [`RUNBOOK.md`](RUNBOOK.md), sections 3, 5 and 8;
+  [`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md).
 - **Porting into matchers is left to matchers.** `engine/` is laid out as a matchers package
   (its own `pyproject.toml`, `tests/`, `LICENSE` and `.python-version`), takes XGBoost
   through an extra that either `xgboost` or `xgboost-cpu` satisfies, and passes matchers'
