@@ -62,7 +62,7 @@ permissions:
 # One run per ref and request at a time; a second identical request queues. A later upload
 # job should use a single global group (e.g. `r2-bridges`) so two publishes never interleave.
 concurrency:
-  group: bridges-${{ github.ref }}-${{ inputs.datasets }}-${{ inputs.target_source }}-${{ inputs.overture_release }}-${{ inputs.runner }}
+  group: bridges-${{ github.ref }}-${{ inputs.datasets }}-${{ inputs.target_source }}-${{ inputs.overture_release }}-${{ inputs.runner }}-${{ github.event_name == 'push' && github.sha || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -93,9 +93,9 @@ jobs:
         id: plan
         # Inputs reach the shell only through env, never interpolated into the script.
         env:
-          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'us_boston_streets,gb_london_roads') || 'all' }}
+          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'us_boston_streets') || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
-          TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
+          TARGET_SOURCE: ${{ inputs.target_source || (github.event_name == 'push' && 'fetch') || 'snapshot' }}
           RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
         run: >-
           uv run --no-sync python scripts/ci_bridges.py plan --datasets "$DATASETS"
