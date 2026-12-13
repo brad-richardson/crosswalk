@@ -490,8 +490,10 @@ its metadata. To port it, copy the folder to `packages/crosswalk_engine/`, then:
 2. Give the ported files matchers' standard header. Crosswalk adds no per-file copyright
    lines.
 3. Run `uv lock` in the package folder and commit the `uv.lock`. Next to matchers' own lock,
-   it adds numba (and llvmlite), jellyfish and pyproj, which the engine needs, and
-   graphframes-py, which its `spark` extra and the tests need.
+   it adds numba (and llvmlite), jellyfish and pyproj, which the engine needs,
+   graphframes-py, which its `spark` extra and the tests need, and NVIDIA's NCCL, which the
+   full-build `xgboost` extra brings on Linux. Leave that extra out of the copy to keep NCCL
+   out of the lock; `xgboost-cpu` doesn't need it.
 4. Choose how to release it. The version here is `__version__` in
    `crosswalk_engine/__init__.py`, read by hatchling; every output row carries it as
    `engine_version`. matchers' packages take theirs from git tags (setuptools_scm and
