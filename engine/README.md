@@ -184,7 +184,12 @@ them apart even if two hashes collide. The rules, in plain words:
    road drawn on one carriageway is a few decimetres off it, which says nothing about its
    side. Several parallel roads may link to one segment.
 5. Where segments compete, the set with the most aligned metres times probability (above the
-   floor) wins, solved exactly.
+   floor) wins, solved exactly. Sets within 5 millionths of the best
+   (`contract.RULE_5_TIE_TOLERANCE`) are tied, and the one holding the first candidate by
+   segment id, then road id, as text, wins (then the next, and so on). Two segments drawn
+   differently, each along the whole of a road, at one probability, are such a tie: their
+   weights differ by about 1e-7 from rounding in the ellipsoid lengths alone, which picked
+   the winner before engine 0.6.1, and could pick another on another machine.
 6. A piece under 10 m gives way to a longer link on the same stretch of a segment.
 
 Things to know:
@@ -232,10 +237,17 @@ Things to know:
   others takes the given one, whatever the rows' order, a row without a line included; two
   different classes for one id (after trimming and lower-casing) are a `ValueError`, like
   two different lines.
-- **Rule 5 has a time limit.** Its integer program stops after `milp_time_limit_s` (600 s
-  by default) on one set of conflicting candidates, and the call raises a `RuntimeError`
-  naming the set's size and one of its roads, rather than return a choice that may not be
-  the best. Pass None for no limit. 1,000 candidates on one stretch of a road took 12 s.
+- **Rule 5 has a time limit.** Its integer programs stop after `milp_time_limit_s` (600 s
+  by default) on one set of conflicting candidates, together, and the call raises a
+  `RuntimeError` naming the set's size and one of its roads, rather than return a choice
+  that may not be the best. Pass None for no limit. One program finds the best total; then
+  each candidate left out of it that comes earlier, in key order, than every candidate in
+  it that it conflicts with, and that could still reach the best total, takes one more,
+  unless swapping it in keeps the set among the best. 1,000 candidates on one stretch of a
+  road took 12 s, tied or not (one program); a made-up chain of 2,000 candidates, each
+  stretch's loser ahead of its winner, took 999 programs and 5 s, and 4,000 took 15 s.
+  The tolerance is of the whole set's best total, so a long set of conflicts gives each of
+  its choices a wider window in metres.
 - **Pass whole networks if you can.** Junctions are found among the lines in the table, so
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more
@@ -331,7 +343,8 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   (`max_component_candidates`) before any task holds it; pass larger limits, or None, for
   workers that can hold more. Made-up worst cases: a corridor of 500,000 candidates took
   8 s and 600 MB; 1,000 candidates on one stretch of one road took 12 s, and 3,000 took 7
-  minutes and 3.6 GB (rule 4's integer program). Rule 2's junction search over lines
+  minutes and 3.6 GB (rule 5's integer program, measured before 0.6.1, which solves it
+  to a zero gap, not HiGHS' default 1e-4). Rule 2's junction search over lines
   stacked on one another asks for at most a million (line end, line) answers at a time
   (`links.JUNCTION_HITS_PER_BATCH`): 10,000 stacked streets give 200 million, which cost
   time, not memory.
