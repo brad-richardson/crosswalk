@@ -16,6 +16,7 @@ such as ``helpers.junction_at_the_reach_pairs``, catch each one. Random areas ra
 deciding junction near the halo's bound, so the made-up case covers it.
 """
 
+import numpy as np
 import pandas as pd
 import pytest
 from helpers import (
@@ -24,14 +25,17 @@ from helpers import (
     junction_beyond_the_pairs_pairs,
     own_class_cases,
     random_area,
+    tied_area,
     without_ids_cases,
 )
 
-from crosswalk_engine import tiles
+from crosswalk_engine import links, tiles
 from crosswalk_engine.links import pick_links
 from crosswalk_engine.tiles import pick_links_by_tile
 
 SEEDS = range(120)
+# Random areas with rule 5's exact and near ties (``helpers.tied_area``).
+TIED_SEEDS = range(40)
 
 
 def outcome(pick):
@@ -84,6 +88,40 @@ def test_a_random_area_comes_out_the_same_by_tile(seed):
             )
         )
         same_outcome(actual, expected)
+
+
+@pytest.mark.parametrize("seed", TIED_SEEDS)
+def test_a_random_area_with_ties_comes_out_the_same_by_tile(seed):
+    """Exact ties, near ties either side of RULE_5_TIE_TOLERANCE and three-way near ties:
+    the tiles decide them as one call does."""
+    pairs, floor, tile_m, halo_m, tables = tied_area(seed)
+    expected = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    actual = outcome(
+        lambda: pick_links_by_tile(
+            pairs, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **tables
+        )
+    )
+    same_outcome(actual, expected)
+
+
+@pytest.mark.parametrize("seed", TIED_SEEDS)
+def test_rule_5_ties_survive_rounding_in_the_lengths(monkeypatch, seed):
+    """Every line's length off by up to 1e-7 of itself, each its own way, as another maths
+    library or the projected lengths before engine 0.6.0 would give: the same rows. Before
+    RULE_5_TIE_TOLERANCE, rounding picked the winner of an exact tie. Near ties at the
+    tolerance's edge are left out: those may go either way."""
+    pairs, floor, _, _, tables = tied_area(seed, edges=False)
+    expected = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    rng = np.random.default_rng(seed)
+    exact = links.geodesic_lengths
+
+    def rounded(lines):
+        lengths = exact(lines)
+        return lengths * (1 + 1e-7 * rng.uniform(-1, 1, len(lengths)))
+
+    monkeypatch.setattr(links, "geodesic_lengths", rounded)
+    actual = outcome(lambda: pick_links(pairs, floor, keep_dropped=True, **tables))
+    same_outcome(actual, expected)
 
 
 def _without_anonymous_roads(plan):

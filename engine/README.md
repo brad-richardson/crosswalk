@@ -184,7 +184,12 @@ them apart even if two hashes collide. The rules, in plain words:
    road drawn on one carriageway is a few decimetres off it, which says nothing about its
    side. Several parallel roads may link to one segment.
 5. Where segments compete, the set with the most aligned metres times probability (above the
-   floor) wins, solved exactly.
+   floor) wins, solved exactly. Sets within 5 millionths of the best
+   (`contract.RULE_5_TIE_TOLERANCE`) are tied, and the one holding the first candidate by
+   segment id, then road id, as text, wins (then the next, and so on). Two segments drawn
+   on one line at one probability are such a tie: their lengths on the ellipsoid differ by
+   about 1e-7 from rounding alone, which picked the winner before engine 0.6.1, and could
+   pick another on another machine.
 6. A piece under 10 m gives way to a longer link on the same stretch of a segment.
 
 Things to know:
@@ -232,10 +237,12 @@ Things to know:
   others takes the given one, whatever the rows' order, a row without a line included; two
   different classes for one id (after trimming and lower-casing) are a `ValueError`, like
   two different lines.
-- **Rule 5 has a time limit.** Its integer program stops after `milp_time_limit_s` (600 s
-  by default) on one set of conflicting candidates, and the call raises a `RuntimeError`
+- **Rule 5 has a time limit.** Its integer programs (one for the best total, and one more
+  for each tie that no simple swap settles) stop after `milp_time_limit_s` (600 s by
+  default) on one set of conflicting candidates, and the call raises a `RuntimeError`
   naming the set's size and one of its roads, rather than return a choice that may not be
-  the best. Pass None for no limit. 1,000 candidates on one stretch of a road took 12 s.
+  the best. Pass None for no limit. 1,000 candidates on one stretch of a road took 12 s,
+  tied or not.
 - **Pass whole networks if you can.** Junctions are found among the lines in the table, so
   pass every candidate, not only the likely ones. A street with no candidate is missing from
   the junctions; mostly that means rule 2 drops fewer shifted junctions and keeps more

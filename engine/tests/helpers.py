@@ -17,6 +17,7 @@ import shapely.ops
 from pyproj import Transformer
 from shapely import LineString
 
+from crosswalk_engine.contract import RULE_5_TIE_TOLERANCE
 from crosswalk_engine.links import _first_lines, _read_lines, find_junctions
 from crosswalk_engine.model import MatchModel
 from crosswalk_engine.projection import area_utm_zone, project_area_to_metres
@@ -1081,6 +1082,72 @@ def random_area(seed):
         rng.choice([100.0, 250.0, 1_000.0, 5_000.0], p=[0.3, 0.3, 0.25, 0.15])
     )
     halo_m = float(rng.uniform(103.0, 400.0))
+    return pairs, floor, tile_m, halo_m, tables
+
+
+# Rule 5's near ties, as multiples of RULE_5_TIE_TOLERANCE by which a copy's weight is off:
+# well inside it, at its edge either side, well outside it.
+_NEAR_TIES = (0.5, 0.999, 1.001, 2.0)
+
+
+def tied_area(seed, edges=True):
+    """``random_area(seed)`` with rule 5's ties: some candidates get a copy or two on a new
+    segment with the same line and spans, at the same probability (an exact tie, as stacked
+    copies of one way are) or at one that puts the copy's weight off by a multiple of
+    ``RULE_5_TIE_TOLERANCE`` (``_NEAR_TIES``, either way; ``edges=False`` leaves out those
+    at the tolerance's edge), and some pairs of copies make a three-way near tie (0.6 and
+    1.2 times the tolerance above the first). Areas with a segments table get no copies,
+    which the table wouldn't hold. Returns what ``random_area`` returns."""
+    pairs, floor, tile_m, halo_m, tables = random_area(seed)
+    rng = np.random.default_rng([seed, 5])
+    steps = [m for m in _NEAR_TIES if edges or m in (0.5, 2.0)]
+
+    def probability(p, multiple):
+        """The probability that puts a candidate's weight ``multiple`` tolerances above
+        one at ``p`` (``links._decide`` weighs metres times p - floor + 1e-6)."""
+        if multiple == 0:
+            return p
+        return floor - 1e-6 + (p - floor + 1e-6) * (1 + multiple * RULE_5_TIE_TOLERANCE)
+
+    copies, named = [], {}
+    likely = pairs["probability"].to_numpy() >= floor
+    if "segments" not in tables:
+        for i in np.flatnonzero(likely & pairs["base_id"].notna()):
+            if rng.random() > 0.4:
+                continue
+            row, p = pairs.iloc[i], pairs["probability"].iat[i]
+            kind = rng.choice(["tie", "near", "three"])
+            if kind == "tie":
+                multiples = [0] * int(rng.integers(1, 3))
+            elif kind == "near":
+                multiples = [float(rng.choice(steps)) * rng.choice([-1, 1])]
+            else:
+                multiples = [0.6, 1.2]
+            for j, multiple in enumerate(multiples):
+                base = row[
+                    "base_id"
+                ]  # its j-th copy is one line, whichever road it has
+                new = named.setdefault((base, j), len(named))
+                new = (
+                    2**53 + 2 * (10**7 + new) + 1
+                    if isinstance(base, int)
+                    else f"{base}c{j}"
+                )
+                copies.append(
+                    {**row, "base_id": new, "probability": probability(p, multiple)}
+                )
+    if copies:
+        # Column by column, as in random_area, so huge ids stay integers.
+        extra = pd.DataFrame(
+            {c: pd.Series([r[c] for r in copies], dtype=object) for c in pairs}
+        ).astype(pairs.dtypes.to_dict())
+        pairs = pd.concat([pairs, extra], ignore_index=True)
+        pairs = pairs.iloc[rng.permutation(len(pairs))].reset_index(drop=True)
+    for road in pairs["id"].dropna().unique():  # a road's candidates at one probability
+        if rng.random() < 0.15:
+            mine = ((pairs["id"] == road) & (pairs["probability"] >= floor)).to_numpy()
+            if mine.any():
+                pairs.loc[mine, "probability"] = pairs.loc[mine, "probability"].max()
     return pairs, floor, tile_m, halo_m, tables
 
 

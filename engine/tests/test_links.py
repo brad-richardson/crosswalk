@@ -22,6 +22,7 @@ from pyproj import Transformer
 from shapely import LineString
 
 from crosswalk_engine import links
+from crosswalk_engine.contract import RULE_5_TIE_TOLERANCE
 from crosswalk_engine.links import (
     MEASURED_COLUMNS,
     Network,
@@ -93,6 +94,98 @@ def test_only_the_best_segment_gets_a_stretch():
         [("t", "near", 0.9, 0, 1, 0, 1), ("t", "far", 0.8, 0, 1, 0, 1)], roads, segments
     )
     assert pick_links(pairs)["base_id"].tolist() == ["near"]
+
+
+def _stacked_pairs(first, second, ratio=1.0, floor=0.5):
+    """One road and two segments drawn on one line along all of it: ``first`` at 0.9 and
+    ``second`` at the probability that makes its weight ``ratio`` times ``first``'s."""
+    roads = {"t": metric_line((0, 0), (100, 0))}
+    line = metric_line((0, 1), (100, 1))
+    p = floor - 1e-6 + (0.9 - floor + 1e-6) * ratio
+    rows = [("t", first, 0.9, 0, 1, 0, 1), ("t", second, p, 0, 1, 0, 1)]
+    return make_pairs(rows, roads, {first: line, second: line})
+
+
+@pytest.mark.parametrize(
+    ("ratio", "linked"),
+    [
+        (1.0, "a"),  # an exact tie
+        (1 + 1e-7, "a"),  # rounding in the lengths
+        (1 + 0.5 * RULE_5_TIE_TOLERANCE, "a"),
+        (1 + 0.99 * RULE_5_TIE_TOLERANCE, "a"),
+        (1 + 1.01 * RULE_5_TIE_TOLERANCE, "b"),
+        (1 + 1e-3, "b"),
+        (1 - 0.99 * RULE_5_TIE_TOLERANCE, "a"),
+        (1 - 1e-3, "a"),
+    ],
+)
+def test_rule_5_ties_go_to_the_first_segment_id(ratio, linked):
+    """Two segments on one line, one stretch of a road: within RULE_5_TIE_TOLERANCE of
+    each other they are tied, and the first in key order (segment id, then road id) is the
+    link, whatever the rows' order; past it, the heavier is."""
+    pairs = _stacked_pairs("a", "b", ratio)
+    for order in ([0, 1], [1, 0]):
+        assert pick_links(pairs.iloc[order])["base_id"].tolist() == [linked]
+
+
+def test_rule_5_ties_follow_ids_as_text():
+    """Key order compares ids as text: segment 10 comes before segment 9."""
+    pairs = _stacked_pairs(9, 10)
+    assert pick_links(pairs)["base_id"].tolist() == [10]
+
+
+def test_rule_5_counts_ties_from_the_best():
+    """Within the tolerance of the best total, not of each other: of weights 1, 1 + 0.6 t
+    and 1 + 1.2 t, all in one conflict, the first is 1.2 t below the best, so the second
+    is kept, though the first is within t of it."""
+    t = RULE_5_TIE_TOLERANCE
+    road_ids = np.array(["r", "r", "r"], dtype=object)
+    clique = np.array([[0, 1], [0, 2], [1, 2]])
+    weight = np.array([1, 1 + 0.6 * t, 1 + 1.2 * t]) * 37.5
+    assert links._choose(weight, clique, road_ids).tolist() == [False, True, False]
+    # Each order of the three weights: the first of those within t of the best.
+    for order in ([2, 1, 0], [1, 0, 2], [0, 2, 1], [2, 0, 1], [1, 2, 0]):
+        chosen = links._choose(weight[order], clique, road_ids)
+        expected = next(i for i, w in enumerate(weight[order]) if w >= weight[1])
+        assert np.flatnonzero(chosen).tolist() == [expected]
+
+
+@pytest.mark.parametrize(
+    ("middle", "expected"),
+    [
+        (2.0, [True, False, True]),  # the two ends, tied with the middle
+        (2.0 * (1 + 0.5 * RULE_5_TIE_TOLERANCE), [True, False, True]),
+        (2.0 * (1 + 2 * RULE_5_TIE_TOLERANCE), [False, True, False]),
+    ],
+)
+def test_rule_5_ties_are_between_sets(middle, expected):
+    """A road's middle candidate conflicts with the two at its ends: the two ends together
+    tie with the middle alone, and the set holding the first candidate is kept."""
+    weight = np.array([1.0, middle, 1.0])
+    conflicts = np.array([[0, 1], [1, 2]])
+    road_ids = np.array(["r"] * 3, dtype=object)
+    assert links._choose(weight, conflicts, road_ids).tolist() == expected
+
+
+def test_rule_5_needs_few_integer_programs(monkeypatch):
+    """Ties are settled from the best set, swapping in a candidate where that stays among
+    the best: one integer program for 300 candidates on one stretch, tied or not."""
+    calls = []
+    milp = links.milp
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return milp(*args, **kwargs)
+
+    monkeypatch.setattr(links, "milp", counted)
+    a, b = np.triu_indices(300, 1)
+    clique = np.stack([a, b], axis=1)
+    road_ids = np.array(["r"] * 300, dtype=object)
+    for weight in (np.ones(300), np.random.default_rng(0).uniform(1, 2, 300)):
+        calls.clear()
+        chosen = links._choose(weight, clique, road_ids)
+        assert np.flatnonzero(chosen).tolist() == [int(np.argmax(weight))]
+        assert len(calls) == 1
 
 
 def test_the_floor_is_the_callers():
