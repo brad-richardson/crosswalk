@@ -220,15 +220,20 @@ def cmd_overture(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 # stage
 # --------------------------------------------------------------------------
-def _used_mb() -> float | None:
-    """System memory in use (MemTotal - MemAvailable), in MB; None off Linux."""
+def _used_mb() -> tuple[float, float] | None:
+    """System memory and swap in use, in MB; None off Linux.
+
+    Memory is MemTotal - MemAvailable; swap is SwapTotal - SwapFree.
+    """
     try:
         fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
     except OSError:
         return None
-    total = int(fields["MemTotal"].split()[0])
-    available = int(fields["MemAvailable"].split()[0])
-    return (total - available) / 1024
+    kb = {key: int(value.split()[0]) for key, value in fields.items()}
+    return (
+        (kb["MemTotal"] - kb["MemAvailable"]) / 1024,
+        (kb.get("SwapTotal", 0) - kb.get("SwapFree", 0)) / 1024,
+    )
 
 
 def cmd_stage(args: argparse.Namespace) -> int:
@@ -242,7 +247,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
     argv = [str(gnu_time), "-v", "-o", str(time_file), *command] if gnu_time.exists() else command
 
     baseline = _used_mb()
-    peak = [baseline or 0.0]
+    peak = list(baseline or (0.0, 0.0))
     done = threading.Event()
 
     def sample() -> None:
@@ -251,11 +256,16 @@ def cmd_stage(args: argparse.Namespace) -> int:
         ticks = 0
         while not done.wait(1.0):
             used = _used_mb()
-            if used is not None and used > peak[0]:
-                peak[0] = used
+            if used is None:
+                continue
+            peak[0], peak[1] = max(peak[0], used[0]), max(peak[1], used[1])
             ticks += 1
-            if used is not None and ticks % 30 == 0:
-                print(f"[{args.name}] memory in use {used / 1024:.2f} GB", flush=True)
+            if ticks % 30 == 0:
+                print(
+                    f"[{args.name}] memory in use {used[0] / 1024:.2f} GB, "
+                    f"swap {used[1] / 1024:.2f} GB",
+                    flush=True,
+                )
 
     sampler = threading.Thread(target=sample, daemon=True)
     sampler.start()
@@ -276,7 +286,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
         "exit_code": returncode,
         "max_rss_mb": round(max_rss_mb, 1) if max_rss_mb is not None else None,
         "system_peak_used_mb": round(peak[0], 1) if baseline is not None else None,
-        "system_baseline_used_mb": round(baseline, 1) if baseline is not None else None,
+        "system_peak_swap_mb": round(peak[1], 1) if baseline is not None else None,
+        "system_baseline_used_mb": round(baseline[0], 1) if baseline is not None else None,
     }
     (args.timings / f"{args.name}.json").write_text(json.dumps(record, indent=2) + "\n")
     print(json.dumps(record))
@@ -406,22 +417,23 @@ def cmd_summary(args: argparse.Namespace) -> int:
         )
         + " |",
         "",
-        "| stage | wall time | peak RSS (largest process) | peak memory in use (system) |",
-        "|---|---:|---:|---:|",
+        "| stage | wall time | peak RSS (largest process) | peak memory in use (system) "
+        "| peak swap in use |",
+        "|---|---:|---:|---:|---:|",
     ]
     for stage in STAGES:
         t = timings.get(stage)
         if t is None:
-            lines.append(f"| {stage} | not run | | |")
+            lines.append(f"| {stage} | not run | | | |")
             continue
         status = "" if t["exit_code"] == 0 else f" (exit {t['exit_code']})"
         lines.append(
             f"| {stage}{status} | {_fmt_s(t['wall_s'])} | {_fmt_mb(t['max_rss_mb'])} "
-            f"| {_fmt_mb(t['system_peak_used_mb'])} |"
+            f"| {_fmt_mb(t['system_peak_used_mb'])} | {_fmt_mb(t.get('system_peak_swap_mb'))} |"
         )
         if stage == "build" and manifest:
-            lines.append(f"| ↳ score | {_fmt_s(manifest.get('score_wall_s'))} | | |")
-            lines.append(f"| ↳ pick links | {_fmt_s(manifest.get('optimize_wall_s'))} | | |")
+            lines.append(f"| ↳ score | {_fmt_s(manifest.get('score_wall_s'))} | | | |")
+            lines.append(f"| ↳ pick links | {_fmt_s(manifest.get('optimize_wall_s'))} | | | |")
     lines += ["", f"Artifact contents: {summary['artifact_bytes'] / 1e6:.1f} MB uncompressed.", ""]
     text = "\n".join(lines)
     print(text)
