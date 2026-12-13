@@ -1,5 +1,6 @@
 """Fixtures for the engine's tests. Like the tests, they need only the engine."""
 
+import gc
 from importlib.resources import files
 
 import pytest
@@ -31,3 +32,17 @@ def sedona(tmp_path_factory):
         yield session
     finally:
         session.stop()
+
+
+@pytest.fixture(autouse=True)
+def _free_spark_memory(request):
+    """After each Spark test, let Spark free what the test left behind.
+
+    One JVM runs a module's Spark tests. A local checkpoint or broadcast stays on its heap
+    until both Python and the JVM collect the objects that refer to it; late in a long run,
+    the heap ran out. Collecting both after each test frees them.
+    """
+    yield
+    if "sedona" in request.fixturenames:
+        gc.collect()
+        request.getfixturevalue("sedona")._jvm.System.gc()
