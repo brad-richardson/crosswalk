@@ -9,7 +9,7 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.6.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
+The engine is 0.6.2 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
 were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physical_conflict`
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
@@ -20,7 +20,12 @@ each pair in its road's UTM zone. It refuses a road or segment with more than 1,
 above the floor, before screening, and a component of more than 200,000 candidates
 (`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
 stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the job. None of
-these was rehearsed at scale.
+these was rehearsed at scale. 0.6.1 breaks rule 5's near ties by key order. 0.6.2 changes
+no row but `engine_version`: Spark's tasks decide rules 4 to 6 for many components in one call, not one call
+a component, and over `spark.sql.shuffle.partitions` tasks (engine README, "Large areas, by
+tile"). On the Den Haag cut of the 2026-12-13 Netherlands rehearsal that took the link
+stage from 123 s to 54 s wall (326 to 125 core-seconds; the rehearsal's A/B had 0.2.0 at
+52 and 117).
 The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment
@@ -60,7 +65,7 @@ EOF
 )
 
 # Or a wheel, for a read-only install into the executors' environment:
-uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.6.1-py3-none-any.whl
+uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.6.2-py3-none-any.whl
 ```
 
 ```python
@@ -268,7 +273,7 @@ combination; a second means two engine copies on the cluster:
 
 ```python
 links.select("engine_version", "model_version", "feature_version").distinct().show()
-# 0.6.1 | fc219b16a704 | 2026-12-10.3   (this release)
+# 0.6.2 | fc219b16a704 | 2026-12-10.3   (this release)
 ```
 
 **Parity fixtures.** `engine/examples/scored_pairs.json` (260 made-up pairs with the expected

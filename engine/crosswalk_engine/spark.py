@@ -14,8 +14,8 @@ Physical evidence (``scoring`` describes it) is optional too: ``road_flags`` and
 describes, not OSM's raw ``yes`` or ``-1``, which it would take for both ways.
 
 ``pick_links_by_tile`` picks links over any area on the workers (``tiles``): it screens the
-pairs one tile per task, then decides the candidates one connected component per task, found
-with GraphFrames' connected components.
+pairs one tile per task, then decides the candidates by connected component, found with
+GraphFrames' connected components: many whole components to a task, and many to a call.
 
 The Sedona SQL functions used are ``ST_AsBinary``, ``ST_Distance``, ``ST_Intersects``,
 ``ST_MakeEnvelope``, ``ST_XMax``, ``ST_XMin``, ``ST_YMax`` and ``ST_YMin``, all in Sedona
@@ -286,6 +286,9 @@ _WORKING = (_KIND, _TILE, _OWNER, _OWN_CLASS, _VERTEX, _LABEL, _GROUP_LABEL)
 MAX_COMPONENT_CANDIDATES = 200_000
 # ... and on the candidates of one road or segment, which rules 4 and 6 compare pair by pair.
 MAX_LINE_CANDIDATES = 1_000
+# The fewest candidates (whole components, unless a task has fewer) that one decide_links
+# call in a task decides together: one call a component cost some 5 ms each in a task.
+_DECIDE_BATCH_ROWS = 10_000
 
 _TABLE_COLUMNS = {
     "roads": ("id", "geometry", "class"),
@@ -318,8 +321,8 @@ def pick_links_by_tile(
     road that touches its reach (the box around its roads and their candidate segments,
     widened by ``halo_m``), runs rules 0 to 3 (``links.screen_links``) and keeps its own
     roads' rows. Rules 4 to 6 compare candidates that share a road or a segment, and can
-    chain past any halo, so they run over the candidates of every tile, one connected
-    component of roads and segments per task (``links.decide_links``). A link and its
+    chain past any halo, so they run over the candidates of every tile, by connected
+    component of roads and segments, many to a task (``links.decide_links``). A link and its
     ``group`` are as in one call, a group that crosses a tile edge included. ``component``
     numbers the groups of the result 0, 1, ... in an order of its own (not one call's): it
     tells groups apart, as in ``pick_links``.
@@ -1196,6 +1199,75 @@ def _check_component_size(labelled: "DataFrame", limit: int | None) -> None:
     )
 
 
+def _decide_tasks(session: "SparkSession") -> int | None:
+    """How many tasks decide the components: ``spark.sql.shuffle.partitions``, if a number.
+
+    A number of partitions given to ``repartition`` is kept: adaptive execution would
+    otherwise merge the small input of this stage into as few tasks as there are cores, or
+    fewer (6 on the Netherlands, at 64 MB each). None (``auto``, say) leaves it to Spark.
+    """
+    value = session.conf.get("spark.sql.shuffle.partitions", None)
+    try:
+        tasks = int(value)
+    except (TypeError, ValueError):
+        return None
+    return tasks if tasks > 0 else None
+
+
+def _by_component(labelled: "DataFrame", tasks: int | None) -> "DataFrame":
+    """``labelled`` split among ``tasks`` by component, each task's rows in label order."""
+    spread = (
+        labelled.repartition(_LABEL)
+        if tasks is None
+        else labelled.repartition(tasks, _LABEL)
+    )
+    return spread.sortWithinPartitions(_LABEL)
+
+
+def _whole_components(
+    batches: Iterator["pd.DataFrame"], label: str, rows: int
+) -> Iterator["pd.DataFrame"]:
+    """``batches``, sorted by ``label``, regathered into frames of whole components.
+
+    Each frame holds at least ``rows`` rows, except the last, and every row of a label is
+    in one frame: so ``links.decide_links`` decides each frame in one call, as one call over
+    every candidate would (its docstring). Rows out of label order are a RuntimeError, not
+    a component split in two.
+    """
+    import numpy as np
+    import pandas as pd
+
+    held: list[pd.DataFrame] = []
+    count, last = 0, None
+    for batch in batches:
+        if not len(batch):
+            continue
+        labels = batch[label].to_numpy(dtype=object)
+        if (last is not None and labels[0] < last) or (labels[1:] < labels[:-1]).any():
+            raise RuntimeError(
+                "pick_links_by_tile: a task's candidates came out of component order, "
+                "so a component could be split between two decisions"
+            )
+        held.append(batch)
+        count, last = count + len(batch), labels[-1]
+        if count < rows:
+            continue
+        frame = pd.concat(held, ignore_index=True)
+        # The last component may go on in the next batch: hold it back, and the rest
+        # too until they are enough.
+        cut = int(
+            np.searchsorted(frame[label].to_numpy(dtype=object), last, side="left")
+        )
+        if cut < rows:
+            held = [frame]
+            continue
+        yield frame.iloc[:cut].reset_index(drop=True)
+        held = [frame.iloc[cut:].reset_index(drop=True)]
+        count = len(held[0])
+    if held:
+        yield pd.concat(held, ignore_index=True)
+
+
 def _decide(
     screened: "DataFrame",
     scored_schema: StructType,
@@ -1209,10 +1281,13 @@ def _decide(
 
     The candidates are split by the connected components of roads and segments that they
     join, found by GraphFrames or without it by the engine's own loop (``_spark_fallback``).
-    Rules 4 to 6 only compare candidates that share a road or a segment, so each component
-    is decided in one task by ``links.decide_links``, as one call over the whole area would
-    decide it, and its links' groups lie within it. The groups are numbered in the order of
-    their smallest road id, as text.
+    Rules 4 to 6 only compare candidates that share a road or a segment, so any set of whole
+    components is decided by ``links.decide_links`` as one call over the whole area would
+    decide it, and their links' groups lie within them. Each component goes to one of
+    ``_decide_tasks`` tasks, and a task decides its components in label order, at least
+    ``_DECIDE_BATCH_ROWS`` candidates to a call (``_whole_components``): one call a
+    component cost about 5 ms each, most of the link stage on the Netherlands. The groups
+    are numbered in the order of their smallest road id, as text.
     """
     session = screened.sparkSession
     _check_spark_connect(session)
@@ -1249,8 +1324,8 @@ def _decide(
     )
     _check_component_size(labelled, max_component_candidates)
 
-    # A component's task gets what rules 4 to 6 read, not the candidates' other columns
-    # (geometries among them); its answers are joined back by pair, which is one candidate.
+    # A task gets what rules 4 to 6 read, not the candidates' other columns (geometries
+    # among them); its answers are joined back by pair, which is one candidate.
     columns = scored_schema.fieldNames()
     read = [
         "id",
@@ -1266,31 +1341,29 @@ def _decide(
             StructField(_GROUP_LABEL, StringType()),
         ]
     )
+    batch_rows = _DECIDE_BATCH_ROWS
 
-    def decide(frame: "pd.DataFrame") -> "pd.DataFrame":
-        every = decide_links(
-            frame[[*read, *MEASURED_COLUMNS]].reset_index(drop=True),
-            min_probability,
-            keep_dropped=True,
-            milp_time_limit_s=milp_time_limit_s,
-        )
-        # Each group's label: its smallest road id, as text, as numbering wants it.
-        linked = every["drop_reason"].isna()
-        roads = "r" + every["id"].astype(str)
-        every[_GROUP_LABEL] = (
-            roads[linked].groupby(every["component"][linked]).transform("min")
-        )
-        return _plain(every.reindex(columns=decided_schema.fieldNames()))
+    def decide(batches: Iterator["pd.DataFrame"]) -> Iterator["pd.DataFrame"]:
+        for frame in _whole_components(batches, _LABEL, batch_rows):
+            every = decide_links(
+                frame[[*read, *MEASURED_COLUMNS]],
+                min_probability,
+                keep_dropped=True,
+                milp_time_limit_s=milp_time_limit_s,
+            )
+            # Each group's label: its smallest road id, as text, as numbering wants it.
+            # ``component`` tells this call's groups apart; each lies within a component.
+            linked = every["drop_reason"].isna()
+            roads = "r" + every["id"].astype(str)
+            every[_GROUP_LABEL] = (
+                roads[linked].groupby(every["component"][linked]).transform("min")
+            )
+            yield _plain(every.reindex(columns=decided_schema.fieldNames()))
 
-    decided = _materialize(
-        _apply_in_pandas(
-            labelled.select(*read, *MEASURED_COLUMNS, _LABEL),
-            _LABEL,
-            decide,
-            decided_schema,
-        ),
-        reliable,
+    arranged = _by_component(
+        labelled.select(*read, *MEASURED_COLUMNS, _LABEL), _decide_tasks(session)
     )
+    decided = _materialize(_map_in_pandas(arranged, decide, decided_schema), reliable)
     groups = (
         decided.where(F.col("group").isNotNull())
         .select(_GROUP_LABEL, "group")

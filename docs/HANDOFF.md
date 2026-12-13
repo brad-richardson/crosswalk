@@ -3,7 +3,7 @@
 For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
 This page is an index: each section says where the full answer is. Read it in order.
 
-The engine is 0.6.1, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
+The engine is 0.6.2, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
 frozen 2026-12-11).
 
 ## 1. What the engine does and doesn't do

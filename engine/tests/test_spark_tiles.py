@@ -1,8 +1,10 @@
 """The engine's Spark functions: pass-through columns, provenance, whole-segment tags, and
 link picking by tile, against the same functions called directly."""
 
+import contextlib
 import functools
 import logging
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -1160,3 +1162,100 @@ def test_a_connect_server_without_the_graphframes_plugin_is_named(sedona, monkey
     calls.clear()
     with pytest.raises(RuntimeError, match="has no GraphFrames plugin"):
         spark_functions._graphframes_labels(edges, reliable=False)
+
+
+@contextlib.contextmanager
+def _settings(session, settings):
+    previous = {key: session.conf.get(key) for key in settings}
+    for key, value in settings.items():
+        session.conf.set(key, value)
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            session.conf.set(key, value)
+
+
+def test_whole_components_are_regathered_from_batches():
+    """A task's batches, sorted by label, come back as frames of whole components, each of
+    at least the asked-for rows but the last, wherever Arrow cut them."""
+    rng = np.random.default_rng(0)
+    labels = np.sort(rng.choice([f"r{n:03d}" for n in range(60)], 400))
+    frame = pd.DataFrame({"label": labels, "row": np.arange(len(labels))})
+    for rows in (1, 7, 50, 10_000):
+        cuts = np.sort(rng.choice(np.arange(1, len(frame)), 30, replace=False))
+        batches = [frame.iloc[a:b] for a, b in pairwise([0, *cuts, len(frame)])]
+        batches.insert(3, frame.iloc[:0])  # an empty batch
+        out = list(spark_functions._whole_components(iter(batches), "label", rows))
+        assert all(len(part) >= rows for part in out[:-1])
+        assert pd.concat(out)["row"].tolist() == frame["row"].tolist()
+        seen = [set(part["label"]) for part in out]
+        assert sum(map(len, seen)) == len(set().union(*seen))  # no label in two frames
+    assert list(spark_functions._whole_components(iter([]), "label", 5)) == []
+    unsorted = [frame.iloc[200:], frame.iloc[:200]]
+    with pytest.raises(RuntimeError, match="out of component order"):
+        list(spark_functions._whole_components(iter(unsorted), "label", 10_000))
+    with pytest.raises(RuntimeError, match="out of component order"):
+        list(spark_functions._whole_components(iter([frame.iloc[::-1]]), "label", 10))
+
+
+def test_the_deciding_tasks_follow_the_shuffle_partitions():
+    """A number of shuffle partitions is the number of tasks; anything else (Databricks
+    takes ``auto``) leaves it to Spark."""
+
+    class Session:
+        def __init__(self, value):
+            self.conf = type("Conf", (), {"get": lambda _, key, default=None: value})()
+
+    for value, tasks in (("12", 12), ("auto", None), ("0", None), (None, None)):
+        assert spark_functions._decide_tasks(Session(value)) == tasks
+
+
+def test_the_components_keep_their_tasks(sedona):
+    """From the Netherlands rehearsal of 2026-12-13: grouped by component, the deciding
+    stage's small input was merged by adaptive execution into 6 tasks on 3 cores. The
+    components now go to ``spark.sql.shuffle.partitions`` tasks, each sorted by label."""
+    labels = [f"r{n:04d}" for n in range(500) for _ in range(n % 3 + 1)]
+    frame = sedona.createDataFrame(
+        [(label,) for label in labels], f"{spark_functions._LABEL} string"
+    )
+    settings = {
+        "spark.sql.adaptive.enabled": "true",
+        "spark.sql.adaptive.coalescePartitions.enabled": "true",
+        "spark.sql.shuffle.partitions": "5",
+    }
+    with _settings(sedona, settings):
+        tasks = spark_functions._decide_tasks(sedona)
+        arranged = spark_functions._by_component(frame, tasks)
+        parts = arranged.rdd.mapPartitions(
+            lambda rows: [[row[0] for row in rows]]
+        ).collect()
+    assert tasks == 5
+    assert len(parts) == 5 and sum(1 for part in parts if part) > 1
+    assert all(part == sorted(part) for part in parts)
+    owners = [set(part) for part in parts]
+    assert sum(map(len, owners)) == len(set(labels))  # each component in one task
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["graphframes", "loop"])
+@pytest.mark.parametrize(
+    ("area", "seed"),
+    [(random_area, 4), (random_area, 29), (tied_area, 12), (tied_area, 13)],
+    ids=lambda value: getattr(value, "__name__", value),
+)
+def test_components_decided_in_batches_across_tasks(
+    sedona, monkeypatch, fallback, area, seed
+):
+    """``test_differential``'s check through Spark with the components spread over three
+    tasks, Arrow batches of two rows and a call for every three candidates or more, so most
+    calls hold several components and many components cross a batch: one call's rows,
+    with GraphFrames and with the engine's own loop, rule 5's near ties included."""
+    monkeypatch.setattr(spark_functions, "_DECIDE_BATCH_ROWS", 3)
+    if fallback:
+        monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
+    settings = {
+        "spark.sql.shuffle.partitions": "3",
+        "spark.sql.execution.arrow.maxRecordsPerBatch": "2",
+    }
+    with _settings(sedona, settings):
+        same_random_area_outcome(sedona, seed, area)
