@@ -772,9 +772,10 @@ def test_the_split_results_are_pinned():
 
 def test_the_unscored_test_pairs_are_recorded_with_their_reason():
     rows = pd.read_csv(holdout.UNSCORED_TEST_PAIRS_PATH, dtype=str)
-    # 54 when recorded; Mumbai's 3 left with the dataset (licence removal, 2026-12-12).
-    assert len(rows) == 51
-    assert rows["review"].value_counts().to_dict() == {"changed": 49, "confirmed": 2}
+    # 54 when recorded; Mumbai's 3 left with the dataset (licence removal, 2026-12-12); the
+    # junction-leg rule (MI-3(d)) picked and changed 2 more on 2026-12-13.
+    assert len(rows) == 53
+    assert rows["review"].value_counts().to_dict() == {"changed": 51, "confirmed": 2}
     assert set(rows["reason"]) == {"selected for correction by model or rule"}
     assert not rows.duplicated(["dataset", "gers_id", "target_id"]).any()
     if (REPO_LABELS / "data").is_dir():
