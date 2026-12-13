@@ -52,6 +52,9 @@ on:
   # variable ENABLE_SCHEDULED_BRIDGES is 'true'; builds `all` from snapshots.
   schedule:
     - cron: "0 6 26 * *"
+  # TEMPORARY: timing runs before this file is on the default branch. Removed before merge.
+  push:
+    branches: [ci/bridges-dry-run]
 
 permissions:
   contents: read
@@ -65,7 +68,7 @@ concurrency:
 jobs:
   plan:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
       (github.event_name == 'schedule' && vars.ENABLE_SCHEDULED_BRIDGES == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -90,7 +93,7 @@ jobs:
         id: plan
         # Inputs reach the shell only through env, never interpolated into the script.
         env:
-          DATASETS: ${{ inputs.datasets || 'all' }}
+          DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'us_boston_streets,gb_london_roads') || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
           TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
           RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
