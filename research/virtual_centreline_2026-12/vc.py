@@ -226,6 +226,12 @@ def cmd_audit2_report(args: argparse.Namespace) -> None:
     audit2.report(HERE / "audit2_verdicts.csv", OUT / "audit2")
 
 
+def cmd_audit2_removed(args: argparse.Namespace) -> None:
+    import audit2
+
+    audit2.removed(args.cities, "v3", "v4", args.seed, OUT / "audit2" / "removed_v4")
+
+
 STEPS = {
     "reproduce": cmd_reproduce,
     "chains": cmd_chains,
@@ -236,6 +242,7 @@ STEPS = {
     "segcensus": cmd_segcensus,
     "audit2_draw": cmd_audit2_draw,
     "audit2_report": cmd_audit2_report,
+    "audit2_removed": cmd_audit2_removed,
 }
 
 

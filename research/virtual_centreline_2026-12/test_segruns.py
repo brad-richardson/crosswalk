@@ -232,3 +232,79 @@ def test_turning_loop_at_a_dead_end_is_refused_by_the_loop_guard():
 def test_loop_guard_keeps_a_lens_joined_at_both_ends():
     R, *_ = runs(lens(legs=60.0), loops=True)
     assert R["accepted"].sum() == 1
+
+
+def drop_off_loop(minor=True):
+    """A lane's one-way end R <- P beside a loop R -> round -> P; a driveway meets P."""
+    loop = [(40, 0), (-10, 0)] + arc(-10, 10, 10, -90, -270)[1:] + [(5, 20), (15, 8)]
+    ways = [
+        ([(80, 0), (40, 0)], 0, "soon lee street"),
+        (loop, 1, "soon lee street"),
+        ([(15, 8), (40, 0)], 1, "soon lee street"),
+    ]
+    if minor:
+        ways.append(([(15, 8), (15, 40)], 0, "", "service"))
+    return ways
+
+
+def test_drop_off_loop_joined_at_two_nodes_needs_the_second_revision():
+    R, *_ = runs(drop_off_loop(), wedge=False, loops=True)
+    assert R["accepted"].any()  # the first loop guard sees two joined nodes and keeps it
+    R, *_ = runs(drop_off_loop(), wedge=False, loops=True, loops2=True)
+    assert not R["accepted"].any()
+
+
+def test_second_revision_keeps_lenses_and_lopsided_lenses():
+    R, *_ = runs(lens(legs=60.0), loops=True, loops2=True)
+    assert R["accepted"].sum() == 1
+    # one side straight, the other bowed 8 m out: sides 60 m and about 63 m
+    ways = [
+        ([(0, 0), (15, 8), (45, 8), (60, 0)], 1, "main street"),
+        ([(60, 0), (0, 0)], 1, "main street"),
+        ([(-50, 0), (0, 0)], 0, "main street"),
+        ([(60, 0), (110, 0)], 0, "main street"),
+    ]
+    R, *_ = runs(ways, loops=True, loops2=True)
+    assert R["accepted"].sum() == 1
+
+
+def test_second_revision_keeps_a_divided_u_bend():
+    # both carriageways turn 180 degrees together; each side is long against the chord, but
+    # the two sides are alike, so it isn't a detour
+    outer = [(0, 0), (40, 0)] + arc(40, 15, 15, -90, 90)[1:] + [(0, 30)]
+    inner = [(0, 22), (40, 22)] + arc(40, 15, 7, 90, -90)[1:] + [(0, 8)]
+    ways = [
+        (outer, 1, "bend road"),
+        (inner, 1, "bend road"),
+        ([(-40, 0), (0, 0)], 0, "bend road"),
+        ([(0, 8), (-40, 8)], 0, "bend road"),
+    ]
+    net = network(ways)
+    assert not S.find_loops(
+        net.lines, net.travel, np.ones(len(ways), bool), S.Options(loops=True, loops2=True)
+    ).any()
+
+
+def test_second_revision_keeps_a_lens_beside_a_one_way_service_road():
+    # a lens whose top carriageway has a one-way service road beside it, from the same node to
+    # the same node: that face is a detour but doesn't circulate, so the lens stays
+    ways = lens(legs=55.0, half_gap=5.0)
+    top = ways[0][0]
+    ways.append(([top[0], (10, 25), (45, 25), top[-1]], 1, "", "service"))
+    R, *_ = runs(ways, loops=True, loops2=True)
+    assert R["accepted"].sum() == 1
+
+
+def test_second_revision_keeps_a_divided_road_beside_a_one_way_block():
+    # the westbound carriageway closes a block of one-way streets with their own names (the
+    # London Wall shape): a detour that circulates, but round other streets, so not a loop
+    def block(name):
+        ways = lens(legs=55.0, half_gap=5.0)
+        top = ways[0][0]
+        return ways + [([top[-1], (60, 60), (0, 60), top[0]], 1, name)]
+
+    R, *_ = runs(block("old broad street"), loops=True, loops2=True)
+    assert R["accepted"].sum() == 1
+    # the same shape carrying the lane's own name is a loop at the lane's end
+    R, *_ = runs(block("main street"), loops=True, loops2=True)
+    assert not R["accepted"].any()

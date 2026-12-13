@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 
 
-def city(dataset: str, tag: str = "v3") -> dict:
+def city(dataset: str, tag: str = "v4") -> dict:
     import segruns
     from common import SEEDS
     from linking import city_context

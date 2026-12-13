@@ -34,9 +34,9 @@ FOOT = {"footway", "sidewalk", "path", "pedestrian", "steps", "crossing", "cycle
 _C: dict = {}
 
 
-def context(dataset: str, tag: str = "v3") -> dict:
-    if dataset in _C:
-        return _C[dataset]
+def context(dataset: str, tag: str = "v4") -> dict:
+    if (dataset, tag) in _C:
+        return _C[(dataset, tag)]
     import segruns
     from common import test_tile_roads
 
@@ -65,7 +65,7 @@ def context(dataset: str, tag: str = "v3") -> dict:
         "road_test": test_tile_roads(dataset, roads),
         "seg_test": f["seg_test"],
     }
-    _C[dataset] = c
+    _C[(dataset, tag)] = c
     return c
 
 
@@ -187,11 +187,11 @@ def _arrow(ax, line, color, box):
         )
 
 
-def panel(ax, dataset, box, title, focus=(), focus_roads=(), comps=None, extra=None):
+def panel(ax, dataset, box, title, focus=(), focus_roads=(), comps=None, extra=None, tag="v4"):
     """Overture black (one-way, with arrows) and grey; city lines light blue (``focus_roads``
     darker); ``focus`` segments red and orange by side; paired-sample connectors green for
     ``comps``, yellow for other runs. ``extra``: (line, colour) pairs drawn on top."""
-    c = context(dataset)
+    c = context(dataset, tag)
     net = c["net"]
     b = box.bounds
     for i in c["ridx"][c["rtree"].query(box, predicate="intersects")]:
@@ -358,3 +358,61 @@ def report(verdicts: Path, folder: Path) -> None:
                 ["case", "dataset", "comp", "verdict", "note"]
             ].to_string()
         )
+
+
+def removed(cities: list[str], old: str, new: str, seed: int, folder: Path, n: int = 20) -> None:
+    """Runs accepted (development tiles) under ``old`` that ``new``'s loop guard takes away:
+    their count, metres and exception-link coverage, and a drawing of all or ``n`` of them."""
+    rng = np.random.default_rng(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for d in cities:
+        co, cn = context(d, old), context(d, new)
+        newly = cn["f"]["loop"] & ~co["f"]["loop"]
+        R = co["f"]["runs"]
+        R = R[R["accepted"] & ~R["test_tile"]]
+        sd = co["f"]["sides"]
+        hit = set(sd.loc[newly[sd["seg"].to_numpy()], "comp"])
+        for comp in sorted(hit & set(R.index)):
+            rows.append(
+                {
+                    "dataset": d,
+                    "comp": int(comp),
+                    "metres": float(R.loc[comp, "metres"]),
+                    "named": bool(R.loc[comp, "agree_m"] >= 0.5 * R.loc[comp, "metres"]),
+                }
+            )
+    T = pd.DataFrame(rows)
+    T.to_csv(folder / "removed.csv", index=False)
+    print(f"removed runs {len(T)}, {T['metres'].sum() / 1000 if len(T) else 0:.2f} km")
+    if not len(T):
+        return
+    print(T.groupby("dataset").size().to_string())
+    order = rng.permutation(len(T))
+    cases = []
+    for j in order:
+        row = T.iloc[j]
+        c = context(row["dataset"], old)
+        sd = c["f"]["sides"]
+        sd = sd[sd["comp"] == row["comp"]]
+        segs = dict(zip(sd["seg"], sd["side"]))
+        box = _frame([c["net"].lines[i] for i in segs], pad=40, maxside=450)
+        if has_test(c, box):
+            continue
+        case = f"RM{len(cases) + 1:02d}"
+        T.loc[T.index[j], "case"] = case
+        cases.append(
+            {
+                "dataset": row["dataset"],
+                "box": box,
+                "focus": tuple(segs.items()),
+                "comps": {row["comp"]},
+                "tag": old,
+                "title": f"{case} {row['dataset'].split('_')[1]} {row['metres']:.0f} m",
+            }
+        )
+        if len(cases) >= n:
+            break
+    for p in range(0, len(cases), 9):
+        page(cases[p : p + 9], folder / f"removed_{p // 9 + 1}.png")
+    T.to_csv(folder / "removed.csv", index=False)

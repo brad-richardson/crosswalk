@@ -56,7 +56,9 @@ class Options:
     ring_perimeter_m: float = 400.0
     ring_compact: float = 0.6  # 4 pi area / perimeter^2
     ring_corner_deg: float = 50.0  # a round face has at most one corner sharper than this
-    loops: bool = False  # turning-loop guard (the audit's one revision; see find_loops)
+    loops: bool = False  # turning-loop guard (the audit's first revision; see find_loops)
+    loops2: bool = False  # also detour loops joined at two nodes (the second revision)
+    loop_detour: float = 1.4
     loop_perimeter_m: float = 600.0
     wedge: bool = True
     wedge_deg: float = 45.0
@@ -66,7 +68,8 @@ class Options:
 
 
 DEFAULT = Options()
-REVISED = Options(loops=True)  # the audit's one revision
+REVISED = Options(loops=True)  # the audit's first revision
+REVISED2 = Options(loops=True, loops2=True)  # the audit's second revision
 
 
 @dataclass
@@ -125,14 +128,29 @@ def find_rings(lines: np.ndarray, use: np.ndarray, o: Options = DEFAULT) -> np.n
 
 
 def find_loops(
-    lines: np.ndarray, oneway: np.ndarray, use: np.ndarray, o: Options = DEFAULT
+    lines: np.ndarray,
+    travel: np.ndarray,
+    use: np.ndarray,
+    o: Options = DEFAULT,
+    names: np.ndarray | None = None,
 ) -> np.ndarray:
     """Segments on a turning loop: a face of the ``use`` lines (streets and service ways, any
     direction), at most 600 m round, bounded only by one-way lines, which other lines join at
     one node at most. A lens, a roundabout approach or a T-junction triangle is joined at two
     nodes or more; a loop at a dead end (a drop-off or turning loop) at one.
+
+    With ``loops2``, also a face joined at exactly two nodes whose longer side between them is
+    a detour: at least 1.4 times the straight distance between the two nodes and 1.4 times the
+    shorter side (a drop-off loop beside a lane's one-way end, where a driveway meets the far
+    node), and the two sides circulate (one travels from the first node to the second, the
+    other back), and the longer side carries no street name the shorter lacks (a loop is part
+    of the lane it ends; a city block of one-way streets goes round other streets). A lens has
+    two sides of about the chord's length; a divided bend, two alike; a one-way service road
+    beside a carriageway travels the same way, so it isn't a loop.
     """
     from scipy.spatial import cKDTree
+
+    oneway = travel != 0
 
     idx = np.flatnonzero(use)
     out = np.zeros(len(lines), dtype=bool)
@@ -161,9 +179,61 @@ def find_loops(
                 near = owner[tree.query_ball_point(p, 0.6)]
                 if any(n not in bset for n in near):
                     joined.add((round(p[0], 0), round(p[1], 0)))
-        if len(joined) <= 1:
+        if len(joined) <= 1 or (
+            len(joined) == 2
+            and o.loops2
+            and _detour(lines, travel, bound, joined, o.loop_detour, names)
+        ):
             out[bound] = True
     return out
+
+
+def _detour(
+    lines: np.ndarray,
+    travel: np.ndarray,
+    bound: np.ndarray,
+    joined: set,
+    ratio: float,
+    names: np.ndarray | None = None,
+) -> bool:
+    """Whether the face's two sides between its joined nodes circulate and the longer is a
+    detour that names no other street."""
+    key = lambda p: (round(p[0], 0), round(p[1], 0))  # noqa: E731
+    ends = {}
+    for b in bound:
+        xy = shapely.get_coordinates(lines[b])
+        ends[int(b)] = (key(xy[0]), key(xy[-1]), float(shapely.length(lines[b])))
+    a, z = sorted(joined)
+    sides, ways, called = [], [], []
+    for first in [b for b, (p, q, _) in ends.items() if a in (p, q)]:
+        total, at, seg, seen, way = 0.0, a, first, set(), set()
+        side_names = set()
+        while seg is not None and seg not in seen:
+            seen.add(seg)
+            p, q, length = ends[seg]
+            total += length
+            if names is not None and names[seg]:
+                side_names.add(names[seg])
+            # +1 when walking away from ``a`` goes along the segment's travel
+            way.add(int(travel[seg]) if p == at else -int(travel[seg]))
+            at = q if p == at else p
+            if at == z:
+                break
+            seg = next(
+                (b for b, (p2, q2, _) in ends.items() if b not in seen and at in (p2, q2)), None
+            )
+        if at == z:
+            sides.append(total)
+            ways.append(way.pop() if len(way) == 1 else 0)
+            called.append(side_names)
+    if len(sides) != 2 or sorted(ways) != [-1, 1]:
+        return False
+    chord = float(np.hypot(a[0] - z[0], a[1] - z[1]))
+    j = int(np.argmax(sides))
+    longer, shorter = sides[j], sides[1 - j]
+    if called[j] - called[1 - j]:
+        return False
+    return longer >= ratio * max(chord, 1e-9) and longer >= ratio * shorter
 
 
 # --- pairing ---------------------------------------------------------------------------------
@@ -191,7 +261,13 @@ def detect(net: Network, o: Options = DEFAULT) -> dict:
         elig &= ~ring
     loop = np.zeros(len(net.travel), dtype=bool)
     if o.loops:
-        loop = find_loops(net.lines, oneway, net.ok & ((net.rank > 0) | (net.cls == "service")), o)
+        loop = find_loops(
+            net.lines,
+            np.where(oneway, net.travel, 0),
+            net.ok & ((net.rank > 0) | (net.cls == "service")),
+            o,
+            net.names,
+        )
         elig &= ~loop
     seg = np.flatnonzero(elig)
     n = len(seg)
@@ -604,10 +680,11 @@ def load_network(dataset: str) -> tuple[Network, object, object, np.ndarray]:
     return net, roads, segments, road_lines
 
 
-TAGS = {"v2": DEFAULT, "v3": REVISED}  # v2: as first audited; v3: with the loop guard
+# v2: as first audited; v3: with the loop guard; v4: loops joined at two nodes too
+TAGS = {"v2": DEFAULT, "v3": REVISED, "v4": REVISED2}
 
 
-def city_runs(dataset: str, tag: str = "v3") -> dict:
+def city_runs(dataset: str, tag: str = "v4") -> dict:
     """Runs of one city, with test-tile flags (cached under out/segruns/)."""
     o = TAGS[tag]
     path = OUT / "segruns" / f"{dataset}_{tag}.pkl"
