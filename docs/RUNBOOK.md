@@ -9,8 +9,10 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.6.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The timings
-were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physical_conflict`
+The engine is 0.6.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The first
+rehearsal's timings (sections 5 and 8) were taken on 0.2.0 after #544 (the batched
+alignment), with model `03cdf6261b0e` and feature version `2026-12-10.2`. The Netherlands'
+rerun of 2026-12-13 timed 0.6.0 with this model and feature version. 0.3.0 added the `physical_conflict`
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
@@ -23,8 +25,9 @@ stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the jo
 Netherlands was rerun on 0.6.0 on 2026-12-13 ([`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md)), with
 both Sedona 1.7.2 and 1.9.1. No limit was reached, and Spark's tiles equalled one
 `pick_links` call on every area checked. The link stage cost 4.6 times as much as on 0.2.0
-(sections 5 and 8).
-The model and feature version are the same as at the rehearsal.
+(sections 5 and 8). 0.6.1 (#584) changes only how rule 5 breaks near ties, after that
+rerun. The model and feature version are those of the 0.3.0 small-stage check and the
+2026-12-13 rerun, not of the first rehearsal's timings.
 
 ## 1. Environment
 
@@ -166,10 +169,14 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
   4 to 6 run as one `applyInPandas` group per component, in a stage whose input is small
   (ids and measurements: 305 MB for the Netherlands). Adaptive execution merges it into
   partitions of about 64 MB, 6 tasks for the Netherlands, and each took about 30 minutes,
-  half of the link stage's task time. The stage can't have more tasks than
-  `spark.sql.shuffle.partitions`: at 64 on the planet, each would take about three hours.
-  Set it to the cluster's cores or more. To get more tasks than 64 MB partitions give,
-  lower `spark.sql.adaptive.advisoryPartitionSizeInBytes` for the job.
+  half of the link stage's task time. With
+  `spark.sql.adaptive.coalescePartitions.parallelismFirst` on (Spark 3.5's default), the
+  partitions are the smaller of the input over the default parallelism and the 64 MB
+  advisory size, so on a cluster about one per core; leave it on for this job. But
+  coalescing only merges: the stage can't have more tasks than the shuffle's partitions,
+  `spark.sql.adaptive.coalescePartitions.initialPartitionNum` if set, else
+  `spark.sql.shuffle.partitions`. At 64 on the planet, each task would take about three
+  hours. Set one of them to the cluster's cores or more.
 - **Keep `spark.python.worker.reuse` true** (the default), so each worker compiles once.
 
 ## 4. The three stages
@@ -276,8 +283,8 @@ Per million pairs, in task time on the medium and large stages: **12 s to find t
 pick the links** on 0.2.0, about 0.55 ms a pair in all (the small stage's fixed costs, such as each worker's 3 s of
 compiling, make it 0.9 ms). **On 0.6.0, picking the links takes about 370 s per million
 pairs** (the Netherlands), so about 0.82 ms a pair in all. Half of the link stage is deciding
-rules 4 to 6 one component at a time, about 4.7 ms a component, mostly the cost of each
-call. Scoring is 55% of the cost on 0.6.0 (80% on 0.2.0) and scales
+rules 4 to 6 one component at a time, about 4.8 ms a component, mostly the cost of each
+call. Scoring is 53% of the cost on 0.6.0 (80% on 0.2.0) and scales
 linearly; nearly all of it is the per-pair geometry features (`pair_features`, 98% of a
 worker's time when profiled). The probability is bimodal: about 92% of pairs score under 0.05,
 about 6% over 0.95. Output on disk, per pair: 50 B of pairs, 180 B of scores (repartitioned
@@ -425,7 +432,11 @@ estimate is pairs per road times the cost of a pair:
   shuffle a pair on 0.2.0 (the tiles carry every pair's two geometries, and each grouping
   round shuffles again), against 0.2–0.4 KB while scoring. On 0.6.0 the Netherlands'
   shuffle grew 9% with GraphFrames and 29% with Sedona 1.7's loop. The table scales the
-  whole range by those factors; the ten areas weren't rerun. Give the executors local disk
+  whole range by those factors; the ten areas weren't rerun. Read them as central
+  estimates with a risk upward. The growth rises with size: on a 1.5-million-pair cut of
+  the Netherlands the shuffle didn't grow and the link stage cost 0.19 ms a pair more,
+  against 0.29 ms on the country. A planet run's longer chains may take the loop from 15
+  rounds to 20–30, each one more shuffle. Give the executors local disk
   for it, and expect spill: the Netherlands spilled 9.7 GB in memory and 3.5 GB to disk on
   3 slots (10.1 and 3.6 GB on 0.6.0).
 - **Grouping rounds** were 15–24 here; a planet run has longer chains of linked lines (long

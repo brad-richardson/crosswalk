@@ -50,14 +50,7 @@ def main():
     alone = []
     for k in chosen:
         frame = candidates.iloc[rows[k]].reset_index(drop=True)
-        every = decide_links(frame, 0.5, keep_dropped=True)
-        linked = every["drop_reason"].isna()
-        every["_label"] = (
-            ("r" + every["id"].astype(str))[linked]
-            .groupby(every["component"][linked])
-            .transform("min")
-        )
-        alone.append(every)
+        alone.append(decide_links(frame, 0.5, keep_dropped=True))
     alone_s = time.time() - start
     alone = pd.concat(alone)
     mine = together.iloc[np.concatenate([rows[k] for k in chosen])]

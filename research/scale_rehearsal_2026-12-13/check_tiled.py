@@ -26,7 +26,10 @@ Usage (engine importable, PYTHONPATH=<engine zip>):
 areas.csv: name, west, south, east, north (the core, in degrees), margin_m.
 Each area gets OUT/<name>/scored (the cut), one.parquet (one call), and, after
 rehearse.py, OUT/<name>/links (Spark). `compare` writes OUT/<name>/compare.json and, for
-any difference, OUT/<name>/differences.parquet with the rows on both sides.
+any difference, differences_tiles.parquet or differences_large_run.parquet with the rows on
+both sides. It fails on an area without Spark's links and on an empty one call, Spark
+output or large-run match. Rows Spark has that one call doesn't are counted
+(rows_extra_in_tiled) apart from those it lacks (rows_missing_in_tiled).
 """
 
 import argparse
@@ -172,79 +175,86 @@ def compare(args):
             continue
         found = {}
         one = pd.read_parquet(folder / "one.parquet")
+        if one.empty:
+            raise SystemExit(f"{folder.name}: one call gave 0 rows")
         one_k = keyed(one, ["drop_reason", "group"])
+        if not (folder / "links").exists():
+            raise SystemExit(f"{folder.name}: no Spark links (run rehearse.py --stages links)")
 
         # 1. Same input: Spark's tiles against one call, every row.
-        if (folder / "links").exists():
-            tiled = keyed(
-                pd.read_parquet(folder / "links", columns=KEY + ["drop_reason", "group"]),
-                ["drop_reason", "group"],
+        tiled = keyed(
+            pd.read_parquet(folder / "links", columns=KEY + ["drop_reason", "group"]),
+            ["drop_reason", "group"],
+        )
+        if tiled.empty:
+            raise SystemExit(f"{folder.name}: Spark's links have 0 rows")
+        tiled_all, tiled = tiled, tiled.reindex(one_k.index)
+        bad = differ(one_k, tiled)
+        found["spark_tiles_vs_one_call"] = {
+            "rows": len(one_k),
+            "rows_missing_in_tiled": int((~one_k.index.isin(tiled_all.index)).sum()),
+            "rows_extra_in_tiled": int((~tiled_all.index.isin(one_k.index)).sum()),
+            "links_one_call": int(one_k["drop_reason"].isna().sum()),
+            "links_tiled": int(tiled["drop_reason"].isna().sum()),
+            "rows_differing": int(bad.sum()),
+        }
+        if bad.any():
+            pd.concat({"one_call": one_k[bad], "tiled": tiled[bad]}, axis=1).to_parquet(
+                folder / "differences_tiles.parquet"
             )
-            tiled_all, tiled = tiled, tiled.reindex(one_k.index)
-            bad = differ(one_k, tiled)
-            found["spark_tiles_vs_one_call"] = {
-                "rows": len(one_k),
-                "rows_missing_in_tiled": int((~one_k.index.isin(tiled_all.index)).sum()),
-                "links_one_call": int(one_k["drop_reason"].isna().sum()),
-                "links_tiled": int(tiled["drop_reason"].isna().sum()),
-                "rows_differing": int(bad.sum()),
-            }
-            if bad.any():
-                pd.concat({"one_call": one_k[bad], "tiled": tiled[bad]}, axis=1).to_parquet(
-                    folder / "differences_tiles.parquet"
-                )
 
         # 2. The large run's own rows, where the cut holds everything they depend on.
-        if args.links:
-            inside = json.loads((folder / "inside.json").read_text())
-            road_in = set(inside["roads"])
-            segment_in = set(inside["segments"])
-            frame = one[KEY + ["drop_reason", "group"]].copy()
-            frame["drop_reason"] = reasons(frame)
-            row_in = (
-                frame["id"].isin(road_in).to_numpy() & frame["base_id"].isin(segment_in).to_numpy()
-            )
-            component, road_label, segment_label = candidate_components(frame)
-            # A component is enclosed when every row naming one of its lines is inside.
-            outside_labels = np.union1d(road_label[~row_in], segment_label[~row_in])
-            enclosed = (component >= 0) & ~np.isin(component, outside_labels)
-            is_candidate = component >= 0
-            compared = row_in & (~is_candidate | enclosed)
-            screened_only = row_in & is_candidate & ~enclosed
+        inside = json.loads((folder / "inside.json").read_text())
+        road_in = set(inside["roads"])
+        segment_in = set(inside["segments"])
+        frame = one[KEY + ["drop_reason", "group"]].copy()
+        frame["drop_reason"] = reasons(frame)
+        row_in = frame["id"].isin(road_in).to_numpy() & frame["base_id"].isin(segment_in).to_numpy()
+        component, road_label, segment_label = candidate_components(frame)
+        # A component is enclosed when every row naming one of its lines is inside.
+        outside_labels = np.union1d(road_label[~row_in], segment_label[~row_in])
+        enclosed = (component >= 0) & ~np.isin(component, outside_labels)
+        is_candidate = component >= 0
+        compared = row_in & (~is_candidate | enclosed)
+        screened_only = row_in & is_candidate & ~enclosed
 
-            ids = pa.array(sorted(set(frame["id"][row_in].astype(str))), pa.string())
-            big = (
-                ds.dataset(args.links, format="parquet")
-                .to_table(columns=KEY + ["drop_reason", "group"], filter=pc.field("id").isin(ids))
-                .to_pandas()
+        ids = pa.array(sorted(set(frame["id"][row_in].astype(str))), pa.string())
+        big = (
+            ds.dataset(args.links, format="parquet")
+            .to_table(columns=KEY + ["drop_reason", "group"], filter=pc.field("id").isin(ids))
+            .to_pandas()
+        )
+        if big.empty:
+            raise SystemExit(f"{folder.name}: the large run has 0 rows for the core's roads")
+        big_k = keyed(big, ["drop_reason", "group"])
+        one_rows = one_k.loc[frame[row_in].set_index(KEY).index]
+        big_rows = big_k.reindex(one_rows.index)
+        sub_compared = compared[row_in]
+        bad_full = differ(one_rows, big_rows) & sub_compared
+        cand_one = one_rows["drop_reason"].map(lambda r: r in CANDIDATE_REASONS).to_numpy()
+        cand_big = big_rows["drop_reason"].map(lambda r: r in CANDIDATE_REASONS).to_numpy()
+        bad_screen = cand_one != cand_big
+        found["large_run_vs_one_call"] = {
+            "rows_inside_core": int(row_in.sum()),
+            "rows_compared_in_full": int(compared.sum()),
+            "rows_compared_for_screening_only": int(screened_only.sum()),
+            "links_compared": int((compared & (frame["drop_reason"].isna().to_numpy())).sum()),
+            "enclosed_components": int(len(np.unique(component[enclosed]))),
+            "rows_differing": int(bad_full.sum()),
+            "rows_screened_differently": int(bad_screen.sum()),
+            "rows_not_found_in_large_run": int((~one_rows.index.isin(big_k.index)).sum()),
+        }
+        bad = bad_full | bad_screen
+        if bad.any():
+            pd.concat({"one_call": one_rows[bad], "large_run": big_rows[bad]}, axis=1).to_parquet(
+                folder / "differences_large_run.parquet"
             )
-            big_k = keyed(big, ["drop_reason", "group"])
-            one_rows = one_k.loc[frame[row_in].set_index(KEY).index]
-            big_rows = big_k.reindex(one_rows.index)
-            sub_compared = compared[row_in]
-            bad_full = differ(one_rows, big_rows) & sub_compared
-            cand_one = one_rows["drop_reason"].map(lambda r: r in CANDIDATE_REASONS).to_numpy()
-            cand_big = big_rows["drop_reason"].map(lambda r: r in CANDIDATE_REASONS).to_numpy()
-            bad_screen = cand_one != cand_big
-            found["large_run_vs_one_call"] = {
-                "rows_inside_core": int(row_in.sum()),
-                "rows_compared_in_full": int(compared.sum()),
-                "rows_compared_for_screening_only": int(screened_only.sum()),
-                "links_compared": int((compared & (frame["drop_reason"].isna().to_numpy())).sum()),
-                "enclosed_components": int(len(np.unique(component[enclosed]))),
-                "rows_differing": int(bad_full.sum()),
-                "rows_screened_differently": int(bad_screen.sum()),
-                "rows_not_found_in_large_run": int((~one_rows.index.isin(big_k.index)).sum()),
-            }
-            bad = bad_full | bad_screen
-            if bad.any():
-                pd.concat(
-                    {"one_call": one_rows[bad], "large_run": big_rows[bad]}, axis=1
-                ).to_parquet(folder / "differences_large_run.parquet")
         found |= json.loads((folder / "one.json").read_text())
         (folder / "compare.json").write_text(json.dumps(found, indent=1))
         report[folder.name] = found
         print(folder.name, json.dumps(found), flush=True)
+    if not report:
+        raise SystemExit(f"no area with one.parquet under {args.out}")
     json.dump(report, sys.stdout, indent=1)
 
 
@@ -263,7 +273,7 @@ def main():
     o.add_argument("--floor", type=float, default=0.5)
     m = sub.add_parser("compare")
     m.add_argument("--out", required=True)
-    m.add_argument("--links")
+    m.add_argument("--links", required=True)
     m.add_argument("--area")
     args = p.parse_args()
     {"cut": cut, "one": one, "compare": compare}[args.command](args)

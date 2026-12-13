@@ -18,8 +18,9 @@ says, from main at `59c2fd54`.
   core-seconds against 4,146 before: 0.37 ms a pair, about as much as scoring (0.44 ms).
   Wall time was 6,900 s against 1,428 s. Half of it is deciding rules 4 to 6, which calls
   `decide_links` once per component; the country has 2.1 million components, most of them
-  one or two candidates. Deciding them all in one call takes 0.05 ms a component instead
-  of 3 ms, with the same answers.
+  one or two candidates. Spark's task spends 4.8 ms on each. `decide_links` takes 1.5 ms on
+  a component alone, and 0.05 ms a component when it decides them all in one call, with the
+  same answers.
 - **The shuffle grew 9–29%:** 97 GB with GraphFrames and 115 GB with the fallback loop,
   against 89 GB.
 - **Nothing failed.** Peak memory is about the same as before: 15.5–17.0 GB of JVM, and
@@ -35,8 +36,9 @@ says, from main at `59c2fd54`.
 - **Code:** main at `59c2fd54` (#573), engine 0.6.0, model `fc219b16a704`, feature version
   `2026-12-10.3`. The engine was zipped from `engine/` as section 2 of the runbook says and
   shipped with `addPyFile`. The parity fixtures pass on the driver and in a Spark task. Main
-  then moved on (#583 lays the engine out as a package, "no behaviour change"). The run
-  stayed on `59c2fd54`, and main's `engine/scripts/check_parity.py` passes the same zip.
+  then moved on. #583 lays the engine out as a package ("no behaviour change"), and #584
+  (0.6.1) breaks rule 5's near ties by key order. The run stayed on `59c2fd54`, and main's
+  `engine/scripts/check_parity.py` passes the same zip.
 - **Runtime:** the first rehearsal's. Python 3.11.15, pyspark 3.5.10 in local mode, OpenJDK
   17, the lock's versions for 3.11 (pandas 3.1.2, pyarrow 26.0.1, numpy 2.4.6, xgboost 3.2.0,
   numba 0.68.1), numba's disk cache off. The link stage ran on both Sedonas:
@@ -103,19 +105,26 @@ line):
 | Four early stages over the scored pairs (105 tasks each, before the tiles) | 1,240 s | 32.7 GB |
 | Everything else: the line check, components, numbering, joins, writing | 3,500 s | 48 GB |
 
-- **Deciding a component costs about 4.7 ms**, almost all of it fixed cost per call: the
-  stage's 10,037 s spread over 2.1 million components. `profile_decide.py` measures the same
-  on one area (`random_1`, 15,309 components): 3.0 ms a component decided alone, as the
-  Spark task does, against 0.8 s for all of them in one `decide_links` call, with identical
-  answers. `decide_links` already takes any set of whole components (its docstring). So
+- **Deciding a component costs about 4.8 ms**, almost all of it fixed cost per call: the
+  stage's 10,037 s spread over 2,105,769 components. Each group also pays Spark's Arrow
+  conversion and the group's label. `profile_decide.py` measures `decide_links` alone on one
+  area (`random_1`, 15,309 components): 1.5 ms a component decided alone, as the Spark task
+  calls it, against 0.7 s for all of them in one call (0.05 ms a component), with identical
+  answers. (The first timing, with each group's label computed as the task does, at a load
+  of 13, was 3.0 ms.) `decide_links` already takes any set of whole components (its docstring). So
   one call per task over many components, instead of one per component, would take this
   stage from about half of the link stage's cost to almost nothing. That is an engine
   change, not made here.
-- **That stage ran as 6 tasks.** Its input is small (305 MB: ids and measurements, no
-  geometry), so adaptive execution merged the 64 shuffle partitions into 6 of about 64 MB.
-  Each took 1,650–1,940 s (GraphFrames run). More cores don't shorten a 64 MB task. And at planet scale the
-  stage can't have more tasks than `spark.sql.shuffle.partitions`: at the runbook's 64, each
-  task would take about three hours.
+- **That stage ran as 6 tasks.** Its input is small: 305 MB of ids and measurements, no
+  geometry. Adaptive execution merged the 64 shuffle partitions into 6. With
+  `spark.sql.adaptive.coalescePartitions.parallelismFirst` on (Spark 3.5's default), it
+  aims for one partition per core, but never larger than the 64 MB advisory size; here that
+  meant 3 cores and 305 MB, so partitions of 64 MB. In the GraphFrames run those 6 tasks
+  took 1,650–1,940 s each; in the quiet loop run, the stage's task time was 10,037 s in all.
+  On a cluster the same rule gives about one partition per core. But it can only merge
+  partitions, never split them, so the stage never has more tasks than the shuffle had
+  partitions (`spark.sql.shuffle.partitions`, or `spark.sql.adaptive.coalescePartitions.initialPartitionNum`
+  if set). At the runbook's 64, the planet's would be 64 tasks of about three hours each.
 - **Screening** costs about 45% more than the old tiles did (63 s against 44 s in the Den
   Haag A/B below). Each tile now also gets the segments near it as a network table
   (`inferred_segments`).
@@ -179,8 +188,9 @@ tiles took 2,387 core-seconds.
    the cores, only whether rules 0 to 3 kept them is compared. **0 rows differ.**
 
    As a negative control, the same comparison against the first rehearsal's country output
-   flags every link of one area (its `group` hash changed in 0.6.0) and 61 reasons that
-   the new model changed.
+   flags every link of one area (`random_2`: 2,336 links, whose `group` hash changed in
+   0.6.0) and 61 reasons that the new model changed (`negative_control` in
+   `results.json`).
 
 There is no difference to report, so no reproducer. `check_tiled.py` reproduces the check.
 
@@ -204,8 +214,13 @@ against 0.081 on the Netherlands). The other stages are unchanged.
   link stage is now about 45% of the cost, not 15%. With components decided many to a
   call, it would cost about 0.18 ms a pair, and the central estimate would be about 1,500.
 - **Shuffle:** the first rehearsal's 1.7–2.4 KB a pair, scaled by the Netherlands' growth.
-  The ten areas weren't rerun, so the high end assumes they grew as the country did. On the
-  Den Haag cut the shuffle didn't grow at all, so these are upper estimates.
+  The ten areas weren't rerun, so the whole range assumes they grew as the country did.
+  These are central estimates, with a risk upward. The growth rises with the area's size:
+  - shuffle: +0% on the Den Haag cut, +9–29% on the country;
+  - link-stage cost: +0.19 ms a pair on the cut, +0.29 ms on the country.
+
+  A planet run's chains of linked lines are longer, so the loop's rounds may rise from 15
+  to 20–30, and each round shuffles again.
 - **Wall time:** the components stage runs at most `spark.sql.shuffle.partitions` tasks,
   and at the planet's size each holds a large share of 2.1 million × 75 components. Raise
   the partitions with the cluster (runbook, section 3), or the stage sets the wall time.
