@@ -1,6 +1,7 @@
 name: ch_geneva_hiking_routes
 display_name: Geneva Pedestrian Hiking Routes
 type: trail
+network_kind: routes
 description: Official pedestrian hiking itineraries published for Geneva, including
   local and cross-border routes.
 source:

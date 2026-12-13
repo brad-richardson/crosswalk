@@ -3,7 +3,7 @@
 For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
 This page is an index: each section says where the full answer is. Read it in order.
 
-The engine is 0.6.2, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
+The engine is 0.7.1, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
 frozen 2026-12-11).
 
 ## 1. What the engine does and doesn't do
@@ -115,6 +115,13 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   today means OSM ways. A city road can still link to a segment on a bridge above it.
   [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What a link doesn't promise";
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md), decision 7.
+- **Declare what each network holds.** Since 0.7.0, `pick_links` takes `network_kind`
+  (`roads` by default, `sidewalks`, `routes` or `mixed`). Only `sidewalks` changes the links:
+  a sidewalk inventory's line never links to a street (rule 3b). A sidewalk inventory
+  passed as `roads` can still link sidewalks to streets. A guard against foot and cycle
+  segments standing in for streets in road networks was tried and parked
+  ([`ROADMAP.md`](ROADMAP.md), decisions log, 2026-12-13). Engine README, "Picking links";
+  [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What one link promises".
 - **No relation targets.** Pass ways. Same section of the contract; engine README,
   "Bridges, tunnels and levels".
 - **No per-city calibration.** `probability` goes through one global map, and the best cutoff
@@ -142,10 +149,19 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
   has run the engine. Engine README, "Install and versions" ("Running on Databricks").
-- **GraphFrames grouping is untested at scale.** Since 0.5.0, `pick_links_by_tile` groups with
-  GraphFrames on Sedona 1.9, and since 0.6.0 it decides rules 4 to 6 per connected component
-  of candidates; the scale rehearsal ran the older loop on links.
-  [`RUNBOOK.md`](RUNBOOK.md), section 3.
+- **The 0.6.0 link stage costs 4.6 times as much as 0.2.0's.** The Netherlands was rerun
+  on 0.6.0 on 2026-12-13, with Sedona 1.7.2's loop and with GraphFrames (Sedona 1.9.1).
+  - Both gave identical output on all 51 million rows, and Spark's tiles equalled one
+    `pick_links` call on the 13 areas checked.
+  - The link stage took 0.37 ms a pair, against 0.08 ms on 0.2.0. Half of it is deciding
+    rules 4 to 6 in one `applyInPandas` group per component, about 4.8 ms each.
+  - Shuffle grew 9% with GraphFrames and 29% with the loop.
+  - The planet is now estimated at 1,200–3,600 vCPU-hours and 4.9–16 TB of link-stage
+    shuffle.
+  - Deciding many components per call is the open fix.
+
+  [`RUNBOOK.md`](RUNBOOK.md), sections 3, 5 and 8;
+  [`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md).
 - **Porting into matchers is left to matchers.** `engine/` is laid out as a matchers package
   (its own `pyproject.toml`, `tests/`, `LICENSE` and `.python-version`), takes XGBoost
   through an extra that either `xgboost` or `xgboost-cpu` satisfies, and passes matchers'

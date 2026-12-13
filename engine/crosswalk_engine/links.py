@@ -19,6 +19,14 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    three or more streets meet in both networks).
 3. Dropped: a foot or cycle way segment for a street that also has a road segment on the
    same stretch. If the road's class is unknown, the road segment must be about as likely.
+   In a network of sidewalks (below) no line is a street, so this never applies there.
+3b. Dropped, in a network the caller declares as ``sidewalks`` (``network_kind``, one of
+   ``contract.NETWORK_KINDS``; the default is ``roads``): a segment whose class is known
+   and isn't a foot or cycle way's. A sidewalk inventory's line never links to the street
+   beside it (``sidewalk_network``). In the other kinds (``roads``, ``routes``,
+   ``mixed``) nothing is dropped by this rule. The dropped rows say why
+   (``keep_dropped``), so a caller who wants the street beside a sidewalk can find it
+   there.
 4. Two links compete when they cover the same stretch of one road, unless they are two
    one-way segments in opposite directions, each at least 2 m to either side of it (one
    centreline for two carriageways), and the road is known to run both ways (an
@@ -98,7 +106,12 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely import LineString
 
-from .contract import ROAD_SUBTYPE, RULE_5_TIE_TOLERANCE
+from .contract import (
+    DEFAULT_NETWORK_KIND,
+    NETWORK_KINDS,
+    ROAD_SUBTYPE,
+    RULE_5_TIE_TOLERANCE,
+)
 from .ids import check_one_line_per_id
 from .projection import (
     MAX_AREA_EASTING_M,
@@ -178,6 +191,8 @@ DROP_REASONS = {
     "sliver": "the overlap is a junction sliver (rule 1)",
     "shifted_junction": "the overlap is one junction drawn in two places (rule 2)",
     "sidewalk": "a foot or cycle way beside a street that has a road segment (rule 3)",
+    "sidewalk_network": "the road is in a network declared as sidewalks and the segment "
+    "is a street (rule 3b)",
     "conflict": "a better link has this stretch of the road (rules 4 and 5)",
     "short_piece": "a short piece of a segment that a longer link covers (rule 6)",
 }
@@ -231,6 +246,7 @@ def pick_links(
     segment_junctions: pd.DataFrame | None = None,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick the links among scored pairs of one area.
@@ -273,6 +289,10 @@ def pick_links(
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: Let stacked ways (``physical_conflict``) be linked like
             any other pair, instead of dropping them (rule 0).
+        network_kind: What the roads' network holds, as the caller knows it:
+            ``roads`` (the default), ``sidewalks`` (a sidewalk inventory, rule 3b),
+            ``routes`` (walking or cycling routes and lanes) or ``mixed``
+            (``contract.NETWORK_KINDS``). Only ``sidewalks`` changes the links today.
         milp_time_limit_s: The most seconds rule 5 may spend on one set of conflicting
             candidates (``MILP_TIME_LIMIT_S``, 600, by default); None for no limit. Past it
             the call raises a RuntimeError naming the set, rather than return a choice that
@@ -283,13 +303,15 @@ def pick_links(
         every row, with ``drop_reason`` too.
 
     Raises:
-        ValueError: If a column is missing or already taken by the output, a geometry isn't
+        ValueError: If ``network_kind`` isn't one of ``contract.NETWORK_KINDS``, a column
+            is missing or already taken by the output, a geometry isn't
             WKB, a coordinate isn't a longitude and latitude in degrees, a pair's line
             reaches over 1,000 km from its zone's central meridian, one id has two
             different lines (in ``pairs``, in a network, or between the two) or two
             different classes, or ``pairs`` isn't empty but none of its ids is in ``roads``
             or ``segments``.
     """
+    check_network_kind(network_kind)
 
     def pick(
         usable: pd.DataFrame, road_network: Network, segment_network: Network, frames
@@ -303,6 +325,7 @@ def pick_links(
             allow_physical_conflict,
             milp_time_limit_s,
             frames,
+            network_kind,
         )
 
     return _in_degrees(
@@ -326,14 +349,15 @@ def screen_links(
     road_junctions: pd.DataFrame | None = None,
     segment_junctions: pd.DataFrame | None = None,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> pd.DataFrame:
-    """The first half of ``pick_links``: rules 0 to 3. ``decide_links`` does the rest.
+    """The first half of ``pick_links``: rules 0 to 3b. ``decide_links`` does the rest.
 
-    Rules 0 to 3 read one pair or one road at a time with the lines around it.
+    Rules 0 to 3b read one pair or one road at a time with the lines around it.
 
     Takes what ``pick_links`` does. Returns every row, as ``pick_links(...,
     keep_dropped=True)`` does, but with ``drop_reason`` missing for every **candidate**: a
-    row that rules 0 to 3 keep, which rules 4 to 6 may still drop. Candidates carry what
+    row that rules 0 to 3b keep, which rules 4 to 6 may still drop. Candidates carry what
     those rules read of them in the ``MEASURED_COLUMNS``, so ``decide_links`` needs neither
     the lines nor the projection. ``group`` and ``component`` are missing.
 
@@ -342,6 +366,7 @@ def screen_links(
     joined by candidates) can be decided apart from the rest. A tile screens the rows of
     the roads it owns, and the candidates of all tiles are decided together.
     """
+    check_network_kind(network_kind)
 
     def screen(
         usable: pd.DataFrame, road_network: Network, segment_network: Network, frames
@@ -356,6 +381,7 @@ def screen_links(
             min_probability,
             allow_physical_conflict,
             frames,
+            network_kind,
         )
         every = _output(
             usable, np.empty(0, dtype=int), np.empty(0, dtype=int), [], reasons
@@ -554,7 +580,7 @@ def _in_degrees(
     )
     probability = _numbers(pairs, "probability")
     usable &= finite | np.isnan(probability)
-    # Only a pair that rules 0 to 3 may keep is measured in a zone (``_measuring_frames``).
+    # Only a pair that rules 0 to 3b may keep is measured in a zone (``_measuring_frames``).
     with np.errstate(invalid="ignore"):
         measured = (usable & finite & (probability >= min_probability))[usable]
     frames = _measuring_frames(
@@ -855,6 +881,7 @@ def pick_links_in_metres(
     *,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     milp_time_limit_s: float | None = MILP_TIME_LIMIT_S,
 ) -> pd.DataFrame:
     """Pick links, with the lines already in one metric projection.
@@ -868,6 +895,7 @@ def pick_links_in_metres(
         min_probability: The lowest probability a link may have.
         keep_dropped: Return every row, with ``drop_reason`` (module docstring).
         allow_physical_conflict: As for ``pick_links``.
+        network_kind: As for ``pick_links``.
         milp_time_limit_s: As for ``pick_links``.
 
     Returns:
@@ -878,9 +906,11 @@ def pick_links_in_metres(
     (``unusable``), even if a network holds a missing id.
 
     Raises:
-        ValueError: If a column is missing or already taken by the output, or a pair that
-            could be chosen has an id that isn't in its network.
+        ValueError: If ``network_kind`` isn't one of ``contract.NETWORK_KINDS``, a column is
+            missing or already taken by the output, or a pair that could be chosen has an
+            id that isn't in its network.
     """
+    check_network_kind(network_kind)
     _check_columns(pairs, [c for c in PAIR_COLUMNS if "geometry" not in c], "pairs")
     _check_output_columns(pairs, keep_dropped)
     return _pick_in_metres(
@@ -892,6 +922,7 @@ def pick_links_in_metres(
         allow_physical_conflict,
         milp_time_limit_s,
         None,
+        network_kind,
     )
 
 
@@ -904,6 +935,7 @@ def _pick_in_metres(
     allow_physical_conflict: bool,
     milp_time_limit_s: float | None,
     frames: _Frames | None,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> pd.DataFrame:
     """``pick_links_in_metres``, measuring each pair in its own zone with ``frames``.
 
@@ -911,7 +943,13 @@ def _pick_in_metres(
     pair is measured in its own zone's networks.
     """
     reasons, candidates, measured = _screen(
-        pairs, roads, segments, min_probability, allow_physical_conflict, frames
+        pairs,
+        roads,
+        segments,
+        min_probability,
+        allow_physical_conflict,
+        frames,
+        network_kind,
     )
     road_ids = pairs["id"].to_numpy(dtype=object)[candidates]
     segment_ids = pairs["base_id"].to_numpy(dtype=object)[candidates]
@@ -968,8 +1006,9 @@ def _screen(
     min_probability: float,
     allow_physical_conflict: bool,
     frames: _Frames | None = None,
+    network_kind: str = DEFAULT_NETWORK_KIND,
 ) -> tuple[np.ndarray, np.ndarray, _Measured]:
-    """Rules 0 to 3: why each row isn't a candidate, and the candidates.
+    """Rules 0 to 3b: why each row isn't a candidate, and the candidates.
 
     Gives why each row isn't a candidate (None if it is), the candidates' positions, sorted
     by segment id then road id as text, and what rules 4 to 6 read of them.
@@ -1066,10 +1105,17 @@ def _screen(
     confidence = probability[candidates]
     unshifted = np.flatnonzero(~shifted)
     fallback = _find_sidewalk_fallbacks(
-        segment.take(unshifted), road.take(unshifted), confidence[unshifted]
+        segment.take(unshifted),
+        road.take(unshifted),
+        confidence[unshifted],
+        streets=network_kind != "sidewalks",
     )
     reasons[candidates[unshifted[fallback]]] = "sidewalk"
     kept = unshifted[~fallback]
+    if network_kind == "sidewalks":
+        hit = _is_street_class(segment.classes[segment.row[kept]])
+        reasons[candidates[kept[hit]]] = "sidewalk_network"
+        kept = kept[~hit]
     measured = _Measured(
         road.start[kept],
         road.end[kept],
@@ -1539,12 +1585,15 @@ def _share_a_stretch(
 
 
 def _find_sidewalk_fallbacks(
-    segment: _Side, road: _Side, confidence: np.ndarray
+    segment: _Side, road: _Side, confidence: np.ndarray, streets: bool = True
 ) -> np.ndarray:
-    """Rule 3: foot and cycle ways offered to a street that has a road on the same stretch."""
+    """Rule 3: foot and cycle ways offered to a street that has a road on the same stretch.
+
+    Without ``streets`` (a network of sidewalks) no road is a street.
+    """
     unknown = np.isin(road.classes[road.row], list(UNKNOWN_CLASSES))
     foot = np.isin(segment.classes[segment.row], list(FOOT_BIKE_CLASSES))
-    street = ~np.isin(road.classes[road.row], list(FOOT_BIKE_CLASSES))
+    street = ~np.isin(road.classes[road.row], list(FOOT_BIKE_CLASSES)) & streets
     found = np.zeros(len(foot), dtype=bool)
     a, b, shared = _pairs_on_one_line(road)
     for way, other in ((a, b), (b, a)):
@@ -1556,6 +1605,19 @@ def _find_sidewalk_fallbacks(
         )
         found[way[hit]] = True
     return found
+
+
+def check_network_kind(network_kind: Any) -> None:
+    """Refuse a ``network_kind`` that isn't one of ``contract.NETWORK_KINDS``."""
+    if not isinstance(network_kind, str) or network_kind not in NETWORK_KINDS:
+        raise ValueError(
+            f"network_kind must be one of {', '.join(NETWORK_KINDS)}: got {network_kind!r}"
+        )
+
+
+def _is_street_class(classes: np.ndarray) -> np.ndarray:
+    """Classes (``_normal_classes``) that are known and aren't a foot or cycle way's."""
+    return ~np.isin(classes, list(UNKNOWN_CLASSES | FOOT_BIKE_CLASSES))
 
 
 def _directions(line: np.ndarray, middle: np.ndarray, reach: np.ndarray) -> np.ndarray:

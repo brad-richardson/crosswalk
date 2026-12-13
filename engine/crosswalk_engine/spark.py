@@ -46,8 +46,13 @@ from pyspark.sql.types import (
     StructType,
 )
 
-from .contract import ROAD_SUBTYPE
-from .links import MEASURED_COLUMNS, MILP_TIME_LIMIT_S, decide_links
+from .contract import DEFAULT_NETWORK_KIND, ROAD_SUBTYPE
+from .links import (
+    MEASURED_COLUMNS,
+    MILP_TIME_LIMIT_S,
+    check_network_kind,
+    decide_links,
+)
 from .model import MatchModel
 from .scoring import OUTPUT_COLUMNS, check_pass_through, score_pairs
 from .tiles import (
@@ -308,6 +313,7 @@ def pick_links_by_tile(
     segment_junctions: "DataFrame | None" = None,
     keep_dropped: bool = False,
     allow_physical_conflict: bool = False,
+    network_kind: str = DEFAULT_NETWORK_KIND,
     tile_m: float = DEFAULT_TILE_M,
     halo_m: float = DEFAULT_HALO_M,
     checkpoint_dir: str | None = None,
@@ -319,7 +325,7 @@ def pick_links_by_tile(
 
     Each road is owned by the tile of its midpoint. A tile's task gets every pair of every
     road that touches its reach (the box around its roads and their candidate segments,
-    widened by ``halo_m``), runs rules 0 to 3 (``links.screen_links``) and keeps its own
+    widened by ``halo_m``), runs rules 0 to 3b (``links.screen_links``) and keeps its own
     roads' rows. Rules 4 to 6 compare candidates that share a road or a segment, and can
     chain past any halo, so they run over the candidates of every tile, by connected
     component of roads and segments, many to a task (``links.decide_links``). A link and its
@@ -345,6 +351,7 @@ def pick_links_by_tile(
         segment_junctions: As ``road_junctions``, for the segments.
         keep_dropped: Return every row, with ``drop_reason``, as ``pick_links`` does.
         allow_physical_conflict: As for ``pick_links``: link stacked ways too.
+        network_kind: As for ``pick_links``: what the roads' network holds (rule 3b).
         tile_m: The tiles' smallest side, in metres.
         halo_m: The halo, in metres. Keep it at least twice ``find_nearby_pairs``'
             ``radius_m``; under ``links.RULE_2_REACH_M`` (103 m) it is a ValueError.
@@ -379,6 +386,7 @@ def pick_links_by_tile(
     them the checkpoints are local, on the executors, and a lost executor fails the job;
     a warning says so.
     """
+    check_network_kind(network_kind)
     _check_halo(halo_m)
     missing = [
         c
@@ -502,6 +510,7 @@ def pick_links_by_tile(
             owned,
             min_probability,
             allow_physical_conflict=allow_physical_conflict,
+            network_kind=network_kind,
             **found,
         )
         return _plain(every.reindex(columns=schema.fieldNames()))

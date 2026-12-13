@@ -5,7 +5,8 @@ Spark's ``pick_links_by_tile`` decides the candidates of many whole connected co
 by component label in each task, its rows in whatever order Spark gives them; the pandas
 tiles decide all of them in one call. On ``test_differential``'s seeded random areas, and
 its areas with rule 5's exact and near ties (``RULE_5_TIE_TOLERANCE``, broken by key
-order), each component decided alone, all in one call, and random batches of whole
+order), and its areas with foot and cycle ways, with their own network kind and declared a
+network of sidewalks (rule 3b, ``sidewalk_network``), each component decided alone, all in one call, and random batches of whole
 components with their rows shuffled give every candidate the same ``drop_reason`` and
 ``group``. Splitting a component between two calls changes rows, so the check has power.
 ``test_spark_tiles`` runs the batching itself (``spark._whole_components``) and a few seeds
@@ -15,17 +16,23 @@ through Spark with tiny batches and several tasks.
 import numpy as np
 import pandas as pd
 import pytest
-from helpers import random_area, tied_area
+from helpers import foot_cycle_area, random_area, tied_area
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-from test_differential import SEEDS, TIED_SEEDS
+from test_differential import FOOT_CYCLE_SEEDS, SEEDS, TIED_SEEDS
 
 from crosswalk_engine import links
 from crosswalk_engine.links import MEASURED_COLUMNS, decide_links
 
 
+def sidewalk_network_area(seed):
+    """``helpers.foot_cycle_area(seed)``, its roads declared a network of sidewalks."""
+    pairs, floor, tile_m, halo_m, tables = foot_cycle_area(seed)
+    return pairs, floor, tile_m, halo_m, {**tables, "network_kind": "sidewalks"}
+
+
 def _screened_candidates(area, seed):
-    """The area's candidates after rules 0 to 3, with what rules 4 to 6 read, and each one's
+    """The area's candidates after rules 0 to 3b, with what rules 4 to 6 read, and each one's
     connected component of roads and segments named as Spark names it: by its smallest
     vertex, ``r`` and a road id or ``s`` and a segment id, as text. None for an area that
     every call refuses."""
@@ -61,7 +68,9 @@ def _answers(decided):
 @pytest.mark.parametrize(
     ("area", "seed"),
     [(random_area, seed) for seed in SEEDS]
-    + [(tied_area, seed) for seed in TIED_SEEDS],
+    + [(tied_area, seed) for seed in TIED_SEEDS]
+    + [(foot_cycle_area, seed) for seed in FOOT_CYCLE_SEEDS]
+    + [(sidewalk_network_area, seed) for seed in FOOT_CYCLE_SEEDS],
     ids=lambda value: getattr(value, "__name__", value),
 )
 def test_deciding_whole_components_together_or_alone_gives_the_same_rows(area, seed):
