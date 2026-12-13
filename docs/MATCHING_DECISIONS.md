@@ -99,6 +99,10 @@ lines only raises the question. The overlap is then decided like this:
 - **One line has no other counterpart:** match, if the roles agree, the lines are in the same
   place and the overlap is that line's largest share with the other network (MI-3(b); precedents
   `ea211b12f1f1`, `c4dd983e4f57`).
+- **A one-way carriageway leg at the end of a single line** that runs between the two carriageways,
+  at a junction: match, whatever the shares (MI-3(d), Brad, 2026-12-13). The single line stands for
+  both carriageways (MI-2), so the leg is its best available match. Link picking's rule 2 still
+  drops these links.
 
 **Costs:**
 
