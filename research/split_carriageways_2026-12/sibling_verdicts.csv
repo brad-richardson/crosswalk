@@ -1,0 +1,49 @@
+pair,working_verdict,note
+S0,N,Victoria Road against an unnamed one-way 35 m away
+S1,N,one-way and two-way Pattison Avenue lines diverging
+S2,N,two parallel unnamed residential streets
+S3,U,two untagged Avenida Francisco Matarazzo lines (local and main?)
+S4,N,a loop street drawn as a U
+S5,N,two ramps travelling the same way
+S6,U,two close Rail Sidings Road lines (duplicate drawing?)
+S7,N,parallel streets (Pottery Street and an unnamed living street)
+S8,N,unnamed residential streets
+S9,N,Kwun Tong Road primary and trunk lines travelling the same way
+S10,N,Binnenvaart on both sides of a strip (two two-way streets)
+S11,N,Vrijheidslaan main road and a service lane
+S12,U,"Braddell Road trunk and primary lines, both one-way the same way; the second line is hidden under the first in the drawing"
+S13,N,Jalan Anak Bukit trunk and a parallel primary line travelling the same way (mainline and collector)
+S14,N,two parallel unnamed residential streets about 30 m apart
+S15,N,"Park Drive trunk and primary lines travelling the same way, diverging"
+S16,N,"an unnamed street and Cassiopeia Lane, parallel streets"
+S17,N,two unnamed primary lines travelling the same way into a roundabout (a flare)
+S18,Y,Australia Avenue
+S19,Y,William Street
+S20,Y,Princes Highway
+S21,Y,Avenida Ermano Marchetti
+S22,Y,Rua Junqueira Freire
+S23,Y,Avenida Marques de Sao Vicente
+S24,Y,Raappavuorentie
+S25,Y,Tuusulanvayla motorway
+S26,Y,Vanha Tuusulantie
+S27,Y,Upper Thames Street
+S28,Y,Old Kent Road
+S29,Y,Old Kent Road
+S30,Y,Expo Drive East
+S31,Y,Wai Yip Street
+S32,N,Section L 5th Street against Section L 4th Street (numbers differ)
+S33,Y,Karspeldreef
+S34,Y,Waddenweg
+S35,Y,Waterlooplein
+S36,Y,Compassvale Road
+S37,Y,Yishun Central
+S38,Y,Telok Blangah Way
+S39,Y,Tunis street pair
+S40,Y,Tunis national road pair
+S41,Y,Tunis Palestine street pair at a roundabout
+S42,Y,Bennington Street
+S43,Y,Blue Hills Parkway
+S44,Y,Morningstar Way
+S45,Y,Emmerson Boulevard
+S46,Y,South Avenue West
+S47,Y,Cattle Drive

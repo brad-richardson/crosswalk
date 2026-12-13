@@ -212,6 +212,9 @@ class QualityHoldConfig(BaseModel):
 
     reason: str  # Human-readable defect description (shown on the credibility page)
     since: str | None = None  # ISO date the hold was placed
+    # "bridges": hold the ID bridge only; the approved source snapshot still publishes.
+    # Absent (or any other value): hold everything.
+    scope: str | None = None
 
 
 class PanelHoldConfig(BaseModel):
