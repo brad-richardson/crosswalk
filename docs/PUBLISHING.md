@@ -532,9 +532,10 @@ bridges.
 Peak memory is the runner's memory in use (MemTotal − MemAvailable) plus swap. The
 runners have 16 GB, and one that runs out is shut down with no error from the job
 (London did, twice, before the swap step). So the job adds 16 GB of swap; the largest
-datasets finish, slowly and with run-to-run spread from paging. Datasets with more than
-about 500,000 scored candidates (London, Helsinki, São Paulo, Sydney) need the swap; the
-rest fit in memory. Most of the London and Helsinki artifacts is `groups.json`.
+datasets finish, slowly and with run-to-run spread from paging. By scored candidates
+(`n_candidates` in the manifest), London (911k) and Helsinki (725k) need the swap, São
+Paulo (~650k) and Sydney (~600k) probably do too, and the rest (under ~430k) should fit
+in memory; Boston streets (63k) peaked at 4.4 GB. Most of the London and Helsinki artifacts is `groups.json`.
 
 ### Turning on real publishing (later)
 
