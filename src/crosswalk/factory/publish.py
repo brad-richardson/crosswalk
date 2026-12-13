@@ -239,6 +239,10 @@ def dataset_display(name: str, datasets_dir: Path | None = None) -> dict[str, An
     }
 
 
+#: ``quality_hold.scope`` value that holds the ID bridge but not the source snapshot.
+BRIDGES_ONLY_HOLD = "bridges"
+
+
 def dataset_quality_hold(name: str, datasets_dir: Path | None = None) -> dict[str, Any] | None:
     """Declarative publishing hold from the dataset YAML (``quality_hold:`` block).
 
@@ -246,6 +250,10 @@ def dataset_quality_hold(name: str, datasets_dir: Path | None = None) -> dict[st
     hold, else ``None``. Fail-safe by design: ANY truthy ``quality_hold`` value
     holds the dataset, even a malformed one — a hold marks the factory output as
     known-defective, so the publisher must never ship it on a parsing technicality.
+
+    ``scope: bridges`` (exactly that string) holds the ID bridge only, and the dict then
+    carries ``"scope": "bridges"``: the approved source snapshot (``--targets``) still
+    publishes. Any other scope value holds everything, like a hold without one.
     """
     hold = _load_dataset_yaml(name, datasets_dir).get("quality_hold")
     if not hold:
@@ -254,11 +262,14 @@ def dataset_quality_hold(name: str, datasets_dir: Path | None = None) -> dict[st
         return {"reason": "unspecified (malformed quality_hold block)", "since": None}
     reason = hold.get("reason")
     since = hold.get("since")
-    return {
+    out = {
         "reason": str(reason) if reason else "unspecified",
         # yaml parses an unquoted date to datetime.date — normalize to ISO string.
         "since": str(since) if since else None,
     }
+    if hold.get("scope") == BRIDGES_ONLY_HOLD:
+        out["scope"] = BRIDGES_ONLY_HOLD
+    return out
 
 
 # --------------------------------------------------------------------------

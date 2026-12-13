@@ -42,7 +42,7 @@ import yaml
 
 from ..config import DATA_VERSION
 from .licenses import LicenseRegistry
-from .publish import _load_dataset_yaml, dataset_quality_hold
+from .publish import BRIDGES_ONLY_HOLD, _load_dataset_yaml, dataset_quality_hold
 
 TARGETS_PREFIX = "targets"
 TARGET_DATA_FILENAME = "data.parquet"
@@ -93,6 +93,25 @@ def discover_target_files(raw_dir: Path) -> dict[str, Path]:
             continue
         out[name] = path
     return out
+
+
+def public_generated_from(raw_dir: Path) -> str:
+    """``raw_dir`` as written to the public ``targets/index.json``: repo-relative
+    (``data/raw``) inside the repo, else its last component only, never a local
+    absolute path."""
+    from ..filenames import PROJECT_ROOT
+
+    # The unresolved path first, so a symlinked data/ still reads as data/raw.
+    raw_dir = Path(raw_dir).absolute()
+    for path, root in (
+        (raw_dir, PROJECT_ROOT.absolute()),
+        (raw_dir.resolve(), PROJECT_ROOT.resolve()),
+    ):
+        try:
+            return path.relative_to(root).as_posix()
+        except ValueError:
+            continue
+    return raw_dir.name
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +169,8 @@ def resolve_snapshot_provenance(
             source=meta.source,
             source_url=meta.source_url,
             feature_count=meta.feature_count or _row_count(path),
-            id_column=meta.id_column,
+            id_column=meta.id_column
+            or (_load_dataset_yaml(dataset, datasets_dir).get("fetch") or {}).get("id_column"),
             bbox=meta.bbox,
             provenance_from="sidecar",
         )
@@ -246,7 +266,7 @@ def assemble_targets_staging(
     reflects a defect in matching them, not in the input snapshot itself, but
     per the documented promise in the dataset YAML ("Blocks publishing
     (crosswalk factory publish)") the hold blocks ALL publishing paths, not
-    only bridges. Deterministic given identical inputs (files are copied
+    only bridges, unless it says ``scope: bridges``. Deterministic given identical inputs (files are copied
     verbatim); only the resolved snapshot date can change run-to-run if the
     sidecar/mtime provenance changes.
     """
@@ -275,7 +295,8 @@ def assemble_targets_staging(
         # bridges path) — so a held dataset stays excluded (with the hold as
         # its reason) no matter what happens to its license status.
         hold = dataset_quality_hold(name, datasets_dir)
-        if hold is not None:
+        # A bridge-only hold (``scope: bridges``) leaves the approved source snapshot alone.
+        if hold is not None and hold.get("scope") != BRIDGES_ONLY_HOLD:
             since = f" (since {hold['since']})" if hold.get("since") else ""
             pubs.append(
                 TargetSnapshotPublication(
@@ -369,7 +390,8 @@ def assemble_targets_staging(
             )
         )
 
-    generated_from = str(raw_dir)
+    # The index is public: never a local absolute path.
+    generated_from = public_generated_from(raw_dir)
     index = {"generated_from": generated_from, "datasets": index_datasets}
     targets_root.mkdir(parents=True, exist_ok=True)
     (targets_root / TARGETS_INDEX_FILENAME).write_text(json.dumps(index, indent=2, sort_keys=True))

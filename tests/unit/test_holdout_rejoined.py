@@ -2,8 +2,8 @@
 
 The holdout mechanism itself is tested with the v1.0 set standing in for a held-out set of
 datasets (``v1_holdout_current``). These tests check the configuration as it is: no held-out
-datasets, the nine v1.0 datasets and Sapporo are development data, nothing is reserved, and
-the current holdout is the test tiles (``crosswalk.evaluation.tile_split``, tested in
+datasets, the nine v1.0 datasets and Sapporo are development data, only Christchurch is
+reserved (2026-12-13; ``test_christchurch_reserved.py``), and the current holdout is the test tiles (``crosswalk.evaluation.tile_split``, tested in
 ``test_tile_split.py``). Label trees are synthetic (no stored geometry, so no pair has a
 tile), apart from the repo test, which loads the repo's labels.
 """
@@ -35,6 +35,7 @@ from crosswalk.labeling.label_store import LabelStore
 from .test_eval_holdout import DEV, HELD, _write_dataset
 
 SAPPORO = "jp_sapporo_roads"
+CHCH = "nz_christchurch_streets"
 
 
 @pytest.fixture
@@ -53,12 +54,13 @@ def labels_dir(tmp_path):
 
 def test_the_current_holdout_is_the_test_tiles():
     assert HOLDOUT_REGIONS == {} and frozenset() == HOLDOUT_DATASETS
-    assert frozenset() == RESERVED_HOLDOUT_DATASETS  # Sapporo joined development (2026-12-12)
+    # Sapporo joined development (2026-12-12); Christchurch is reserved (2026-12-13).
+    assert frozenset({CHCH}) == RESERVED_HOLDOUT_DATASETS
     assert holdout.CURRENT_TEST_SPLIT == TILE_SPLIT
     assert HELD in V1_READ_DATASETS and SAPPORO in V1_READ_RESERVED
-    # No whole dataset is left out of development or shipping.
-    assert excluded_datasets() == frozenset()
-    assert label_exclusions("development") == label_exclusions("ship") == frozenset()
+    # No whole dataset is left out of development or shipping but the reserved one.
+    assert excluded_datasets() == frozenset({CHCH})
+    assert label_exclusions("development") == label_exclusions("ship") == frozenset({CHCH})
     assert holdout.excludes_test_tiles("development")
     assert not holdout.excludes_test_tiles("development", include_holdout=True)
     assert not holdout.excludes_test_tiles("ship")
@@ -68,12 +70,13 @@ def test_the_current_holdout_is_the_test_tiles():
 def test_v1_read_holdout_restores_the_v1_read():
     with v1_read_holdout():
         assert holdout.HOLDOUT_DATASETS == V1_READ_DATASETS
-        assert holdout.RESERVED_HOLDOUT_DATASETS == V1_READ_RESERVED
+        # Sapporo as at the read, and Christchurch, reserved since (it had no labels then).
+        assert V1_READ_RESERVED | {CHCH} == holdout.RESERVED_HOLDOUT_DATASETS
         assert holdout.CURRENT_TEST_SPLIT is None
-        assert excluded_datasets() == V1_READ_DATASETS | V1_READ_RESERVED
+        assert excluded_datasets() == V1_READ_DATASETS | V1_READ_RESERVED | {CHCH}
         assert not holdout.excludes_test_tiles("development")
     assert frozenset() == holdout.HOLDOUT_DATASETS and holdout.HOLDOUT_REGIONS == {}
-    assert frozenset() == holdout.RESERVED_HOLDOUT_DATASETS
+    assert frozenset({CHCH}) == holdout.RESERVED_HOLDOUT_DATASETS
     assert holdout.CURRENT_TEST_SPLIT == TILE_SPLIT
     with pytest.raises(RuntimeError), v1_read_holdout():
         raise RuntimeError
@@ -90,7 +93,7 @@ def test_v1_datasets_and_sapporo_are_development_data(labels_dir):
     assert set(shipped["dataset"]) == {*DEV, HELD, SAPPORO}
     record = holdout_record(labels_dir, False)
     assert record["holdout_datasets"] == [] and record["holdout_datasets_excluded"] == []
-    assert record["reserved_holdout_datasets"] == []
+    assert record["reserved_holdout_datasets"] == [CHCH]
     assert record["test_split"] == TILE_SPLIT.definition()
     assert record["test_tiles_excluded"] is True
     assert holdout_record(labels_dir, True)["test_tiles_excluded"] is False

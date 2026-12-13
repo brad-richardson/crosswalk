@@ -11,6 +11,7 @@ from shapely.geometry import LineString, mapping, shape
 from shapely.ops import substring, unary_union
 
 from ...config import FEATURE_COLUMNS
+from ...evaluation.holdout import RESERVED_HOLDOUT_DATASETS
 from ...filenames import (
     PROJECT_ROOT,
     STITCH_ALL_QUEUE,
@@ -61,7 +62,8 @@ router = APIRouter()
 
 
 def _validate_dataset(dataset: str) -> bool:
-    """Check dataset exists in the known dataset list (prevents path traversal).
+    """Check dataset exists in the known dataset list (prevents path traversal) and isn't
+    reserved.
 
     The synthetic ``__all__`` combined queue is accepted too: it is not a real
     dataset but a curated cache file whose id is a fixed sentinel (no user input
@@ -71,7 +73,8 @@ def _validate_dataset(dataset: str) -> bool:
         return False
     if dataset in {STITCH_ALL_QUEUE, STITCH_PAIRWISE_QUEUE}:
         return True
-    return dataset in list_datasets()
+    # A reserved dataset is never queued for review (crosswalk.evaluation.holdout).
+    return dataset in list_datasets() and dataset not in RESERVED_HOLDOUT_DATASETS
 
 
 def _group_dataset(group: dict, page_dataset: str) -> str:

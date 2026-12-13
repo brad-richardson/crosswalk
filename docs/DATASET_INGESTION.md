@@ -82,6 +82,13 @@ fetch:
 - Example: `jp_sapporo_roads` builds `<route type>-<ward>-<route number>-<part>` ids and a
   `_road_kind` column.
 
+### `fetch.include` and `fetch.exclude`
+- `include` maps a column to the values to keep: an allow-list, so a value the source adds
+  later is dropped. A configured column missing from the data raises. Example:
+  `nz_christchurch_streets` keeps `ServiceStatus: [In Service]`.
+- `exclude` maps a column to values to drop. `include` runs first. Both apply to ArcGIS and
+  download sources.
+
 ### `fetch.polygon_to_centerline`
 - Use when source geometries are polygons but target needs linear network extraction.
 

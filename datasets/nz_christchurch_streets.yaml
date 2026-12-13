@@ -1,0 +1,78 @@
+# Reserved held-out region for link-level tests (Brad, 2026-12-13). Never used for
+# training, threshold tuning, LORO, the accuracy floor or any model-picked label audit:
+# crosswalk.evaluation.holdout.RESERVED_HOLDOUT_DATASETS lists it, and
+# tests/unit/test_christchurch_reserved.py checks the guard.
+name: nz_christchurch_streets
+display_name: Christchurch City Council Street Centre Lines
+type: road
+description: Street centrelines of Christchurch City Council (Christchurch and Banks
+  Peninsula), one line per street between intersections, with the council's road
+  hierarchy. Divided arterials are drawn as a single centreline.
+source:
+  type: arcgis
+  url: https://gis.ccc.govt.nz/server/rest/services/OpenData/Road/FeatureServer/7
+  portal_url: https://opendata-christchurchcity.hub.arcgis.com/datasets/ffa995a88d8846e58c2c3ad588a83035
+fetch:
+  id_prefix: nz_christchurch
+  # The layer's OID field. The council deletes and recreates a segment rather than
+  # renaming it, so an id never changes its road name.
+  id_column: StreetCentreLineID
+  name_column: FullRoadName
+  # RoadNameID (the council's id for a named road; every segment of one road shares it) is
+  # kept in source_tags, as every source column is: the target schema has no field for a
+  # road id. It is the whole-road grouping key for the blind labelling.
+  # RoadHierarchy, checked against Overture 2026-11-18.0 (no labels): of the length of
+  # vehicle-class Overture segments overlapping a 6 m buffer of each In Service line by
+  # more than 10 m, Major Arterial is 52% primary, 31% trunk, 12% secondary and 4%
+  # motorway; Minor Arterial 93% secondary; Collector 81% tertiary; Central City Main
+  # Distributor 97% secondary; Central City Local Distributor 85% tertiary. Local Road is
+  # 57% residential and 36% unclassified, and Private 34% residential, 25% living_street,
+  # 24% service and 15% unclassified, so both stay unknown rather than carry a guessed
+  # class (as Sapporo's ordinary city roads). Pedestrian (malls) overlaps pedestrian 40%,
+  # footway 36% and steps 12% of the time, all in the pedestrian tier.
+  class_column: RoadHierarchy
+  class_mapping:
+    Major Arterial: primary
+    Minor Arterial: secondary
+    Collector: tertiary
+    Central City Main Distributor: secondary
+    Central City Local Distributor: tertiary
+    Local Road: unknown
+    Private: unknown
+    Pedestrian: pedestrian
+  # FT / TF on one-way streets only; empty or null elsewhere. FT is one-way along the
+  # line's direction, TF against it.
+  oneway_column: OneWay
+  # FromZElevation / ToZElevation are 0 on every line (2026-12-13), so no level_column.
+  # Only lines in service: an allow-list, so a status the council adds later is dropped.
+  # On 2026-12-13 this drops 69 proposed streets, 9 paper roads (legal but not formed),
+  # 5 non-existent and 1 archived line.
+  include:
+    ServiceStatus:
+    - In Service
+  bbox:
+  - 172.35
+  - -43.91
+  - 173.14
+  - -43.38
+  crs: EPSG:4326
+# Blocks publishing its ID bridge (crosswalk factory publish) until the block is removed;
+# scope: bridges leaves the approved city file (factory publish --targets) alone. See
+# src/crosswalk/factory/publish.py::dataset_quality_hold.
+quality_hold:
+  reason: 'reserved held-out region for link-level tests (RESERVED_HOLDOUT_DATASETS),
+    with no labels yet: only the city file is approved for the bucket, not a model-made
+    bridge'
+  since: '2026-12-13'
+  scope: bridges
+notes: 'Source: Christchurch City Council, "Street Centre Line (OpenData)" (ArcGIS item
+  ffa995a88d8846e58c2c3ad588a83035), CC BY 4.0. Snapshot pinned 2026-12-13: 12,440 lines
+  fetched (raw sha256 3e25957365ff998d0a18dd31c08b281be19ccc33ac76358aa5d6cd1f4b36751f),
+  12,356 in service kept (2,771.8 km; parquet sha256
+  0c60747c58b2525d44f65b72634c639887bed70858bf80752ecf641c0135ce5a). Manifest and scripts:
+  research/christchurch_heldout_2026-12/. Fields: StreetCentreLineID (OID), FullRoadName,
+  RoadHierarchy, ServiceStatus, OneWay (FT/TF on 146 lines), address ranges, From/ToZElevation
+  (all 0), LastEditDate. Lines are drawn in the direction of street numbering, one-way streets
+  in the direction of traffic. One line (StreetCentreLineID 4176, Waterloo Road) is a
+  MultiLineString of 137 m and 294 m parts; loading keeps the 294 m part. RoadNameID (in
+  source_tags) groups the lines of one road.'

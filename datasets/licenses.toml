@@ -385,6 +385,21 @@ panel_confidence = 0.95
 panel_reviewed_at = "2026-07-06"
 note = "Panel approve (see research/license_burndown_2026_07.md): The dossier's CC0-1.0 claim is verified at the dataset level. The authoritative Dutch government open-data catalog (data.overheid.nl dataset 14767, \"Nationaal wegenbestand - wegen\") explicitly states \"CC-0 (1.0)\" with Rijkswaterstaat as rightsholder, matching the evidence_quote verbatim, and applies it to both the dataset and its WMS/WFS/ATOM services."
 
+[datasets.nz_christchurch_streets]
+display_name = "Christchurch City Council Street Centre Lines"
+status = "approved"
+geometry_status = "approved"
+license = "CC-BY-4.0"
+attribution = "Contains data from \"Street Centre Line (OpenData)\" by Christchurch City Council, https://opendata-christchurchcity.hub.arcgis.com/datasets/ffa995a88d8846e58c2c3ad588a83035, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Identifiers derived from a normalized copy of the source."
+geometry_attribution = "Contains data from \"Street Centre Line (OpenData)\" by Christchurch City Council, https://opendata-christchurchcity.hub.arcgis.com/datasets/ffa995a88d8846e58c2c3ad588a83035, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Retrieved 2026-12-13 and modified: converted to GeoParquet in WGS 84, only lines in service kept (proposed, paper, non-existent and archived lines dropped), and identifiers and road classes added. This copy is not an official Christchurch City Council distribution."
+geometry_note = "Normalized copy of the source (converted to GeoParquet in WGS 84, only lines in service kept, ids and road classes added); offered under CC BY 4.0 with the change notice in geometry_attribution."
+decision = "Owner decision 2026-12-13: approved as CC BY 4.0, geometry and ID bridge, with the attribution proposed in the 2026-12-13 licence review. The ID bridge is held by the quality_hold in datasets/nz_christchurch_streets.yaml until its blind labels exist; only the city file is published now."
+likely_license = "CC-BY-4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+source_url = "https://gis.ccc.govt.nz/server/rest/services/OpenData/Road/FeatureServer/7"
+note = "Approved by Brad 2026-12-13: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), bridges and geometry, credited to Christchurch City Council, with the attribution proposed in the 2026-12-13 licence review. Licence set by the council in the item's licence field. Still the held-out test region (RESERVED_HOLDOUT_DATASETS): publishing the source data changes nothing about its labels. The ID bridge is held by the quality_hold (scope: bridges) in datasets/nz_christchurch_streets.yaml until its blind labels exist."
+review_note = "Checked live 2026-12-13. ArcGIS item ffa995a88d8846e58c2c3ad588a83035 (owner CCCSpatial, access public), licenseInfo: \"CCC - Open Data - Use of this dataset is permitted in accordance with the Creative Commons Attribution 4.0 International (CC BY 4.0) License https://creativecommons.org/licenses/by/4.0/\"; Credits (accessInformation): \"Christchurch City Council\". The Hub v3 record gives license CC-BY-4.0 and structuredLicense \"Attribution 4.0 International\". The item asks for no attribution wording of its own beyond CC BY 4.0's (creator, licence link, change notice); proposed_attribution follows the Sapporo entry. The council's maps terms (ccc.govt.nz/contact-us/about-this-site/terms/maps-terms) reportedly say data \"is supplied under Creative Commons 4.0 BY license ... and is under copyright of Christchurch City Council\", and that errors in the data and its completeness may occur; ccc.govt.nz blocks automated fetches, so that wording comes from a search-engine snippet and was not read on the page. Approved by Brad 2026-12-13 for bridges and geometry with this attribution; the maps-terms wording above was not read on the page."
+
 [datasets.sg_singapore_footpaths]
 display_name = "LTA Singapore Footpaths"
 status = "approved"
