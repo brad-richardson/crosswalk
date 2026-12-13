@@ -179,10 +179,11 @@ them apart even if two hashes collide. The rules, in plain words:
 2. An overlap that exists only because the two networks draw the same junction a few
    metres apart isn't a link.
 3. A street that has a road segment doesn't also get the sidewalk beside it.
-3b. In a network you declare as a sidewalk inventory (`network_kind="sidewalks"`, since
-   engine 0.7.0; below, "Say what your network holds"), a line never links to a road
-   segment: one whose class is known and isn't a foot or cycle way's. Other kinds drop
-   nothing here.
+
+   Rule 3b: in a network you declare as a sidewalk inventory (`network_kind="sidewalks"`,
+   since engine 0.7.0; below, "Say what your network holds"), a line never links to a
+   road segment: one whose class is known and isn't a foot or cycle way's. Other kinds
+   drop nothing here.
 4. Each stretch of a road gets one segment, except that a two-way centreline may link to
    both one-way carriageways of a divided road, when each is at least 2 m to its side. A
    road drawn on one carriageway is a few decimetres off it, which says nothing about its

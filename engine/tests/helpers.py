@@ -1109,7 +1109,7 @@ def _foot_cycle_scene(rng, new_id, far):
         start = rng.uniform(-0.3, 0.6) * length
         end = start + rng.uniform(0.2, 1.3) * length
         line = LineString([(start, offset), (end, offset)])
-        if rng.random() < 0.4:  # turned, around the threshold's 30 degrees
+        if rng.random() < 0.4:  # turned, up to 50 degrees
             line = shapely.affinity.rotate(line, rng.uniform(-50, 50))
         kind = rng.choice(
             ["residential", "primary", "service", "unknown", None, "path"]

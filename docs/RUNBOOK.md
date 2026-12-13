@@ -14,8 +14,8 @@ were taken on 0.2.0 after #544 (the batched alignment). 0.3.0 added the `physica
 column; its small-stage rerun checked the output, not the timing, and the change is one more
 flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
 GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
-hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 (3b since 0.7.0) per
-tile, then rules 4 to 6 per connected component of candidates, one task each, and measures
+hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
+tile (3b too since 0.7.0), then rules 4 to 6 per connected component of candidates, one task each, and measures
 each pair in its road's UTM zone. It refuses a road or segment with more than 1,000 pairs
 above the floor, before screening, and a component of more than 200,000 candidates
 (`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
