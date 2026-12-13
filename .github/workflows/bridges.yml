@@ -95,8 +95,8 @@ jobs:
         env:
           DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'us_boston_streets') || 'all' }}
           RELEASE: ${{ inputs.overture_release || 'latest' }}
-          TARGET_SOURCE: ${{ inputs.target_source || (github.event_name == 'push' && 'fetch') || 'snapshot' }}
-          RUNNER: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+          TARGET_SOURCE: ${{ inputs.target_source || 'snapshot' }}
+          RUNNER: ${{ inputs.runner || (github.event_name == 'push' && 'ubuntu-latest') || 'ubuntu-24.04-arm' }}
         run: >-
           uv run --no-sync python scripts/ci_bridges.py plan --datasets "$DATASETS"
           --release "$RELEASE" --target-source "$TARGET_SOURCE" --runner "$RUNNER"
