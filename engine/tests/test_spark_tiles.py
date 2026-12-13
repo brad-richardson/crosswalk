@@ -1207,7 +1207,8 @@ def test_the_deciding_tasks_follow_the_shuffle_partitions():
         def __init__(self, value):
             self.conf = type("Conf", (), {"get": lambda _, key, default=None: value})()
 
-    for value, tasks in (("12", 12), ("auto", None), ("0", None), (None, None)):
+    cases = (("12", 12), ("auto", None), ("200.0", None), ("0", None), ("-1", None))
+    for value, tasks in (*cases, (None, None)):
         assert spark_functions._decide_tasks(Session(value)) == tasks
 
 
@@ -1237,6 +1238,9 @@ def test_the_components_keep_their_tasks(sedona):
     assert sum(map(len, owners)) == len(set(labels))  # each component in one task
 
 
+@pytest.mark.parametrize(
+    ("rows", "tasks"), [(3, "3"), (200, "1")], ids=["calls_of_3", "calls_of_200"]
+)
 @pytest.mark.parametrize("fallback", [False, True], ids=["graphframes", "loop"])
 @pytest.mark.parametrize(
     ("area", "seed"),
@@ -1244,17 +1248,19 @@ def test_the_components_keep_their_tasks(sedona):
     ids=lambda value: getattr(value, "__name__", value),
 )
 def test_components_decided_in_batches_across_tasks(
-    sedona, monkeypatch, fallback, area, seed
+    sedona, monkeypatch, fallback, area, seed, rows, tasks
 ):
-    """``test_differential``'s check through Spark with the components spread over three
-    tasks, Arrow batches of two rows and a call for every three candidates or more, so most
-    calls hold several components and many components cross a batch: one call's rows,
-    with GraphFrames and with the engine's own loop, rule 5's near ties included."""
-    monkeypatch.setattr(spark_functions, "_DECIDE_BATCH_ROWS", 3)
+    """``test_differential``'s check through Spark with Arrow batches of two rows, so many
+    components cross a batch: one call's rows, with GraphFrames and with the engine's own
+    loop. Calls of three candidates or more over three tasks hold one or a few small
+    components each; calls of 200 or more in one task hold every component of the area
+    (the largest holds 76), so rule 5's near ties (``tied_area``) are decided beside
+    other components."""
+    monkeypatch.setattr(spark_functions, "_DECIDE_BATCH_ROWS", rows)
     if fallback:
         monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
     settings = {
-        "spark.sql.shuffle.partitions": "3",
+        "spark.sql.shuffle.partitions": tasks,
         "spark.sql.execution.arrow.maxRecordsPerBatch": "2",
     }
     with _settings(sedona, settings):

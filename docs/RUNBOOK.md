@@ -20,12 +20,12 @@ each pair in its road's UTM zone. It refuses a road or segment with more than 1,
 above the floor, before screening, and a component of more than 200,000 candidates
 (`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
 stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the job. None of
-these was rehearsed at scale. 0.6.1 breaks rule 5's near ties by key order. 0.6.2 changes
-no row but `engine_version`: Spark's tasks decide rules 4 to 6 for many components in one call, not one call
-a component, and over `spark.sql.shuffle.partitions` tasks (engine README, "Large areas, by
-tile"). On the Den Haag cut of the 2026-12-13 Netherlands rehearsal that took the link
-stage from 123 s to 54 s wall (326 to 125 core-seconds; the rehearsal's A/B had 0.2.0 at
-52 and 117).
+these was rehearsed at scale. 0.6.1 breaks rule 5's near ties by key order. 0.6.2
+changes no row but `engine_version`: Spark's tasks decide rules 4 to 6 for many components
+in one call, not one call a component, and over `spark.sql.shuffle.partitions` tasks
+(engine README, "Large areas, by tile"). On the Den Haag cut of the 2026-12-13 Netherlands
+rehearsal that took the link stage from 123 s to 54 s wall (326 to 125 core-seconds; the
+rehearsal's A/B had 0.2.0 at 52 and 117).
 The model and feature version are the same as at the rehearsal.
 
 ## 1. Environment

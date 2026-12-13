@@ -363,8 +363,8 @@ def pick_links_by_tile(
             and rule 4 solves an integer program over a road's candidates that share a
             stretch, whose time grows faster than their square (12 s for 1,000 on one
             stretch). A ValueError names the line; None skips the check.
-        milp_time_limit_s: As for ``pick_links``: past it, a component's task fails with
-            a RuntimeError naming it, and with it the job.
+        milp_time_limit_s: As for ``pick_links``: past it, the task deciding that set of
+            conflicts fails with a RuntimeError naming it, and with it the job.
 
     Returns:
         ``scored``'s columns, then ``group`` and ``component``, and with ``keep_dropped``
