@@ -1,9 +1,111 @@
 # E6: virtual centrelines (2026-12-13)
 
-**Status: step 2 checkpoint (go/no-go).** Steps 1 and 2 only: arm A reproduced, the chain
-detector built, the census of today's exception links, and the audit of 110 runs and 40 ends.
-Steps 3–6 (virtual geometry, scoring, linking, the drawn sample of changes, arm D) aren't
-started: they wait on Brad.
+**Status: stopped at the audit of the second detector.** After the first checkpoint (below,
+from "Bar table so far"), a review of the chain detector's misses proposed a second detector
+that pairs segments instead of chains. Brad approved building it, auditing it as the first
+gate, and then running arms B, C, C0 and R. E6 is now exploratory: thresholds were set on
+development data, and the stopping rules are those of this stage (next section). The audit
+failed after its one revision, so no linking arm was run.
+
+## Stage 2: the segment-pairing detector (2026-12-13)
+
+### Stopping rules for this stage
+
+1. The audit: at least 108 of 110 runs right; one revision and one redraw allowed. Unnamed
+   runs accepted on closure alone are kept only if their stratum is at least 90% right.
+2. Labelled wrong links don't rise at all, and no dataset's rise by 2 or more.
+3. At most 2 of 60 drawn added links wrong.
+4. Arm C loses at most 1 labelled match, and at most a third of 60 drawn lost links are true
+   second carriageways.
+
+Rule 1 fired; rules 2–4 weren't reached.
+
+### The detector (`segruns.py`)
+
+- **Pairs on segments.** Each eligible segment (one-way over its length, a street class, not
+  `link`) is sampled at 2.5 m cell centres. A sample pairs with its nearest opposing segment:
+  antiparallel within 20°, 4–30 m apart, on the dataset's driving side, no third street line
+  between, the next candidate at least 0.5 m farther, and the partner pairing back (mutual).
+  Paired samples join into a run along a segment, across a continuation at a node, across up
+  to 10 m unpaired, and to the partner's sample opposite; the partner may change.
+- **No steadiness test over the whole run.**
+- **Closure:** within 60 m of the paired stretch, one side arrives at a node the other leaves.
+- **Acceptance:** no name conflict over half the run, and 30 m or more with agreeing names or
+  closure, or under 30 m with closure. Names alone never accept a short stretch.
+- **Wedge legs:** within 60 m of such a split or merge node, legs pair at up to 45° and down to
+  0.5 m apart, if their names don't conflict.
+- **Roundabout guard:** segments on a small round face of one-way lines never pair.
+- **Loop guard (the revision):** segments on a face up to 600 m round, bounded only by one-way
+  lines that other lines join at one node at most, never pair (dead-end turning loops).
+- Unit tests on made-up geometry: `test_segruns.py` (18 tests).
+
+Development tiles, 11 cities:
+
+| Detector | Accepted runs | km | Exception pairs owned | By metres | Labelled matches outside |
+|---|---|---|---|---|---|
+| Chains (stage 1) | 1,897 | 833 | 65.8% | 80.1% | 10 |
+| Segment pairing, as first audited (`v2`) | 3,116 | 946 | 92.0% | 95.2% | 1 |
+| With the loop guard (`v3`) | 3,089 | 945 | 91.9% | 95.1% | 1 |
+
+The one labelled match outside is a 5 m leg in Singapore. Unnamed runs accepted on closure:
+208 before the loop guard and 206 after, 116 of them in Tunis.
+
+### The audit (`audit2.py`, `audit2_verdicts.csv`)
+
+110 accepted development-tile runs a draw, strata exclusive in this order, uniform within each
+(frames holding a test-tile road or segment skipped):
+
+| Stratum | Rule | Draw 1 (`v2`) | Draw 2 (`v3`) |
+|---|---|---|---|
+| U | unnamed, closed | 19 / 20 | 20 / 20 |
+| T | T-junction triangle: named, under 60 m, wedge-heavy, closed at one end, the other end at two nodes 5–60 m apart on a street | 10 / 10 | 10 / 10 |
+| W | wedge-heavy (over half paired at more than 20°) | 17 / 20 | 17 / 20 |
+| S1 | under 10 m, closed, named | 15 / 15 | 15 / 15 |
+| S2 | 10–30 m, closed, named | 20 / 20 | 20 / 20 |
+| L | 30 m or more, unsteady gap | 14 / 15 | 15 / 15 |
+| X | 30 m or more, the rest | 10 / 10 | 10 / 10 |
+| **All** | | **105** (3 wrong, 2 unsure) | **107** (2 wrong, 1 unsure) |
+
+A run is right when it is two carriageways of one road over at least 90% of its length; a
+T-junction triangle is right when its legs are one road's two one-way legs, open at 45° or
+less (Brad). Verdicts are working judgements, **not labels**. Draw 1 used seed 20261213,
+draw 2 seed 20261214.
+
+- **Draw 1 failed** (105). Three of the five misses were one-way turning loops at a dead end
+  paired with their own entry leg (Singapore 2, Amsterdam 1, unsure). The others: two winding
+  one-way roads 26 m apart in Hong Kong (wrong), and a leg that runs off to another place
+  (unsure).
+- **The revision** was the loop guard. It removes 27 runs and 0.1 points of coverage.
+- **Draw 2 failed** (107). Both wrong runs are dead-end turning loops in Singapore (Benoi Lane;
+  Soon Lee Street, the same loop as in draw 1) that a minor line meets at a second node, so the
+  guard counts two joined nodes. The unsure run is a Boston junction where North Street runs
+  into Norton Street (the names pass the 0.85 test) and the carriageways cross each other.
+- **Unnamed closed runs pass Brad's 90% line in both draws** (95%, 100%), so they stay.
+- The T stratum's rule catches roundabout approach legs as well as T-junction triangles
+  (about half each); all 20 drawn were right.
+
+**For escalation:** the unsure runs (draw 1 W15 and L12, draw 2 W11). If W11 were judged
+right, draw 2 would reach 108 exactly.
+
+### Built and not run
+
+Virtual geometry, scoring, fits, absorption, expansion and the arms B, C, C0 and R are written
+but weren't run, because the audit stopped the stage; they aren't in this commit.
+
+### Deviations
+
+- Main moved under this branch (the engine became a matchers package; #573 decides rules 4–6
+  in key order; #579 and #580 flipped junction-leg labels). Arm A, run again on the merged
+  engine: wrong links 5.8 and matches 303.0 as before; competing links 12.2 (was 11.2); 130
+  drop reasons differ from #574's cache across the 55 city-seed runs (ties in rule 5 now break
+  in key order).
+- The audit draws 110 runs and no run ends; the ends were left for after the gate.
+- The T-junction stratum is defined by geometry, so it also holds roundabout approach legs.
+
+## Stage 1 (the first checkpoint)
+
+Steps 1 and 2 only: arm A reproduced, the chain detector built, the census of today's
+exception links, and the audit of 110 runs and 40 ends.
 
 Research only, approved by Brad. Nothing here changes `engine/`, `labels/`, a model,
 `FEATURE_VERSION`, the LORO pin or CI. Everything runs on the setup of the picker re-evaluation
@@ -228,6 +330,8 @@ audit redrawn with the same seed; no verdict from the first draw was kept. The c
 - `chains.py`: chains, runs, the member map and the census.
 - `sample.py`: the audit draw, drawings and tally.
 - `audit_verdicts.csv`: working verdicts on the 110 runs and 40 ends (**not labels**).
+- `segruns.py`, `segcensus.py`, `audit2.py`, `test_segruns.py`: stage 2's detector, census,
+  audit and tests; `audit2_verdicts.csv`: both stage 2 draws (**not labels**).
 - Outputs go to `out/` (gitignored).
 
 ## Running it
@@ -242,4 +346,11 @@ nice -n 10 uv run python $V chains                    # step 2: chains and runs 
 nice -n 10 uv run python $V census                    # step 2: the census
 nice -n 10 uv run --extra dev python $V audit_draw    # step 2: 110 runs, 40 ends (matplotlib)
 uv run python $V audit_report                         # stopping rule 1 on audit_verdicts.csv
+
+# stage 2: the segment-pairing detector
+nice -n 10 uv run python $V segruns                   # runs per city (about 20 s)
+nice -n 10 uv run python $V segcensus                 # census against today's exception links
+nice -n 10 uv run --extra dev python $V audit2_draw --seed 20261214
+uv run python $V audit2_report                        # both draws against the bar
+uv run pytest research/virtual_centreline_2026-12/test_segruns.py
 ```

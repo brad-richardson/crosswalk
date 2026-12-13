@@ -1,4 +1,4 @@
-"""E6, virtual centrelines: one subcommand per step (steps 1 and 2 so far).
+"""E6, virtual centrelines: one subcommand per step.
 
 Run from the repository root, after #574's ``picker_reeval.py`` has filled its ``out/``
 (``SPLIT_CW_REEVAL_OUT`` names another checkout's, as for #576):
@@ -9,6 +9,13 @@ Run from the repository root, after #574's ``picker_reeval.py`` has filled its `
     nice -n 10 uv run python $V census           # step 2: runs against today's exception links
     nice -n 10 uv run python $V audit_draw       # step 2: draw 110 runs and 40 ends
     uv run python $V audit_report                # step 2: verdicts against stopping rule 1
+
+The second detector (segment pairing, after the review of #581):
+
+    nice -n 10 uv run python $V segruns              # runs per city (about 20 s)
+    nice -n 10 uv run python $V segcensus            # runs against today's exception links
+    nice -n 10 uv run --extra dev python $V audit2_draw --seed 20261214   # 110 runs
+    uv run python $V audit2_report                   # both draws against the 108-of-110 bar
 
 Outputs go to ``out/`` (gitignored). #576's modules (``research/split_carriageways_2026-12``)
 are imported by path and never write here or there: this script calls their functions only.
@@ -163,12 +170,72 @@ def cmd_audit_report(args: argparse.Namespace) -> None:
     sample.audit_report(HERE / "audit_verdicts.csv", OUT / "audit")
 
 
+# --- second detector (segment pairing) and its audit ----------------------------------------
+
+
+def _segruns_city(dataset: str) -> dict:
+    import segruns
+
+    f = segruns.city_runs(dataset)
+    R = f["runs"]
+    dev = R[~R["test_tile"]]
+    acc = dev[dev["accepted"]]
+    named = acc["agree_m"] >= 0.5 * acc["metres"]
+    return {
+        "dataset": dataset,
+        "runs": len(dev),
+        "accepted": len(acc),
+        "km": round(acc["metres"].sum() / 1000, 1),
+        "short_closed": int((acc["metres"] < 30).sum()),
+        "unnamed_closed": int((~named).sum()),
+        "wedge_heavy": int((acc["wide_m"] > 0.5 * acc["metres"]).sum()),
+        "hand_left": f["hand_left"],
+        "left_share": round(f["left_share"], 3),
+    }
+
+
+def cmd_segruns(args: argparse.Namespace) -> None:
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        rows = list(pool.map(_segruns_city, args.cities))
+    T = pd.DataFrame(rows)
+    (OUT / "segruns").mkdir(parents=True, exist_ok=True)
+    T.to_csv(OUT / "segruns" / "summary.csv", index=False)
+    print(T.to_string())
+    print(
+        T[["runs", "accepted", "km", "short_closed", "unnamed_closed", "wedge_heavy"]]
+        .sum()
+        .to_dict()
+    )
+
+
+def cmd_segcensus(args: argparse.Namespace) -> None:
+    import segcensus
+
+    segcensus.report(args.cities, OUT / "segruns")
+
+
+def cmd_audit2_draw(args: argparse.Namespace) -> None:
+    import audit2
+
+    audit2.draw(args.cities, args.seed, OUT / "audit2" / f"seed{args.seed}", exclude=args.exclude)
+
+
+def cmd_audit2_report(args: argparse.Namespace) -> None:
+    import audit2
+
+    audit2.report(HERE / "audit2_verdicts.csv", OUT / "audit2")
+
+
 STEPS = {
     "reproduce": cmd_reproduce,
     "chains": cmd_chains,
     "census": cmd_census,
     "audit_draw": cmd_audit_draw,
     "audit_report": cmd_audit_report,
+    "segruns": cmd_segruns,
+    "segcensus": cmd_segcensus,
+    "audit2_draw": cmd_audit2_draw,
+    "audit2_report": cmd_audit2_report,
 }
 
 
@@ -178,7 +245,8 @@ def main() -> None:
     )
     parser.add_argument("step", choices=list(STEPS))
     parser.add_argument("cities", nargs="*")
-    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--exclude", default="", help="audit2_draw: strata to cut, comma-separated")
     parser.add_argument("--seed", type=int, default=20261213, help="audit_draw: the draw's seed")
     args = parser.parse_args()
     args.cities = args.cities or cities()
