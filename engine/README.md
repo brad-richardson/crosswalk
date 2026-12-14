@@ -349,8 +349,21 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   another road's, and so on, past any halo: the external review found a link that a tile
   kept because a road 1 km away, outside its call, made a piece short. A candidate in one
   component never affects one in another, so deciding each component apart gives one call's
-  answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
-  finds the components and each is decided in one task, given only what rules 4 to 6 read.
+  answers, and so does deciding any set of whole components together.
+  `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames finds the
+  components, and each is decided in one task, given only what rules 4 to 6 read. Since
+  0.7.1 a task decides many components, sorted by component, at least 10,000 candidates to
+  a `decide_links` call (its last call may hold fewer); before, it made one call per component, which cost about 5 ms a
+  component and half the link stage's time on the Netherlands (2.1 million components). On
+  the rehearsal's Den Haag cut (1.5 million pairs, 45,835 components) that stage went from
+  4.7 ms a component to 0.14 ms, and the link stage from 123 s to 54 s wall, with the same
+  output, bit for bit. The components are spread over `spark.sql.shuffle.partitions` tasks
+  (a number of partitions given to the shuffle, which adaptive execution doesn't merge;
+  before, it merged the stage's small input into 6 tasks on the Netherlands, on 3 cores).
+  Rule 6 makes a call repeat rule 5 until no more short pieces drop, over every component
+  in the call, so a slow set of conflicts (above: minutes for thousands on one stretch) is
+  solved again as often as any component beside it needs; the answers don't change, and
+  the time limit applies to each solve.
   Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
   70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
   segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a

@@ -9,7 +9,7 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.7.0 (feature version `2026-12-10.3`, model `fc219b16a704`). The first
+The engine is 0.7.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The first
 rehearsal's timings (sections 5 and 8) were taken on 0.2.0 after #544 (the batched
 alignment), with model `03cdf6261b0e` and feature version `2026-12-10.2`. The Netherlands'
 rerun of 2026-12-13 timed 0.6.0 with this model and feature version. 0.3.0 added the `physical_conflict`
@@ -28,6 +28,11 @@ both Sedona 1.7.2 and 1.9.1. No limit was reached, and Spark's tiles equalled on
 (sections 5 and 8). 0.6.1 (#584) changes only how rule 5 breaks near ties, after that
 rerun. The model and feature version are those of the 0.3.0 small-stage check and the
 2026-12-13 rerun, not of the first rehearsal's timings.
+0.7.0 adds rule 3b. 0.7.1 changes no row but `engine_version`: Spark's tasks decide
+rules 4 to 6 for many components in one call, not one call a component, and over
+`spark.sql.shuffle.partitions` tasks (engine README, "Large areas, by tile"). On the Den
+Haag cut of the 2026-12-13 rerun that took the link stage from 123 s to 54 s wall (326 to
+125 core-seconds; the rerun's A/B had 0.2.0 at 52 and 117).
 
 ## 1. Environment
 
@@ -70,7 +75,7 @@ EOF
 )
 
 # Or a wheel, for a read-only install into the executors' environment:
-uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.7.0-py3-none-any.whl
+uv build engine --wheel -o dist/      # dist/crosswalk_engine-0.7.1-py3-none-any.whl
 ```
 
 ```python
@@ -304,7 +309,7 @@ combination; a second means two engine copies on the cluster:
 
 ```python
 links.select("engine_version", "model_version", "feature_version").distinct().show()
-# 0.7.0 | fc219b16a704 | 2026-12-10.3   (this release)
+# 0.7.1 | fc219b16a704 | 2026-12-10.3   (this release)
 ```
 
 **Parity fixtures.** `engine/examples/scored_pairs.json` (260 made-up pairs with the expected
