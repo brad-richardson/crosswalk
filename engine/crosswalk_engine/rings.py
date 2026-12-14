@@ -36,6 +36,11 @@ SHARP_TURN_DEG = 65.0
 RING_MAX_SHARP_TURNS = 1
 # A round shape has at least this many vertices after simplifying.
 RING_MIN_VERTICES = 5
+# A round shape's farthest exterior point from its centroid is at most this many times
+# as far as its nearest (an ellipse's ratio is its long axis over its short one).
+RING_MAX_RADIUS_RATIO = 1.3
+# The exterior ring is sampled at this many evenly spaced points for that ratio.
+RADIUS_SAMPLES = 72
 # The exterior ring is simplified by this many metres before its turns are counted.
 SIMPLIFY_M = 0.5
 # The widest face kept: twice its minimum bounding radius.
@@ -50,6 +55,8 @@ ARM_MIN_M = 2.0
 ARM_REACH_M = 0.6
 # Arm contacts this close, directly or through others, are one arm.
 ARM_CLUSTER_M = 4.0
+# A loop has no road but its own arm this close to its exterior ring.
+LOOP_CLEAR_M = 3.0
 # A face whose members are at least this share service metres is dropped.
 SERVICE_MAX_SHARE = 0.5
 # A loop entry may end this far outside the loop's polygon.
@@ -98,7 +105,7 @@ class Faces:
     compactness: np.ndarray
     radius: np.ndarray
     tolerance: np.ndarray
-    arms: np.ndarray  # int
+    arms: np.ndarray  # int; 1 for a loop, every drivable arm (service too) for a ring
     neck: np.ndarray  # (n, 2) float; NaN unless kind == "loop" and arms == 1
     line_face: np.ndarray  # int, one per line of the network: its face, or -1
     line_full: (
@@ -183,6 +190,17 @@ def _cluster_count(points: list) -> int:
     return int(connected_components(graph, directed=False)[0])
 
 
+def _touches_outside(geometry, ring) -> bool:
+    """Whether a line's part outside a face's band is an arm piece touching the ring."""
+    if geometry is None or shapely.is_missing(geometry) or shapely.is_empty(geometry):
+        return False
+    return any(
+        shapely.length(part) >= ARM_MIN_M
+        and shapely.distance(part, ring) <= ARM_REACH_M
+        for part in _line_parts(geometry)
+    )
+
+
 def _line_parts(geometry) -> list:
     """The LineString parts of a geometry, looking inside multi and collection parts."""
     parts, stack = [], list(shapely.get_parts(np.array([geometry], dtype=object)))
@@ -202,7 +220,10 @@ def find_faces(
 
     The faces of the drivable lines (``shapely.polygonize`` of their union, so lines are
     noded at crossings) are kept when they are small, compact and not too wide, then
-    named by their shape and arms (the module docstring's table, in ``kind``). A face
+    named in ``kind``: a ``loop`` when exactly one piece of a non-service line leaves it
+    and its perimeter is at most ``LOOP_MAX_PERIMETER_M``; otherwise, when it is round
+    (few sharp turns, a radius ratio of at most ``RING_MAX_RADIUS_RATIO``) and compact,
+    a ``roundabout`` with three or more arms or a ``ring2`` with two. A face
     whose members are mostly ``service`` metres, or with no member, is dropped. Faces
     are sorted by centroid x, then y, so the answer does not depend on the lines' order.
     """
@@ -252,8 +273,22 @@ def find_faces(
         vertices[at] = len(xy)
         if len(xy) >= 3:
             sharp_turns[at] = int((_turns(xy) > SHARP_TURN_DEG).sum())
-    round_shape = (sharp_turns <= RING_MAX_SHARP_TURNS) & (
-        vertices >= RING_MIN_VERTICES
+    samples = (np.arange(RADIUS_SAMPLES) / RADIUS_SAMPLES)[None, :] * _lengths(
+        exteriors
+    )[:, None]
+    points = shapely.line_interpolate_point(
+        np.repeat(exteriors, RADIUS_SAMPLES), samples.ravel()
+    )
+    xy = shapely.get_coordinates(points).reshape(n_faces, RADIUS_SAMPLES, 2)
+    centre = shapely.get_coordinates(shapely.centroid(polygons))
+    distance = np.hypot(
+        xy[:, :, 0] - centre[:, None, 0], xy[:, :, 1] - centre[:, None, 1]
+    )
+    radius_ratio = distance.max(axis=1) / np.maximum(distance.min(axis=1), 1e-9)
+    round_shape = (
+        (sharp_turns <= RING_MAX_SHARP_TURNS)
+        & (vertices >= RING_MIN_VERTICES)
+        & (radius_ratio <= RING_MAX_RADIUS_RATIO)
     )
 
     # Members and arm contacts, from one tree query over every face at once.
@@ -282,6 +317,7 @@ def find_faces(
     )
 
     contacts: list[list] = [[] for _ in range(n_faces)]
+    road_contacts: list[list] = [[] for _ in range(n_faces)]  # service lines left out
     outside = shapely.difference(drive_lines[pair_drive], bands[pair_face])
     for pair, geometry in enumerate(outside):
         if (
@@ -299,15 +335,49 @@ def find_faces(
             shortest = shapely.shortest_line(part, ring)
             xy = shapely.get_coordinates(shortest)
             if len(xy) >= 2:
-                contacts[pair_face[pair]].append((float(xy[1, 0]), float(xy[1, 1])))
+                contact = (float(xy[1, 0]), float(xy[1, 1]))
+                contacts[pair_face[pair]].append(contact)
+                if drive_class[pair] != "service":
+                    road_contacts[pair_face[pair]].append(contact)
     arms = np.array([_cluster_count(found) for found in contacts], dtype=int)
+    # A loop hangs from one road: exactly one piece of a non-service line leaves it,
+    # and no other non-service line comes within LOOP_CLEAR_M of it. Service driveways
+    # off a turning loop do not count; a small face inside a junction, or one whose far
+    # side nearly meets another road, is not a loop.
+    road = drive_class != "service"
+    roads_near = [set() for _ in range(n_faces)]
+    for pair in np.flatnonzero(road & ~is_member):
+        roads_near[pair_face[pair]].add(int(pair_line[pair]))
+    near_face, near_drive = tree.query(
+        shapely.buffer(exteriors, LOOP_CLEAR_M), predicate="intersects"
+    )
+    near_line = drive_at[near_drive]
+    member_pairs_set = set(
+        zip(pair_face[is_member].tolist(), pair_line[is_member].tolist(), strict=True)
+    )
+    for face, line in zip(near_face.tolist(), near_line.tolist(), strict=True):
+        if normalised[line] != "service" and (face, line) not in member_pairs_set:
+            roads_near[face].add(line)
+    for pair in np.flatnonzero(road & is_member):
+        if road_contacts[pair_face[pair]] and _touches_outside(
+            outside[pair], exteriors[pair_face[pair]]
+        ):
+            roads_near[pair_face[pair]].add(int(pair_line[pair]))
+    one_road = np.array(
+        [
+            len(found) == 1 and len(near) == 1
+            for found, near in zip(road_contacts, roads_near, strict=True)
+        ],
+        dtype=bool,
+    )
     neck = np.full((n_faces, 2), np.nan)
-    for at, found in enumerate(contacts):
-        if arms[at] == 1 and len(found):
-            neck[at] = np.mean(np.asarray(found, dtype=float), axis=0)
+    for at in np.flatnonzero(one_road):
+        neck[at] = road_contacts[at][0]
 
     kind = np.full(n_faces, None, dtype=object)
-    kind[(arms <= 1) & (perimeter <= LOOP_MAX_PERIMETER_M)] = "loop"
+    is_loop_face = one_road & (perimeter <= LOOP_MAX_PERIMETER_M)
+    kind[is_loop_face] = "loop"
+    arms[is_loop_face] = 1
     rest = np.array([value != "loop" for value in kind], dtype=bool)
     round_ring = (
         round_shape

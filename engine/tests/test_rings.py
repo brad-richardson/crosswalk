@@ -178,9 +178,63 @@ def test_city_block_excluded():
 def test_too_wide_excluded():
     faces = find_faces(ellipse_lines(46, 32))
     assert len(faces.polygon) == 0
-    faces = find_faces(ellipse_lines(46 * 0.9, 32 * 0.9))
+    faces = find_faces(ellipse_lines(36, 32))
     assert faces.kind.tolist() == ["roundabout"]
     assert faces.arms.tolist() == [4]
+
+
+def test_oval_is_not_a_ring():
+    assert len(find_faces(ellipse_lines(30, 20)).polygon) == 0
+    faces = find_faces(ellipse_lines(30, 25))
+    assert faces.kind.tolist() == ["roundabout"]
+
+
+def test_square_is_not_a_ring():
+    lines = [
+        LineString([(0, 0), (30, 0)]),
+        LineString([(30, 0), (30, 30)]),
+        LineString([(30, 30), (0, 30)]),
+        LineString([(0, 30), (0, 0)]),
+        LineString([(-40, 0), (0, 0)]),
+        LineString([(30, 30), (70, 30)]),
+        LineString([(30, 0), (30, -40)]),
+    ]
+    assert len(find_faces(np.array(lines, dtype=object)).polygon) == 0
+
+
+def test_turning_circle_with_driveways_is_a_loop():
+    lines = list(loop_lines())
+    lines += [arm(12, 0, 12, 40, 60), arm(12, 0, 12, 40, -60)]
+    faces = find_faces(
+        np.array(lines, dtype=object), ["residential"] * 3 + ["service"] * 2
+    )
+    assert faces.kind.tolist() == ["loop"]
+    assert faces.arms.tolist() == [1]
+    assert np.hypot(*(faces.neck[0] - np.array([0.0, 0.0]))) < 1.0
+    faces = find_faces(np.array(lines, dtype=object))
+    assert faces.kind.tolist() == ["roundabout"]
+
+
+def test_closed_circle_with_no_road_is_not_a_loop():
+    lines = circle_pieces(0, 0, 12, [0, 180]) + [arm(0, 0, 12, 40, 90)]
+    faces = find_faces(np.array(lines, dtype=object), ["residential"] * 2 + ["service"])
+    assert len(faces.polygon) == 0
+
+
+def test_small_face_in_a_junction_is_not_a_loop():
+    # Two roads cross with a small diamond where they meet: four roads leave it.
+    lines = [
+        LineString([(-3, 0), (0, 3)]),
+        LineString([(0, 3), (3, 0)]),
+        LineString([(3, 0), (0, -3)]),
+        LineString([(0, -3), (-3, 0)]),
+        LineString([(-60, 0), (-3, 0)]),
+        LineString([(3, 0), (60, 0)]),
+        LineString([(0, 3), (0, 60)]),
+        LineString([(0, -60), (0, -3)]),
+    ]
+    faces = find_faces(np.array(lines, dtype=object))
+    assert "loop" not in faces.kind.tolist()
 
 
 def test_order_does_not_matter():
@@ -373,3 +427,17 @@ def test_stretches():
     )
     assert shapely.length(found[0]) == 20.0
     assert shapely.get_coordinates(found[0])[0].tolist() == [10.0, 0.0]
+
+
+def test_loop_with_a_road_by_its_far_side_is_not_a_loop():
+    lines = list(loop_lines()) + [LineString([(26, -40), (26, 40)])]
+    faces = find_faces(np.array(lines, dtype=object))
+    assert "loop" not in faces.kind.tolist()
+
+
+def test_lasso_drawn_as_one_line_is_a_loop():
+    circle = shapely.get_coordinates(arc(12, 0, 12, 180, 540))
+    line = LineString(np.vstack([[(-80, 0)], circle]))
+    faces = find_faces(np.array([line], dtype=object))
+    assert faces.kind.tolist() == ["loop"]
+    assert np.hypot(*(faces.neck[0] - np.array([0.0, 0.0]))) < 1.0
