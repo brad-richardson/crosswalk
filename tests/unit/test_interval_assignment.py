@@ -305,3 +305,43 @@ def test_pipeline_uses_the_setting_and_skips_the_prune(monkeypatch, tmp_path, mo
         prune_dataset_key="anything",
     )
     assert set(pd.read_parquet(tmp_path / "bridge.parquet").gers_id) == expected
+
+
+@pytest.mark.parametrize("dataset", ["us_boston_streets", "us_seattle_sidewalks"])
+def test_the_pipeline_passes_the_dataset_s_network_kind(monkeypatch, tmp_path, dataset):
+    """``optimize_and_export`` picks with the network kind its dataset declares."""
+    from crosswalk.matching import interval_assignment
+
+    seen = []
+    real = interval_assignment.assign_links_by_interval
+
+    def spy(*args, network_kind, **kwargs):
+        seen.append(network_kind)
+        return real(*args, network_kind=network_kind, **kwargs)
+
+    monkeypatch.setattr(interval_assignment, "assign_links_by_interval", spy)
+    monkeypatch.setattr(settings, "link_assignment", "interval")
+    monkeypatch.setattr(runner, "_effective_prune_threshold", lambda *_: 0.96)
+    monkeypatch.setattr(runner, "_effective_glue_min_confidence", lambda *_: 0.5)
+    reference = network({"road": ("residential", [(0, 3), (100, 3)])})
+    runner.optimize_and_export(
+        [candidate("road", "t", 0.9)],
+        reference,
+        STREET,
+        reference.to_crs(4326),
+        STREET.to_crs(4326),
+        tmp_path / "bridge.parquet",
+        prune_dataset_key=dataset,
+    )
+    assert seen == ["sidewalks" if "sidewalks" in dataset else "roads"]
+
+
+def test_a_sidewalk_inventory_never_links_to_a_street():
+    sidewalk = network({"s": ("footway", [(0, 0), (100, 0)])})
+    reference = network({"road": ("residential", [(0, 3), (100, 3)])})
+    candidates = [candidate("road", "s", 0.9)]
+    assert pick(candidates, reference, sidewalk) == {("road", "s")}
+    links = assign_links_by_interval(
+        candidates, reference, sidewalk, target_id_column="id", network_kind="sidewalks"
+    )
+    assert links == []

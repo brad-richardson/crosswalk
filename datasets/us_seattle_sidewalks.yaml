@@ -1,6 +1,7 @@
 name: us_seattle_sidewalks
 display_name: Seattle Sidewalks
 type: sidewalk
+network_kind: sidewalks
 description: Sidewalk centerlines from Seattle DOT
 source:
   type: arcgis

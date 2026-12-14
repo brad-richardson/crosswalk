@@ -1,6 +1,7 @@
 name: us_boston_sidewalks
 display_name: Boston Sidewalks
 type: sidewalk
+network_kind: sidewalks
 description: Sidewalk and crosswalk centerlines
 source:
   type: arcgis

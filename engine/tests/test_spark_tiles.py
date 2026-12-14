@@ -1,8 +1,10 @@
 """The engine's Spark functions: pass-through columns, provenance, whole-segment tags, and
 link picking by tile, against the same functions called directly."""
 
+import contextlib
 import functools
 import logging
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -21,6 +23,7 @@ from helpers import (
     derived_junctions,
     example_pairs,
     five_metre_overlap_pairs,
+    foot_cycle_area,
     junction_beyond_the_pairs_pairs,
     long_road_pairs,
     make_grid_pairs,
@@ -35,6 +38,7 @@ from helpers import (
     with_a_broken_line,
     without_ids_cases,
 )
+from test_decide_components import sidewalk_network_area
 
 from crosswalk_engine.links import pick_links
 from crosswalk_engine.model import MatchModel
@@ -286,10 +290,15 @@ def same_random_area_outcome(session, seed, area=random_area):
     """``test_differential``'s check through Spark: the rows of one ``pick_links`` call,
     with their groups and drop reasons (components numbering the same groups), or an error
     that says what its error says. ``area`` makes the area (``helpers.random_area`` or
-    ``helpers.tied_area``)."""
+    ``helpers.tied_area``, or ``helpers.foot_cycle_area``, whose tables name a network
+    kind too)."""
     pairs, floor, tile_m, halo_m, tables = area(seed)
+    tables = dict(tables)
+    kind = (
+        {"network_kind": tables.pop("network_kind")} if "network_kind" in tables else {}
+    )
     try:
-        expected = pick_links(pairs, floor, keep_dropped=True, **tables)
+        expected = pick_links(pairs, floor, keep_dropped=True, **tables, **kind)
     except ValueError as error:
         expected = error
     schema = PAIR_SCHEMA
@@ -298,17 +307,26 @@ def same_random_area_outcome(session, seed, area=random_area):
         schema = PAIR_SCHEMA.replace(
             "id string, base_id string", "id long, base_id long"
         )
-    for column, kind in (("base_subtype", "string"), ("physical_conflict", "boolean")):
+    for column, type_ in (
+        ("base_subtype", "string"),
+        ("physical_conflict", "boolean"),
+    ):
         if column in pairs:
-            schema += f", {column} {kind}"
+            schema += f", {column} {type_}"
     table = _to_spark(session, pairs, schema)
-    kind = "long" if big else "string"
+    id_kind = "long" if big else "string"
     given = {
-        name: _table_to_spark(session, frame, kind) for name, frame in tables.items()
+        name: _table_to_spark(session, frame, id_kind) for name, frame in tables.items()
     }
     try:
         rows = spark_functions.pick_links_by_tile(
-            table, floor, tile_m=tile_m, halo_m=halo_m, keep_dropped=True, **given
+            table,
+            floor,
+            tile_m=tile_m,
+            halo_m=halo_m,
+            keep_dropped=True,
+            **given,
+            **kind,
         ).collect()
     except Exception as error:  # noqa: BLE001 - Spark wraps the workers' errors
         assert isinstance(expected, Exception), error
@@ -339,6 +357,16 @@ def test_a_random_area_comes_out_the_same_by_tile(sedona, seed):
     junction tables and huge ids (29, 32), rail, physical conflicts, lines without ids and
     rule 2's junction cases."""
     same_random_area_outcome(sedona, seed)
+
+
+@pytest.mark.parametrize("seed", [4, 20, 70])
+def test_a_random_area_with_foot_and_cycle_ways_comes_out_the_same_by_tile(
+    sedona, seed
+):
+    """A few of ``test_differential``'s areas with foot and cycle ways and a network kind
+    (rule 3b), by Spark: sidewalk inventories with road and segment tables (4) and with
+    huge ids (20), and a network of roads with huge ids and a segments table (70)."""
+    same_random_area_outcome(sedona, seed, foot_cycle_area)
 
 
 @pytest.mark.parametrize("seed", [12, 13, 32])
@@ -1160,3 +1188,113 @@ def test_a_connect_server_without_the_graphframes_plugin_is_named(sedona, monkey
     calls.clear()
     with pytest.raises(RuntimeError, match="has no GraphFrames plugin"):
         spark_functions._graphframes_labels(edges, reliable=False)
+
+
+@contextlib.contextmanager
+def _settings(session, settings):
+    previous = {key: session.conf.get(key) for key in settings}
+    for key, value in settings.items():
+        session.conf.set(key, value)
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            session.conf.set(key, value)
+
+
+def test_whole_components_are_regathered_from_batches():
+    """A task's batches, sorted by label, come back as frames of whole components, each of
+    at least the asked-for rows but the last, wherever Arrow cut them."""
+    rng = np.random.default_rng(0)
+    labels = np.sort(rng.choice([f"r{n:03d}" for n in range(60)], 400))
+    frame = pd.DataFrame({"label": labels, "row": np.arange(len(labels))})
+    for rows in (1, 7, 50, 10_000):
+        cuts = np.sort(rng.choice(np.arange(1, len(frame)), 30, replace=False))
+        batches = [frame.iloc[a:b] for a, b in pairwise([0, *cuts, len(frame)])]
+        batches.insert(3, frame.iloc[:0])  # an empty batch
+        out = list(spark_functions._whole_components(iter(batches), "label", rows))
+        assert all(len(part) >= rows for part in out[:-1])
+        assert pd.concat(out)["row"].tolist() == frame["row"].tolist()
+        seen = [set(part["label"]) for part in out]
+        assert sum(map(len, seen)) == len(set().union(*seen))  # no label in two frames
+    assert list(spark_functions._whole_components(iter([]), "label", 5)) == []
+    unsorted = [frame.iloc[200:], frame.iloc[:200]]
+    with pytest.raises(RuntimeError, match="out of component order"):
+        list(spark_functions._whole_components(iter(unsorted), "label", 10_000))
+    with pytest.raises(RuntimeError, match="out of component order"):
+        list(spark_functions._whole_components(iter([frame.iloc[::-1]]), "label", 10))
+
+
+def test_the_deciding_tasks_follow_the_shuffle_partitions():
+    """A number of shuffle partitions is the number of tasks; anything else (Databricks
+    takes ``auto``) leaves it to Spark."""
+
+    class Session:
+        def __init__(self, value):
+            self.conf = type("Conf", (), {"get": lambda _, key, default=None: value})()
+
+    cases = (("12", 12), ("auto", None), ("200.0", None), ("0", None), ("-1", None))
+    for value, tasks in (*cases, (None, None)):
+        assert spark_functions._decide_tasks(Session(value)) == tasks
+
+
+def test_the_components_keep_their_tasks(sedona):
+    """From the Netherlands rehearsal of 2026-12-13: grouped by component, the deciding
+    stage's small input was merged by adaptive execution into 6 tasks on 3 cores. The
+    components now go to ``spark.sql.shuffle.partitions`` tasks, each sorted by label."""
+    labels = [f"r{n:04d}" for n in range(500) for _ in range(n % 3 + 1)]
+    frame = sedona.createDataFrame(
+        [(label,) for label in labels], f"{spark_functions._LABEL} string"
+    )
+    settings = {
+        "spark.sql.adaptive.enabled": "true",
+        "spark.sql.adaptive.coalescePartitions.enabled": "true",
+        "spark.sql.shuffle.partitions": "5",
+    }
+    with _settings(sedona, settings):
+        tasks = spark_functions._decide_tasks(sedona)
+        arranged = spark_functions._by_component(frame, tasks)
+        parts = arranged.rdd.mapPartitions(
+            lambda rows: [[row[0] for row in rows]]
+        ).collect()
+    assert tasks == 5
+    assert len(parts) == 5 and sum(1 for part in parts if part) > 1
+    assert all(part == sorted(part) for part in parts)
+    owners = [set(part) for part in parts]
+    assert sum(map(len, owners)) == len(set(labels))  # each component in one task
+
+
+@pytest.mark.parametrize(
+    ("rows", "tasks"), [(3, "3"), (200, "1")], ids=["calls_of_3", "calls_of_200"]
+)
+@pytest.mark.parametrize("fallback", [False, True], ids=["graphframes", "loop"])
+@pytest.mark.parametrize(
+    ("area", "seed"),
+    [
+        (random_area, 4),
+        (random_area, 29),
+        (tied_area, 12),
+        (tied_area, 13),
+        (sidewalk_network_area, 11),
+    ],
+    ids=lambda value: getattr(value, "__name__", value),
+)
+def test_components_decided_in_batches_across_tasks(
+    sedona, monkeypatch, fallback, area, seed, rows, tasks
+):
+    """``test_differential``'s check through Spark with Arrow batches of two rows, so many
+    components cross a batch: one call's rows, with GraphFrames and with the engine's own
+    loop. Calls of three candidates or more over three tasks hold one or a few small
+    components each; calls of 200 or more in one task hold every component of the area
+    (the largest holds 76), so rule 5's near ties (``tied_area``) are decided beside
+    other components. ``sidewalk_network_area`` declares a network of sidewalks (rule 3b
+    drops 31 rows there; 48 candidates remain)."""
+    monkeypatch.setattr(spark_functions, "_DECIDE_BATCH_ROWS", rows)
+    if fallback:
+        monkeypatch.setenv(spark_functions._FORCE_FALLBACK, "1")
+    settings = {
+        "spark.sql.shuffle.partitions": tasks,
+        "spark.sql.execution.arrow.maxRecordsPerBatch": "2",
+    }
+    with _settings(sedona, settings):
+        same_random_area_outcome(sedona, seed, area)

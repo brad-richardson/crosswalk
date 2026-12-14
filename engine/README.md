@@ -179,6 +179,11 @@ them apart even if two hashes collide. The rules, in plain words:
 2. An overlap that exists only because the two networks draw the same junction a few
    metres apart isn't a link.
 3. A street that has a road segment doesn't also get the sidewalk beside it.
+
+   Rule 3b: in a network you declare as a sidewalk inventory (`network_kind="sidewalks"`,
+   since engine 0.7.0; below, "Say what your network holds"), a line never links to a
+   road segment: one whose class is known and isn't a foot or cycle way's. Other kinds
+   drop nothing here.
 4. Each stretch of a road gets one segment, except that a two-way centreline may link to
    both one-way carriageways of a divided road, when each is at least 2 m to its side. A
    road drawn on one carriageway is a few decimetres off it, which says nothing about its
@@ -197,6 +202,17 @@ Things to know:
 - **Stacked ways are policy too.** The model's `probability` doesn't change for them; the
   conflict is a separate column, and rule 0 is the default use of it (below, "Bridges,
   tunnels and levels").
+- **Say what your network holds.** `network_kind` is `roads` (the default), `sidewalks`
+  (a sidewalk inventory: physical sidewalk and crossing lines), `routes` (walking or cycling
+  routes and lanes, which may be drawn on a street) or `mixed` (streets and paths, told
+  apart by class) (`contract.NETWORK_KINDS`; anything else is a `ValueError`). The engine
+  can't tell from the lines: city files map classes unreliably. Only `sidewalks` changes
+  the links today: rule 3b drops a sidewalk line's street candidates with a reason of their
+  own, so `keep_dropped=True` still shows the street beside each sidewalk
+  (`sidewalk_network`), and since no line of the network is a street, rule 3 doesn't
+  apply there either. It reads classes alone, which tiles resolve over all pairs, so the
+  pandas tiles, Spark and one call give the same rows. Before 0.7.0 a sidewalk inventory's
+  line could link to the street beside it.
 - **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
   v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
   numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
@@ -287,7 +303,8 @@ found.
 `drop_reason`: missing for a link, otherwise one of `links.DROP_REASONS`, in the order the
 rules apply: `unusable` (a line missing or unreadable, a segment that isn't a road, or an id
 missing or not in its network), `no_probability`, `physical_conflict` (stacked ways, rule 0), `below_floor`, `repeated_pair` (another row of the
-same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3), `conflict`
+same pair is more likely), `sliver`, `shifted_junction`, `sidewalk` (rule 3),
+`sidewalk_network` (rule 3b), `conflict`
 (another link won this stretch of the road, rules 4 and 5) and `short_piece` (rule 6). The
 carriageway exception of rule 4 only ever lets a second link stand, so a candidate on the
 other carriageway that still loses says `conflict`. Dropped rows have no `group` or
@@ -332,8 +349,21 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   another road's, and so on, past any halo: the external review found a link that a tile
   kept because a road 1 km away, outside its call, made a piece short. A candidate in one
   component never affects one in another, so deciding each component apart gives one call's
-  answers. `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames
-  finds the components and each is decided in one task, given only what rules 4 to 6 read.
+  answers, and so does deciding any set of whole components together.
+  `tiles.pick_links_by_tile` decides all candidates at once; in Spark GraphFrames finds the
+  components, and each is decided in one task, given only what rules 4 to 6 read. Since
+  0.7.1 a task decides many components, sorted by component, at least 10,000 candidates to
+  a `decide_links` call (its last call may hold fewer); before, it made one call per component, which cost about 5 ms a
+  component and half the link stage's time on the Netherlands (2.1 million components). On
+  the rehearsal's Den Haag cut (1.5 million pairs, 45,835 components) that stage went from
+  4.7 ms a component to 0.14 ms, and the link stage from 123 s to 54 s wall, with the same
+  output, bit for bit. The components are spread over `spark.sql.shuffle.partitions` tasks
+  (a number of partitions given to the shuffle, which adaptive execution doesn't merge;
+  before, it merged the stage's small input into 6 tasks on the Netherlands, on 3 cores).
+  Rule 6 makes a call repeat rule 5 until no more short pieces drop, over every component
+  in the call, so a slow set of conflicts (above: minutes for thousands on one stretch) is
+  solved again as often as any component beside it needs; the answers don't change, and
+  the time limit applies to each solve.
   Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
   70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
   segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a
@@ -381,7 +411,7 @@ That rests on these conditions, which the tests check but which aren't proofs:
   each point;
 - `halo_m` is at least twice the distance within which pairs were found (`radius_m` of
   `find_nearby_pairs`; not checked): another road on one of a tile's segments can lie
-  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3 need
+  beside it, outside the boxes of the tile's own roads and segments, and rules 0 to 3b need
   it.
 
 Rows of one pair tied on probability and on everything rule 1 reads give the same links,

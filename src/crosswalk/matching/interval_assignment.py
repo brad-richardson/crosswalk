@@ -74,6 +74,7 @@ def assign_links_by_interval(
     target: gpd.GeoDataFrame,
     ref_id_column: str = "id",
     target_id_column: str = "local_id",
+    network_kind: str = "roads",
 ) -> list[MatchResult]:
     """Pick links so that each stretch of road gets its best one.
 
@@ -83,6 +84,8 @@ def assign_links_by_interval(
         target: Target lines, in the same CRS
         ref_id_column: Column name for reference ids
         target_id_column: Column name for target ids
+        network_kind: What the target network holds (the engine's ``network_kind``,
+            rule 3b): the dataset's declaration (``datasets.schema.network_kind_of``)
 
     Returns:
         The chosen links, all with decision MATCH and tagged with their group
@@ -127,6 +130,7 @@ def assign_links_by_interval(
         _network(target, target_id_column),
         _network(reference, ref_id_column),
         min_probability=MIN_CONFIDENCE,
+        network_kind=network_kind,
     )
     logger.info(
         f"  Interval assignment: {len(candidates)} candidates at or above {MIN_CONFIDENCE}, "

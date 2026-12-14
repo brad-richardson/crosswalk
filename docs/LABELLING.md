@@ -51,7 +51,7 @@ into `main`.
 | 2026-02-11 03:21 to 2026-02-19 (the first rows are dated 02-12) | **First canonical rules** (#167, 2026-02-11 03:21): a match needs the same network role (ALONG, ACROSS, TURN, INTERNAL), and a colinear overlap under 10 m near a node, where the lines then diverge, is no match | 1,354 (909 / 443 / 2) |
 | 2026-02-20 03:55 to 2026-02-27 | **Recall-leaning** (#202, 2026-02-20 03:55): the 10 m rule is removed, and short overlaps at intersections are matches with low confidence, for the stitch step to prune. #204 (2026-02-20) audited the `no_match` labels under this policy | 885 (380 / 492 / 13) |
 | 2026-03 to 2026-11 | Still recall-leaning. #430 (2026-07-14) unified the rubric across the agent workflows; commit 3f9b4881 (2026-07-17) added the MI-4 cycleway gate, and #453 (2026-07-17) softened it. No human pair label is dated in this period | 0 |
-| 2026-12-07 to 2026-12-10 | **December rules**, in steps (below). These rows were made under versions up to `2026-12-10+9add384b1a7a`; the current version, `2026-12-13+29cb5d483196`, adds the 2026-12-13 step (MI-3(d)) ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
+| 2026-12-07 to 2026-12-10 | **December rules**, in steps (below). These rows were made under versions up to `2026-12-10+9add384b1a7a`; the current version, `2026-12-13+51da6f7dd356`, adds the 2026-12-13 steps (MI-3(d), and MI-4's route and sidewalk-inventory rulings) ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
 
 The December steps, and the rows made under each (by `session_id`):
 
@@ -71,6 +71,9 @@ The December steps, and the rows made under each (by `session_id`):
   overlaps only the end of a single line running between the two carriageways, at a junction, is a
   match, unless the leg's own stretch already has a line between the carriageways (a next-block
   shift stays no match).
+- **2026-12-13 (Brad):** MI-4, two rulings. A route line drawn on the roadway matches the road,
+  even where the other network draws a footway alongside; it matches the footway only where it
+  is drawn on it. A sidewalk inventory's line never matches a street.
 
 So 5,166 of the 5,527 rows predate the December rules, and 885 were made under the
 recall-leaning rules that December reversed for short overlaps.

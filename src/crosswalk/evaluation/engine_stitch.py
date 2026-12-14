@@ -179,9 +179,21 @@ def run_engine(
     min_probability: float,
     workers: int | None = None,
 ) -> EngineRun:
-    """Pair, score and pick links on one dataset the way the platform would."""
+    """Pair, score and pick links on one dataset the way the platform would.
+
+    Link picking reads the dataset's declared ``network_kind`` (its YAML; roads if none).
+    """
+    from ..datasets.schema import network_kind_of
+
     roads, segments = load_networks(dataset)
-    return run_on_networks(roads, segments, radius_m, min_probability, workers)
+    return run_on_networks(
+        roads,
+        segments,
+        radius_m,
+        min_probability,
+        workers,
+        network_kind=network_kind_of(dataset),
+    )
 
 
 def run_on_networks(
@@ -190,8 +202,12 @@ def run_on_networks(
     radius_m: float,
     min_probability: float,
     workers: int | None = None,
+    network_kind: str = "roads",
 ) -> EngineRun:
-    """Pair, score and pick links between two networks (WGS84, string ``id``)."""
+    """Pair, score and pick links between two networks (WGS84, string ``id``).
+
+    ``network_kind`` is what the roads' network holds (``pick_links``' rule 3b).
+    """
     from crosswalk_engine.links import pick_links
 
     workers = workers or min(8, os.cpu_count() or 1)
@@ -216,11 +232,15 @@ def run_on_networks(
         for frame in (roads, segments)
     ]
     links = pick_links(
-        table, min_probability=min_probability, roads=networks[0], segments=networks[1]
+        table,
+        min_probability=min_probability,
+        roads=networks[0],
+        segments=networks[1],
+        network_kind=network_kind,
     )
     logger.info(
         f"{len(links)} links in {links['component'].nunique() if len(links) else 0} groups "
-        f"(min_probability={min_probability:g})"
+        f"(min_probability={min_probability:g}, network_kind={network_kind})"
     )
     keep = ["id", "base_id", "probability", "start", "end", "base_start", "base_end"]
     return EngineRun(links=links, scored=table[keep], roads=roads, segments=segments)

@@ -79,6 +79,12 @@ names, and the lab's with a different model:
   opposite directions, and `start` lies beside `base_end`. Flip one-way direction, per-direction
   speed limits and side-of-street values before copying them.
 - **One row per pair.** `pick_links` keeps at most one row for each (`id`, `base_id`).
+- **A sidewalk inventory's line never links to a street** (rule 3b, since engine 0.7.0),
+  if you say the network is one: pass `network_kind="sidewalks"`. It links only to foot
+  and cycle ways and segments of unknown class. The engine can't tell from the lines, so
+  declare the kind per dataset; before 0.7.0, and with any other kind, a sidewalk line
+  can link to the street beside it. `roads` (the default), `routes` and `mixed` pick links
+  as before.
 
 [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md) ("The answer depends on the use") says which unclear
 cases to leave unlinked for which use.

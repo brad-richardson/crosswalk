@@ -1,6 +1,7 @@
 name: us_boston_bike_network
 display_name: Boston Bicycle Network 2024
 type: road
+network_kind: routes
 description: Bike lanes, paths, and shared facilities
 source:
   type: arcgis
