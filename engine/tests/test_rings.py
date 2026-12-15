@@ -441,3 +441,53 @@ def test_lasso_drawn_as_one_line_is_a_loop():
     faces = find_faces(np.array([line], dtype=object))
     assert faces.kind.tolist() == ["loop"]
     assert np.hypot(*(faces.neck[0] - np.array([0.0, 0.0]))) < 1.0
+
+
+def divided_road_circle():
+    """A circle of radius 12 at (0, 0) with two one-way carriageways leaving it southward."""
+    lines = circle_pieces(0, 0, 12, [240, 300])
+    for deg in (240, 300):
+        theta = np.radians(deg)
+        x = 12 * np.cos(theta)
+        lines.append(LineString([(x, 12 * np.sin(theta)), (x, -80)]))
+    return lines
+
+
+def test_turning_circle_at_a_divided_road_end_is_a_loop():
+    lines = np.array(divided_road_circle(), dtype=object)
+    faces = find_faces(lines)
+    assert faces.kind.tolist() == ["loop"]
+    assert faces.arms.tolist() == [1]
+    assert np.hypot(*(faces.neck[0] - np.array([0.0, -10.4]))) < 1.0
+    stub = np.array([LineString([(0, -80), (0, 0)])], dtype=object)
+    assert loop_entries(faces, stub, None).tolist() == [0]
+
+
+def test_two_arms_heading_apart_are_not_a_divided_road():
+    lines = circle_pieces(0, 0, 12, [180, 270])
+    lines += [arm(0, 0, 12, 60, 180), arm(0, 0, 12, 60, 270)]
+    faces = find_faces(np.array(lines, dtype=object))
+    assert faces.kind.tolist() == ["ring2"]
+
+
+def test_service_line_running_on_past_the_rim_is_an_arm():
+    # A U hanging off a service road that runs on both ways: a through route, not a loop.
+    lines = [
+        LineString([(-60, 0), (60, 0)]),
+        LineString([(-10, 0), (-10, -15), (-5, -22), (5, -22), (10, -15), (10, 0)]),
+        LineString([(0, 0), (0, 60)]),
+    ]
+    faces = find_faces(
+        np.array(lines, dtype=object), ["service", "residential", "residential"]
+    )
+    assert "loop" not in faces.kind.tolist()
+
+
+def test_service_line_leading_on_to_a_road_is_an_arm():
+    lines = list(loop_lines())
+    lines.append(arm(12, 0, 12, 40, 60))
+    end = shapely.get_coordinates(lines[-1])[-1]
+    lines.append(LineString([end, end + np.array([60.0, 0.0])]))
+    classes = ["residential"] * 3 + ["service", "residential"]
+    faces = find_faces(np.array(lines, dtype=object), classes)
+    assert "loop" not in faces.kind.tolist()

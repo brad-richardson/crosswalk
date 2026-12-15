@@ -57,6 +57,12 @@ ARM_REACH_M = 0.6
 ARM_CLUSTER_M = 4.0
 # A loop has no road but its own arm this close to its exterior ring.
 LOOP_CLEAR_M = 3.0
+# A loop at the end of a divided road: its two carriageway arms meet the rim at most this
+# far apart, and head away within this many degrees of each other, measured over this
+# many metres from the rim.
+DIVIDED_MAX_GAP_M = 30.0
+DIVIDED_MAX_ANGLE_DEG = 30.0
+DIVIDED_DIRECTION_M = 15.0
 # A face whose members are at least this share service metres is dropped.
 SERVICE_MAX_SHARE = 0.5
 # A loop entry may end this far outside the loop's polygon.
@@ -190,15 +196,40 @@ def _cluster_count(points: list) -> int:
     return int(connected_components(graph, directed=False)[0])
 
 
-def _touches_outside(geometry, ring) -> bool:
-    """Whether a line's part outside a face's band is an arm piece touching the ring."""
-    if geometry is None or shapely.is_missing(geometry) or shapely.is_empty(geometry):
-        return False
-    return any(
-        shapely.length(part) >= ARM_MIN_M
-        and shapely.distance(part, ring) <= ARM_REACH_M
-        for part in _line_parts(geometry)
+def _outward(part, ring) -> np.ndarray:
+    """The unit direction of an arm piece away from the ring, over its first stretch."""
+    xy = shapely.get_coordinates(part)
+    if shapely.distance(shapely.Point(xy[-1]), ring) < shapely.distance(
+        shapely.Point(xy[0]), ring
+    ):
+        xy = xy[::-1]
+    reach = min(DIVIDED_DIRECTION_M, float(shapely.length(part)))
+    far = shapely.get_coordinates(
+        shapely.line_interpolate_point(shapely.LineString(xy), reach)
+    )[0]
+    step = far - xy[0]
+    size = float(np.hypot(*step))
+    return step / size if size > 0 else np.zeros(2)
+
+
+def _is_divided_road(first: tuple, second: tuple) -> bool:
+    """Whether two arms are the two carriageways of one road: close, heading one way."""
+    gap = float(np.hypot(first[0] - second[0], first[1] - second[1]))
+    cosine = float(np.dot(first[3], second[3]))
+    return gap <= DIVIDED_MAX_GAP_M and cosine >= np.cos(
+        np.radians(DIVIDED_MAX_ANGLE_DEG)
     )
+
+
+def _dead_end_off(line, ring, tree, own: int) -> bool:
+    """Whether a line's end away from a ring meets no other line in ``tree``.
+
+    ``own`` is the line's own index in ``tree``.
+    """
+    ends = [shapely.get_point(line, 0), shapely.get_point(line, -1)]
+    far = max(ends, key=lambda end: float(shapely.distance(end, ring)))
+    hit = tree.query(far, predicate="dwithin", distance=ARM_REACH_M)
+    return not any(int(other) != own for other in hit)
 
 
 def _line_parts(geometry) -> list:
@@ -220,8 +251,10 @@ def find_faces(
 
     The faces of the drivable lines (``shapely.polygonize`` of their union, so lines are
     noded at crossings) are kept when they are small, compact and not too wide, then
-    named in ``kind``: a ``loop`` when exactly one piece of a non-service line leaves it
-    and its perimeter is at most ``LOOP_MAX_PERIMETER_M``; otherwise, when it is round
+    named in ``kind``: a ``loop`` when it hangs from one road (one arm, or the two
+    carriageways of one divided road; a service driveway that dead-ends off it is not an
+    arm, a service line running on past its rim is) with no other road within
+    ``LOOP_CLEAR_M``, and its perimeter is at most ``LOOP_MAX_PERIMETER_M``; otherwise, when it is round
     (few sharp turns, a radius ratio of at most ``RING_MAX_RADIUS_RATIO``) and compact,
     a ``roundabout`` with three or more arms or a ``ring2`` with two. A face
     whose members are mostly ``service`` metres, or with no member, is dropped. Faces
@@ -316,9 +349,21 @@ def find_faces(
         member_on > 0, service_on / np.maximum(member_on, 1e-9), 0.0
     )
 
+    # Arm contacts. Every drivable piece leaving the band near the ring is an arm of a
+    # ring. For a loop, a service line is an arm only when it is part of the rim and runs
+    # on past it, or when it leads on to another line: a driveway that dead-ends off a
+    # turning circle is not an arm.
     contacts: list[list] = [[] for _ in range(n_faces)]
-    road_contacts: list[list] = [[] for _ in range(n_faces)]  # service lines left out
+    loop_arms: list[list] = [[] for _ in range(n_faces)]  # (x, y, line, direction)
     outside = shapely.difference(drive_lines[pair_drive], bands[pair_face])
+    counts_for_loop = (drive_class != "service") | is_member
+    for pair in np.flatnonzero(~counts_for_loop):
+        counts_for_loop[pair] = not _dead_end_off(
+            drive_lines[pair_drive[pair]],
+            exteriors[pair_face[pair]],
+            tree,
+            pair_drive[pair],
+        )
     for pair, geometry in enumerate(outside):
         if (
             geometry is None
@@ -337,17 +382,19 @@ def find_faces(
             if len(xy) >= 2:
                 contact = (float(xy[1, 0]), float(xy[1, 1]))
                 contacts[pair_face[pair]].append(contact)
-                if drive_class[pair] != "service":
-                    road_contacts[pair_face[pair]].append(contact)
+                if counts_for_loop[pair]:
+                    loop_arms[pair_face[pair]].append(
+                        (*contact, int(pair_line[pair]), _outward(part, ring))
+                    )
     arms = np.array([_cluster_count(found) for found in contacts], dtype=int)
-    # A loop hangs from one road: exactly one piece of a non-service line leaves it,
-    # and no other non-service line comes within LOOP_CLEAR_M of it. Service driveways
-    # off a turning loop do not count; a small face inside a junction, or one whose far
-    # side nearly meets another road, is not a loop.
-    road = drive_class != "service"
+
+    # A loop hangs from one road: one arm leaves it, or the two carriageways of one
+    # divided road (two arms side by side, heading the same way). No other road may
+    # come within LOOP_CLEAR_M of its rim, so a small face inside a junction, or one
+    # whose far side nearly meets another road, is not a loop.
     roads_near = [set() for _ in range(n_faces)]
-    for pair in np.flatnonzero(road & ~is_member):
-        roads_near[pair_face[pair]].add(int(pair_line[pair]))
+    for found, near in zip(loop_arms, roads_near, strict=True):
+        near.update(arm[2] for arm in found)
     near_face, near_drive = tree.query(
         shapely.buffer(exteriors, LOOP_CLEAR_M), predicate="intersects"
     )
@@ -355,24 +402,30 @@ def find_faces(
     member_pairs_set = set(
         zip(pair_face[is_member].tolist(), pair_line[is_member].tolist(), strict=True)
     )
-    for face, line in zip(near_face.tolist(), near_line.tolist(), strict=True):
-        if normalised[line] != "service" and (face, line) not in member_pairs_set:
-            roads_near[face].add(line)
-    for pair in np.flatnonzero(road & is_member):
-        if road_contacts[pair_face[pair]] and _touches_outside(
-            outside[pair], exteriors[pair_face[pair]]
+    for face, line, drive in zip(
+        near_face.tolist(), near_line.tolist(), near_drive.tolist(), strict=True
+    ):
+        if (face, line) in member_pairs_set:
+            continue
+        if normalised[line] == "service" and _dead_end_off(
+            drive_lines[drive], exteriors[face], tree, drive
         ):
-            roads_near[pair_face[pair]].add(int(pair_line[pair]))
-    one_road = np.array(
-        [
-            len(found) == 1 and len(near) == 1
-            for found, near in zip(road_contacts, roads_near, strict=True)
-        ],
-        dtype=bool,
-    )
+            continue
+        roads_near[face].add(line)
     neck = np.full((n_faces, 2), np.nan)
-    for at in np.flatnonzero(one_road):
-        neck[at] = road_contacts[at][0]
+    one_road = np.zeros(n_faces, dtype=bool)
+    for at, (found, near) in enumerate(zip(loop_arms, roads_near, strict=True)):
+        if len(found) == 1 and near == {found[0][2]}:
+            one_road[at] = True
+            neck[at] = found[0][:2]
+        elif (
+            len(found) == 2
+            and found[0][2] != found[1][2]
+            and near == {found[0][2], found[1][2]}
+            and _is_divided_road(found[0], found[1])
+        ):
+            one_road[at] = True
+            neck[at] = np.mean([found[0][:2], found[1][:2]], axis=0)
 
     kind = np.full(n_faces, None, dtype=object)
     is_loop_face = one_road & (perimeter <= LOOP_MAX_PERIMETER_M)
