@@ -122,6 +122,17 @@ would reopen each.
 the release test tiles, and which checks run from the repo alone. In this repository,
 replacing a bundled model requires owner approval.
 
+### Data storage
+
+The bundled engine runs without the training data. For a refit, the repository
+includes the labels and precomputed features, with large files in Git LFS.
+Rebuilding the city features uses [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept).
+
+Brad is willing to keep hosting the existing snapshot files for public download
+on Cloudflare R2. Treat that archive as read-only. The receiving team chooses
+where to store working data, experiment outputs and future snapshots. No access
+to Brad's cloud account is needed.
+
 ## 8. CI gates
 
 These checks describe Crosswalk's CI. The tests, coverage configuration and parity
@@ -152,8 +163,8 @@ fixtures live in `engine/` and can be used independently of this repository's wo
   differs by city. Engine README, "The model"; [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md),
   "Known Limitations". A per-city threshold is planned ([`ROADMAP.md`](ROADMAP.md), item 2.7).
 - **Unpublished datasets.** v1.0 trained on Tokyo's and Mumbai's labels, which were removed
-  from the repo for licence reasons, so v1.0 can't be retrained exactly from the public repo,
-  and the public snapshot S1 isn't usable on its own for a feature recompute.
+  from the repo for licence reasons. The public inputs cannot reproduce v1.0 exactly.
+  Snapshot S2 supports recomputing city features for the retained datasets.
   [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
   [`RETRAINING.md`](RETRAINING.md), section 5.
 - **Tiled link picking matches one call under stated conditions, not by proof.** Since

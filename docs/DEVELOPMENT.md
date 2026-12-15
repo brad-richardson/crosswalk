@@ -93,7 +93,7 @@ Then, for either kind:
 
 4. **Bump `FEATURE_VERSION`** in `config.py`. Do this for any change to a feature's value, too.
 
-5. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate data/snapshots/S1` (only needed if labels changed), then `crosswalk backfill --snapshot data/snapshots/S1 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
+5. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate data/snapshots/S2` (once per snapshot or label change), then `crosswalk backfill --snapshot data/snapshots/S2 --include-agent`. A plain live `crosswalk backfill` refuses snapshot partitions; `--unmark-snapshot` overrides that and returns them to live features.
 
 6. **Rebuild the OSM-drift examples** (`labels/auto/osm_drift`) with the scripts in [`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md): rebuild the pairs, then `refresh_features.py` keeps every example and replaces its features. Then rebuild `labels/auto/osm_physical` with `research/physical_osm_2026-12/build_training_set.py`. Backfill can't recompute either, and training refuses them while their `feature_version` is stale.
 
@@ -186,8 +186,9 @@ See `tests/unit/test_backfill_parity.py` for the test that enforces this invaria
 **Snapshot-pure backfill** (`docs/FEATURE_STUDY.md` D1–D5). Without `--snapshot`, backfill reads whatever is in `--data-dir`. For any ref whose id still exists there, it uses the *current* release's geometry and attributes, and network context always comes from that data dir. So a label's features depend on which release is on disk. To pin them:
 
 ```bash
-crosswalk snapshot build S1 --overture-dir data --target-dir data/raw   # writes data/snapshots/S1/
-crosswalk backfill --snapshot data/snapshots/S1 --include-agent
+uv run python scripts/fetch_snapshot.py S2
+crosswalk snapshot migrate data/snapshots/S2
+crosswalk backfill --snapshot data/snapshots/S2 --include-agent
 ```
 
 - `snapshot build` copies each dataset's Overture segments, connectors and target file whole, with a `manifest.json` holding the sha256 of every source and output file and the UTM zone each source selects.
@@ -202,8 +203,8 @@ crosswalk backfill --snapshot data/snapshots/S1 --include-agent
 **Label migration onto a snapshot** (`docs/FEATURE_STUDY.md` D3). Before training on a new snapshot, map the labels onto it:
 
 ```bash
-crosswalk snapshot migrate data/snapshots/S1            # writes labels/migrations/S1.parquet + S1.json
-crosswalk backfill --snapshot data/snapshots/S1 --include-agent
+crosswalk snapshot migrate data/snapshots/S2            # writes labels/migrations/S2.parquet + S2.json
+crosswalk backfill --snapshot data/snapshots/S2 --include-agent
 ```
 
 - **Ref side:** each stored pair's ref is carried, re-id'd or parked.
@@ -449,23 +450,24 @@ uv run crosswalk eval --model data/models/matcher_model_combined.joblib
 
 ## Each new Overture release
 
-Labels are tied to the release their features were computed from (snapshot S1 is release
-2026-11-18.0). S1 holds every labelled dataset and every pair, test tiles included:
-snapshots, migrations and backfill are whole-set mechanics, and S1's manifest doesn't mark
-which pairs are held out. To move to a new release:
+S1 and S2 pin release 2026-11-18.0. S2 contains the 34 retained datasets. Snapshot
+builds, migrations and backfills include test tiles. The label loaders apply the split
+during training and evaluation. For a new release, choose a new ID (here `S3`).
 
 1. **Fetch** the new release's Overture segments and connectors for every labelled dataset, in
    a directory of their own. `crosswalk data fetch reference <dataset> --force -o <dir>`
    fetches the latest release.
-2. **Build a snapshot:** `crosswalk snapshot build S2 --overture-dir <dir> --target-dir data/raw`
-   (writes `data/snapshots/S2/`). Reclassify a copy of the targets first if a dataset has a
+2. **Build a snapshot:** `crosswalk snapshot build S3 --overture-dir <dir> --target-dir data/raw`
+   (writes `data/snapshots/S3/`). Reclassify a copy of the targets first if a dataset has a
    `crosswalk data reclassify` handler (see "Label migration" above).
-3. **Migrate the labels:** `crosswalk snapshot migrate data/snapshots/S2`. Each pair is
-   carried, re-id'd or parked; the counts and reasons are in `labels/migrations/S2.json`. The
-   move to S1 carried 5,116 of 5,578 pairs, re-id'd 3 and parked 459, mostly because the
-   Overture segment was gone (296) or redrawn (125) (`labels/migrations/S1.json`). Adding
-   Sapporo and Thrissur to S1 (below) carried all 80 of their pairs.
-4. **Backfill:** `crosswalk backfill --snapshot data/snapshots/S2 --include-agent`.
+   Verify the result with `crosswalk snapshot verify data/snapshots/S3`. Copy
+   `data/snapshots/S3/manifest.json` to `labels/snapshots/S3.json` and commit that
+   copy so the fetch script can check the published files.
+3. **Migrate the labels** with `crosswalk snapshot migrate data/snapshots/S3`. The
+   counts and reasons for carrying, reidentifying or parking each pair are in
+   `labels/migrations/S3.json`. The S2 rehearsal carried 4,849 pairs, reidentified
+   two and parked 350. All 5,201 rows agreed with the retained S1 migration.
+4. **Backfill:** `crosswalk backfill --snapshot data/snapshots/S3 --include-agent`.
 5. **Optionally retrain** on the new snapshot: rebuild the OSM-drift examples if their inputs
    changed, reship both models (needs Brad), then `scripts/build_engine_examples.py`. Compare
    harness numbers before and after; they are on different label sets, so check
@@ -475,48 +477,33 @@ Parked pairs keep their rows in `labels/`, with their verdicts, ids and stored g
 get no features and are left out of training and evaluation until someone re-verifies them;
 there is no review queue for that yet.
 
-**Adding a dataset to an existing snapshot** (how Sapporo, then a reserved dataset, and
-Thrissur joined S1 on 2026-12-10). `snapshot build` refuses a directory that isn't empty, so rebuild the snapshot
-into a fresh one from its own files plus the new dataset's, all in one directory (symlinks are
-fine), at the same Overture release:
-
-```bash
-crosswalk snapshot build S1 --overture-dir <dir> --target-dir <dir> --out <new S1 dir>
-crosswalk snapshot verify <new S1 dir>
-crosswalk snapshot migrate <new S1 dir>
-crosswalk backfill --snapshot <new S1 dir> --include-agent
-```
-
-- Check that the new manifest only adds entries: every existing file keeps its sha256, UTM zone
-  and release; only `created` and `code_commit` change. Copy it to `labels/snapshots/S1.json`.
-- The manifest's hash changes, so the migration and every feature partition's `snapshot.json`
-  are rewritten. The existing pairs' migration rows and feature values should come out the same.
+**Adding a dataset at the same release.** Use a fresh snapshot ID to keep the
+previous manifest reproducible. Build from the pinned files plus the new dataset
+in one directory (symlinks are fine). Check that each retained file keeps its
+SHA-256, UTM zone and release. The manifest hash changes, so regenerate the
+migration and feature partition markers. Compare the retained migration rows and
+feature values before adopting the new snapshot.
 
 ### Where snapshots are kept
 
-S0 and S1 are in the public `crosswalk-bridges` R2 bucket under `snapshots/<id>/`, with a
-README and an ATTRIBUTION file. `uv run python scripts/fetch_snapshot.py S1` downloads one into
-`data/snapshots/S1/` and checks every file against the manifest in `labels/snapshots/`.
+`uv run python scripts/fetch_snapshot.py S2` downloads 192 files into
+`data/snapshots/S2/` and checks their SHA-256 hashes against
+[`labels/snapshots/S2.json`](../labels/snapshots/S2.json). All files are unchanged
+from S1, so S2 reuses the public bucket's `snapshots/S1/` objects. See
+[Data storage](HANDOFF.md#data-storage) for the scope of the hosting arrangement.
 
-- The Overture segments and connectors are there for every dataset in S1's manifest,
-  Sapporo and Thrissur (added to S1 on 2026-12-10) included.
-- City files are there only where `datasets/licenses.toml` approves publishing the geometry
-  (`geometry_status = "approved"`); the bucket's README lists the ones withheld. Sydney's was
-  approved on 2026-12-12 (CC BY 4.0) and is in the bucket. On 2026-12-12 every file of S1's
-  manifest was in the bucket but Tokyo's and Mumbai's city files (below).
-- **Tokyo's and Mumbai's city files are withheld for good.** Their licences don't allow
-  redistribution (Tokyo: non-commercial only, no redistribution of copies; Mumbai: no
-  licence), and both datasets were removed from the repo on 2026-12-12: labels, features,
-  migration rows, dataset and region config. S0's and S1's manifests still name their files,
-  because a manifest can't change without rebuilding the snapshot. v1.1 replaces S1 with a
-  self-contained snapshot without them.
-- **A downloaded snapshot isn't usable on its own.** `snapshot verify`, `snapshot migrate` and
-  `backfill --snapshot` check every file in the manifest, so they refuse S1 without the two
-  withheld city files. The script lists them and exits with status 2. The bucket copy is a
-  backup of everything that may be published, not a complete replacement for the local one.
-- Upload a new snapshot the same way: the Overture files always, a city file only when its
-  `geometry_status` is `approved`, plus the manifest. Check the upload against the manifest
-  hashes.
+To mirror S2, copy the files listed in its manifest under `snapshots/S1/` on
+your own host and include the bucket's README and attribution. For example,
+`uv run python scripts/fetch_snapshot.py S2 --base https://example.org/snapshots`
+reads from `https://example.org/snapshots/S1/` and checks the same hashes.
+
+Historical manifests S0 and S1 include withheld files. Downloads of either exit
+with status 2 when those files are missing. Verification, migration and backfill
+check the entire manifest. Use S2 for a public rebuild.
+
+For a new public snapshot, include the manifest, Overture files, attribution and
+only the city files approved for geometry distribution in `datasets/licenses.toml`.
+Verify the download against the committed manifest.
 
 ## Tuning a dataset's prune floor
 
