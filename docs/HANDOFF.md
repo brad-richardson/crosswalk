@@ -8,13 +8,42 @@ covers the development twin, the full refit’s Boston links and two tunnel scor
   [link semantics](CONSUMER_CONTRACT.md). They describe what downstream users can rely
   on, including units, direction and how to identify an accepted link.
 - **Evaluating a change?** The [model card](SPARK_MODEL_CARD.md) and
-  [matching decisions](MATCHING_DECISIONS.md) explain the evidence behind v1.0 and where
-  it falls short. We prioritized avoiding a wrong ID when transferring attributes.
+  [matching decisions](MATCHING_DECISIONS.md) explain the evidence for the current refit
+  and the limits of the earlier evaluations. We prioritized avoiding a wrong ID
+  when transferring attributes.
   A team looking for missing roads may weigh the same errors differently.
 - **Maintaining a deployment?** The [Spark runbook](RUNBOOK.md) and
   [retraining guide](RETRAINING.md) describe how we ran and evaluated this version.
   The model choice, validation criteria, infrastructure and release process belong to
   the team maintaining the deployment.
+
+## Scope of the proposed transfer
+
+The proposal for [OvertureMaps/matchers](https://github.com/OvertureMaps/matchers)
+has two parts.
+
+- **Inference.** The [standalone engine](../engine/) includes the bundled model,
+  spatial candidate search, pair scoring, link selection in pandas and Spark,
+  examples, parity checks and tests. Each score uses 34 pair features and four
+  optional physical features. The picker uses nearby lines, junctions and
+  competing pairs at runtime.
+- **Training and evaluation.** A separate directory includes the training
+  recipe, human labels and a verified download for the automatic examples,
+  38 model features, split assignments and paired lines. Cleared
+  link labels support separate checks of the picker. The [retraining guide](RETRAINING.md)
+  describes the original Crosswalk workflow.
+
+Scoring needs only the bundled engine and model. Refitting uses the
+[training tables](#data-storage) independently of the full network snapshot.
+The CLI, older stitching pipeline, 83-feature lab model, network features and
+published bridges stay here.
+
+The [release evaluation](SPARK_MODEL_CARD.md#release-evaluation) answers two
+different questions. Leaving out one region at a time gives **0.893 pair F1**
+on development data. The **0.913 final-link edge F1** comes from Boston, a
+training city. We have no independent estimate of final-link accuracy in a
+new city for this refit. Christchurch remains reserved and unlabelled for a
+possible future check.
 
 ## 1. What the engine does and doesn't do
 
@@ -124,9 +153,16 @@ replacing a bundled model requires owner approval.
 
 ### Data storage
 
-The bundled engine runs without the training data. For a refit, the repository
-includes the labels and precomputed features, with large files in Git LFS.
-Rebuilding the city features uses [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept).
+Crosswalk stores its training files in Git LFS. The [matchers proposal](https://github.com/OvertureMaps/matchers/pull/75)
+keeps the human and link labels in Git and downloads the engine tables from
+`training/crosswalk_engine/2adb6e1650cc/` in the public R2 archive. A refit
+needs 5.82 MiB. Including the paired lines for feature refresh brings the total
+to 16.18 MiB. The proposal pins SHA-256 hashes and supports an HTTPS mirror
+through `CROSSWALK_TRAINING_BASE`.
+
+The full city networks in [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept)
+total 3.11 GiB across 192 files. Full-area runs and snapshot rebuilds can
+download them separately.
 
 Brad is willing to keep hosting the existing snapshot files for public download
 on Cloudflare R2. Treat that archive as read-only. The receiving team chooses
@@ -198,12 +234,3 @@ fixtures live in `engine/` and can be used independently of this repository's wo
 
   [`RUNBOOK.md`](RUNBOOK.md), sections 3, 5 and 8;
   [`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md).
-- **Porting into matchers is left to matchers.** `engine/` is laid out as a matchers package
-  (its own `pyproject.toml`, `tests/`, `LICENSE` and `.python-version`), takes XGBoost
-  through an extra that either `xgboost` or `xgboost-cpu` satisfies, and passes matchers'
-  ruff configuration. The port still needs, on matchers' side: the package's ruff section
-  pointed at matchers' root configuration, matchers' standard header on the ported files
-  (crosswalk adds no per-file copyright lines), a `uv.lock` that adds numba, jellyfish,
-  pyproj and graphframes-py, and a release scheme (the version is `__version__`, which every
-  row carries). Engine README, "Copying it into matchers"; [`ROADMAP.md`](ROADMAP.md),
-  "Transfer-ready gate", item 5.

@@ -528,30 +528,19 @@ Tests that compare the engine with crosswalk's own code stay in crosswalk, in
 
 ### Copying it into matchers
 
-The folder is laid out as a package of
-[OvertureMaps/matchers](https://github.com/OvertureMaps/matchers): matchers' CI takes any
-`packages/<name>/` with a `pyproject.toml` and a `tests/` folder, installs it with
-`uv sync --locked` (Python from `.python-version`), runs `uv run pytest`, builds it and checks
-its metadata. To port it, copy the folder to `packages/crosswalk_engine/`, then:
+The proposed layout is `packages/crosswalk_engine/` in
+[OvertureMaps/matchers](https://github.com/OvertureMaps/matchers). The package
+uses the monorepo's lint settings, copyright headers, package-specific lockfile
+and tag-based distribution versions. The `engine_version` on score rows describes
+the engine contract independently of those distribution tags. The model,
+manifest and parity examples can be compared byte for byte with this folder.
 
-1. In `pyproject.toml`, replace the `[tool.ruff.lint]` sections, which copy matchers' shared
-   configuration, with `[tool.ruff]` `extend = "../../pyproject.toml"`. The code and tests
-   pass matchers' ruff 0.17.6 with it (`ruff check` and `ruff format --check`).
-2. Give the ported files matchers' standard header. Crosswalk adds no per-file copyright
-   lines.
-3. Run `uv lock` in the package folder and commit the `uv.lock`. Next to matchers' own lock,
-   it adds numba (and llvmlite), jellyfish and pyproj, which the engine needs,
-   graphframes-py, which its `spark` extra and the tests need, and NVIDIA's NCCL, which the
-   full-build `xgboost` extra brings on Linux. Leave that extra out of the copy to keep NCCL
-   out of the lock; `xgboost-cpu` doesn't need it.
-4. Choose how to release it. The version here is `__version__` in
-   `crosswalk_engine/__init__.py`, read by hatchling; every output row carries it as
-   `engine_version`. matchers' packages take theirs from git tags (setuptools_scm and
-   semantic-release), which this folder doesn't set up.
-
-Install it in a job with the CPU build of XGBoost, as matchers locks it:
-`crosswalk-engine[xgboost-cpu]`, plus `[spark]` where the job doesn't provide pyspark,
-Sedona and graphframes-py.
+A merge that changes shipped package files triggers the repository's
+[release workflow](https://github.com/OvertureMaps/matchers/blob/main/docs/PACKAGE_VERSIONING.md).
+Package naming, publishing and ownership are decisions for the maintainers
+before merging. Both `crosswalk-py` and the proposed distribution install
+`crosswalk_engine`, so use separate environments to try them. The [handoff guide](../docs/HANDOFF.md#scope-of-the-proposed-transfer)
+describes what stays in Crosswalk.
 
 ### Deploying on Spark workers
 
