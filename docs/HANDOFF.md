@@ -152,8 +152,8 @@ fixtures live in `engine/` and can be used independently of this repository's wo
   differs by city. Engine README, "The model"; [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md),
   "Known Limitations". A per-city threshold is planned ([`ROADMAP.md`](ROADMAP.md), item 2.7).
 - **Unpublished datasets.** v1.0 trained on Tokyo's and Mumbai's labels, which were removed
-  from the repo for licence reasons, so v1.0 can't be retrained exactly from the public repo,
-  and the public snapshot S1 isn't usable on its own for a feature recompute.
+  from the repo for licence reasons. The public inputs cannot reproduce v1.0 exactly.
+  Snapshot S2 supports recomputing city features for the retained datasets.
   [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
   [`RETRAINING.md`](RETRAINING.md), section 5.
 - **Tiled link picking matches one call under stated conditions, not by proof.** Since

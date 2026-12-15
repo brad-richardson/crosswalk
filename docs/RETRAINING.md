@@ -44,18 +44,19 @@ the full order. In short:
 
 1. **Bump `FEATURE_VERSION`** in `crosswalk.config` and `crosswalk_engine.contract` together (a
    test keeps them equal).
-2. **Recompute the label features** from the pinned snapshot: `crosswalk snapshot migrate` and
-   `crosswalk backfill --snapshot` ([DEVELOPMENT.md](DEVELOPMENT.md)). This needs the
-   snapshot's data in `data/snapshots/S1`, which isn't in git. `data fetch` can't rebuild it:
-   it always fetches the latest Overture release, and S1 is 2026-11-18.0.
-   `uv run python scripts/fetch_snapshot.py S1` downloads it from the public bucket. Every
-   file is there but Tokyo's and Mumbai's city files, withheld for good: their licences don't
-   allow redistribution, and both datasets were removed from the repo on 2026-12-12 (#568).
-   Sydney's file was approved the same day and is in the bucket. S1's manifest still names
-   the two withheld files, and the snapshot commands check every file, so S1 from the bucket
-   isn't usable on its own (DEVELOPMENT.md, "Where snapshots are kept"). Move the labels to a
-   new snapshot instead (DEVELOPMENT.md, "Each new Overture release": `snapshot build`,
-   `snapshot migrate`, `backfill --snapshot`).
+2. **Recompute the label features.** S2 pins the same 2026-11-18.0 release and local
+   source files as S1 for the 34 retained datasets. Fetch it into a fresh checkout with
+   Git LFS data. Migration and backfill write derived files under `labels/`.
+
+   ```bash
+   uv run python scripts/fetch_snapshot.py S2
+   uv run crosswalk snapshot verify data/snapshots/S2
+   uv run crosswalk snapshot migrate data/snapshots/S2
+   uv run crosswalk backfill --snapshot data/snapshots/S2 --include-agent --fail-missing
+   ```
+
+   `data fetch` follows the latest Overture release. For a different release, see
+   [Each new Overture release](DEVELOPMENT.md#each-new-overture-release).
 3. **Rebuild the OSM rows.** Training refuses stale ones.
    - `labels/auto/osm_drift`: rebuild the pairs and run `refresh_features.py`
      ([`research/osm_drift_examples_2026-12`](../research/osm_drift_examples_2026-12/README.md)).
@@ -235,7 +236,7 @@ flagged `physical_conflict` counts as no match.
 | Step | From the repo and the public snapshot | Needs inputs outside the repo |
 |---|---|---|
 | Retrain on the committed features (new labels, new parameters) | Yes | |
-| Recompute label features after a feature change | Only after moving to a new snapshot: S1's manifest still names Tokyo's and Mumbai's city files, which are withheld for good (licence), and the snapshot commands check every file. v1.1 publishes a self-contained snapshot without them | The withheld S1 city files |
+| Recompute label features after a feature change | Yes, with S2 (section 1) | |
 | Rebuild the OSM rows after a feature change | No | Planet-wide OSM highway parquet at 2026-07-06 and 2026-11-30, and Overture 2026-07-22.0 segments (`run_all.sh`) |
 | City labels, cross-region | Yes | |
 | The development twin | Yes | |
