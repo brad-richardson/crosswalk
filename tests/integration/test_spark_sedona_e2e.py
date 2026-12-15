@@ -5,7 +5,7 @@ Spark/Sedona stack actually loads and runs a geospatial job end-to-end, plus
 that the Spark-portable booster this package ships (``crosswalk.spark``) loads
 and scores inside a real ``SparkSession``. It is not comprehensive coverage.
 
-It exercises three things the production Spark consumer (the tf-data-platform
+It exercises four things the production Spark consumer (the tf-data-platform
 sister project) relies on:
 
 1. A local ``SparkSession`` with Sedona registered (``SedonaContext``) starts and
@@ -18,6 +18,7 @@ sister project) relies on:
    loads inside a Spark ``applyInPandas`` UDF, is fed features in
    ``manifest["features"]`` order, and scores an obvious-match feature row higher
    than an obvious-non-match row.
+4. The production runbook works with and without optional link columns.
 
 Requires the ``[spark]`` extra (pyspark + apache-sedona) *and* a JDK on the host.
 Without either, every test here SKIPS (never errors), so a plain
@@ -29,6 +30,9 @@ can take a minute or two before the session is ready.
 """
 
 from __future__ import annotations
+
+import runpy
+from pathlib import Path
 
 import pytest
 
@@ -93,6 +97,35 @@ def test_sedona_spatial_join_selects_overlapping_pair(sedona):
     assert not any(tid == "tgt_far" for _, tid in got), (
         f"far target should not join with anything, got {got}"
     )
+
+
+@pytest.mark.parametrize("with_attributes", [False, True])
+def test_runbook_stages(sedona, tmp_path, with_attributes):
+    """Run the published example from WKB inputs to the audit table and kept links."""
+    doc = (Path(__file__).parents[2] / "docs" / "RUNBOOK.md").read_text()
+    stages = doc.split("## 4. The three stages", 1)[1].split("```python", 1)[1].split("```", 1)[0]
+    script = tmp_path / "stages.py"
+    script.write_text(stages)
+    paths = {
+        name: str(tmp_path / name) for name in ("ROADS", "SEGMENTS", "PAIRS", "SCORED", "LINKS")
+    }
+    for side in ("ROADS", "SEGMENTS"):
+        rows = [("same", "LINESTRING (0 0, 0.002 0)")]
+        if side == "SEGMENTS":
+            rows.append(("crossing", "LINESTRING (0.001 -0.001, 0.001 0.001)"))
+        frame = sedona.createDataFrame(rows, ["id", "wkt"]).selectExpr(
+            "id", "ST_AsBinary(ST_GeomFromWKT(wkt)) AS geometry"
+        )
+        if with_attributes:
+            frame = frame.selectExpr("*", "'residential' AS class", "'forward' AS oneway")
+        frame.write.parquet(paths[side])
+
+    result = runpy.run_path(str(script), init_globals={"spark": sedona, **paths})
+    links = result["links"]
+    assert [row.base_id for row in links.select("base_id").collect()] == ["same"]
+    assert sedona.read.parquet(paths["LINKS"]).count() == 2
+    for column in ("class", "base_class", "oneway", "base_oneway"):
+        assert (column in links.columns) == with_attributes
 
 
 # --- Toy feature vectors for the shipped booster ---------------------------

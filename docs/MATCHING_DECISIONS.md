@@ -1,8 +1,8 @@
 # Matching decisions and their trade-offs
 
-v1.0 was frozen as-is on 2026-12-11: the engine model and `FEATURE_VERSION` 2026-12-10.3 (decided
-by Brad; the tag is his). This page records the choices behind it. For each one it gives what it
-buys, what it costs, and what would reopen it.
+These decisions describe the v1.0 reference model from 2026-12-11 with `FEATURE_VERSION`
+2026-12-10.3. Each entry explains the trade-off and gives examples of evidence that
+could change the decision. Future maintainers may have other reasons to revisit it.
 
 No labelling scheme for this problem is right for everyone. Labellers, data scientists, platform
 engineers and downstream users each draw the lines in different places. These are the choices v1.0
@@ -185,7 +185,7 @@ The automatic OSM-drift examples train at weight 1, not the lower weight first p
 sidewalk misses in unseen regions rose from 34 to 47 of 563 with no fewer wrong matches. Brad went
 ahead under decision 2.
 
-The frozen engine model also trains on them: 1,264 rows, with the physical study's pairs (#535).
+The v1.0 engine model also trained on them: 1,264 rows, with the physical study's pairs (#535).
 Its sidewalk cost wasn't measured.
 
 **Reopen with** a test at weight below 1 on sidewalks in unseen regions, with the engine model.
