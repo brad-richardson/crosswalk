@@ -314,10 +314,13 @@ def same_random_area_outcome(session, seed, area=random_area):
     ):
         if column in pairs:
             schema += f", {column} {type_}"
-    table = _to_spark(session, pairs, schema)
+    # These small Python fixtures feed several Spark actions per area. Materialize
+    # them once, after repartitioning, so each action needn't rebuild the rows.
+    table = _to_spark(session, pairs, schema).localCheckpoint()
     id_kind = "long" if big else "string"
     given = {
-        name: _table_to_spark(session, frame, id_kind) for name, frame in tables.items()
+        name: _table_to_spark(session, frame, id_kind).localCheckpoint()
+        for name, frame in tables.items()
     }
     try:
         rows = spark_functions.pick_links_by_tile(
