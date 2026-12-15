@@ -227,8 +227,7 @@ flagged `physical_conflict` counts as no match.
   judge a candidate, copy its `model.json` and `manifest.json` there as `spark_model.json` and
   `spark_manifest.json` in a scratch branch; don't commit them without approval. The canaries
   are never a training or tuning signal ([`tests/critical/README.md`](../tests/critical/README.md)).
-- Earlier refits and their numbers: [SPARK_MODEL_CARD.md](SPARK_MODEL_CARD.md), "Gates at the
-  2026-12-10 reship" and the refit notes under it.
+- The [earlier model card](https://github.com/brad-richardson/crosswalk/blob/3c33f0747521dd337dff75a28a2555e87891733b/docs/SPARK_MODEL_CARD.md#earlier-engine-evaluations) records the December 10 refits and their evaluation results.
 - **A test-set read** came last: one read of the feature-study holdout with the twin, against
   a bar agreed beforehand (V1_HOLDOUT_REGISTRATION.md). It came back CONDITIONAL. That read
   spent the holdout, and its 9 datasets rejoined development on 2026-12-11. The next test set

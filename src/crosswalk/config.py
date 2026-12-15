@@ -548,7 +548,7 @@ SEMANTIC_FEATURES = [
 #     what makes the name block free. Pinned by
 #     test_route_prefix_match_is_almost_always_nan.
 #
-# `docs/SPARK_MODEL_CARD.md` carries the per-category verdicts.
+# The archived card linked from docs/SPARK_MODEL_CARD.md records the category comparisons.
 SPARK_PORTABLE_FEATURES = list(FEATURE_NAMES)
 
 # The engine model reads the 34 above and then four physical deltas (bridge, tunnel and level
@@ -594,7 +594,7 @@ ENGINE_MODEL_FEATURES = [*SPARK_PORTABLE_FEATURES, *ENGINE_PHYSICAL_FEATURES]
 # 100-trial run and re-search at 300 was itself made on LOO, so the search budget
 # was tuned against the same 33-fold set the headline 0.8839 is reported on, and
 # seven candidates were LOO-scored with the argmax shipped. Treat 0.8839 as
-# optimistic by roughly the quoted +-. See docs/SPARK_MODEL_CARD.md.
+# optimistic by roughly the quoted +-. See the archived card linked from docs/SPARK_MODEL_CARD.md.
 #
 # If a future feature change makes this list stale, retune at >= 300 trials and
 # sanity-check the selected point on LOO before shipping it. CV F1 alone will not

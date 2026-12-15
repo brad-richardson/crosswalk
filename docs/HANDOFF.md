@@ -28,12 +28,13 @@ has two parts.
   optional physical features. The picker uses nearby lines, junctions and
   competing pairs at runtime.
 - **Training and evaluation.** A separate directory includes the training
-  recipe, human labels, automatic examples, the 38 model inputs, split and
-  calibration groups, and the paired lines for feature experiments. Cleared
+  recipe, human labels and a verified download for the automatic examples,
+  38 model features, split assignments and paired lines. Cleared
   link labels support separate checks of the picker. The [retraining guide](RETRAINING.md)
   describes the original Crosswalk workflow.
 
-Neither scoring nor a refit from the stored features needs a snapshot download.
+Scoring needs only the bundled engine and model. Refitting uses the
+[training tables](#data-storage) independently of the full network snapshot.
 The CLI, older stitching pipeline, 83-feature lab model, network features and
 published bridges stay here.
 
@@ -152,11 +153,16 @@ replacing a bundled model requires owner approval.
 
 ### Data storage
 
-Crosswalk stores large training files in Git LFS. The transfer proposal uses
-ordinary Git for the smaller engine tables. The full city networks in
-[snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept) total 3.11 GiB across
-192 files. The proposal includes the download manifest and hashes. The networks
-stay in object storage for full-area runs and snapshot rebuilds.
+Crosswalk stores its training files in Git LFS. The [matchers proposal](https://github.com/OvertureMaps/matchers/pull/75)
+keeps the human and link labels in Git and downloads the engine tables from
+`training/crosswalk_engine/2adb6e1650cc/` in the public R2 archive. A refit
+needs 5.82 MiB. Including the paired lines for feature refresh brings the total
+to 16.18 MiB. The proposal pins SHA-256 hashes and supports an HTTPS mirror
+through `CROSSWALK_TRAINING_BASE`.
+
+The full city networks in [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept)
+total 3.11 GiB across 192 files. Full-area runs and snapshot rebuilds can
+download them separately.
 
 Brad is willing to keep hosting the existing snapshot files for public download
 on Cloudflare R2. Treat that archive as read-only. The receiving team chooses
