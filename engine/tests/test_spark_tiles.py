@@ -162,8 +162,9 @@ def test_a_chain_of_rules_past_the_halo_by_tile(sedona):
             table, 0.5, keep_dropped=keep_dropped
         )
         expected = pick_links(pairs, 0.5, keep_dropped=keep_dropped)
-        _same_links(picked.collect(), expected, keep_dropped)
-    reasons = {(r["id"], r["base_id"]): r["drop_reason"] for r in picked.collect()}
+        rows = picked.collect()
+        _same_links(rows, expected, keep_dropped)
+    reasons = {(r["id"], r["base_id"]): r["drop_reason"] for r in rows}
     assert reasons["A", "S"] == "short_piece"
 
 
@@ -709,11 +710,10 @@ def test_scoring_keeps_integer_columns_exact(sedona, model_files):
     )
     keep = ["version", "history", "more"]
     scores = spark_functions.score_nearby_pairs(pairs, *model_files, pass_through=keep)
-    found = sorted(
-        (r["id"], r["version"], *r["history"], r["more"]["n"]) for r in scores.collect()
-    )
+    rows = scores.collect()
+    found = sorted((r["id"], r["version"], *r["history"], r["more"]["n"]) for r in rows)
     assert found == [("1", big, big, None, big), ("2", None, big, None, big)]
-    assert {r["more"]["m"]["k"] for r in scores.collect()} == {big}
+    assert {r["more"]["m"]["k"] for r in rows} == {big}
 
 
 _BIG = 2**53 + 1
@@ -743,27 +743,36 @@ def _plain_value(value):
     return value
 
 
-@pytest.mark.parametrize("expression", list(_LONG_COLUMNS))
-def test_every_kind_of_integer_column_passes_through(sedona, model_files, expression):
-    """A pass-through column holding 64-bit integers, in a map's keys or values, an array of
-    structs or at the top, comes back exactly from tiled picking and from scoring, with its
-    metadata."""
+def test_every_kind_of_integer_column_passes_through(sedona, model_files):
+    """Score and pick the same rows with all five 64-bit column types at once.
+
+    Check each value and its metadata without running both pipelines per type.
+    """
     from pyspark.sql import functions as F
 
-    expected = _LONG_COLUMNS[expression]
-    extra = F.expr(expression.format(big=_BIG)).alias(
-        "extra", metadata={"comment": "kept"}
-    )
-    table = _to_spark(sedona, junction_beyond_the_pairs_pairs()).withColumn(
-        "extra", extra
-    )
+    expected = {}
+    extras = []
+    for i, (expression, value) in enumerate(_LONG_COLUMNS.items()):
+        name = f"extra_{i}"
+        expected[name] = value
+        column = F.expr(expression.format(big=_BIG))
+        extras.append(column.alias(name, metadata={"comment": name}))
+
+    def check_extras(frame):
+        rows = frame.collect()
+        assert rows
+        for name, value in expected.items():
+            assert frame.schema[name].metadata == {"comment": name}
+            for row in rows:
+                assert _plain_value(row[name]) == value, name
+        return len(rows)
+
+    table = _to_spark(sedona, junction_beyond_the_pairs_pairs()).select("*", *extras)
     for keep_dropped in (True, False):
         picked = spark_functions.pick_links_by_tile(
             table, 0.5, keep_dropped=keep_dropped
         )
-        assert picked.schema["extra"].metadata == {"comment": "kept"}
-        rows = picked.collect()
-        assert rows and all(_plain_value(r["extra"]) == expected for r in rows)
+        check_extras(picked)
     roads = create_roads(
         sedona,
         [
@@ -780,14 +789,13 @@ def test_every_kind_of_integer_column_passes_through(sedona, model_files, expres
     segments = create_roads(
         sedona, [("3", "LINESTRING (25 70, 25.003 70)", None, None, "primary", None)]
     )
-    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).withColumn(
-        "extra", extra
+    pairs = spark_functions.find_nearby_pairs(roads, segments, radius_m=50).select(
+        "*", *extras
     )
     scores = spark_functions.score_nearby_pairs(
-        pairs, *model_files, pass_through=["extra"]
+        pairs, *model_files, pass_through=list(expected)
     )
-    assert scores.schema["extra"].metadata == {"comment": "kept"}
-    assert [_plain_value(r["extra"]) for r in scores.collect()] == [expected]
+    assert check_extras(scores) == 1
 
 
 def test_text_columns_keep_their_metadata(sedona):
