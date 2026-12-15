@@ -49,7 +49,7 @@ with "PyArrow >= 4.0.0 must be installed".
 
 | Stack | Versions | Where |
 |---|---|---|
-| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2, pyarrow below 26. The scale rehearsal ran on it. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `engine/tests/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
+| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2. Use PyArrow below 26 with NumPy 1.x. Both scale rehearsals used NumPy 2.4.6 and PyArrow 26.0.1. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `engine/tests/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
 | `OvertureMaps/matchers`' locked versions, plus the engine's other dependencies | Python 3.11, numpy 1.26, pandas 2.3, pyarrow 25, Spark 3.5, Sedona 1.9.1, XGBoost 3.2.0. CI's `engine-compat (spark 3.5)`, with XGBoost's full build; matchers locks the CPU-only build (`xgboost-cpu`), the same code. The engine's `dev` group (`uv sync` in `engine/`) installs these versions | [engine README, "Install and versions"](../engine/README.md#install-and-versions) |
 | Spark 4.1 (AWS Glue 6.0's versions) | Python 3.13, numpy 2.3, Spark 4.1.1, Sedona 1.9.1's `4.1_2.13` jars, XGBoost 3.4.1. CI's `engine-compat (spark 4.1)` | same |
 
@@ -81,7 +81,7 @@ pair. The table describes the engine. Published lab bridges use a different pick
 | Next block or short carriageway leg | MI-3(d) accepts an end overlap when the leg has no centreline of its own and meets the other identity conditions. Rules 1 and 2 can still drop it as `sliver` or `shifted_junction`. The picker has no MI-3(d) exemption. | [Short links and junctions](../engine/tests/test_links.py) |
 | One centreline, two carriageways | Rule 4 allows links to both if they run in opposite directions on either side, each at least 2 m away, and the centreline is two-way. Omitting `oneway` disables the exception. A null in a supplied column counts as two-way. | [Direction cases](../engine/tests/test_links.py) |
 | Sidewalk inventory or route | Declare `network_kind="sidewalks"` to reject known street classes under rule 3b. A segment of unknown class can pass. `routes` and `mixed` use the same policy as `roads`. For a route, the declaration alone cannot tell which pavement it follows. | [Foot and cycle cases](../engine/tests/test_foot_cycle_guard.py) |
-| Roundabout or turning loop | No special ring or loop rule runs. Ordinary sliver and competition rules apply to arcs and spokes. | [Ambiguous cases, case 8](AMBIGUOUS_CASES.md) |
+| Roundabout or turning loop | The picker has no dedicated identity test for rings or turning loops. Ordinary sliver and competition rules apply to arcs and spokes. Alignment skips the endpoint projection check for near-closed loops. A street loop counts as two arms where it closes at a junction. | [Ambiguous cases, case 8](AMBIGUOUS_CASES.md) |
 | Bridge or tunnel | Pass the physical tags and declared domains described in [the runbook](RUNBOOK.md#4-the-three-stages). Rule 0 rejects even a high score when `physical_conflict` is true, unless explicitly overridden. | [Physical features](../engine/tests/test_physical.py) and [veto](../engine/tests/test_links.py) |
 
 The frozen model predates the four junction-leg corrections (#580) and the 60 next-block
@@ -159,8 +159,8 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   conditions (halo at least twice the pairs' radius, edges within 2,000 km of their zone's
   meridian, and the locality of junctions) are in the engine README, "Large areas, by
   tile". On Spark, a component of more than 200,000 candidates, or a line with more than
-  1,000 pairs above the floor, is refused (limits you can raise), and rule 5 stops after
-  600 s on one set of conflicts, failing the job.
+  1,000 distinct pairs at or above the floor, is refused. Both limits can be raised.
+  Rule 5 stops after 600 s on one set of conflicts, failing the job.
 - **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster

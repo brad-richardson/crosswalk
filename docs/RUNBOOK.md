@@ -27,8 +27,8 @@ Use the timings in sections 5 and 8 with their engine versions.
   cut the link stage from 123 s to 54 s wall time (326 to 125 core-seconds) with
   Sedona 1.7.2. The country-scale estimate still uses the 0.6.0 run.
 
-**Default limits.** Spark refuses a road or segment with more than 1,000 pairs above
-the floor before screening (`max_line_candidates`), a component of more than 200,000
+**Default limits.** Spark refuses a road or segment with more than 1,000 distinct pairs
+at or above the floor before screening (`max_line_candidates`), a component of more than 200,000
 candidates (`max_component_candidates`) or a `halo_m` below 103 m. Rule 5 fails the job
 after 600 s on one set of conflicts (`milp_time_limit_s`). None of the limits fired on
 the Netherlands rerun.
@@ -183,6 +183,12 @@ Start with the Sedona session from section 3. Set `ROADS` and `SEGMENTS` to inpu
 Parquet paths with unique IDs and WKB LineStrings in longitude, latitude order. Set
 `PAIRS`, `SCORED` and `LINKS` to three new output paths. The example decodes WKB into
 Sedona geometry. Both inputs need only `id` and `geometry` if the segments are all roads.
+
+Split lines crossing the antimeridian in both tables before pairing. Give each piece a
+unique ID and retain the mapping to the original line for downstream joins. The search
+does not pair lines on opposite sides of the antimeridian. It can include candidates
+farther than `radius_m`, especially at high latitudes.
+
 Supply the following attributes where available.
 
 - **roads** (OSM ways): `id` (the engine casts it to a string), `geometry`, and optionally
@@ -204,7 +210,7 @@ from crosswalk_engine.spark import find_nearby_pairs, pick_links_by_tile, score_
 def lines(path):
     return spark.read.parquet(path).withColumn("geometry", F.expr("ST_GeomFromWKB(geometry)"))
 
-# 1. Candidate pairs: every road segment within radius_m of a road, and some up to ~2x.
+# 1. Find candidate pairs. The search may include segments beyond radius_m.
 #    Also refuses a repeated id in either table (one Spark job over each).
 pairs = find_nearby_pairs(lines(ROADS), lines(SEGMENTS), radius_m=50.0)
 pairs.write.parquet(PAIRS)

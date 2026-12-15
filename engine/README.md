@@ -30,8 +30,9 @@ apply the flag too.
 
 `scoring.py` describes every input and output column. For Spark, `spark.find_nearby_pairs`
 and `spark.score_nearby_pairs` do the same from a table of roads and one of segments.
-`find_nearby_pairs` pairs every segment within the radius of a road, and some up to about
-twice as far, but a long diagonal road isn't paired with everything in its bounding box. `links.pick_links` then
+Split lines crossing the antimeridian in both tables and give each piece a unique id.
+`find_nearby_pairs` searches within the given radius on the same side of the antimeridian.
+It can also include farther pairs, especially at high latitudes. `links.pick_links` then
 picks which pairs become links (below), and `spark.pick_links_by_tile` does that over any
 area on Spark's workers. What one link promises a consumer, and how accurate links are per
 region: [`docs/CONSUMER_CONTRACT.md`](../docs/CONSUMER_CONTRACT.md).
@@ -373,7 +374,7 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
   Components are small: on six cities the largest held 2,367 candidates (Toronto's roads, of
   70,772) and took 0.3 s and 13 MB in a worker; 99 in 100 held 21 or fewer, and no road or
   segment had more than 66. Nothing bounds them, so `spark.pick_links_by_tile` refuses a
-  road or segment with more than 1,000 pairs at or above the floor
+  road or segment with more than 1,000 distinct pairs at or above the floor
   (`max_line_candidates`) before any tile screens them, since rules 3 and 4 compare a
   line's candidates pair by pair, and a component of more than 200,000 candidates
   (`max_component_candidates`) before any task holds it; pass larger limits, or None, for
