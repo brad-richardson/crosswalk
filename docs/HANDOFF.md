@@ -111,8 +111,8 @@ hold the expected output. Two ways to check:
 
 ## 6. The model
 
-[`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md): training data, metrics, the v1.0 test-set read
-and its known limitations. The engine README's "The model" says what `probability` is.
+The [model card](SPARK_MODEL_CARD.md) covers the v1.1 training data, the release
+tile results and known limitations. The engine README explains `probability`.
 [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md) records the choices behind v1.0 and what
 would reopen each.
 
