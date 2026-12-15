@@ -489,8 +489,13 @@ feature values before adopting the new snapshot.
 `uv run python scripts/fetch_snapshot.py S2` downloads 192 files into
 `data/snapshots/S2/` and checks their SHA-256 hashes against
 [`labels/snapshots/S2.json`](../labels/snapshots/S2.json). All files are unchanged
-from S1, so S2 reuses the public bucket's `snapshots/S1/` objects. Mirrors can keep
-the same layout. The bucket includes attribution and a README.
+from S1, so S2 reuses the public bucket's `snapshots/S1/` objects. See
+[Data storage](HANDOFF.md#data-storage) for the scope of the hosting arrangement.
+
+To mirror S2, copy the files listed in its manifest under `snapshots/S1/` on
+your own host and include the bucket's README and attribution. For example,
+`uv run python scripts/fetch_snapshot.py S2 --base https://example.org/snapshots`
+reads from `https://example.org/snapshots/S1/` and checks the same hashes.
 
 Historical manifests S0 and S1 include withheld files. Downloads of either exit
 with status 2 when those files are missing. Verification, migration and backfill

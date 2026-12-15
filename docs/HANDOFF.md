@@ -122,6 +122,17 @@ would reopen each.
 the release test tiles, and which checks run from the repo alone. In this repository,
 replacing a bundled model requires owner approval.
 
+### Data storage
+
+The bundled engine runs without the training data. For a refit, the repository
+includes the labels and precomputed features, with large files in Git LFS.
+Rebuilding the city features uses [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept).
+
+Brad is willing to keep hosting the existing snapshot files for public download
+on Cloudflare R2. Treat that archive as read-only. The receiving team chooses
+where to store working data, experiment outputs and future snapshots. No access
+to Brad's cloud account is needed.
+
 ## 8. CI gates
 
 These checks describe Crosswalk's CI. The tests, coverage configuration and parity
