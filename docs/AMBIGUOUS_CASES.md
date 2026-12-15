@@ -92,7 +92,7 @@ One network draws a full circle or spokes to its centre. The other draws a diffe
   5. A ring drawn smaller or larger is the same ring, matched arc to arc by angle, wherever in the junction's width it is drawn (MI-2).
 
   No existing label was changed.
-- **Now:** link picking drops a ring piece against a line that enters the ring, and a spoke against anything outside the ring (`ring_crossing`). A stub that enters a loop may link to every piece of it. Unlinked ring pieces and spokes can be tagged so they don't read as missing roads (engine README, "Rings and loops").
+- **Now:** link picking has no rule for rings or loops. A ring guard, a loop rule and tags for unlinked ring pieces and spokes were tried in 2026-12 and parked: the geometric detector they need told rings, loops and block faces apart in only 86 of 100 audited shapes, against a bar of 95 (ROADMAP, 2026-12-15).
 - **Examples:** Blamey Street, Sydney, which interval links with a confidence of only 0.52, and a piece inside the Queen Street roundabout, Sydney, which it doesn't link. Brad questioned both links.
 
 ### 9. Two city lines along one Overture road
