@@ -148,16 +148,18 @@ jobs:
           path: ~/.ivy2
           key: ivy2-${{ matrix.runner }}-sedona-1.9.0-spark-3.5
 
-  engine-compat:
+  engine-tests:
     # The engine's tests on the stacks it is deployed on, which the jobs above
     # don't run. Only the engine and these pins are installed, not crosswalk,
     # and the tests run from a copy of engine/ (its tests are in engine/tests),
     # so this also checks that they need nothing else.
-    name: engine-compat (spark ${{ matrix.spark }})
+    name: engine tests (spark ${{ matrix.spark }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        spark: ["3.5", "4.1"]
+        part: [python, areas, other]
         include:
           # OvertureMaps/matchers' locked versions: Python 3.11, numpy 1.x,
           # pandas 2.3, Spark 3.5 and Sedona 1.9.1.
@@ -212,34 +214,91 @@ jobs:
           uv pip install --python .venv/bin/python "./engine[spark]" ${{ matrix.pins }} \
             "apache-sedona==1.9.1" "graphframes-py==0.11.0" "xgboost==${{ matrix.xgboost }}" pytest pytest-cov
       - name: Restore Sedona/Ivy jar cache
+        if: matrix.part != 'python'
         id: ivy-cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ matrix.ivy-dir }}
           key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
       - name: Run the engine tests
+        if: matrix.part == 'python'
         working-directory: ${{ runner.temp }}/engine-copy
         run: .venv/bin/python -m pytest engine/tests -m "not spark" -p no:cacheprovider
       - name: Measure coverage without the JIT
+        if: matrix.part == 'python'
         working-directory: ${{ runner.temp }}/engine-copy
         # numba's compiled code is invisible to coverage, so this run is in plain Python.
-        # The bar is checked once, after the Spark tests add theirs.
         env:
           NUMBA_DISABLE_JIT: "1"
         run: >-
           .venv/bin/python -m pytest engine/tests -m "not spark" -p no:cacheprovider
           --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-report=
-      - name: Run the engine's Spark tests, with coverage
+      - name: Run a complementary subset of the Spark tests with worker coverage
+        if: matrix.part != 'python'
         working-directory: ${{ runner.temp }}/engine-copy
-        # One process, so a single Spark session serves each module, as in `spark`.
-        # COVERAGE_PROCESS_START measures Spark's Python workers too
-        # (engine/tests/spark_coverage_daemon.py).
-        run: >-
-          COVERAGE_PROCESS_START="$PWD/engine/pyproject.toml"
-          .venv/bin/python -m pytest engine/tests -m spark -p no:cacheprovider -v
-          --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-append --cov-report=
+        # Balance by measured runtime. Both parts use the same selector, so a
+        # new Spark test runs in exactly one of them, whatever its name.
+        run: |
+          cases='test_components_decided or test_a_random_area or test_the_review_of or test_the_fallback_gives'
+          if [[ "${{ matrix.part }}" == other ]]; then
+            cases="not ($cases)"
+          fi
+          COVERAGE_PROCESS_START="$PWD/engine/pyproject.toml" \
+            .venv/bin/python -m pytest engine/tests -m spark -k "$cases" -p no:cacheprovider -v \
+            --cov=crosswalk_engine --cov-config=engine/pyproject.toml --cov-report=
+      - name: Name the coverage data for this part
+        working-directory: ${{ runner.temp }}/engine-copy
+        run: mv .coverage coverage.${{ matrix.part }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-coverage-${{ matrix.spark }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/engine-copy/coverage.${{ matrix.part }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Save Sedona/Ivy jar cache
+        # Saved only after a green run, as in the `spark` job (#363).
+        if: success() && matrix.part == 'areas' && steps.ivy-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ matrix.ivy-dir }}
+          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
+
+  engine-compat:
+    name: engine-compat (spark ${{ matrix.spark }})
+    needs: engine-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - spark: "3.5"
+            python: "3.11"
+          - spark: "4.1"
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: engine-coverage-${{ matrix.spark }}-*
+          merge-multiple: true
+          path: parts
+      - name: Combine all three parts for this Spark version
+        run: |
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python coverage
+          # Each runner measured a wheel in its own venv. Report those files
+          # against the same checkout. Explicit file names require every part.
+          cat > paths.ini <<'EOF'
+          [paths]
+          engine =
+              engine/crosswalk_engine
+              */site-packages/crosswalk_engine
+          EOF
+          .venv/bin/python -m coverage combine --rcfile=paths.ini \
+            parts/coverage.python parts/coverage.areas parts/coverage.other
       - name: Check the engine's branch coverage
-        working-directory: ${{ runner.temp }}/engine-copy
         # The bar is on branches alone: covered branches over all branches. CI measures
         # 95.23%; the floor is 90%, so one lost branch doesn't fail the job. coverage's own
         # --fail-under would check statements and branches together, rounded.
@@ -255,13 +314,6 @@ jobs:
           if covered < 0.90 * branches:
               raise SystemExit("branch coverage is below 90%")
           EOF
-      - name: Save Sedona/Ivy jar cache
-        # Saved only after a green run, as in the `spark` job (#363).
-        if: success() && steps.ivy-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ matrix.ivy-dir }}
-          key: ivy2-engine-compat-ubuntu-latest-sedona-1.9.1-spark-${{ matrix.spark }}
 
   publish:
     # PyPI Trusted Publishing (OIDC): the PyPI project `crosswalk-py` trusts this
