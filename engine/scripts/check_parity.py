@@ -1,6 +1,6 @@
 """Check a shipped copy of the engine against its parity fixtures, on the driver and on workers.
 
-examples/scored_pairs.json (260 pairs: probability, raw score, overlap,
+examples/scored_pairs.json (probability, raw score, overlap,
 physical_conflict, versions)
 and examples/picked_links.json (3 areas: the links pick_links picks), checked as
 tests/test_examples.py and test_link_examples.py check them, but without the

@@ -66,7 +66,7 @@ The lab computes the 34 pair-local features with the engine's own functions
 - `spark.find_nearby_pairs` and `spark.score_nearby_pairs` do the same from two Spark tables
   with Sedona.
 - `links.pick_links` picks links among the scored pairs of one area (see "Link picking").
-- `engine/examples/` holds 260 made-up pairs with expected features, raw scores and
+- `engine/examples/` holds 258 made-up pairs with expected features, raw scores and
   probabilities, and three areas with expected links, for checking a copy.
 
 `crosswalk.spark` (`src/crosswalk/spark.py`) is older and smaller: it reads the shipped model
@@ -87,7 +87,7 @@ below are from each artifact's `training_metadata`.
 |---|---|---|
 | File | `matcher_model_combined.joblib` | `spark_model.json` + `spark_manifest.json` |
 | Used by | `crosswalk stitch`, `crosswalk factory` | the engine |
-| Trained on | 4,975 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,262 rows) | the same 4,975 human labels **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
+| Trained on | 4,975 human labels from 34 datasets **and** 1,287 automatic OSM-drift examples (6,262 rows) | 4,689 human labels from 33 datasets **and** 43,779 automatic OSM rows (1,264 drift examples, 42,515 study pairs), weighted to equal the human rows, physical values hidden on half |
 | Calibration | isotonic on 5-fold segment-grouped out-of-fold scores of all human rows and OSM-drift examples | isotonic on 5-fold segment-grouped out-of-fold scores of human rows only |
 | Parameters | `matching/ml.py::DEFAULT_XGB_PARAMS` (170 trees, depth 10) | `config.SPARK_PORTABLE_XGB_PARAMS` (168 trees, depth 9) |
 | Rebuild | `crosswalk train --ship` | `crosswalk export-spark-model --ship`, then `scripts/build_engine_examples.py` |
@@ -95,6 +95,8 @@ below are from each artifact's `training_metadata`.
 
 Things to know:
 
+- **The v1.1 refit covers the engine only.** Its training inputs are available in
+  the public tree. The lab model still includes two datasets removed for licence reasons.
 - **Their probabilities aren't on the same scale.** A threshold tuned on one doesn't carry
   over to the other.
 - **The OSM-drift examples** (`labels/auto/osm_drift`, decided 2026-12-07) are pairs of an OSM

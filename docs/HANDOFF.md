@@ -1,7 +1,8 @@
 # Taking over the engine: where to start
 
-This guide describes engine 0.7.1, model `fc219b16a704` and feature version `2026-12-10.3`.
-The model is the v1.0 reference from December 2026.
+This guide describes engine 0.7.1, model `2adb6e1650cc` and feature version `2026-12-10.3`.
+The v1.1 engine refit uses the public inputs. The [release evaluation](SPARK_MODEL_CARD.md#release-evaluation)
+covers the development twin, the full refit’s Boston links and two tunnel score regressions.
 
 - **Integrating the engine?** Start with the [API](../engine/README.md) and
   [link semantics](CONSUMER_CONTRACT.md). They describe what downstream users can rely
@@ -93,13 +94,12 @@ pair. The table describes the engine. Published lab bridges use a different pick
 | Roundabout or turning loop | Labels match corresponding ring arcs and distinguish stubs that enter a turning loop from those that stop at its neck. A ring arc has no counterpart in a node or a through line. The picker has no dedicated identity test for rings or turning loops. Ordinary sliver and competition rules apply to arcs and spokes. Alignment skips the endpoint projection check for near-closed loops. A street loop counts as two arms where it closes at a junction. | [Ambiguous cases, case 8](AMBIGUOUS_CASES.md) |
 | Bridge or tunnel | Pass the physical tags and declared domains described in [the runbook](RUNBOOK.md#4-the-three-stages). Rule 0 rejects even a high score when `physical_conflict` is true, unless explicitly overridden. | [Physical features](../engine/tests/test_physical.py) and [veto](../engine/tests/test_links.py) |
 
-The v1.0 model predates the four junction-leg corrections (#580) and the 60 next-block
-audit changes (#585). These changed development training and evaluation. Rule 3b shipped
-independently of a model refit in engine 0.7.0.
+The v1.1 refit includes the junction-leg corrections (#580) and next-block audit (#585).
+Rule 3b shipped independently in engine 0.7.0.
 
 ## 5. Check a copy against the fixtures
 
-`engine/examples/scored_pairs.json` (260 made-up pairs) and `picked_links.json` (three areas)
+`engine/examples/scored_pairs.json` (258 made-up pairs) and `picked_links.json` (three areas)
 hold the expected output. Two ways to check:
 
 - the engine's tests, `pytest tests/test_examples.py tests/test_link_examples.py` in
@@ -162,11 +162,10 @@ fixtures live in `engine/` and can be used independently of this repository's wo
 - **No per-city calibration.** `probability` goes through one global map, and the best cutoff
   differs by city. Engine README, "The model"; [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md),
   "Known Limitations". A per-city threshold is planned ([`ROADMAP.md`](ROADMAP.md), item 2.7).
-- **Unpublished datasets.** v1.0 trained on Tokyo's and Mumbai's labels, which were removed
-  from the repo for licence reasons. The public inputs cannot reproduce v1.0 exactly.
-  Snapshot S2 supports recomputing city features for the retained datasets.
-  [`SPARK_MODEL_CARD.md`](SPARK_MODEL_CARD.md), "Known Limitations";
-  [`RETRAINING.md`](RETRAINING.md), section 5.
+- **Rebuilding the model.** The engine refit uses retained public inputs. The
+  separate 83-feature lab model and the historical v1.0 engine used data that was
+  later removed for licence reasons. The public tree cannot reproduce those older
+  artifacts. See [Retraining](RETRAINING.md#5-what-runs-from-the-repo-alone).
 - **Tiled link picking matches one call under stated conditions, not by proof.** Since
   0.6.0, `pick_links_by_tile` decides the rules that compare candidates over every tile
   together, gives each tile every road and segment within its halo (with boxes widened for

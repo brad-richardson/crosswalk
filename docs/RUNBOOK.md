@@ -9,18 +9,18 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.7.1 with model `fc219b16a704` and feature version `2026-12-10.3`.
+The engine is 0.7.1 with model `2adb6e1650cc` and feature version `2026-12-10.3`.
 Use the timings in sections 5 and 8 with their engine versions.
 
 - **0.2.0** supplied the first rehearsal's timings after #544 batched alignment. That run
   used model `03cdf6261b0e` and feature version `2026-12-10.2`.
 - **0.3.0** added the `physical_conflict` column. Its small-stage rerun checked output
-  with the current model. **0.4.0** widened `group` to 16 hex digits and **0.5.0** added
+  with the v1.0 model. **0.4.0** widened `group` to 16 hex digits and **0.5.0** added
   GraphFrames for Sedona 1.9, with the grouping loop for earlier jars.
 - **0.6.0** changed the group hash, tightened input checks and split picking into two
   steps. Rules 0 to 3 screen by tile. Rules 4 to 6 decide across whole components.
   [The Netherlands rerun](../research/scale_rehearsal_2026-12-13/README.md) used the
-  current model with Sedona 1.7.2 and 1.9.1. Tiled results matched a single call on
+  v1.0 model `fc219b16a704` with Sedona 1.7.2 and 1.9.1. Tiled results matched a single call on
   every area checked. The link stage cost 4.6 times as much as on 0.2.0.
 - **0.6.1** changed how rule 5 breaks near ties. **0.7.0** added rule 3b for sidewalk
   inventories. **0.7.1** batches whole components. On the Den Haag subset, batching
@@ -328,10 +328,10 @@ combination; a second means two engine copies on the cluster:
 
 ```python
 decisions.select("engine_version", "model_version", "feature_version").distinct().show()
-# 0.7.1 | fc219b16a704 | 2026-12-10.3   (this release)
+# 0.7.1 | 2adb6e1650cc | 2026-12-10.3   (this release)
 ```
 
-**Parity fixtures.** `engine/examples/scored_pairs.json` (260 made-up pairs with the expected
+**Parity fixtures.** `engine/examples/scored_pairs.json` (258 made-up pairs with the expected
 probability, raw score, overlap, `physical_conflict` and versions) and
 `engine/examples/picked_links.json` (three areas with the links `pick_links` picks). Check the
 copy you deploy, on the driver and inside a Spark task:
@@ -342,7 +342,7 @@ PYTHONPATH=crosswalk_engine.zip python engine/scripts/check_parity.py \
 # driver: scored_pairs: OK
 # driver: picked_links: OK
 # worker: scored_pairs: OK
-# 260 pairs
+# 258 pairs
 ```
 
 It needs only the engine and its dependencies, not crosswalk's test suite: run it in CI on
