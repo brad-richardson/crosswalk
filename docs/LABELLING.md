@@ -51,7 +51,7 @@ into `main`.
 | 2026-02-11 03:21 to 2026-02-19 (the first rows are dated 02-12) | **First canonical rules** (#167, 2026-02-11 03:21): a match needs the same network role (ALONG, ACROSS, TURN, INTERNAL), and a colinear overlap under 10 m near a node, where the lines then diverge, is no match | 1,354 (909 / 443 / 2) |
 | 2026-02-20 03:55 to 2026-02-27 | **Recall-leaning** (#202, 2026-02-20 03:55): the 10 m rule is removed, and short overlaps at intersections are matches with low confidence, for the stitch step to prune. #204 (2026-02-20) audited the `no_match` labels under this policy | 885 (380 / 492 / 13) |
 | 2026-03 to 2026-11 | Still recall-leaning. #430 (2026-07-14) unified the rubric across the agent workflows; commit 3f9b4881 (2026-07-17) added the MI-4 cycleway gate, and #453 (2026-07-17) softened it. No human pair label is dated in this period | 0 |
-| 2026-12-07 to 2026-12-10 | **December rules**, in steps (below). These rows were made under versions up to `2026-12-10+9add384b1a7a`; the current version, `2026-12-13+51da6f7dd356`, adds the 2026-12-13 steps (MI-3(d), and MI-4's route and sidewalk-inventory rulings) ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
+| 2026-12-07 to 2026-12-10 | **December rules**, in steps (below). These rows were made under versions up to `2026-12-10+9add384b1a7a`; the current version, `2026-12-15+ccada4528ea9`, adds the 2026-12-13 steps (MI-3(d), and MI-4's route and sidewalk-inventory rulings), the 2026-12-13 rings and loops (MI-2, MI-3(e)) and the 2026-12-15 turning circle at a divided road's end (MI-2) ([MATCHING_MERGING_RULES.md](MATCHING_MERGING_RULES.md)) | 361 (40 / 311 / 10) |
 
 The December steps, and the rows made under each (by `session_id`):
 
@@ -74,6 +74,16 @@ The December steps, and the rows made under each (by `session_id`):
 - **2026-12-13 (Brad):** MI-4, two rulings. A route line drawn on the roadway matches the road,
   even where the other network draws a footway alongside; it matches the footway only where it
   is drawn on it. A sidewalk inventory's line never matches a street.
+- **2026-12-13 (Brad):** rings and cul-de-sac loops. A ring piece doesn't match a line that only
+  enters or crosses the ring, where the other network draws a node or a line through (MI-3(e)); a
+  spoke from the rim to the centre matches no ring piece, and no approach unless it is the
+  approach's own line carried on. A stub that enters a cul-de-sac loop matches every piece of it,
+  and none when it stops at the neck; a ring drawn smaller or larger is the same ring, matched arc
+  to arc (MI-2). Rings cut at different points are left until 20 drawn pairs are labelled. No
+  label was changed.
+- **2026-12-15 (Brad):** a turning circle at the end of a divided road, whose only arms are the
+  road's two carriageways, is a cul-de-sac loop: a stub reaching its centre matches every piece of
+  it. A service driveway that dead-ends off a loop is not an arm (MI-2). No label was changed.
 
 So 5,166 of the 5,527 rows predate the December rules, and 885 were made under the
 recall-leaning rules that December reversed for short overlaps.
