@@ -19,13 +19,23 @@ covers the development twin, the full refit’s Boston links and two tunnel scor
 
 ## Scope of the proposed transfer
 
-The proposed contribution to [OvertureMaps/matchers](https://github.com/OvertureMaps/matchers)
-is the [standalone engine](../engine/), including its bundled model, examples,
-parity script and tests. It runs without a Crosswalk checkout, training data or
-access to the snapshot bucket. The CLI, lab model, training code, labels and
-published bridges stay here. The [retraining guide](RETRAINING.md) and
-[storage notes](#data-storage) cover those inputs if a maintainer wants to
-rebuild the model.
+The proposal for [OvertureMaps/matchers](https://github.com/OvertureMaps/matchers)
+has two parts.
+
+- **Inference.** The [standalone engine](../engine/) includes the bundled model,
+  spatial candidate search, pair scoring, link selection in pandas and Spark,
+  examples, parity checks and tests. Each score uses 34 pair features and four
+  optional physical features. The picker uses nearby lines, junctions and
+  competing pairs at runtime.
+- **Training and evaluation.** A separate directory includes the training
+  recipe, human labels, automatic examples, the 38 model inputs, split and
+  calibration groups, and the paired lines for feature experiments. Cleared
+  link labels support separate checks of the picker. The [retraining guide](RETRAINING.md)
+  describes the original Crosswalk workflow.
+
+Neither scoring nor a refit from the stored features needs a snapshot download.
+The CLI, older stitching pipeline, 83-feature lab model, network features and
+published bridges stay here.
 
 The [release evaluation](SPARK_MODEL_CARD.md#release-evaluation) answers two
 different questions. Leaving out one region at a time gives **0.893 pair F1**
@@ -142,9 +152,11 @@ replacing a bundled model requires owner approval.
 
 ### Data storage
 
-The bundled engine runs without the training data. For a refit, the repository
-includes the labels and precomputed features, with large files in Git LFS.
-Rebuilding the city features uses [snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept).
+Crosswalk stores large training files in Git LFS. The transfer proposal uses
+ordinary Git for the smaller engine tables. The full city networks in
+[snapshot S2](DEVELOPMENT.md#where-snapshots-are-kept) total 3.11 GiB across
+192 files. The proposal includes the download manifest and hashes. The networks
+stay in object storage for full-area runs and snapshot rebuilds.
 
 Brad is willing to keep hosting the existing snapshot files for public download
 on Cloudflare R2. Treat that archive as read-only. The receiving team chooses
