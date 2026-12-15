@@ -221,7 +221,7 @@ Things to know:
   a line or a junction. For a large area, pick links by tile (below), not per pair.
 - **Each pair is measured in its road's UTM zone.** Rules 2 and 4 work on the lines' shapes,
   in metres, so each pair is measured with every line projected to the zone of its road's
-  first point, the rule `score_pairs` uses for its own line (`projection.line_utm_zones`).
+  first point. Scoring uses the segment's first point (`projection.line_utm_zones`).
   A zone holds its western edge: a road starting at exactly 6 degrees east is in zone 32,
   and 180 and -180 are both zone 1. Norway's and Svalbard's exceptions aren't made. The
   projection depends on the pair alone, so any call that has the lines around a pair, one
@@ -233,10 +233,16 @@ Things to know:
   only the lines and junctions within 103 m (`links.RULE_2_REACH_M`) of the boxes of the
   lines measured in it, as a tile does: a zone draws a line 180 degrees from its central
   meridian in the wrong place, and one that crosses the equator there runs 40,000 km
-  across it. Positions along a line (`start`, `end` and the others) are fractions of its
-  length on the WGS84 ellipsoid, the same in every projection. All since engine 0.6.0;
-  before, a call projected every line to the zone of the area's middle and refused an area
-  over 1,000 km from it.
+  across it. Since 0.6.0 the picker compares positions across tiles by multiplying
+  each fraction by the line's WGS84 geodesic length. This gives the same distance in
+  every tile. It approximates distance along the ellipsoid because projection scale
+  can vary along the line.
+- **Cut both lines in the scoring projection.** `score_pairs` measures the four overlap
+  fractions on lines projected into the UTM zone of the **segment's** first point.
+  Use `projection.project_pairs_to_metres(segments, roads)` on the original lines,
+  interpolate on each projected line with its own fractions, then convert the results
+  back to longitude and latitude. Applying the fractions directly to lines in degrees
+  can move an endpoint substantially on a bend. Link picking preserves the fractions.
 - **A broken line is never linked.** A road or segment with a NaN or infinite coordinate
   can't be measured. Its pairs read `no_probability` if they have no probability, as
   `score_pairs` gives them, and `unusable` if they have one. They don't stop the call.
@@ -398,7 +404,7 @@ need no lines: those run over the candidates of every tile (`links.decide_links`
 
 How close it comes: the same links, reasons and groups as one call's. Each pair is measured
 in its road's zone from the same lines, junctions and classes as in one call, and rules 4
-to 6 read only those measurements and positions on the ellipsoid, over the same candidates.
+to 6 use the same candidates and multiply each fraction by the same geodesic length.
 That rests on these conditions, which the tests check but which aren't proofs:
 
 - every line within 103 m of a candidate's lines is in its tile and in its zone, in one

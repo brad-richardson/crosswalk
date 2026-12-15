@@ -9,30 +9,29 @@ machine allows. The timing tables and the scripts are in
 engine's own reference is [`engine/README.md`](../engine/README.md); read its "Things to
 know" lists once.
 
-The engine is 0.7.1 (feature version `2026-12-10.3`, model `fc219b16a704`). The first
-rehearsal's timings (sections 5 and 8) were taken on 0.2.0 after #544 (the batched
-alignment), with model `03cdf6261b0e` and feature version `2026-12-10.2`. The Netherlands'
-rerun of 2026-12-13 timed 0.6.0 with this model and feature version. 0.3.0 added the `physical_conflict`
-column; its small-stage rerun checked the output, not the timing, and the change is one more
-flag a pair. 0.4.0 widened `group` to 16 hex digits, and 0.5.0 rebuilds the tile groups with
-GraphFrames where Sedona 1.9's jars provide it (section 3); 0.6.0 changed how `group` is
-hashed, checks the inputs more strictly, and picks by tile in two steps: rules 0 to 3 per
-tile (3b too since 0.7.0), then rules 4 to 6 per connected component of candidates, one task each, and measures
-each pair in its road's UTM zone. It refuses a road or segment with more than 1,000 pairs
-above the floor, before screening, and a component of more than 200,000 candidates
-(`max_line_candidates`, `max_component_candidates`), and a `halo_m` under 103 m; rule 5
-stops after 600 s on one set of conflicts (`milp_time_limit_s`) and fails the job. The
-Netherlands was rerun on 0.6.0 on 2026-12-13 ([`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md)), with
-both Sedona 1.7.2 and 1.9.1. No limit was reached, and Spark's tiles equalled one
-`pick_links` call on every area checked. The link stage cost 4.6 times as much as on 0.2.0
-(sections 5 and 8). 0.6.1 (#584) changes only how rule 5 breaks near ties, after that
-rerun. The model and feature version are those of the 0.3.0 small-stage check and the
-2026-12-13 rerun, not of the first rehearsal's timings.
-0.7.0 adds rule 3b. 0.7.1 changes no row but `engine_version`: Spark's tasks decide
-rules 4 to 6 for many components in one call, not one call a component, and over
-`spark.sql.shuffle.partitions` tasks (engine README, "Large areas, by tile"). On the Den
-Haag cut of the 2026-12-13 rerun that took the link stage from 123 s to 54 s wall (326 to
-125 core-seconds; the rerun's A/B had 0.2.0 at 52 and 117).
+The engine is 0.7.1 with model `fc219b16a704` and feature version `2026-12-10.3`.
+Use the timings in sections 5 and 8 with their engine versions.
+
+- **0.2.0** supplied the first rehearsal's timings after #544 batched alignment. That run
+  used model `03cdf6261b0e` and feature version `2026-12-10.2`.
+- **0.3.0** added the `physical_conflict` column. Its small-stage rerun checked output
+  with the current model. **0.4.0** widened `group` to 16 hex digits and **0.5.0** added
+  GraphFrames for Sedona 1.9, with the grouping loop for earlier jars.
+- **0.6.0** changed the group hash, tightened input checks and split picking into two
+  steps. Rules 0 to 3 screen by tile. Rules 4 to 6 decide across whole components.
+  [The Netherlands rerun](../research/scale_rehearsal_2026-12-13/README.md) used the
+  current model with Sedona 1.7.2 and 1.9.1. Tiled results matched a single call on
+  every area checked. The link stage cost 4.6 times as much as on 0.2.0.
+- **0.6.1** changed how rule 5 breaks near ties. **0.7.0** added rule 3b for sidewalk
+  inventories. **0.7.1** batches whole components. On the Den Haag subset, batching
+  cut the link stage from 123 s to 54 s wall time (326 to 125 core-seconds) with
+  Sedona 1.7.2. The country-scale estimate still uses the 0.6.0 run.
+
+**Default limits.** Spark refuses a road or segment with more than 1,000 pairs above
+the floor before screening (`max_line_candidates`), a component of more than 200,000
+candidates (`max_component_candidates`) or a `halo_m` below 103 m. Rule 5 fails the job
+after 600 s on one set of conflicts (`milp_time_limit_s`). None of the limits fired on
+the Netherlands rerun.
 
 ## 1. Environment
 
@@ -170,23 +169,21 @@ spark.sparkContext.setCheckpointDir("<durable path>/checkpoints")
   Netherlands ran with 4.7 GB a slot (14 GB, 3 slots) and its link stage still spilled
   (9.7 GB in memory, 3.5 GB to disk; 10.1 and 3.6 GB on 0.6.0); 2.5 GB a slot wasn't tried
   there.
-- **Give the link stage at least as many shuffle partitions as cores.** Since 0.6.0 rules
-  4 to 6 run as one `applyInPandas` group per component, in a stage whose input is small
-  (ids and measurements: 305 MB for the Netherlands). Adaptive execution merges it into
-  partitions of about 64 MB, 6 tasks for the Netherlands, and each took about 30 minutes,
-  half of the link stage's task time. With
-  `spark.sql.adaptive.coalescePartitions.parallelismFirst` on (Spark 3.5's default), the
-  partitions are the smaller of the input over the default parallelism and the 64 MB
-  advisory size, so on a cluster about one per core; leave it on for this job. But
-  coalescing only merges: the stage can't have more tasks than the shuffle's partitions,
-  `spark.sql.adaptive.coalescePartitions.initialPartitionNum` if set, else
-  `spark.sql.shuffle.partitions`. At 64 on the planet, each task would take about three
-  hours. Set one of them to the cluster's cores or more.
+- **Give the link stage at least as many shuffle partitions as cores.** Engine 0.7.1
+  explicitly repartitions by component label using `spark.sql.shuffle.partitions` and
+  sorts each partition. Each task decides batches of whole components. Adaptive execution
+  can stay on. In the 0.6.0 Netherlands run it merged the older per-component stage into
+  six tasks, each taking about 30 minutes. The Den Haag comparison above shows the
+  effect of batching.
 - **Keep `spark.python.worker.reuse` true** (the default), so each worker compiles once.
 
 ## 4. The three stages
 
-Inputs, both Spark tables with a Sedona `geometry` in longitude and latitude:
+Start with the Sedona session from section 3. Set `ROADS` and `SEGMENTS` to input
+Parquet paths with unique IDs and WKB LineStrings in longitude, latitude order. Set
+`PAIRS`, `SCORED` and `LINKS` to three new output paths. The example decodes WKB into
+Sedona geometry. Both inputs need only `id` and `geometry` if the segments are all roads.
+Supply the following attributes where available.
 
 - **roads** (OSM ways): `id` (the engine casts it to a string), `geometry`, and optionally
   `names` (a string), `class` and `subclass` in Overture's vocabulary (`highway=primary_link`
@@ -202,6 +199,7 @@ Inputs, both Spark tables with a Sedona `geometry` in longitude and latitude:
 ```python
 from importlib.resources import files
 from pyspark.sql import functions as F
+from crosswalk_engine.spark import find_nearby_pairs, pick_links_by_tile, score_nearby_pairs
 
 def lines(path):
     return spark.read.parquet(path).withColumn("geometry", F.expr("ST_GeomFromWKB(geometry)"))
@@ -216,18 +214,33 @@ pairs = spark.read.parquet(PAIRS)
 n, slots = pairs.count(), spark.sparkContext.defaultParallelism
 pairs = pairs.repartition(max(4 * slots, -(-n // 50_000)), "id").sortWithinPartitions("id", "base_id")
 model = files("crosswalk_engine") / "_model"
+optional = ("class", "base_class", "oneway", "base_oneway")
+keep = ["geometry", "base_geometry"] + [c for c in optional if c in pairs.columns]
 scored = score_nearby_pairs(
     pairs,
     (model / "spark_model.json").read_text(),
     (model / "spark_manifest.json").read_text(),
-    pass_through=["geometry", "base_geometry", "class", "base_class", "oneway", "base_oneway"],
+    pass_through=keep,
 )
 scored.write.parquet(SCORED)
 
-# 3. Links, one 5 km tile per task. Pass every scored pair, not only those above the floor.
-links = pick_links_by_tile(spark.read.parquet(SCORED), min_probability=0.5, keep_dropped=True)
-links.write.parquet(LINKS)
+# 3. Screen every scored pair by tile, then decide competing links across tiles.
+decisions = pick_links_by_tile(
+    spark.read.parquet(SCORED), network_kind="roads", min_probability=0.5, keep_dropped=True
+)
+decisions.write.parquet(LINKS)
+decisions = spark.read.parquet(LINKS)
+links = decisions.where(F.col("drop_reason").isNull())
 ```
+
+`LINKS` holds the audit table, including rejected pairs. Use the filtered `links` for
+attribute joins. For a physical sidewalk inventory set `network_kind="sidewalks"` and
+supply the segment class so rule 3b can identify streets. An unknown class can pass.
+
+Keep an absent `oneway` column absent. Adding it with nulls declares two-way travel
+for rule 4 and can allow a second carriageway link. Normalize implicit one-ways too,
+including roundabouts. [The engine README](../engine/README.md#picking-links) describes
+the direction conventions.
 
 Write each stage out before the next. They have very different shapes (a spatial join, a
 CPU-bound Python map, many small shuffles), and a failure then costs one stage.
@@ -308,7 +321,7 @@ or more.
 combination; a second means two engine copies on the cluster:
 
 ```python
-links.select("engine_version", "model_version", "feature_version").distinct().show()
+decisions.select("engine_version", "model_version", "feature_version").distinct().show()
 # 0.7.1 | fc219b16a704 | 2026-12-10.3   (this release)
 ```
 
@@ -338,11 +351,12 @@ a cluster's executors.
 
 **Sanity checks on a run** (expected values in section 5):
 
-- scored rows equal pair rows; with `keep_dropped`, link rows equal scored rows;
+- scored rows equal pair rows. With `keep_dropped=True`, compare the row count of
+  `decisions` to the scored count before filtering to `links`. They should match.
 - unscored rows (`probability` null) are near zero on real data, and each has a cause from
   section 7;
 - nearly every road with a candidate has a link (Overture is built from OSM);
-- `drop_reason` is mostly `below_floor`; `physical_conflict` was 0.6% of rows on the one
+- in `decisions`, `drop_reason` is mostly `below_floor`; `physical_conflict` was 0.6% of rows on the one
   area run on 0.3.0, and `conflict` 0.1–0.2%;
 - the same inputs give the same output, row for row (checked on two runs: pairs, scores,
   links, groups and components);
@@ -430,9 +444,8 @@ estimate is pairs per road times the cost of a pair:
   per-pair time is 0.2.0's for finding and scoring, and adds the Netherlands' 0.29 ms of
   extra link-stage time on 0.6.0 to each column. On 500 vCPUs that is 2.5–7 hours of
   computing. The link stage's grouping rounds and its components stage (section 3) run one
-  after another and add to the wall time. Deciding many components in one call, rather than
-  one each, would take about 0.19 ms a pair off the link stage, and the central estimate to
-  about 1,500.
+  after another and add to the wall time. The estimate predates the batching change in
+  0.7.1. Its speedup on Den Haag has yet to be measured at country scale.
 - **The link stage's shuffle is the planet's real constraint**, not its CPU: 1.7–2.4 KB of
   shuffle a pair on 0.2.0 (the tiles carry every pair's two geometries, and each grouping
   round shuffles again), against 0.2–0.4 KB while scoring. On 0.6.0 the Netherlands'

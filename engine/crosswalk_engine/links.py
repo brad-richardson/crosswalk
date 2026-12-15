@@ -10,7 +10,7 @@ other pairs nearby, so it needs every candidate of an area at once. Rules, in or
    ``allow_physical_conflict=True``.
 1. A pair is used once, in its row with the highest probability, and only if that
    probability is at least ``min_probability`` and the pair isn't a junction sliver: under
-   half of both lines (a tenth when both are foot or cycle ways) and under 5 m of either.
+   half of both lines (a tenth when both are foot or cycle ways) and under 5 m on both.
    Rows of one pair with the same probability are ordered by ``start``, ``end``,
    ``base_start``, ``base_end`` (smallest first, missing last), then direction of travel,
    so the row used doesn't depend on the input's order.
@@ -257,10 +257,11 @@ def pick_links(
     measure a pair alike, and a call may span many zones. A pair that may be a link (at or
     above the floor) whose road or segment reaches more than 1,000 km east or west of that
     zone's central meridian is refused. A zone gets only the lines near the pairs measured
-    in it. A line with a NaN or infinite coordinate is never linked, and a line without an
-    id makes no junction.
-    Positions along a line are its fractions of its length on the WGS84 ellipsoid
-    (``projection.geodesic_lengths``), the same in every projection.
+    in it. A line with a NaN or infinite coordinate is never linked. A readable line
+    without an id can contribute to junctions but cannot be linked.
+    To compare positions across tiles, the picker multiplies the input fractions by
+    each line's WGS84 geodesic length (``projection.geodesic_lengths``). This approximates
+    distance along the line when the fractions come from projected alignment.
 
     Junctions (rule 2) are found among the networks' lines. By default those are the lines
     in ``pairs``, so pass every candidate pair of the area, not only the likely ones. A

@@ -89,6 +89,16 @@ names, and the lab's with a different model:
 [`AMBIGUOUS_CASES.md`](AMBIGUOUS_CASES.md) ("The answer depends on the use") says which unclear
 cases to leave unlinked for which use.
 
+### Locating an overlap on the map
+
+Use the original geometries and their original directions. For each pair, project **both**
+lines into the UTM zone of the Overture segment's first point, as the scorer does. Cut the
+projected road at `start` and `end` and the projected segment at `base_start` and `base_end`
+using normalized distances. Transform the pieces back to longitude and latitude if needed.
+A planar substring on coordinates in degrees uses a different length scale and can put the
+cut on the wrong stretch. The picker uses the road's zone for local shape tests and
+preserves the scorer's fractions. See [Picking links](../engine/README.md#picking-links).
+
 ## What a link doesn't promise
 
 - **No stacked-way guard for city targets.** `pick_links` drops stacked ways only where the

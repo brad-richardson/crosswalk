@@ -138,7 +138,8 @@ Things to know:
    A plain `crosswalk train` first leaves the current holdout (`evaluation/holdout.py`: the
    test tiles since 2026-12-12, about a fifth of every dataset's map tiles) out of steps 1
    to 4; `--ship` doesn't, so the shipped models split every label but the reserved datasets
-   (`RESERVED_HOLDOUT_DATASETS`, empty since 2026-12-12), which every path leaves out.
+   (`RESERVED_HOLDOUT_DATASETS` includes Christchurch). Neither development nor shipping
+   uses those rows.
 4. **Refit.** `--refit-full` (implied by `--ship`) then refits on all rows and fits the
    calibrator on out-of-fold scores over all rows. `--ship` writes the result into
    `src/crosswalk/_model/` (the engine model: `engine/crosswalk_engine/_model/`) and refuses

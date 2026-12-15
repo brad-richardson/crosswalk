@@ -22,9 +22,9 @@ worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decisio
 
 | Input | Where | Notes |
 |---|---|---|
-| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the test tiles' pairs (the current holdout since 2026-12-12) and any reserved datasets (none since 2026-12-12) by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
+| Human pair labels | `labels/human` | Plain CSV. Read through the label loaders, which leave out the test tiles' pairs (the current holdout since 2026-12-12) and any reserved datasets (currently Christchurch) by default ([DEVELOPMENT.md](DEVELOPMENT.md), "Train and evaluate") |
 | Their features | `labels/features` | Parquet in Git LFS, like `labels/data` and the OSM rows. At the current `FEATURE_VERSION`, computed from snapshot S1 |
-| Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | Training rows of the engine model only ([README](../labels/auto/osm_physical/README.md)) |
+| Automatic OSM rows | `labels/auto/osm_drift`, `labels/auto/osm_physical` | The engine uses both sets. The native model uses only the drift set of the two ([README](../labels/auto/osm_physical/README.md)) |
 | Canary cases | `tests/critical/` | Stored geometry; never used for training or tuning |
 | Stitching labels | `labels/stitching/` | For the stitch gate |
 | The v1.0 twin's record | `research/v1_gate_2026-12/twin_record.json` | Hashes of the twin read at v1.0 |
@@ -76,14 +76,11 @@ uv run crosswalk export-spark-model          # writes data/models/export/
 - `--feature-set spark` fits each fold with the shipped recipe: `SPARK_PORTABLE_XGB_PARAMS`,
   human labels plus the OSM rows of other regions, raw scores at 0.5. It writes
   `summary.json`, per-group CSVs and `oof.parquet` under `benchmarks/harness/`.
-- **The baseline to beat** is v1.0's recipe on today's development labels, recorded in the
-  [roadmap](ROADMAP.md)'s decisions log (2026-12-12): the first command above gives 187 wrong,
-  288 missed, F1 0.8801 (precision 0.903, recall 0.858, MCC 0.748) on 3,761 human labels from
-  33 datasets, with the test tiles left out, Sapporo in, and Tokyo and Mumbai removed for
-  licence reasons. The same run with Tokyo and Mumbai gave 210 / 262 / 0.8933 on 4,037
-  labels from 35 datasets ([research/tile_split_2026-12](../research/tile_split_2026-12/README.md)).
-  Development numbers from before 2026-12-12 included the test tiles' pairs and left out
-  Sapporo (and, before 2026-12-11, the v1.0 holdout's 9 datasets), so they don't compare.
+- **The [pinned baseline](../eval/baselines/loro_spark_seed42.json)** records the current
+  development inputs, seed-42 results and margins. It excludes the test tiles and reserved
+  datasets. Compare runs only with the same label set and split manifest. The two
+  December 13 correction batches (#580 and #585) changed the labels and required new baselines.
+  The [decisions log](ROADMAP.md#decisions-log) records the earlier results.
 - **CI holds this baseline as a floor.** The `accuracy-floor` workflow runs the first command
   above on `ubuntu-latest`, and `scripts/check_loro_floor.py` compares it with
   `eval/baselines/loro_spark_seed42.json`. It fails when wrong matches rise more than 10 above

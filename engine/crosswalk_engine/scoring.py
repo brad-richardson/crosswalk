@@ -77,6 +77,9 @@ LineString, or because the segment's subtype is given and isn't ``road`` (rail a
 The versions are filled in on every row, scored or not. Columns named in ``pass_through``
 follow, copied from the input as they are.
 
+Fractions measure distance along each line projected into the UTM zone of the segment's
+first point. Use that same projection to cut either line. Interpolating in longitude and
+latitude instead can move the endpoints, especially where the line bends.
 Fractions follow each line's own direction, so ``start`` is never above ``end``. When
 ``is_reversed`` is true, ``start`` lies beside ``base_end``.
 
