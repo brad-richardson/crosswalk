@@ -598,9 +598,9 @@ uv run crosswalk eval --stitch us_boston_streets --picker lab   # lab pipeline, 
 ```
 
 Boston takes about a minute on 8 processes (`--workers`); `--save-run DIR` keeps the links
-and groups. It refuses a reserved dataset, and a held-out dataset unless `--include-holdout`
-is passed (none is reserved or held out since 2026-12-12). Stitching labels have no test
-tiles, so the gate scores every group.
+and groups. It always refuses reserved datasets, including Christchurch.
+`--include-holdout` applies only to whole datasets held out for evaluation. Stitching labels
+have no test tiles, so the gate scores every group of an eligible dataset.
 
 - **Where things live:** `crosswalk/evaluation/engine_stitch.py` (the run and the conversion
   into groups), `stitch_metrics.py` (label mapping and scores), `stitch_gate.py` (floors)

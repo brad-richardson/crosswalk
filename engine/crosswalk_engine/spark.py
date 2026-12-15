@@ -105,8 +105,8 @@ def find_nearby_pairs(
 ) -> "DataFrame":
     """Pair every road with the segments that come within ``radius_m`` of it.
 
-    Every segment within ``radius_m`` of the road is paired, and some up to about twice as
-    far. Split lines that cross the antimeridian first, in both tables, giving each piece
+    The search can also include farther segments, especially at high latitudes.
+    Split lines that cross the antimeridian first, in both tables, giving each piece
     its own id. Otherwise they seem to span the globe. Lines on opposite sides of it are
     never paired. Segments whose ``subtype`` is given and isn't ``road`` (rail and water)
     are never paired, and neither is a road or segment without a geometry (null or empty),

@@ -45,7 +45,7 @@ uv run crosswalk --help
 
 ## Invariants
 
-- **Units:** geometry is projected to one local UTM zone per run, so all thresholds are in metres. Never apply a fraction computed in metres to a lon/lat line, or vice versa.
+- **Units:** the lab uses one local UTM zone per run. The engine scores a pair in the segment's UTM zone and tests link shapes in the road's zone. Cut both lines in the scoring projection. Distance thresholds are in metres. Never apply a fraction computed in metres to a lon/lat line, or vice versa.
 - **Features:** `config.py::FEATURE_CATEGORIES` is the single source of truth for the 83; the 34 pair-local ones are `crosswalk_engine.contract.FEATURE_NAMES`; the engine model adds the 4 `PHYSICAL_FEATURE_NAMES`, which aren't among the 83 and come only with the OSM rows in `labels/auto` (city labels read NaN, decided 2026-12-10). A new feature touches config, `features/` (or the engine, for a pair-local one), `compute.py` (including its error defaults) and `FEATURE_VERSION`. Changing a feature value then needs, in order: `crosswalk snapshot migrate` and `crosswalk backfill --snapshot`; rebuilding `labels/auto/osm_drift` and `labels/auto/osm_physical` (training refuses stale examples); bumping `crosswalk_engine.contract.FEATURE_VERSION` with crosswalk's; reshipping both models (needs Brad); and `scripts/build_engine_examples.py`. `tests/unit/test_label_store.py` and `tests/unit/test_feature_consistency.py` enforce parity (details in DEVELOPMENT.md).
 - **Backfill** stays a thin wrapper over the inference feature path (`tests/unit/test_backfill_parity.py`).
 - **Shipped models:**

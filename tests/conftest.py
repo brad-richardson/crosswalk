@@ -21,7 +21,7 @@ def v1_holdout_current():
     """Make the v1.0 read's state current again for one test: its datasets held out,
     Sapporo reserved, no test tiles.
 
-    No whole dataset is held out since 2026-12-11, and none is reserved since 2026-12-12
+    No whole dataset is held out since 2026-12-11. Christchurch remains reserved
     (``crosswalk.evaluation.holdout``). Tests of the dataset-level mechanism (left out by
     default, ``--include-holdout``, refusals, city overlap) use the v1.0 set as a stand-in,
     on synthetic label trees. The test tiles are tested in ``unit/test_tile_split.py``.

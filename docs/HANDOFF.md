@@ -1,10 +1,19 @@
 # Taking over the engine: where to start
 
-For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
-This page is an index: each section says where the full answer is. Read it in order.
+This guide describes engine 0.7.1, model `fc219b16a704` and feature version `2026-12-10.3`.
+The model is the v1.0 reference from December 2026.
 
-The engine is 0.7.1, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
-frozen 2026-12-11).
+- **Integrating the engine?** Start with the [API](../engine/README.md) and
+  [link semantics](CONSUMER_CONTRACT.md). They describe what downstream users can rely
+  on, including units, direction and how to identify an accepted link.
+- **Evaluating a change?** The [model card](SPARK_MODEL_CARD.md) and
+  [matching decisions](MATCHING_DECISIONS.md) explain the evidence behind v1.0 and where
+  it falls short. We prioritized avoiding a wrong ID when transferring attributes.
+  A team looking for missing roads may weigh the same errors differently.
+- **Maintaining a deployment?** The [Spark runbook](RUNBOOK.md) and
+  [retraining guide](RETRAINING.md) describe how we ran and evaluated this version.
+  The model choice, validation criteria, infrastructure and release process belong to
+  the team maintaining the deployment.
 
 ## 1. What the engine does and doesn't do
 
@@ -49,7 +58,7 @@ with "PyArrow >= 4.0.0 must be installed".
 
 | Stack | Versions | Where |
 |---|---|---|
-| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2, pyarrow below 26. The scale rehearsal ran on it. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `engine/tests/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
+| The platform's runtime | Python 3.11, Spark 3.5, Sedona 1.7.2 jars, XGBoost 3.2. Use PyArrow below 26 with NumPy 1.x. Both scale rehearsals used NumPy 2.4.6 and PyArrow 26.0.1. With Sedona 1.7 `pick_links_by_tile` falls back to its own grouping loop, so the 5 tests of the GraphFrames path fail on those jars, as `engine/tests/helpers.py` says | [`RUNBOOK.md`](RUNBOOK.md), section 1 |
 | `OvertureMaps/matchers`' locked versions, plus the engine's other dependencies | Python 3.11, numpy 1.26, pandas 2.3, pyarrow 25, Spark 3.5, Sedona 1.9.1, XGBoost 3.2.0. CI's `engine-compat (spark 3.5)`, with XGBoost's full build; matchers locks the CPU-only build (`xgboost-cpu`), the same code. The engine's `dev` group (`uv sync` in `engine/`) installs these versions | [engine README, "Install and versions"](../engine/README.md#install-and-versions) |
 | Spark 4.1 (AWS Glue 6.0's versions) | Python 3.13, numpy 2.3, Spark 4.1.1, Sedona 1.9.1's `4.1_2.13` jars, XGBoost 3.4.1. CI's `engine-compat (spark 4.1)` | same |
 
@@ -68,6 +77,25 @@ for the planet.
 thresholded scores; what one link promises and doesn't; accuracy per region; why to join on
 (`id`, `base_id`) and never on `group`. The columns are in the engine README, "What each row
 records".
+
+### Where labels and links can differ
+
+The [identity rules](MATCHING_MERGING_RULES.md) tell reviewers which pairs describe the
+same way. The [picker](../engine/README.md#picking-links) decides which stretches to keep
+after scoring. Inspect `drop_reason` with `keep_dropped=True` to see which rule rejected a
+pair. The table describes the engine. Published lab bridges use a different picker.
+
+| Case | What to expect from the engine | Checks |
+|---|---|---|
+| Next block or short carriageway leg | MI-3(d) accepts an end overlap when the leg has no centreline of its own and meets the other identity conditions. Rules 1 and 2 can still drop it as `sliver` or `shifted_junction`. The picker has no MI-3(d) exemption. | [Short links and junctions](../engine/tests/test_links.py) |
+| One centreline, two carriageways | Rule 4 allows links to both if they run in opposite directions on either side, each at least 2 m away, and the centreline is two-way. Omitting `oneway` disables the exception. A null in a supplied column counts as two-way. | [Direction cases](../engine/tests/test_links.py) |
+| Sidewalk inventory or route | Declare `network_kind="sidewalks"` to reject known street classes under rule 3b. A segment of unknown class can pass. `routes` and `mixed` use the same policy as `roads`. For a route, the declaration alone cannot tell which pavement it follows. | [Foot and cycle cases](../engine/tests/test_foot_cycle_guard.py) |
+| Roundabout or turning loop | Labels match corresponding ring arcs and distinguish stubs that enter a turning loop from those that stop at its neck. A ring arc has no counterpart in a node or a through line. The picker has no dedicated identity test for rings or turning loops. Ordinary sliver and competition rules apply to arcs and spokes. Alignment skips the endpoint projection check for near-closed loops. A street loop counts as two arms where it closes at a junction. | [Ambiguous cases, case 8](AMBIGUOUS_CASES.md) |
+| Bridge or tunnel | Pass the physical tags and declared domains described in [the runbook](RUNBOOK.md#4-the-three-stages). Rule 0 rejects even a high score when `physical_conflict` is true, unless explicitly overridden. | [Physical features](../engine/tests/test_physical.py) and [veto](../engine/tests/test_links.py) |
+
+The v1.0 model predates the four junction-leg corrections (#580) and the 60 next-block
+audit changes (#585). These changed development training and evaluation. Rule 3b shipped
+independently of a model refit in engine 0.7.0.
 
 ## 5. Check a copy against the fixtures
 
@@ -90,15 +118,14 @@ would reopen each.
 
 ## 7. Retraining
 
-[`RETRAINING.md`](RETRAINING.md): when a retrain is needed, the commands, the development
-baseline, the test tiles, the checks that judged v1.0, and which steps run from the repo
-alone. Shipping a new model needs the repo owner's approval.
+[Retraining](RETRAINING.md) describes our training recipe, the development baseline,
+the release test tiles, and which checks run from the repo alone. In this repository,
+replacing a bundled model requires owner approval.
 
 ## 8. CI gates
 
-No check is required to merge into `main` (its ruleset only blocks deletion and force
-pushes), so these gates are advisory unless a branch rule requires them. A copied engine
-takes three of them along: `engine-compat`, the coverage floor and the parity check.
+These checks describe Crosswalk's CI. The tests, coverage configuration and parity
+fixtures live in `engine/` and can be used independently of this repository's workflows.
 
 | Gate | What fails it | Where |
 |---|---|---|
@@ -107,7 +134,7 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
 | `spark` | The Spark and Sedona tests on Python 3.11 and Spark 3.5, on the same two machines | same |
 | `engine-compat (spark 3.5)`, `engine-compat (spark 4.1)` | The engine's tests, run from a copy of `engine/` with only the engine installed, on the stacks in section 2 | same |
 | Coverage | Branch coverage of the engine under 90%, Spark workers included (in `engine-compat`) | same; engine README, "Install and versions" |
-| `accuracy-floor` | Cross-region (LORO) wrong matches above 197, or F1 below the baseline's 0.88008 − 0.006 (about 0.8741), or a stale baseline | `.github/workflows/accuracy-floor.yml`; [`RETRAINING.md`](RETRAINING.md), section 2 |
+| `accuracy-floor` | Cross-region (LORO) wrong matches more than 10 above the [pinned baseline](../eval/baselines/loro_spark_seed42.json), F1 more than 0.006 below it, or stale inputs | `.github/workflows/accuracy-floor.yml`; [`RETRAINING.md`](RETRAINING.md), section 2 |
 
 ## 9. Known limits
 
@@ -115,13 +142,10 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   today means OSM ways. A city road can still link to a segment on a bridge above it.
   [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What a link doesn't promise";
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md), decision 7.
-- **Declare what each network holds.** Since 0.7.0, `pick_links` takes `network_kind`
-  (`roads` by default, `sidewalks`, `routes` or `mixed`). Only `sidewalks` changes the links:
-  a sidewalk inventory's line never links to a street (rule 3b). A sidewalk inventory
-  passed as `roads` can still link sidewalks to streets. A guard against foot and cycle
-  segments standing in for streets in road networks was tried and parked
-  ([`ROADMAP.md`](ROADMAP.md), decisions log, 2026-12-13). Engine README, "Picking links";
-  [`CONSUMER_CONTRACT.md`](CONSUMER_CONTRACT.md), "What one link promises".
+- **Network kind defaults to roads.** Declare sidewalk inventories explicitly. See
+  [where labels and links can differ](#where-labels-and-links-can-differ) for the limits
+  of rule 3b. The wider foot and cycle guard for road networks remains parked
+  ([roadmap decisions](ROADMAP.md#decisions-log), 2026-12-13).
 - **No relation targets.** Pass ways. Same section of the contract; engine README,
   "Bridges, tunnels and levels".
 - **No per-city calibration.** `probability` goes through one global map, and the best cutoff
@@ -143,8 +167,8 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   conditions (halo at least twice the pairs' radius, edges within 2,000 km of their zone's
   meridian, and the locality of junctions) are in the engine README, "Large areas, by
   tile". On Spark, a component of more than 200,000 candidates, or a line with more than
-  1,000 pairs above the floor, is refused (limits you can raise), and rule 5 stops after
-  600 s on one set of conflicts, failing the job.
+  1,000 distinct pairs at or above the floor, is refused. Both limits can be raised.
+  Rule 5 stops after 600 s on one set of conflicts, failing the job.
 - **Spark Connect was checked by hand once, not in CI.** During review (2026-12-12) the
   engine ran on a local Spark 4.1.1 Connect server, with and without the GraphFrames plugin.
   CI's tests check the Connect code paths with a stand-in session only. No Databricks cluster
@@ -156,9 +180,11 @@ takes three of them along: `engine-compat`, the coverage floor and the parity ch
   - The link stage took 0.37 ms a pair, against 0.08 ms on 0.2.0. Half of it is deciding
     rules 4 to 6 in one `applyInPandas` group per component, about 4.8 ms each.
   - Shuffle grew 9% with GraphFrames and 29% with the loop.
-  - The planet is now estimated at 1,200–3,600 vCPU-hours and 4.9–16 TB of link-stage
+  - The 0.6.0 planet estimate was 1,200–3,600 vCPU-hours and 4.9–16 TB of link-stage
     shuffle.
-  - Deciding many components per call is the open fix.
+  - Engine 0.7.1 batches whole components. On the Den Haag subset the link stage fell
+    from 123 s to 54 s with Sedona 1.7.2. The country-scale timings above predate that
+    change. A new country run is needed to update the planet estimate.
 
   [`RUNBOOK.md`](RUNBOOK.md), sections 3, 5 and 8;
   [`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md).
