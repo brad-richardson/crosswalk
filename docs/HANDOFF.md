@@ -8,13 +8,31 @@ covers the development twin, the full refit’s Boston links and two tunnel scor
   [link semantics](CONSUMER_CONTRACT.md). They describe what downstream users can rely
   on, including units, direction and how to identify an accepted link.
 - **Evaluating a change?** The [model card](SPARK_MODEL_CARD.md) and
-  [matching decisions](MATCHING_DECISIONS.md) explain the evidence behind v1.0 and where
-  it falls short. We prioritized avoiding a wrong ID when transferring attributes.
+  [matching decisions](MATCHING_DECISIONS.md) explain the evidence for the current refit
+  and the limits of the earlier evaluations. We prioritized avoiding a wrong ID
+  when transferring attributes.
   A team looking for missing roads may weigh the same errors differently.
 - **Maintaining a deployment?** The [Spark runbook](RUNBOOK.md) and
   [retraining guide](RETRAINING.md) describe how we ran and evaluated this version.
   The model choice, validation criteria, infrastructure and release process belong to
   the team maintaining the deployment.
+
+## Scope of the proposed transfer
+
+The proposed contribution to [OvertureMaps/matchers](https://github.com/OvertureMaps/matchers)
+is the [standalone engine](../engine/), including its bundled model, examples,
+parity script and tests. It runs without a Crosswalk checkout, training data or
+access to the snapshot bucket. The CLI, lab model, training code, labels and
+published bridges stay here. The [retraining guide](RETRAINING.md) and
+[storage notes](#data-storage) cover those inputs if a maintainer wants to
+rebuild the model.
+
+The [release evaluation](SPARK_MODEL_CARD.md#release-evaluation) answers two
+different questions. Leaving out one region at a time gives **0.893 pair F1**
+on development data. The **0.913 final-link edge F1** comes from Boston, a
+training city. We have no independent estimate of final-link accuracy in a
+new city for this refit. Christchurch remains reserved and unlabelled for a
+possible future check.
 
 ## 1. What the engine does and doesn't do
 
@@ -198,12 +216,3 @@ fixtures live in `engine/` and can be used independently of this repository's wo
 
   [`RUNBOOK.md`](RUNBOOK.md), sections 3, 5 and 8;
   [`research/scale_rehearsal_2026-12-13/`](../research/scale_rehearsal_2026-12-13/README.md).
-- **Porting into matchers is left to matchers.** `engine/` is laid out as a matchers package
-  (its own `pyproject.toml`, `tests/`, `LICENSE` and `.python-version`), takes XGBoost
-  through an extra that either `xgboost` or `xgboost-cpu` satisfies, and passes matchers'
-  ruff configuration. The port still needs, on matchers' side: the package's ruff section
-  pointed at matchers' root configuration, matchers' standard header on the ported files
-  (crosswalk adds no per-file copyright lines), a `uv.lock` that adds numba, jellyfish,
-  pyproj and graphframes-py, and a release scheme (the version is `__version__`, which every
-  row carries). Engine README, "Copying it into matchers"; [`ROADMAP.md`](ROADMAP.md),
-  "Transfer-ready gate", item 5.
