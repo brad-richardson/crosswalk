@@ -204,8 +204,8 @@ Store and join links on (`id`, `base_id`).
   overlap (engine README).
 - **A new model or feature version can change any link.** Every row records `engine_version`,
   `model_version` and `feature_version`; compare them before mixing tables. The engine has no
-  tool that reports link churn between versions, and none has been measured. v1.0 is frozen,
-  so until a new model ships the model doesn't change.
+  tool that reports link churn between versions. To measure it, compare accepted pairs
+  and intervals on the same input geometries with each engine and model version.
 - **The lab bridge tables** have `crosswalk factory delta`, which reports per-`local_id`
   changes between two releases of a dataset ([FACTORY.md](FACTORY.md)).
 - **The overlap fractions belong to the geometry they were computed on.** If Overture changes

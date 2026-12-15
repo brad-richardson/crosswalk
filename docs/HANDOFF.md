@@ -1,10 +1,19 @@
 # Taking over the engine: where to start
 
-For a platform engineer who will run `crosswalk_engine` without the crosswalk maintainers.
-This page is an index: each section says where the full answer is. Read it in order.
+This guide describes engine 0.7.1, model `fc219b16a704` and feature version `2026-12-10.3`.
+The model is the v1.0 reference from December 2026.
 
-The engine is 0.7.1, with model `fc219b16a704` and feature version `2026-12-10.3` (v1.0,
-frozen 2026-12-11).
+- **Integrating the engine?** Start with the [API](../engine/README.md) and
+  [link semantics](CONSUMER_CONTRACT.md). They describe what downstream users can rely
+  on, including units, direction and how to identify an accepted link.
+- **Evaluating a change?** The [model card](SPARK_MODEL_CARD.md) and
+  [matching decisions](MATCHING_DECISIONS.md) explain the evidence behind v1.0 and where
+  it falls short. We prioritized avoiding a wrong ID when transferring attributes.
+  A team looking for missing roads may weigh the same errors differently.
+- **Maintaining a deployment?** The [Spark runbook](RUNBOOK.md) and
+  [retraining guide](RETRAINING.md) describe how we ran and evaluated this version.
+  The model choice, validation criteria, infrastructure and release process belong to
+  the team maintaining the deployment.
 
 ## 1. What the engine does and doesn't do
 
@@ -84,7 +93,7 @@ pair. The table describes the engine. Published lab bridges use a different pick
 | Roundabout or turning loop | The picker has no dedicated identity test for rings or turning loops. Ordinary sliver and competition rules apply to arcs and spokes. Alignment skips the endpoint projection check for near-closed loops. A street loop counts as two arms where it closes at a junction. | [Ambiguous cases, case 8](AMBIGUOUS_CASES.md) |
 | Bridge or tunnel | Pass the physical tags and declared domains described in [the runbook](RUNBOOK.md#4-the-three-stages). Rule 0 rejects even a high score when `physical_conflict` is true, unless explicitly overridden. | [Physical features](../engine/tests/test_physical.py) and [veto](../engine/tests/test_links.py) |
 
-The frozen model predates the four junction-leg corrections (#580) and the 60 next-block
+The v1.0 model predates the four junction-leg corrections (#580) and the 60 next-block
 audit changes (#585). These changed development training and evaluation. Rule 3b shipped
 independently of a model refit in engine 0.7.0.
 
@@ -109,15 +118,14 @@ would reopen each.
 
 ## 7. Retraining
 
-[`RETRAINING.md`](RETRAINING.md): when a retrain is needed, the commands, the development
-baseline, the test tiles, the checks that judged v1.0, and which steps run from the repo
-alone. Shipping a new model needs the repo owner's approval.
+[Retraining](RETRAINING.md) describes our training recipe, the development baseline,
+the release test tiles, and which checks run from the repo alone. In this repository,
+replacing a bundled model requires owner approval.
 
 ## 8. CI gates
 
-No check is required to merge into `main` (its ruleset only blocks deletion and force
-pushes), so these gates are advisory unless a branch rule requires them. A copied engine
-takes three of them along: `engine-compat`, the coverage floor and the parity check.
+These checks describe Crosswalk's CI. The tests, coverage configuration and parity
+fixtures live in `engine/` and can be used independently of this repository's workflows.
 
 | Gate | What fails it | Where |
 |---|---|---|

@@ -4,19 +4,26 @@ How to build a new engine model (`engine/crosswalk_engine/_model/`) and decide w
 better than the one that ships. It covers the commands, the development twin, the checks
 that judged v1.0, and which of them run from this repo alone.
 
-You need a retrain after:
-- a change to any feature value (a `FEATURE_VERSION` bump);
-- new or corrected labels;
-- new automatic OSM rows;
-- new hyperparameters.
+A change to the engine's feature values requires a `FEATURE_VERSION` bump and a
+compatible refit. Changes to labels, automatic examples or hyperparameters take effect
+the next time you fit a model. You can evaluate them before deciding whether to update
+the bundled model.
 
 A change to link picking (`links.py`) needs no retrain: rebuild the link examples and run the
 stitch gate (section 4). The lab's 83-feature model is separate (`crosswalk train`,
 [ARCHITECTURE.md](ARCHITECTURE.md)).
 
-v1.0 is frozen (2026-12-11). Shipping a new model needs the repo owner's approval
-([`AGENTS.md`](../AGENTS.md)). Judge a candidate on wrong matches first: a wrong match is much
-worse than a missed one ([MATCHING_DECISIONS.md](MATCHING_DECISIONS.md), decision 2).
+The v1.0 holdout results from 2026-12-11 describe the development twin. The shipped
+model was refit with those regions included. Section 2 shows how to try a new model
+on development data. Replacing the bundled model in this repository
+requires [owner approval](../AGENTS.md).
+
+For attribute transfer, we prioritized avoiding wrong matches because they can attach
+a value to the wrong road ([decision 2](MATCHING_DECISIONS.md)). For a routine refit,
+a useful starting point is to explain why the inputs changed, compare both recipes on
+the same development split where possible, and report wrong and missed matches.
+Reproducibility can justify a refit even if accuracy stays flat. Section 4 records how
+we evaluated v1.0. Section 3 describes the current release holdout.
 
 ## What is in the repo
 
@@ -114,8 +121,8 @@ uv run crosswalk export-spark-model          # writes data/models/export/
   `manifest_version` in `summary.json`). Use `paired_cluster_bootstrap` for an A/B on the same
   out-of-fold rows.
 - **Seed noise:** the 2026-12-10 refits compared single-seed fits of each recipe (six for the
-  earlier refits, five for the last two), by mean and range. A difference inside the ranges is
-  noise.
+  earlier refits, five for the last two), by mean and range. A difference inside those ranges
+  may reflect seed variation.
 - To try other hyperparameters, call `crosswalk.evaluation.harness.run_oof(..., params=...)`
   from Python. To retune, run `uv run python scripts/tune_model.py --feature-set spark`. The
   default parameters in `ml.py` (`DEFAULT_XGB_PARAMS`) are for the 83-feature model; both sets
