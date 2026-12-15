@@ -131,26 +131,15 @@ reason. It is recorded state, with no expectation that these get fixed. They run
 does. Every canary failure message says how to accept the change: add, update or remove the case's
 line, with a one-line reason, in a reviewed PR.
 
-`test_pair` has none today. Until engine 0.3.0 it had 5, all stacked roads: the Autopista
-Urbana Norte deck above the Anillo Periférico in Mexico City and Upper and Lower Wacker Drive
-in Chicago, each in both directions, and the Tunnel des Almohades below its boulevard in
-Casablanca. The model still scores them as the same road (0.54 to 0.69 with the
-FEATURE_VERSION 2026-12-10.3 refit): it compares bridge, tunnel and level over the aligned
-stretch since FEATURE_VERSION 2026-12-10.1 (#535), and the four physical features fixed 9 of
-the 14 cases that failed before, the Beijing same-name cycle track among them (roadmap,
-decisions log). Since engine 0.3.0 `score_pairs` also flags such a pair `physical_conflict`
-(one line off the ground or on the other side of the ground over more than half of the
-aligned stretch, where the other isn't), and `pick_links` never links a flagged pair unless
-asked to (`allow_physical_conflict=True`). `test_pair` judges a pair as `pick_links` would,
-so all 5 pass. 15 pair cases are flagged, all `no_match`, so `test_pair` judges those 15
-by the flag and no longer by their probability. To keep the model measured on stacked roads,
-`test_stacked_pair_score` checks each flagged pair's probability alone, as `test_pair` did
-before, and records its state in the `[stacked_score]` table: the 5 above score 0.54 to 0.69
-and are recorded there, and the other 10 score below the floor. A refit that moves one of them
-across the floor changes state there. Whether a pair is flagged depends on its lines and tags,
-not on the model. The owner's note: bridges and direct overlaps are a weak case, especially for
-local data that may have no layering at all; these canaries are the yardstick for that
-work. The probability is left as it is; the guard is policy (roadmap 1.6).
+All 15 stacked negative pairs have `physical_conflict` set. Rule 0 rejects them by
+default, so `test_pair` passes. `test_stacked_pair_score` checks the calibrated probability
+on its own and records failures in `[stacked_score]`. Seven of the 15 reach the 0.5 floor
+with the v1.1 model, up from five with v1.0. The two new cases are the surface roads
+above the Almohades tunnel in Casablanca and the Ronda del Mig in Barcelona.
+
+The flag depends on geometry and physical tags. A consumer that uses the probability
+alone or passes `allow_physical_conflict=True` loses this protection. Data without
+physical information can leave a stacked pair unflagged.
 
 `test_pair_in_context` and the scenes pass the flag to `pick_links` too. In context it changes
 nothing: each stacked way's own segment won there before. The `[in_context]` table is empty.

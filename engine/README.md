@@ -215,8 +215,8 @@ Things to know:
   pandas tiles, Spark and one call give the same rows. Before 0.7.0 a sidewalk inventory's
   line could link to the street beside it.
 - **The floor is your policy.** The default is a calibrated `probability` of 0.5, where the
-  v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the cross-region
-  numbers use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
+  v1.0 test-set read, the stitch gate and the scale rehearsal were measured; the v1.1 release tiles and
+  cross-region results use the raw score at 0.5. The 83-feature model's probabilities aren't on the same
   scale, so its thresholds don't carry over. To use another floor, set it from your own labels.
 - **It needs every candidate of an area at once**, because the rules compare pairs that share
   a line or a junction. For a large area, pick links by tile (below), not per pair.
@@ -514,7 +514,7 @@ crosswalk:
 | `scripts/check_parity.py` | Checks a deployed copy against the examples, on the driver and in a Spark task (`docs/RUNBOOK.md`, section 6) |
 | `pyproject.toml`, `LICENSE`, `.python-version` | The package's metadata, the repository's MIT licence, and the Python version its tests run on |
 
-The examples are 260 made-up pairs with the expected output, features and raw score. They
+The examples are 258 made-up pairs with the expected output, features and raw score. They
 cover reversed, partial, curved and very short roads, the far north, the antimeridian,
 unusable input, and bridge and level inputs with and without each declared domain. `tests/test_examples.py` shows how to check against them.
 
@@ -577,12 +577,11 @@ differs by city (`docs/SPARK_MODEL_CARD.md`, "Known Limitations"), so treat any 
 yours to set from your own labels. A per-city threshold from about 50 labelled pairs is planned
 (`docs/ROADMAP.md`, item 2.7).
 
-**What it was trained on.** 4,975 human-labelled pairs from 34 datasets and 43,779 automatic
-OSM pairs, at feature version `2026-12-10.3`. Those labels include Tokyo's and Mumbai's,
-which were removed from the repo on 2026-12-12 for licence reasons, so it can't be retrained
-exactly from the repo; v1.1 retrains without them. Its training data, metrics and limits are in
-`docs/SPARK_MODEL_CARD.md`; how to retrain it and judge the result is in
-`docs/RETRAINING.md`.
+**What it was trained on.** The v1.1 engine model `2adb6e1650cc` uses 4,689
+human-labelled pairs from 33 datasets and 43,779 automatic OSM pairs at feature
+version `2026-12-10.3`. The public repository contains the training rows, including
+files in Git LFS. See `docs/SPARK_MODEL_CARD.md` for the evaluation and limitations,
+and `docs/RETRAINING.md` for the recipe.
 
 ## Install and versions
 

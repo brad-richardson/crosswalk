@@ -142,7 +142,11 @@ test set left out: the model a test-set read scores. Since 2026-12-12 the test s
 (`crosswalk.evaluation.tile_split`; DEVELOPMENT.md, "Train and evaluate"). Every development
 command leaves them out; `--include-holdout` brings them back with a warning.
 
-To read a candidate on the test tiles, once, after it is chosen:
+The [v1.1 evaluation](SPARK_MODEL_CARD.md#release-evaluation) used this split on
+2026-12-15. Its development twin passed the agreed pooled floors of 90% precision
+and recall at raw score 0.5. The full refit includes eligible test-tile pairs.
+
+For a future candidate, read the test tiles once after choosing the recipe and criteria.
 
 ```bash
 # The twin, trained once on development labels, scored on every test-tile pair
@@ -154,7 +158,7 @@ uv run crosswalk train -o data/models/candidate.joblib
 uv run crosswalk eval --model data/models/candidate.joblib --include-holdout
 ```
 
-- **The reference** (2026-12-12, before Tokyo and Mumbai were removed; not re-read since):
+- **Historical reference** (2026-12-12, before the two dataset removals):
   the seed-42 twin of v1.0's recipe, trained on 4,037 development labels, gives 37 wrong, 18 missed, F1 0.945 on 923 test-tile pairs (raw score
   at 0.5). Those are the 973 that pass the training checks less the 50 the December audits
   reviewed, which no test read scores (41 / 19 / 0.941 with them). It is in-region (the twin
@@ -244,6 +248,7 @@ flagged `physical_conflict` counts as no match.
 | Canary cases | Yes | |
 | Stitch gate | Partly: `crosswalk data fetch all us_boston_streets` fetches the inputs, but always the latest Overture release, so the baseline may move | |
 | Ship | Yes, with the owner's approval | |
+| Refit the v1.1 engine | Yes, using the committed features and Git LFS rows | |
 | Rebuild v1.0 exactly (the twin, its read, the shipped model) | No | Tokyo's and Mumbai's labels and features, removed from the repo on 2026-12-12 for licence reasons |
 
 ## 6. Ship

@@ -5,12 +5,8 @@
 # with a one-line reason, in a reviewed PR; that doesn't need the repo owner. Changing a
 # case's expected answer, or adding or removing cases, does (see README.md).
 
-# None today. The 5 stacked roads recorded here until engine 0.3.0 (the Autopista Urbana Norte
-# deck and the Anillo Periférico, both directions; the Tunnel des Almohades below its
-# boulevard; Upper and Lower Wacker Drive, both directions) still score 0.54-0.69, but each is
-# flagged physical_conflict, which pick_links never links by default (rule 0), so test_pair
-# counts it as no match (README.md, "Known failures"). Their score alone is recorded in the
-# [stacked_score] table below.
+# No pair or scene failures. Rule 0 rejects the stacked pairs below by default.
+# Their probability alone is tracked separately under [stacked_score].
 
 # Pair and scene failures go above this point: a line added below a [table] header belongs
 # to that table.
@@ -23,9 +19,10 @@
 
 # test_stacked_pair_score: a stacked pair's probability alone, before pick_links' rule 0, a
 # canary of its own (README.md) that keeps the model measured on stacked roads. Same rules.
-# Recorded with the FEATURE_VERSION 2026-12-10.3 refit: these 5 score 0.54-0.69. The other 10
-# stacked pair cases score below the floor.
+# Model 2adb6e1650cc scores 7 of the 15 flagged negatives at or above 0.5.
 [stacked_score]
+tunnel-casablanca-almohades = "v1.1 scores the boulevard over the tunnel at 0.567. Rule 0 rejects the link."
+tunnel-barcelona-ronda-del-mig = "v1.1 scores the surface road over the covered through-road at 0.548. Rule 0 rejects the link."
 bridge-mexico-urbana-over-periferico = "Stacked: the Autopista Urbana Norte deck above the Anillo Periférico"
 bridge-mexico-periferico-under-urbana = "Stacked: the Anillo Periférico below the Autopista Urbana Norte deck"
 tunnel-casablanca-almohades-rev = "Stacked: the Tunnel des Almohades below Boulevard des Almohades"

@@ -46,7 +46,7 @@ names, and the lab's with a different model:
 
 | | Engine links (`pick_links`) | Lab bridge table (`crosswalk stitch`, published bridges) | `engine_stitch` (evaluation only) |
 |---|---|---|---|
-| Model | The 38-feature engine model (v1.0) | The lab's 83-feature model | The 38-feature engine model |
+| Model | The 38-feature engine model (v1.1) | The lab's 83-feature model | The 38-feature engine model |
 | Link picking | `pick_links` | The lab's grouping optimizer (by default) | `pick_links` |
 | Your road's id | `id` | `local_id` | `target_id` |
 | Overture segment id | `base_id` | `gers_id` | `ref_id` |
@@ -120,7 +120,7 @@ measured at 0.5, but on two scales:
 
 - **Calibrated `probability` at 0.5,** what `pick_links` uses: the v1.0 test-set read, the stitch
   gate and the scale rehearsal's counts.
-- **The raw score at 0.5:** the cross-region (LORO) numbers and the OSM readouts. The model card
+- **The raw score at 0.5:** the v1.1 release tiles, cross-region (LORO) numbers and OSM readouts. The model card
   gives its holdout F1 both ways.
 
 On the model the v1.0 read used, calibrated 0.5 sits close to raw 0.5
@@ -137,17 +137,16 @@ and 3).
 
 ## How accurate links are
 
-**Every published accuracy number is per pair, not per link.** The model card's F1, the
-cross-region (LORO) numbers and the v1.0 read all score candidate pairs at 0.5 without
-`pick_links`. The one link-level number is the stitch gate on Boston streets (edge-F1 0.9057,
-`src/crosswalk/evaluation/stitch_gate.toml`), and Boston is a training city. No held-out number
-describes the links you receive.
+**Pair accuracy and link accuracy answer different questions.** The v1.1
+[release evaluation](SPARK_MODEL_CARD.md#release-evaluation) scored pairs before
+link selection. On Boston streets from S2 the final refit achieved edge F1 of
+0.9127 after `pick_links`. Boston is a training city. We have no independent
+estimate of link accuracy in a new region.
 
 **Per region, from the v1.0 read.** The read scored 918 labelled pairs in 7 regions that no
-development model trained on, with a twin of the shipped model trained without them
+development model trained on, with the v1.0 development twin
 ([`V1_HOLDOUT_REGISTRATION.md`](V1_HOLDOUT_REGISTRATION.md);
-[result](../research/v1_gate_2026-12/holdout_read_result.json)). The shipped model has since
-trained on these regions. Worst precision first:
+[result](../research/v1_gate_2026-12/holdout_read_result.json)). These regions later rejoined development. Worst precision first:
 
 | Region | Datasets | Pairs | Predicted matches | Wrong matches | Precision | Recall |
 |---|---|---|---|---|---|---|

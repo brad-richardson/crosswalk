@@ -1,0 +1,169 @@
+{
+  "date": "2026-12-15",
+  "criteria": {
+    "score": "raw_score",
+    "cutoff": 0.5,
+    "scope": "pooled",
+    "min_precision": 0.9,
+    "min_recall": 0.9
+  },
+  "decision": "pass",
+  "development_twin": {
+    "purpose": "RC1 development twin only, excludes release tiles and reserved datasets",
+    "source_commit": "24f0375a77579e1424c9484f1bc34fd7d4d3ff8d",
+    "engine": "0.7.1",
+    "model_version": "b8558945e121",
+    "feature_version": "2026-12-10.3",
+    "contract": "38f-f9c92f1bd9ee",
+    "seed": 42,
+    "human": 3760,
+    "automatic_osm": 43776,
+    "split": {
+      "version": "tiles-z14-v2",
+      "zoom": 14,
+      "test_fraction": 0.18,
+      "salt": "crosswalk-test-split-2026-12-12",
+      "key": "city|z/x/y",
+      "point": "target line midpoint (labels/data, lon/lat)"
+    },
+    "refit_inputs_sha256": "a592b26b6cf719610ed4309bc47de5f60cb012cd72b6a1b7ff587c52b468df0d",
+    "booster_sha256": "f8317a07ab639f7995173d772ad75f9f334cfae00735f4bc00f630e1e376604d",
+    "calibration_sha256": "bee8a8918da1357162def2f4d29b1e125194e0cc83972a2b09a76f5ecbd932a3",
+    "manifest_sha256": "26f45da0d157b0074869d77bf100976c734f01f451c5770ebb932a83b1170e01",
+    "versions": {
+      "crosswalk": "0.2.0",
+      "python": "3.14.6",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.10.0",
+      "xgboost": "3.2.0"
+    },
+    "pins": {
+      "labels/snapshots/S2.json": "fe85dcd1834dbe7e1e0cc00f901df6f060f86f64575cdcbaa0ebce2cdf174549",
+      "eval/baselines/loro_spark_seed42.json": "086e3bd4d4084b5c0209d2bf1ce6c357aac6839425e9a2323f9d12d788684fa4",
+      "uv.lock": "ee9d1217ab85ad8548bc8944e1b824a353a3b7a2f2a6cd799a10305da724f994",
+      "src/crosswalk/evaluation/unscored_test_pairs.csv": "3df50764faa6fc7f37a93a85b0e30f670a6dcd5447f9dc0a904cb50c4fd29dd7",
+      "tests/unit/tile_split_pin.json": "5aff8dce358cd5a898cf56223dff08b065d4ed0fc83bbc6beb1d6c8929e99b64",
+      "src/crosswalk/evaluation/stitch_gate.toml": "5d45c516037fd1a333e4e5a18d2eb1490aa83d0b89a8b18c1066523f82fcaf5a",
+      "research/tile_split_2026-12/measure.py": "46674e20f91f3c293e86db6ecf4b66fda5d3c0fc9bf313961d3e49b55dc23bd5"
+    }
+  },
+  "release_tiles": {
+    "model": "development twin, seed 42, refit on development labels only",
+    "training_human_labels": 3760,
+    "test_split": {
+      "version": "tiles-z14-v2",
+      "zoom": 14,
+      "test_fraction": 0.18,
+      "salt": "crosswalk-test-split-2026-12-12",
+      "key": "city|z/x/y",
+      "point": "target line midpoint (labels/data, lon/lat)"
+    },
+    "n": 881,
+    "match": 464,
+    "no_match": 417,
+    "wrong": 33,
+    "missed": 32,
+    "f1": 0.93,
+    "precision": 0.929,
+    "recall": 0.931,
+    "mcc": 0.852,
+    "by_region": {
+      "africa": {
+        "n": 53,
+        "match": 45,
+        "no_match": 8,
+        "wrong": 0,
+        "missed": 0,
+        "f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "mcc": 1.0
+      },
+      "east_asia": {
+        "n": 36,
+        "match": 18,
+        "no_match": 18,
+        "wrong": 6,
+        "missed": 0,
+        "f1": 0.8571,
+        "precision": 0.75,
+        "recall": 1.0,
+        "mcc": 0.7071
+      },
+      "europe": {
+        "n": 127,
+        "match": 61,
+        "no_match": 66,
+        "wrong": 8,
+        "missed": 8,
+        "f1": 0.8689,
+        "precision": 0.8689,
+        "recall": 0.8689,
+        "mcc": 0.7476
+      },
+      "north_america": {
+        "n": 561,
+        "match": 267,
+        "no_match": 294,
+        "wrong": 17,
+        "missed": 13,
+        "f1": 0.9442,
+        "precision": 0.9373,
+        "recall": 0.9513,
+        "mcc": 0.893
+      },
+      "oceania": {
+        "n": 43,
+        "match": 29,
+        "no_match": 14,
+        "wrong": 1,
+        "missed": 0,
+        "f1": 0.9831,
+        "precision": 0.9667,
+        "recall": 1.0,
+        "mcc": 0.9474
+      },
+      "south_america": {
+        "n": 23,
+        "match": 15,
+        "no_match": 8,
+        "wrong": 1,
+        "missed": 8,
+        "f1": 0.6087,
+        "precision": 0.875,
+        "recall": 0.4667,
+        "mcc": 0.3417
+      },
+      "south_asia": {
+        "n": 3,
+        "match": 3,
+        "no_match": 0,
+        "wrong": 0,
+        "missed": 0,
+        "f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "mcc": null
+      },
+      "southeast_asia": {
+        "n": 35,
+        "match": 26,
+        "no_match": 9,
+        "wrong": 0,
+        "missed": 3,
+        "f1": 0.9388,
+        "precision": 1.0,
+        "recall": 0.8846,
+        "mcc": 0.8145
+      }
+    }
+  },
+  "engine_refit": {
+    "model_version": "2adb6e1650cc",
+    "booster_sha256": "20231cc6ca76c9ee5702bb330ab635044db1bd9b0dc2036db4add6a944011e30",
+    "refit_inputs_sha256": "1fdc3894d42f94d83c4a5bc9e153389dbcac574158157c58aad39d7894b0d387",
+    "human": 4689,
+    "automatic_osm": 43779
+  }
+}

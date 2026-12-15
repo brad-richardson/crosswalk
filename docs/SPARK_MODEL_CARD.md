@@ -15,26 +15,62 @@ Since 2026-12-10 it has 38 features: the 34 pair-local ones below and 4 physical
 and are given for OSM ways only (engine README, "Bridges, tunnels and levels"); elsewhere
 they are missing and the model uses the other 34.
 
-**Training data** (`spark_manifest.json`, `training_metadata.refit`): all 4,975 human labels
-from 34 datasets (the feature-study holdout's 9 datasets included, after the reporting model
-was measured; `jp_sapporo_roads` excluded, as it was reserved then. It joined development on
-2026-12-12, and this model trained on what are now the test tiles: see "Limitations"), plus 43,779 automatic OSM rows: the 1,264 OSM-drift examples
-(`labels/auto/osm_drift`, less 23 near canary cases) and 42,515 pairs of the December 2026
-physical-feature study (`labels/auto/osm_physical`). The human labels include 161 from Tokyo
-(`jp_tokyo_emergency_roads`) and 159 from Mumbai (`in_mumbai_streets`), whose labels and
-features were removed from the repo on 2026-12-12 for licence reasons (see "Limitations").
-Together the OSM rows weigh as much as
-the human rows (half drift, half source-linked), and their physical values are hidden on
-half of them ("Cm" in the [study](../research/physical_osm_2026-12/README.md)). Human (city)
-rows have no physical values, even for datasets whose YAML maps bridge, tunnel or level
-columns. The calibration map is fitted on human rows only. The "48754
-labels" in the generated block counts the OSM rows; the holdout and CV numbers are on human
-rows.
+## v1.1 engine refit
+
+The bundled engine model `2adb6e1650cc` uses the retained public training inputs.
+Its 48,468 rows comprise 4,689 human labels from 33 datasets and 43,779 automatic
+OSM pairs (1,264 drift examples and 42,515 physical-study pairs). The 35 datasets
+in the generated block include the two automatic sources. The refit includes the
+test tiles and excludes reserved Christchurch. The 83-feature lab model is unchanged.
+
+The automatic rows carry the same total weight as the human rows, split equally
+between drift and source-linked examples. Half the OSM rows have physical values
+hidden. City pairs have no physical values. Only human labels fit the calibration map.
+
+### Release evaluation
+
+On 2026-12-15 the development twin `b8558945e121` passed the agreed pooled floors
+of 90% precision and 90% recall. It trained on 3,760 human and 43,776 automatic pairs
+outside the test tiles. We scored eligible human pairs once at **raw score ≥ 0.5**
+on `tiles-z14-v2`. The 53-pair audit exclusion list removed 48 otherwise eligible
+pairs, leaving 881 of the 929 test-tile pairs for scoring.
+[Aggregate results, split and hashes](../research/v1_1_engine_2026-12/result.json)
+
+| Region | Pairs | True matches | Wrong | Missed | Precision | Recall | F1 | MCC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Pooled** | **881** | **464** | **33** | **32** | **0.929** | **0.931** | **0.930** | **0.852** |
+| Africa | 53 | 45 | 0 | 0 | 1.000 | 1.000 | 1.000 | 1.000 |
+| East Asia | 36 | 18 | 6 | 0 | 0.750 | 1.000 | 0.857 | 0.707 |
+| Europe | 127 | 61 | 8 | 8 | 0.869 | 0.869 | 0.869 | 0.748 |
+| North America | 561 | 267 | 17 | 13 | 0.937 | 0.951 | 0.944 | 0.893 |
+| Oceania | 43 | 29 | 1 | 0 | 0.967 | 1.000 | 0.983 | 0.947 |
+| South America | 23 | 15 | 1 | 8 | 0.875 | 0.467 | 0.609 | 0.342 |
+| South Asia | 3 | 3 | 0 | 0 | 1.000 | 1.000 | 1.000 | undefined |
+| Southeast Asia | 35 | 26 | 0 | 3 | 1.000 | 0.885 | 0.939 | 0.815 |
+
+North America contributes 561 of 881 pairs. The twin missed 8 of 15 true matches
+in South America. South Asia had no negative pairs, so MCC is undefined. These
+regional estimates are descriptive. Other tiles from the same cities were in training,
+and earlier development and audits saw some of this population. The results may be
+optimistic. They measure pair classification before calibration and link selection.
+
+- **Unseen regions.** Seed-42 leave-one-region-out evaluation on the 3,760 development
+  pairs matched the [baseline](../eval/baselines/loro_spark_seed42.json) with 176 wrong,
+  241 missed and F1 0.8926.
+- **Final links.** On the same November S2 Boston inputs, filtered edge F1 went from
+  0.9085 to 0.9127. Both models mapped 118 of 119 pair labels and matched 60.17% of
+  groups exactly. Neither matched any of the six set labels exactly. Boston is a
+  training city.
+- **Stacked roads.** Seven of 15 flagged negatives reach the calibrated 0.5 cutoff,
+  up from five. The new cases are Casablanca (0.567) and Barcelona (0.548). Rule 0
+  still rejects both. Dropping the physical inputs caused both models to keep both links.
+
+### Earlier engine evaluations
 
 **Gates at the 2026-12-10 reship** (3 seeds, LORO, feature-study holdout excluded, raw scores
 at 0.5; city rows are the 4,066 pairs every run scores):
 
-| | Before (34 features, human only) | Alignment fixes only | Physical for city datasets too (not shipped) | This model (physical for OSM only) |
+| | Before (34 features, human only) | Alignment fixes only | Physical for city datasets too (not shipped) | December 10 refit (physical for OSM only) |
 |---|---|---|---|---|
 | City wrong matches / missed / F1 | 300 / 262 / 0.8849 | 316 / 261 / 0.8822 | 219 / 315 / 0.8875 | 241 / 303 / 0.8862 |
 | OSM drift wrong / missed (production 282 wrong) | | | 171 / 106 | 129 / 159 |
@@ -79,8 +115,8 @@ them by default; the probability is unchanged. Five single-seed fits each, a fla
 as no match, against the refit at #546: source-linked wrong 475.4 → 315.8 (stacked 156.4 → 0),
 missed 15.0 → 14.6; drift wrong 124.4 → 114.0, missed 150.6 → 161.6 (OSM edited after the
 release, where one side is now at grade); ref chains 40.0 → 36.6; city wrong 176.8 (unchanged),
-missed 180.2 → 182.4. Canary pair cases failing: 0 (the 5 stacked ones still score 0.54 to 0.69
-and are flagged; `test_stacked_pair_score` records those 5 scores).
+missed 180.2 → 182.4. At that refit, five stacked cases scored 0.54 to 0.69 and were
+flagged. All pair cases passed after the veto.
 **Why OSM only:** with physical values for the city datasets whose YAML maps bridge, tunnel or
 level columns, missed matches in Helsinki, Utah and Sydney rose from 44 to 85. It wasn't
 physical disagreement: 40 of the 43 newly missed matches had all four deltas at exactly 0,
@@ -97,36 +133,29 @@ wrong matches 131.6 → 156.4 a seed in the OSM readout, while every other kind 
 `score_pairs` flags them `physical_conflict` and `pick_links` drops them by default, leaving
 `probability` as it is. It costs some true matches where OSM was retagged after the Overture
 release (a tunnel mapped since, say): about 11 OSM-drift matches a seed in that readout.
-**Where the human labels come from:** road, sidewalk, cycleway and trail layers of 34
-datasets on 6 continents, against Overture segments. The OSM rows come from 17 areas
-(`labels/auto/osm_physical`), and no OSM row within 10 km of a canary case or 50 km of a
-holdout city is trained on. Features are computed from the pinned snapshot S1 (Overture
-release 2026-11-18.0).
+
+The committed city features record snapshot S1 (Overture 2026-11-18.0).
+Rebuilding with the public S2 inputs reproduced the development twin's booster
+and manifest byte for byte. See [Retraining](RETRAINING.md).
 
 ## Model Details
 
 - **Algorithm:** XGBoost binary classifier
 <!-- BEGIN GENERATED METRICS (crosswalk export-spark-model --ship) -->
 - **Trees:** 168, max_depth 9
-- **Holdout match F1:** 0.919 raw / 0.916 production (seed-42 segment-grouped holdout, test_size 0.2)
-- **CV F1 (match class):** 0.929 ± 0.007 (segment-grouped CV, training rows only)
-- **Calibration (holdout ECE):** 0.0346 raw -> 0.0191 isotonic
-- **Shipped model:** refit on all 48754 labels (4975 human, 0 agent); the holdout and CV numbers above come from the reporting model trained on 3972 of 4975 human labels
-- **Datasets:** 36
+- **Holdout match F1:** 0.926 raw / 0.927 production (seed-42 segment-grouped holdout, test_size 0.2)
+- **CV F1 (match class):** 0.925 ± 0.008 (segment-grouped CV, training rows only)
+- **Calibration (holdout ECE):** 0.0302 raw -> 0.0240 isotonic
+- **Shipped model:** refit on all 48468 labels (4689 human, 0 agent); the holdout and CV numbers above come from the reporting model trained on 3731 of 4689 human labels
+- **Datasets:** 35
 - **Feature version:** 2026-12-10.3
 - **Contract version:** 38f-f9c92f1bd9ee
-- **Source commit:** 7d7fb46469116f3846f3e030ab1c363098dbe9de (exported 2026-12-10)
+- **Source commit:** 24f0375a77579e1424c9484f1bc34fd7d4d3ff8d (exported 2026-12-15)
 <!-- END GENERATED METRICS -->
 
-**The source commit isn't on `main`.** The export ran on 7d7fb464, on the
-`engine/physical-conflict` branch, which reached `main` squashed into one commit, 3a51c3d6
-(#548). So 7d7fb464 resolves only while that branch exists. The three commits between the
-export and the squash didn't change the model or a feature value on the training rows:
-- the OSM `layer` reader now reads `+1` or `1e2` as level 0, as Overture does, but none of
-  the 12 distinct `osm_layer` values in `labels/auto/osm_physical` reads differently;
-- `physical_conflict` moved to the end of the score table, and `pick_links` refuses a
-  `physical_conflict` column that isn't boolean;
-- the examples, the canaries and the docs.
+The generated metrics above describe the export's segment-grouped reporting split.
+The release tile evaluation above uses a separate development twin. The full refit
+has no holdout of its own.
 
 Measured separately (not regenerated by the export):
 
@@ -147,7 +176,8 @@ Measured separately (not regenerated by the export):
   "LOO-by-type" numbers further down came from `crosswalk eval --loo`, which was removed on
   2026-12-10; they explain how the 34 were chosen, but they aren't comparable with the
   harness.
-- **Predict throughput:** ~3.2M rows/sec single-node (see Inference Latency below)
+- The [inference benchmark](#inference-latency) measures the August 34-feature
+  booster on precomputed inputs. The v1.1 refit has 38 features.
 
 ## Why 34 Features (not 83)
 
@@ -261,15 +291,14 @@ regenerate with `research/spark_name_block_loo.py`.
 |---|---|---|---|---|
 | Before | 28 | 28-tuned | 0.8740 ± 0.0010 | — |
 | Feature change only | 34 | 28-tuned | 0.8775 ± 0.0008 | +0.0035 |
-| **This model** | **34** | **34-tuned** | **0.8839 ± 0.0014** | **+0.0099** |
+| **August 2026 model** | **34** | **34-tuned** | **0.8839 ± 0.0014** | **+0.0099** |
 
 The ± is the spread of the five per-seed means — **seed noise only**. It does not cover
 label-base or harness variation, and it does not cover the selection effect described under
 "Why 300 trials" below.
 
-**A single-seed reproduction will come in low.** At seed 42 alone — the repo's canonical
-seed, what CI runs — the shipped config scores ≈0.8815, about 1.7σ under the five-seed mean.
-Quote the mean; don't be surprised by 0.881 from one run.
+The August configuration scored about 0.8815 at seed 42, roughly 1.7 standard
+deviations below the five-seed mean.
 
 Per type group, before → after (five-seed means): `road_poor` 0.8767 → 0.9042,
 `road_good` 0.8803 → 0.8911, `other` 0.8499 → 0.8568, `sidewalk` 0.8700 → 0.8692. The
@@ -429,7 +458,7 @@ Apple Silicon numbers:
 | Model | Features | Trees x depth | 1M rows | Throughput | Artifact |
 |-------|----------|--------------|---------|------------|----------|
 | Previous | 28 | 224 x 10 | 0.299 s | ~3.35M rows/sec | 1176 KB |
-| **This model** | **34** | **168 × 9** | **0.310 s** | **~3.22M rows/sec** | **1268 KB** |
+| **August 2026 model** | **34** | **168 × 9** | **0.310 s** | **~3.22M rows/sec** | **1268 KB** |
 
 **Net cost: +8% artifact size; throughput is a wash.** The −4% above is **inside run-to-run
 noise** and should not be quoted as a regression: repeat measurements on this box put the
@@ -455,14 +484,11 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
 
 ## Known Limitations
 
-- **v1.0 can't be retrained exactly from the public repo.** It trained on Tokyo's and
-  Mumbai's labels, which were removed from the repo on 2026-12-12 because their licences
-  don't allow redistribution (Tokyo: non-commercial only, no redistribution of copies;
-  Mumbai: no licence). Only the current tree changed: the old files remain in git history
-  and in GitHub's LFS storage. The model itself holds no source content and still ships. v1.1 retrains without them, and its development
-  baseline is measured without them (RETRAINING.md, section 2).
+- **Historical reproducibility.** The v1.0 engine used two datasets later removed for
+  licence reasons. Their files remain in Git history and LFS. The public tree supports
+  the v1.1 engine refit. The separately bundled lab model still uses the old inputs.
 
-- **v1.0 (frozen 2026-12-11) and its test-set read.** The one-time read of the feature-study
+- **v1.0 evaluation (2026-12-11).** The one-time read of the feature-study
   holdout was CONDITIONAL: macro precision 0.913 (90% lower bound 0.882), recall 0.773, MCC 0.584
   ([registration](V1_HOLDOUT_REGISTRATION.md),
   [result](../research/v1_gate_2026-12/holdout_read_result.json)). Most of the recall shortfall
@@ -472,23 +498,10 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
   0.876 and precision 0.910 (a diagnostic, not a gate:
   [`zone_split.py`](../research/v1_gate_2026-12/zone_split.py)). Choices and trade-offs:
   [`MATCHING_DECISIONS.md`](MATCHING_DECISIONS.md).
-- **No independent number for this model.** The read spent the feature-study holdout, so its
-  9 datasets rejoined development on 2026-12-11. Since 2026-12-12 the release test set is the
-  test tiles: about a fifth of the map tiles of every dataset (zoom 14, about 1–2.5 km),
-  drawn by a fixed hash and left out of development ([DEVELOPMENT.md](DEVELOPMENT.md), "Train
-  and evaluate"). This model trained on every label but Sapporo, test tiles included, so its
-  numbers on them are in-sample: the test tiles judge models trained from 2026-12-12 on. The
-  reference for them, a development twin trained without the test tiles and read once on
-  them, pooled: wrong / missed / F1 37 / 18 / 0.945 on 923 pairs (raw score at 0.5,
-  in-region, without the 50 scored pairs the December audits reviewed, and optimistic: this
-  model's features, parameters and calibration were chosen with those pairs in
-  development). Test results are read pooled and by region, never by dataset. The
-  development baseline, out of region with the test tiles left out: 187 / 288 / 0.880 on
-  3,761 labels since Tokyo and Mumbai were removed (210 / 262 / 0.893 on 4,037 with them;
-  [research/tile_split_2026-12](../research/tile_split_2026-12/README.md);
-  [roadmap](ROADMAP.md#decisions-log), 2026-12-12). Label audits that pick pairs by model
-  score or disagreement never touch the test tiles.
-- **Hiking and pedestrian networks like Geneva's.** Recall is 0.63 there as read, and 0.65
+- **Comparing releases.** The v1.0 holdout regions rejoined development on 2026-12-11.
+  The v1.1 tile evaluation uses a different split and label set. A difference between
+  these results cannot establish a change in accuracy.
+- **Hiking and pedestrian networks like Geneva's.** Recall was 0.63 in the v1.0 read and 0.65
   outside the short-overlap zone.
 - **Short overlaps score low by training, not only by policy.** The December labels make most
   short, low-coverage overlaps at junctions, split points and road ends negatives (MI-3), so lowering the threshold won't recover them. Use
@@ -501,7 +514,7 @@ the Optuna hyperparameters above (`SPARK_PORTABLE_XGB_PARAMS`).
 - **Use the engine, don't reimplement it.** The engine computes every feature with the same
   functions crosswalk trains on. Earlier Overture platform jobs reimplemented them and drifted
   (class similarity by subtype tier instead of `road_classes.compute_class_similarity`). Any
-  other implementation must match `engine/examples/scored_pairs.json` (260 made-up pairs with
+  other implementation must match `engine/examples/scored_pairs.json` (258 made-up pairs with
   expected features, raw scores and probabilities).
 - **Name normalization** expands `names.STREET_ABBREVIATIONS` before comparing; a
   reimplementation must do the same.
